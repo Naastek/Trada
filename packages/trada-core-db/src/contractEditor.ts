@@ -20,7 +20,9 @@ import {
 import {
   extractFolioProductSpecification,
   folioEntityName,
+  folioEntityRoles,
   folioEntityShortName,
+  folioEntitySupplierSubtypes,
   folioGroupName,
   folioProductName,
   folioStringArray,
@@ -37,6 +39,7 @@ export interface ContractEditorEntityOption {
   taxId: string | null
   usage: string[]
   roles: string[]
+  supplierSubtypes: string[]
   groupIds: string[]
 }
 
@@ -569,14 +572,20 @@ export async function loadContractEditorCatalogData(client: Queryable): Promise<
     } else if (row.kind === 'entities') {
       const name = folioEntityName(fields)
       if (!name) continue
+      const roles = folioEntityRoles(fields)
+      const supplierSubtypes = folioEntitySupplierSubtypes(fields)
+      const compatUsage: string[] = []
+      if (roles.includes('我方')) compatUsage.push('我方主体')
+      if (roles.includes('客户') || roles.includes('供应商')) compatUsage.push('往来主体')
       entities.push({
         id: row.id,
         code: row.code,
         name,
         shortName: folioEntityShortName(fields),
         taxId: folioText(fields['税号']) || null,
-        usage: folioStringArray(fields['主体用途']),
-        roles: folioStringArray(fields['往来角色']),
+        usage: compatUsage,
+        roles,
+        supplierSubtypes,
         groupIds: folioStringArray(fields['所属集团']),
       })
     } else if (row.kind === 'products') {

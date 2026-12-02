@@ -6,7 +6,7 @@ import {
   folioEntityName,
   folioEntityShortName,
   folioLinkedGroupIds,
-  isFolioSupplierEntity,
+  isFolioGoodsSupplierEntity,
   syncFormDeskExportToPacta,
   type FormDeskExportSyncLineInput,
   type FormDeskExportSyncPayload,
@@ -177,7 +177,7 @@ function resolveUpstreamEntityId(
 
   const target = normalizeCompanyName(trimmed)
   const supplierMatches = catalog.records.filter((rec) => {
-    if (rec.kind !== 'entities' || !isFolioSupplierEntity(rec)) return false
+    if (rec.kind !== 'entities' || !isFolioGoodsSupplierEntity(rec)) return false
     const full = folioEntityName(rec.fields)
     const shortName = folioEntityShortName(rec.fields)
     return (full && normalizeCompanyName(full) === target) || (shortName && normalizeCompanyName(shortName) === target)

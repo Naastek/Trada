@@ -19,6 +19,7 @@ export interface ContractEditorEntityOption {
   taxId: string | null
   usage: string[]
   roles: string[]
+  supplierSubtypes?: string[]
   groupIds: string[]
 }
 

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { ensureFolioFieldOptionsSchema, ensureFolioRoleModelMigrated } from './folioRoleMigration.js'
 import { ensureOriginalContractNumberMerged } from './originalContractNumberMerge.js'
 
 export type Queryable = Pick<Pool | PoolClient, 'query'>
@@ -61,6 +62,8 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     await ensureContractCommercialColumns(client)
     await ensureContractDraftsSchema(client)
     await ensurePactaCoreSchema(client)
+    await ensureFolioFieldOptionsSchema(client)
+    await ensureFolioRoleModelMigrated(client)
     await ensureOriginalContractNumberMerged(client)
     return
   }
@@ -264,6 +267,8 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   await ensureContractCommercialColumns(client)
   await ensureContractDraftsSchema(client)
   await ensurePactaCoreSchema(client)
+  await ensureFolioFieldOptionsSchema(client)
+  await ensureFolioRoleModelMigrated(client)
 }
 
 export const PACTA_SEQUENCE_MAP = {

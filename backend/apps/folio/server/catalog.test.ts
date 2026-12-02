@@ -5,10 +5,11 @@ import { CATALOGS, normalizeFields } from './catalog.js'
 describe('Folio catalog normalization', () => {
   it('canonicalizes unordered multiple selections and attachment collections', () => {
     const fields = normalizeFields('entities', {
-      '全名': 'QA 主体', '简称': null, '主体用途': ['往来主体', '我方主体'], '往来角色': ['客户'], '税号': null, '登记地址': null,
+      '全名': 'QA 主体', '简称': null, '角色': ['客户', '我方'], '税号': null, '登记地址': null,
       '营业执照': [{ fileToken: 'token-b', name: 'B.pdf' }, { fileToken: 'token-a', name: 'A.pdf' }], '其他资质': [], '资料状态': null,
     })
-    expect(fields['主体用途']).toEqual(['往来主体', '我方主体'].sort((left, right) => left.localeCompare(right)))
+    expect(fields['角色']).toEqual(['客户', '我方'].sort((left, right) => left.localeCompare(right)))
+    expect(fields['供应商细分']).toEqual([])
     expect(fields['营业执照']).toEqual([{ fileToken: 'token-a', name: 'A.pdf' }, { fileToken: 'token-b', name: 'B.pdf' }])
   })
   it('keeps optional blank text as null rather than an invented change', () => {

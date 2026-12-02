@@ -8,6 +8,7 @@ import { Field, FileInput, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import type { FolioRecord } from './api'
+import { isOwnEntityFields } from './entityRoleRules'
 import {
   effectiveStampType,
   folioSigningAssetsApi,
@@ -40,8 +41,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export function isOwnEntityRecord(record: FolioRecord | null | undefined): boolean {
   if (!record || record.kind !== 'entities') return false
-  const usage = record.fields['主体用途']
-  return Array.isArray(usage) && usage.includes('我方主体')
+  return isOwnEntityFields(record.fields)
 }
 
 export function EntityStampsPanel({

@@ -1,3 +1,4 @@
+import { isFolioCustomerEntity } from '@trada/core-db'
 import type { BootstrapPayload } from '../shared/types.js'
 import type { FolioConsumerCatalog } from './coreFolioReader.js'
 
@@ -53,7 +54,7 @@ export function receivingRelations(bootstrap: BootstrapPayload, catalog: FolioCo
   return bootstrap.masterData.customers.flatMap(customer => {
     const entityId = identity('customers', customer.id, 'entities')
     const entity = entityId ? availableById.get(entityId) : undefined
-    if (!entityId || !permitted.has(customer.id) || !Array.isArray(entity?.fields['主体用途']) || !entity.fields['主体用途'].includes('往来主体') || !Array.isArray(entity.fields['往来角色']) || !entity.fields['往来角色'].includes('客户')) return []
+    if (!entityId || !permitted.has(customer.id) || !entity || !isFolioCustomerEntity(entity)) return []
     const parents = groups(entityId)
     const warehouseIdSet = new Set<string>()
     for (const parentId of parents) {

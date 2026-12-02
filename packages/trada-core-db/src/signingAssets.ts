@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
+import { isFolioOwnEntity } from './folioFields.js'
 import { type Queryable } from './sequences.js'
 
 export type SigningAssetKind = 'stamp' | 'signature'
@@ -742,10 +743,7 @@ export async function alignFolioSigningAssetsToEntities(
     `SELECT id, fields FROM folio.records WHERE kind = 'entities' AND availability <> 'archived'`,
   )
   const ownEntities = entitiesRes.rows
-    .filter((row) => {
-      const usage = row.fields?.['主体用途']
-      return Array.isArray(usage) && usage.includes('我方主体')
-    })
+    .filter((row) => isFolioOwnEntity({ kind: 'entities', fields: row.fields ?? {} }))
     .map((row) => {
       const shortName = typeof row.fields?.['简称'] === 'string' ? row.fields['简称'].trim() : ''
       const fullName = typeof row.fields?.['全名'] === 'string' ? row.fields['全名'].trim() : ''

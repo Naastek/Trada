@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import type { Catalog, CatalogField } from './api'
+import { FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD, shouldShowSupplierSubtypeField } from './entityRoleRules'
 
 const entitySections = [
-  { title: '基本信息', fields: ['全名', '简称', '主体用途', '往来角色'] },
+  { title: '基本信息', fields: ['全名', '简称', FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD] },
   { title: '归属与登记', fields: ['所属集团', '税号', '登记地址', '资料状态'] },
   { title: '附件', fields: ['营业执照', '其他资质'] },
 ]
@@ -53,6 +54,8 @@ export function CatalogEditorFields({
       (Array.isArray(draft['签约相对方']) ? draft['签约相对方'].length : 0)) >= 3 ||
     (typeof draft['签约角色摘要'] === 'string' && draft['签约角色摘要'].trim().length > 0)
 
+  const showSupplierSubtype = shouldShowSupplierSubtypeField(catalog.key, draft)
+
   return (
     <div className="folio-entity-editor">
       {groups.map((group) => (
@@ -61,6 +64,7 @@ export function CatalogEditorFields({
           <div className="folio-entity-editor__fields">
             {group.fields.flatMap((name) => {
               if (name === '签约角色摘要' && !showRoleSummary) return []
+              if (name === FOLIO_SUPPLIER_SUBTYPE_FIELD && !showSupplierSubtype) return []
               const field = fields.find((item) => item.name === name)
               return field ? [renderField(field)] : []
             })}

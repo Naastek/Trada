@@ -26,13 +26,20 @@ import { ContractFulfillmentPanel } from './ContractFulfillmentPanel'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
 import {
+  FOLIO_ROLE_FIELD,
+  FOLIO_SUPPLIER_SUBTYPE_FIELD,
   applyEntityRoleLinkage,
   entityFieldDescription,
   isEntityRoleRequired,
+  isOwnEntityFields,
+  readEntityRoles,
+  readEntitySupplierSubtypes,
   shouldClearEntityRoleError,
+  shouldShowSupplierSubtypeField,
   validateEntityUsageAndRoles,
 } from './entityRoleRules'
 import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
+import { SupplierSubtypeCreateModal } from './SupplierSubtypeCreateModal'
 import { FolioCatalogTable, FolioLocationTable, FolioCellText, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
@@ -57,7 +64,7 @@ export type FolioEntityPresetFilter =
   | 'own'
   | 'customer'
   | 'supplier'
-  | { usage?: string; role?: string }
+  | { usage?: string; role?: string; subRole?: string }
 
 export interface FolioContractModalContext {
   open: boolean
@@ -227,17 +234,21 @@ function normalizedFields(catalog: Catalog, draft: Draft) {
 
 function matchesEntityPresetFilter(record: FolioRecord, presetFilter?: FolioEntityPresetFilter): boolean {
   if (!presetFilter || record.kind !== 'entities') return true
-  const usages = Array.isArray(record.fields['主体用途']) ? record.fields['主体用途'].map(String) : []
-  const roles = Array.isArray(record.fields['往来角色']) ? record.fields['往来角色'].map(String) : []
+  const roles = readEntityRoles(record.fields)
+  const subtypes = readEntitySupplierSubtypes(record.fields)
   if (typeof presetFilter === 'object') {
-    const usageOk = !presetFilter.usage || usages.includes(presetFilter.usage)
-    const roleOk = !presetFilter.role || roles.includes(presetFilter.role)
-    return usageOk && roleOk
+    const mappedUsageRole = presetFilter.usage === '我方主体' || presetFilter.usage === '我方' ? '我方' : null
+    const mappedRole = presetFilter.role === '我方主体' ? '我方' : presetFilter.role === '物流商' ? '供应商' : presetFilter.role
+    const mappedSubRole = presetFilter.subRole ?? (presetFilter.role === '物流商' ? '物流' : undefined)
+    const usageOk = !mappedUsageRole || roles.includes(mappedUsageRole)
+    const roleOk = !mappedRole || roles.includes(mappedRole)
+    const subRoleOk = !mappedSubRole || subtypes.includes(mappedSubRole)
+    return usageOk && roleOk && subRoleOk
   }
-  if (presetFilter === 'own') return usages.includes('我方主体')
+  if (presetFilter === 'own') return roles.includes('我方')
   if (presetFilter === 'customer') return roles.includes('客户')
   if (presetFilter === 'supplier') return roles.includes('供应商')
-  return usages.includes('往来主体') || roles.includes('客户') || roles.includes('供应商')
+  return roles.includes('客户') || roles.includes('供应商')
 }
 
 let catalogCacheListenerBound = false
@@ -308,6 +319,7 @@ export function FolioCatalogWorkspace({
 
   const [selected, setSelected] = useState<FolioRecord | null>(null)
   const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null })
+  const [subtypeModalOpen, setSubtypeModalOpen] = useState(false)
   const [draft, setDraft] = useState<Draft>({})
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -597,18 +609,27 @@ export function FolioCatalogWorkspace({
     }
     if (target.key === 'entities' && presetFilter) {
       if (typeof presetFilter === 'object') {
-        if (presetFilter.usage) fields['主体用途'] = [presetFilter.usage]
-        if (presetFilter.role) fields['往来角色'] = [presetFilter.role]
+        const nextRoles: string[] = []
+        if (presetFilter.usage === '我方主体' || presetFilter.usage === '我方') nextRoles.push('我方')
+        if (presetFilter.role) {
+          const r = presetFilter.role === '我方主体' ? '我方' : presetFilter.role === '物流商' ? '供应商' : presetFilter.role
+          if (!nextRoles.includes(r)) nextRoles.push(r)
+        }
+        if (nextRoles.length > 0) fields[FOLIO_ROLE_FIELD] = nextRoles
+        if (presetFilter.subRole) {
+          fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = [presetFilter.subRole]
+        } else if (presetFilter.role === '物流商') {
+          fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = ['物流']
+        } else if (nextRoles.includes('供应商')) {
+          fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = ['货品']
+        }
       } else if (presetFilter === 'own') {
-        fields['主体用途'] = ['我方主体']
+        fields[FOLIO_ROLE_FIELD] = ['我方']
       } else if (presetFilter === 'customer') {
-        fields['主体用途'] = ['往来主体']
-        fields['往来角色'] = ['客户']
+        fields[FOLIO_ROLE_FIELD] = ['客户']
       } else if (presetFilter === 'supplier') {
-        fields['主体用途'] = ['往来主体']
-        fields['往来角色'] = ['供应商']
-      } else {
-        fields['主体用途'] = ['往来主体']
+        fields[FOLIO_ROLE_FIELD] = ['供应商']
+        fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = ['货品']
       }
     }
     setConflictRecord(null)
@@ -729,10 +750,10 @@ export function FolioCatalogWorkspace({
     setDraft((current) => changeDraftField(catalog, current, name, value))
     setFieldErrors((current) => {
       const clearRole = shouldClearEntityRoleError(catalog?.key, name, value)
-      if (!current[name] && (!clearRole || !current['往来角色'])) return current
+      if (!current[name] && (!clearRole || !current[FOLIO_SUPPLIER_SUBTYPE_FIELD])) return current
       const remaining = { ...current }
       delete remaining[name]
-      if (clearRole) delete remaining['往来角色']
+      if (clearRole) delete remaining[FOLIO_SUPPLIER_SUBTYPE_FIELD]
       return remaining
     })
     setDirty(true)
@@ -1050,9 +1071,11 @@ export function FolioCatalogWorkspace({
       </Button>
     ) : null,
     renderCell: (record, columnKey) =>
-      columnKey === '往来角色' && Array.isArray(record.fields['往来角色']) ? (
+      (columnKey === FOLIO_ROLE_FIELD || columnKey === FOLIO_SUPPLIER_SUBTYPE_FIELD) &&
+      Array.isArray(record.fields[columnKey]) &&
+      (record.fields[columnKey] as unknown[]).length > 0 ? (
         <ChipList>
-          {record.fields['往来角色'].map((role) => (
+          {(record.fields[columnKey] as unknown[]).map((role) => (
             <Chip key={String(role)}>{String(role)}</Chip>
           ))}
         </ChipList>
@@ -1096,6 +1119,11 @@ export function FolioCatalogWorkspace({
                 groupCombo
                 openGroup={name === '所属集团' && focusedField === name}
                 error={fieldErrors[name]}
+                onCreateSupplierSubtype={
+                  catalog.key === 'entities' && name === FOLIO_SUPPLIER_SUBTYPE_FIELD && canEditMasterData
+                    ? () => setSubtypeModalOpen(true)
+                    : undefined
+                }
                 onChange={(value) => updateDraft(name, value)}
                 onFiles={(files) => void addFiles(field, files)}
                 onDownloadError={() => toast('附件下载失败，请重试。', 'error')}
@@ -1132,7 +1160,7 @@ export function FolioCatalogWorkspace({
       catalog.key === 'contracts' && field.name === '我方主体'
         ? (() => {
             const own = availableRecords.filter(
-              (r) => r.kind === 'entities' && Array.isArray(r.fields['主体用途']) && r.fields['主体用途'].includes('我方主体'),
+              (r) => r.kind === 'entities' && isOwnEntityFields(r.fields),
             )
             return own.length ? own : availableRecords
           })()
@@ -1152,6 +1180,11 @@ export function FolioCatalogWorkspace({
         requiredOverride={isEntityRoleRequired(catalog.key, field.name, draft)}
         groupCombo={catalog.key === 'locations'}
         value={draft[field.name]}
+        onCreateSupplierSubtype={
+          catalog.key === 'entities' && field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD && canEditMasterData
+            ? () => setSubtypeModalOpen(true)
+            : undefined
+        }
         onChange={(value) => {
           updateDraft(field.name, value)
           if (catalog.key === 'contracts' && field.name === '签约相对方' && draft['合同类型'] !== '采购合同' && Array.isArray(value) && value.length > 0) {
@@ -1227,12 +1260,19 @@ export function FolioCatalogWorkspace({
                 ) : creatingEntity ? (
                   <div className="folio-entity-create">
                     <div className="folio-entity-create__fields">
-                      {catalog.fields.filter((field) => ['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}
+                      {catalog.fields
+                        .filter((field) => {
+                          if (field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD) {
+                            return shouldShowSupplierSubtypeField('entities', draft)
+                          }
+                          return ['全名', '简称', FOLIO_ROLE_FIELD].includes(field.name)
+                        })
+                        .map(renderEditorField)}
                     </div>
-                    <details open={catalog.fields.some((field) => !['全名', '简称', '主体用途', '往来角色'].includes(field.name) && Boolean(fieldErrors[field.name])) || undefined}>
+                    <details open={catalog.fields.some((field) => !['全名', '简称', FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD].includes(field.name) && Boolean(fieldErrors[field.name])) || undefined}>
                       <summary>补充资料</summary>
                       <div className="folio-entity-create__fields">
-                        {catalog.fields.filter((field) => !['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}
+                        {catalog.fields.filter((field) => !['全名', '简称', FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD].includes(field.name)).map(renderEditorField)}
                       </div>
                     </details>
                   </div>
@@ -1457,7 +1497,44 @@ export function FolioCatalogWorkspace({
     </>
   )
 
-  return <Page title={pageTitle}>{workspaceBody}</Page>
+  const subtypeModal = (
+    <SupplierSubtypeCreateModal
+      open={subtypeModalOpen}
+      onClose={() => setSubtypeModalOpen(false)}
+      onCreated={({ option, options }) => {
+        setBoot((current) =>
+          current
+            ? {
+                ...current,
+                catalogs: current.catalogs.map((cat) =>
+                  cat.key !== 'entities'
+                    ? cat
+                    : {
+                        ...cat,
+                        fields: cat.fields.map((f) =>
+                          f.name === FOLIO_SUPPLIER_SUBTYPE_FIELD ? { ...f, options } : f,
+                        ),
+                      },
+                ),
+              }
+            : current,
+        )
+        const existing = Array.isArray(draft[FOLIO_SUPPLIER_SUBTYPE_FIELD])
+          ? draft[FOLIO_SUPPLIER_SUBTYPE_FIELD].map(String)
+          : []
+        const nextSubtypes = existing.includes(option) ? existing : [...existing, option]
+        updateDraft(FOLIO_SUPPLIER_SUBTYPE_FIELD, nextSubtypes)
+        toast(`已新增供应商细分「${option}」`, 'success')
+      }}
+    />
+  )
+
+  return (
+    <Page title={pageTitle}>
+      {workspaceBody}
+      {subtypeModal}
+    </Page>
+  )
 }
 
 async function downloadAttachment(attachment: Attachment, onError: () => void) {
@@ -1586,6 +1663,7 @@ function DynamicField({
   groupCombo,
   openGroup,
   requiredOverride,
+  onCreateSupplierSubtype,
   onChange,
   onFiles,
   onDownloadError,
@@ -1602,6 +1680,7 @@ function DynamicField({
   groupCombo?: boolean
   openGroup?: boolean
   requiredOverride?: boolean
+  onCreateSupplierSubtype?: () => void
   onChange: (value: unknown) => void
   onFiles: (files: File[]) => void
   onDownloadError: () => void
@@ -1649,18 +1728,25 @@ function DynamicField({
         />
       )
     }
+    const isRoleMultiField = field.name === FOLIO_ROLE_FIELD || field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD
     return (
       <ChoiceSelectField
         description={!inline ? description : undefined}
         error={error}
         allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'}
         allowMultiSelect={field.type === 'multiSelect' || !field.single}
+        defaultMultiSelect={isRoleMultiField}
         disabled={disabled}
-        label={field.name === '往来角色' ? '标签' : field.name}
+        label={field.name}
         options={choices}
         required={field.required || Boolean(requiredOverride)}
         selectedValues={selectedValues}
         sortOptions={false}
+        createAction={
+          onCreateSupplierSubtype && !disabled
+            ? { label: '新增供应商细分', onSelect: onCreateSupplierSubtype }
+            : undefined
+        }
         onSelectedValuesChange={onChange}
       />
     )

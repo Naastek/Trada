@@ -693,8 +693,8 @@ it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog
         fields: [
           { name: '全名', type: 'text', required: true },
           { name: '简称', type: 'text' },
-          { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
-          { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] },
+          { name: '角色', type: 'multiSelect', options: ['我方', '客户', '供应商'] },
+          { name: '供应商细分', type: 'multiSelect', options: ['货品', '物流', '仓储'] },
           { name: '资料状态', type: 'select', options: ['正常', '归档'] },
         ],
       },
@@ -706,7 +706,7 @@ it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog
     id: 'ent-new-1',
     kind: 'entities',
     code: 'ZT-001',
-    fields: { 全名: '原位新建科技有限公司', 主体用途: ['我方主体'], 资料状态: '正常' },
+    fields: { 全名: '原位新建科技有限公司', 角色: ['我方'], 供应商细分: [], 资料状态: '正常' },
     version: 1,
     createdAt: '2026-11-25T10:00:00.000Z',
     updatedAt: '2026-11-25T10:00:00.000Z',
@@ -726,7 +726,7 @@ it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog
     if (url === '/trada/folio/api/records/entities' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { fields: Record<string, unknown> }
       expect(body.fields['全名']).toBe('原位新建科技有限公司')
-      expect(body.fields['主体用途']).toEqual(['我方主体'])
+      expect(body.fields['角色']).toEqual(['我方'])
       return Response.json({ record: createdRecord }, { status: 201 })
     }
     throw new Error(`Unexpected Label test request: ${url}`)

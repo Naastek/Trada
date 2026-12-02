@@ -293,4 +293,37 @@ describe("FolioBindingDialog", () => {
       }),
     );
   });
+
+  it("lists migrated records that only carry the unified 角色 field for customer_groups, own_entities, and parties", async () => {
+    const unifiedRecords = [
+      { id: "fg-own", kind: "groups", code: "FG-01", availability: "available" as const, fields: { 集团名称: "恒伟集团", 角色: ["我方"], 资料状态: "正常" }, version: 2 },
+      { id: "fg-cust", kind: "groups", code: "FG-02", availability: "available" as const, fields: { 集团名称: "正新集团", 角色: ["客户"], 资料状态: "正常" }, version: 2 },
+      { id: "fe-own", kind: "entities", code: "FE-01", availability: "available" as const, fields: { 全名: "恒伟实创", 角色: ["我方"], 供应商细分: [], 资料状态: "正常" }, version: 2 },
+      { id: "fe-cust", kind: "entities", code: "FE-02", availability: "available" as const, fields: { 全名: "正新餐饮", 角色: ["客户"], 供应商细分: [], 资料状态: "正常" }, version: 2 },
+      { id: "fe-carrier", kind: "entities", code: "FE-03", availability: "available" as const, fields: { 全名: "华东冷链物流", 角色: ["供应商"], 供应商细分: ["物流"], 资料状态: "正常" }, version: 2 },
+    ];
+    vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({ records: unifiedRecords, mappings: [] });
+
+    // 1. customer_groups: shows 正新集团 (客户), excludes 恒伟集团 (我方)
+    const first = render(<FolioBindingDialog boot={boot} table="customer_groups" onClose={vi.fn()} onSaved={vi.fn(async () => undefined)} />);
+    fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
+    expect(screen.getByRole("option", { name: "FG-02，正新集团" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /恒伟集团/ })).not.toBeInTheDocument();
+    first.unmount();
+
+    // 2. own_entities: shows 恒伟实创 (我方), excludes 客户/供应商
+    const second = render(<FolioBindingDialog boot={boot} table="own_entities" onClose={vi.fn()} onSaved={vi.fn(async () => undefined)} />);
+    fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
+    expect(screen.getByRole("option", { name: "FE-01，恒伟实创" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /正新餐饮/ })).not.toBeInTheDocument();
+    second.unmount();
+
+    // 3. parties: shows 正新餐饮 (客户) & 华东冷链物流 (供应商+物流), excludes 纯我方 恒伟实创
+    const third = render(<FolioBindingDialog boot={boot} table="parties" onClose={vi.fn()} onSaved={vi.fn(async () => undefined)} />);
+    fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
+    expect(screen.getByRole("option", { name: "FE-02，正新餐饮" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "FE-03，华东冷链物流" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /恒伟实创/ })).not.toBeInTheDocument();
+    third.unmount();
+  });
 });

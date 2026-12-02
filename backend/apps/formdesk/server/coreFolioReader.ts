@@ -12,9 +12,9 @@ import {
   folioText,
   isFolioCustomerEntity,
   isFolioCustomerGroup,
+  isFolioGoodsSupplierEntity,
   isFolioOwnEntity,
   isFolioRecordActive,
-  isFolioSupplierEntity,
   isFolioSupplierOnlyGroup,
   resolvePrintableContractRef,
 } from '@trada/core-db'
@@ -93,7 +93,7 @@ export async function assertCoreFolioReadable(pool: CoreQueryable): Promise<void
 
 const isCustomerEntity = isFolioCustomerEntity
 const isServiceCompanyEntity = isFolioOwnEntity
-const isUpstreamCompanyEntity = isFolioSupplierEntity
+const isUpstreamCompanyEntity = isFolioGoodsSupplierEntity
 
 export async function listCoreFolioCustomerOptions(
   pool: CoreQueryable,

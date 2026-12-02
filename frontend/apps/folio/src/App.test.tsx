@@ -6,7 +6,7 @@ import { StrictMode } from 'react'
 import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
 import App from './App'
 
-const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }, { name: '营业执照', type: 'attachment' }] } as const
+const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }, { name: '营业执照', type: 'attachment' }] } as const
 const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '正常', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
 const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '税号', type: 'text' }] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [{ name: '仓库名称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '所在地区', type: 'text' }, { name: '详细地址', type: 'text' }, { name: '联系人', type: 'text' }, { name: '联系电话', type: 'text' }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
@@ -178,7 +178,7 @@ describe('Folio runtime', () => {
     await waitFor(() => expect(updates).toEqual([expect.objectContaining({ version: 2, fields: expect.objectContaining({ 集团名称: '未保存的草稿' }) })]))
   })
   it('uses one group directory and saves customer and supplier as simultaneous tags', async () => {
-    const tagged = { ...record, fields: { ...record.fields, 往来角色: ['客户', '供应商'] } }
+    const tagged = { ...record, fields: { ...record.fields, 角色: ['客户', '供应商'] } }
     let saved: Record<string, unknown> | undefined
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (String(url).includes('/bootstrap')) return json({ ...boot, masterDataMode: 'primary', records: [tagged] })
@@ -193,13 +193,13 @@ describe('Folio runtime', () => {
     expect(screen.queryByRole('button', { name: /新增客户|新增供应商/ })).not.toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button', { name: /^编辑集团名称 · / }))
     const dialog = await screen.findByRole('row', { name: '往来集团行编辑' })
-    expect(within(dialog).queryByRole('combobox', { name: '选择往来角色' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('combobox', { name: '选择角色' })).not.toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText('集团名称'), { target: { value: '切换格后保留' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: /^编辑往来角色 · / }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^编辑角色 · / }))
     expect(within(dialog).queryByRole('textbox', { name: '集团名称' })).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('combobox', { name: '选择往来角色' })).toHaveTextContent('已选 2 项')
+    expect(within(dialog).getByRole('combobox', { name: '选择角色' })).toHaveTextContent('已选 2 项')
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(saved).toMatchObject({ 集团名称: '切换格后保留', 往来角色: ['客户', '供应商'] }))
+    await waitFor(() => expect(saved).toMatchObject({ 集团名称: '切换格后保留', 角色: ['客户', '供应商'] }))
   })
   it('discards a late conflict lookup after switching from record A to record B', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
@@ -447,8 +447,8 @@ describe('Folio runtime', () => {
   })
 
   it('keeps an edited row mounted when combined filters hide it, then groups the saved value', async () => {
-    const tagged = { ...record, fields: { ...record.fields, 往来角色: ['客户', '供应商'] } }
-    const other = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '华西集团', 往来角色: ['供应商'] } }
+    const tagged = { ...record, fields: { ...record.fields, 角色: ['客户', '供应商'] } }
+    const other = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '华西集团', 角色: ['供应商'] } }
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (String(url).endsWith('/bootstrap')) return json({ ...boot, records: [tagged, other] })
       if (init?.method === 'PUT') return json({ record: { ...tagged, version: 2, fields: JSON.parse(String(init.body)).fields } })
@@ -457,9 +457,9 @@ describe('Folio runtime', () => {
     renderFolio()
     const group = await screen.findByRole('combobox', { name: '分组' })
     fireEvent.click(group)
-    fireEvent.click(await screen.findByRole('option', { name: '按往来角色分组' }))
+    fireEvent.click(await screen.findByRole('option', { name: '按角色分组' }))
     expect(screen.getByText('供应商、客户 · 1 条')).toBeInTheDocument()
-    const filter = screen.getByRole('button', { name: '筛选往来角色' })
+    const filter = screen.getByRole('button', { name: '筛选角色' })
     fireEvent.click(filter)
     fireEvent.click(await screen.findByRole('option', { name: '客户' }))
     expect(screen.queryByText('华西集团')).toBeNull()
@@ -486,7 +486,7 @@ describe('Folio runtime', () => {
   it('displays the saved grouping on the first render of catalog records', async () => {
     let respond!: (response: Response) => void
     const grouping = new Promise<Response>(resolve => { respond = resolve })
-    const taggedRecord = { ...record, fields: { ...record.fields, 往来角色: ['供应商'] } }
+    const taggedRecord = { ...record, fields: { ...record.fields, 角色: ['供应商'] } }
     vi.mocked(fetch).mockImplementation(async url => {
       if (String(url).endsWith('/bootstrap')) return json({ ...boot, records: [taggedRecord] })
       if (String(url).endsWith('/catalog-grouping/groups')) return grouping
@@ -496,7 +496,7 @@ describe('Folio runtime', () => {
     const table = await screen.findByRole('table')
     expect(within(table).queryByText('华东集团')).toBeNull()
 
-    await act(async () => respond(json({ field: '往来角色' })))
+    await act(async () => respond(json({ field: '角色' })))
     const [, group, data] = within(table).getAllByRole('row')
     expect(group).toHaveTextContent('供应商 · 1 条')
     expect(data).toHaveTextContent('华东集团')
@@ -504,7 +504,7 @@ describe('Folio runtime', () => {
 
   it('keeps a temporary grouping local and saves no grouping only on explicit request', async () => {
     const writes: string[] = []
-    let field = '往来角色'
+    let field = '角色'
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (String(url).endsWith('/bootstrap')) return json(boot)
       if (String(url).endsWith('/catalog-grouping/groups')) {
@@ -518,7 +518,7 @@ describe('Folio runtime', () => {
     })
     const first = renderFolio()
     const group = await screen.findByRole('combobox', { name: '分组' })
-    await waitFor(() => expect(group).toHaveTextContent('按往来角色分组'))
+    await waitFor(() => expect(group).toHaveTextContent('按角色分组'))
     fireEvent.click(group)
     fireEvent.click(await screen.findByRole('option', { name: '不分组' }))
     expect(group).toHaveTextContent('不分组')
@@ -565,7 +565,7 @@ describe('Folio runtime', () => {
     const names = ['验收源', '验收成功', '验收失败', '筛选外', '验收只读', '验收未选']
     const samples = names.map((name, index) => ({
       ...record, id: String(index), code: `QA-${index}`,
-      fields: { 集团名称: name, 资料状态: '正常', 往来角色: ['客户'] },
+      fields: { 集团名称: name, 资料状态: '正常', 角色: ['客户'] },
       readonlyFields: index === 4 ? ['资料状态'] : [],
     }))
     const writes: string[] = []
@@ -589,7 +589,7 @@ describe('Folio runtime', () => {
     expect(screen.queryByRole('checkbox', { name: '选择资料 · QA-4' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '验收' } })
     fireEvent.click(screen.getByRole('combobox', { name: '分组' }))
-    fireEvent.click(await screen.findByRole('option', { name: '按往来角色分组' }))
+    fireEvent.click(await screen.findByRole('option', { name: '按角色分组' }))
     fireEvent.click(cell(0))
     const status = screen.getByRole('combobox', { name: '选择资料状态' })
     fireEvent.click(status)
@@ -691,7 +691,7 @@ describe('Folio runtime', () => {
 
   it.each([
     { name: '集团名称', value: '源集团', previous: '目标集团' },
-    { name: '往来角色', value: ['客户', '供应商'], previous: ['客户'] },
+    { name: '角色', value: ['客户', '供应商'], previous: ['客户'] },
     { name: '营业执照', value: [{ fileToken: 'file-1', name: 'license.pdf' }], previous: [] },
     { name: '营业执照', value: [], previous: [{ fileToken: 'file-2', name: 'old.pdf' }] },
     { name: '所属集团', value: ['parent'], previous: [] },

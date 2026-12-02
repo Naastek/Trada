@@ -12,6 +12,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (method === 'PUT') return ['records.edit']
   }
   if (method === 'GET') {
+    if (path === '/supplier-subtypes') return ['records.view']
     if (path === '/history' || /^\/records\/[^/]+\/[^/]+\/history$/.test(path)) return ['history.view']
     if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']
     if (/^\/tasks(?:\/[^/]+\/assignees|\/counts)?$/.test(path)) return ['tasks.view']
@@ -21,6 +22,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
   }
   if (method === 'POST') {
+    if (path === '/supplier-subtypes') return ['records.view']
     if (path === '/contacts') return ['contacts.create']
     if (path === '/signing-asset-folders') return ['records.edit']
     if (path === '/signing-assets' || /^\/signing-assets\/[^/]+\/replacement$/.test(path)) return ['records.view']

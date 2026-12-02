@@ -8,6 +8,7 @@ import {
   jsonb,
   numeric,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -85,6 +86,25 @@ export const folioRecordChanges = folioSchema.table(
   (table) => [
     index('idx_folio_record_changes_record').on(table.recordId, table.detectedAt),
     index('idx_folio_record_changes_kind').on(table.kind, table.detectedAt),
+  ],
+)
+
+export const folioFieldOptions = folioSchema.table(
+  'field_options',
+  {
+    kind: text('kind').notNull(),
+    fieldName: text('field_name').notNull(),
+    optionValue: text('option_value').notNull(),
+    normalizedValue: text('normalized_value').notNull(),
+    isCore: boolean('is_core').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(100),
+    createdByAuthUserId: text('created_by_auth_user_id'),
+    createdByDisplayName: text('created_by_display_name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.fieldName, table.normalizedValue] }),
+    index('idx_folio_field_options_lookup').on(table.kind, table.fieldName, table.sortOrder, table.createdAt),
   ],
 )
 

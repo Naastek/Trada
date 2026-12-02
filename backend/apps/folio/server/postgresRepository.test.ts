@@ -390,4 +390,96 @@ describe('Core PG Folio backend', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('allows business users with records.create/edit to add custom supplier subtypes, deduplicates, refreshes bootstrap ETag, and blocks denied users', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-subtypes-'))
+    try {
+      const db = newDb()
+      const adapter = db.adapters.createPg()
+      const pool = new adapter.Pool() as unknown as Pool
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+
+      const businessApp = createCoreFolioApp(repo, {
+        authOverride: {
+          authUserId: 'biz-lizizhao',
+          username: 'lizizhao',
+          displayName: '李子钊',
+          isPlatformAdmin: false,
+          canEdit: true,
+        },
+      })
+
+      const boot1 = await request(businessApp).get('/api/bootstrap').expect(200)
+      const etag1 = boot1.headers.etag
+      const entityCatalog1 = boot1.body.catalogs.find((c: { key: string }) => c.key === 'entities')
+      const subtypeField1 = entityCatalog1.fields.find((f: { name: string }) => f.name === '供应商细分')
+      expect(subtypeField1.options).toEqual(['货品', '物流', '仓储'])
+
+      // Non-admin business user adds a custom supplier subtype
+      const addRes = await request(businessApp).post('/api/supplier-subtypes').send({ value: '  报关  ' }).expect(201)
+      expect(addRes.body).toEqual({
+        option: '报关',
+        options: ['货品', '物流', '仓储', '报关'],
+        created: true,
+      })
+
+      // Duplicate add returns 200 with created: false
+      const dupRes = await request(businessApp).post('/api/supplier-subtypes').send({ value: '报关' }).expect(200)
+      expect(dupRes.body.created).toBe(false)
+      expect(dupRes.body.options).toEqual(['货品', '物流', '仓储', '报关'])
+
+      // Concurrent case-variant (OEM vs oem) and identical requests deduplicate at DB level with exactly one 201 and one audit log
+      const [r1, r2] = await Promise.all([
+        request(businessApp).post('/api/supplier-subtypes').send({ value: 'OEM' }),
+        request(businessApp).post('/api/supplier-subtypes').send({ value: 'oem' }),
+      ])
+      const statuses = [r1.status, r2.status].sort((a, b) => a - b)
+      expect(statuses).toEqual([200, 201])
+      expect(r1.body.option).toBe(r2.body.option)
+      const oemRows = (
+        await pool.query<{ option_value: string }>(
+          `SELECT option_value FROM folio.field_options WHERE kind = 'entities' AND field_name = '供应商细分' AND normalized_value = 'oem'`,
+        )
+      ).rows
+      expect(oemRows).toHaveLength(1)
+      const oemAudits = (
+        await pool.query<{ id: string }>(
+          `SELECT id FROM folio.audit_logs WHERE action = 'field_option.created' AND lower(target_id) = 'oem'`,
+        )
+      ).rows
+      expect(oemAudits).toHaveLength(1)
+
+      // Bootstrap ETag is invalidated and returns the new option
+      const boot2 = await request(businessApp).get('/api/bootstrap').set('If-None-Match', etag1).expect(200)
+      expect(boot2.headers.etag).not.toBe(etag1)
+      const subtypeField2 = boot2.body.catalogs
+        .find((c: { key: string }) => c.key === 'entities')
+        .fields.find((f: { name: string }) => f.name === '供应商细分')
+      expect(subtypeField2.options).toEqual(['货品', '物流', '仓储', '报关', r1.body.option])
+
+      // Creating an entity with the custom subtype succeeds
+      const createRes = await request(businessApp)
+        .post('/api/records/entities')
+        .send({ fields: { 全名: '上海报关行', 角色: ['供应商'], 供应商细分: ['报关'] } })
+        .expect(201)
+      expect(createRes.body.record.fields['角色']).toEqual(['供应商'])
+      expect(createRes.body.record.fields['供应商细分']).toEqual(['报关'])
+
+      // A user explicitly denied records.create and records.edit gets 403
+      await repo.setCapabilityState('readonly-biz', { deniedKeys: ['records.create', 'records.edit'] })
+      const readonlyApp = createCoreFolioApp(repo, {
+        authOverride: {
+          authUserId: 'readonly-biz',
+          username: 'viewer',
+          displayName: '只读用户',
+          isPlatformAdmin: false,
+          canEdit: true,
+        },
+      })
+      await request(readonlyApp).post('/api/supplier-subtypes').send({ value: '检测' }).expect(403)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

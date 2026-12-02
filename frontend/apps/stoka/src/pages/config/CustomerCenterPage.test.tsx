@@ -355,7 +355,7 @@ describe('CustomerCenterPage', () => {
 
     await user.click(screen.getByRole('button', { name: '新增往来集团' }))
     const createDialog = screen.getByRole('dialog', { name: 'folio-modal-groups-create' })
-    expect(createDialog).toHaveAttribute('data-initial-fields', JSON.stringify({ 往来角色: ['客户'] }))
+    expect(createDialog).toHaveAttribute('data-initial-fields', JSON.stringify({ 角色: ['客户'] }))
     await user.click(screen.getByRole('button', { name: '模拟保存往来集团' }))
     await waitFor(() => {
       expect(postJson).toHaveBeenCalledWith('/api/folio-catalog/customers/adopt', { recordId: 'folio-group-new' })

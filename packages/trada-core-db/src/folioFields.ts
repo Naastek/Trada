@@ -4,6 +4,13 @@ export interface FolioRecordLike {
   fields: Record<string, unknown>
 }
 
+export const FOLIO_ROLE_FIELD = '角色'
+export const FOLIO_SUPPLIER_SUBTYPE_FIELD = '供应商细分'
+export const FOLIO_ROLE_OPTIONS = ['我方', '客户', '供应商'] as const
+export type FolioRole = (typeof FOLIO_ROLE_OPTIONS)[number]
+export const FOLIO_CORE_SUPPLIER_SUBTYPES = ['货品', '物流', '仓储'] as const
+export type FolioCoreSupplierSubtype = (typeof FOLIO_CORE_SUPPLIER_SUBTYPES)[number]
+
 export function folioText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -18,34 +25,123 @@ export function folioStringArray(value: unknown): string[] {
     : []
 }
 
+function normalizePrimaryRoleToken(token: string): FolioRole | null {
+  if (token === '我方' || token === '我方主体') return '我方'
+  if (token === '客户') return '客户'
+  if (token === '供应商' || token === '物流商') return '供应商'
+  return null
+}
+
+/**
+ * Returns normalized group roles (`['我方' | '客户' | '供应商']`),
+ * supporting both the unified `角色` field and legacy `往来角色`.
+ */
+export function folioGroupRoles(fields: Record<string, unknown>): FolioRole[] {
+  const raw = Array.isArray(fields[FOLIO_ROLE_FIELD])
+    ? folioStringArray(fields[FOLIO_ROLE_FIELD])
+    : folioStringArray(fields['往来角色'])
+  const out = new Set<FolioRole>()
+  for (const item of raw) {
+    const normalized = normalizePrimaryRoleToken(item)
+    if (normalized) out.add(normalized)
+  }
+  return [...out]
+}
+
+/**
+ * Returns normalized entity primary roles (`['我方' | '客户' | '供应商']`),
+ * supporting both the unified `角色` field and legacy `主体用途` + `往来角色`.
+ */
+export function folioEntityRoles(fields: Record<string, unknown>): FolioRole[] {
+  const out = new Set<FolioRole>()
+  if (Array.isArray(fields[FOLIO_ROLE_FIELD])) {
+    for (const item of folioStringArray(fields[FOLIO_ROLE_FIELD])) {
+      const normalized = normalizePrimaryRoleToken(item)
+      if (normalized) out.add(normalized)
+    }
+    return [...out]
+  }
+  const usages = folioStringArray(fields['主体用途'])
+  const legacyRoles = folioStringArray(fields['往来角色'])
+  if (usages.includes('我方主体') || usages.includes('我方')) out.add('我方')
+  for (const item of legacyRoles) {
+    const normalized = normalizePrimaryRoleToken(item)
+    if (normalized) out.add(normalized)
+  }
+  return [...out]
+}
+
+/**
+ * Returns normalized entity supplier subtypes (e.g. `['货品', '物流', '仓储', ...custom]`),
+ * supporting both the unified `供应商细分` field and legacy `往来角色` (`'供应商'` -> `'货品'`, `'物流商'` -> `'物流'`).
+ */
+export function folioEntitySupplierSubtypes(fields: Record<string, unknown>): string[] {
+  const roles = folioEntityRoles(fields)
+  if (!roles.includes('供应商')) return []
+  if (Array.isArray(fields[FOLIO_SUPPLIER_SUBTYPE_FIELD])) {
+    return [...new Set(folioStringArray(fields[FOLIO_SUPPLIER_SUBTYPE_FIELD]))]
+  }
+  const legacyRoles = folioStringArray(fields['往来角色'])
+  const derived = new Set<string>()
+  if (legacyRoles.includes('供应商')) derived.add('货品')
+  if (legacyRoles.includes('物流商')) derived.add('物流')
+  return [...derived]
+}
+
 export function isFolioRecordActive(record: Pick<FolioRecordLike, 'availability' | 'fields'>): boolean {
   return record.availability === 'available' && !['停用', '归档'].includes(folioText(record.fields['资料状态']))
 }
 
+export function isFolioOwnGroup(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
+  return record.kind === 'groups' && folioGroupRoles(record.fields).includes('我方')
+}
+
 export function isFolioCustomerGroup(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
-  return record.kind === 'groups' && folioStringArray(record.fields['往来角色']).includes('客户')
+  return record.kind === 'groups' && folioGroupRoles(record.fields).includes('客户')
 }
 
 export function isFolioSupplierOnlyGroup(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
   if (record.kind !== 'groups') return false
-  const roles = folioStringArray(record.fields['往来角色'])
+  const roles = folioGroupRoles(record.fields)
   return roles.includes('供应商') && !roles.includes('客户')
 }
 
 export function isFolioCustomerEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
-  return (
-    record.kind === 'entities' &&
-    folioStringArray(record.fields['主体用途']).includes('往来主体') &&
-    folioStringArray(record.fields['往来角色']).includes('客户')
-  )
+  return record.kind === 'entities' && folioEntityRoles(record.fields).includes('客户')
 }
 
 export function isFolioOwnEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
-  return record.kind === 'entities' && folioStringArray(record.fields['主体用途']).includes('我方主体')
+  return record.kind === 'entities' && folioEntityRoles(record.fields).includes('我方')
+}
+
+export function isFolioCounterpartyEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
+  if (record.kind !== 'entities') return false
+  const roles = folioEntityRoles(record.fields)
+  return roles.includes('客户') || roles.includes('供应商')
 }
 
 export function isFolioSupplierEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
-  return record.kind === 'entities' && folioStringArray(record.fields['往来角色']).includes('供应商')
+  return record.kind === 'entities' && folioEntityRoles(record.fields).includes('供应商')
+}
+
+/**
+ * Matches entities eligible as goods suppliers (purchase contracts, FormDesk/Pacta upstream companies, Label manufacturers):
+ * must carry `'供应商'` role and either include `'货品'` subtype or have no subtypes recorded yet (legacy fallback).
+ */
+export function isFolioGoodsSupplierEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
+  if (!isFolioSupplierEntity(record)) return false
+  const subtypes = folioEntitySupplierSubtypes(record.fields)
+  if (subtypes.length === 0) return true
+  return subtypes.includes('货品')
+}
+
+/**
+ * Matches entities eligible as logistics carriers (transport contracts, Pacta freight carriers, Richer `carrier` role):
+ * must carry `'供应商'` role and `'物流'` supplier subtype (or legacy `往来角色` containing `'物流商'`).
+ */
+export function isFolioCarrierEntity(record: Pick<FolioRecordLike, 'kind' | 'fields'>): boolean {
+  if (!isFolioSupplierEntity(record)) return false
+  return folioEntitySupplierSubtypes(record.fields).includes('物流')
 }
 
 export function folioGroupName(fields: Record<string, unknown>): string {

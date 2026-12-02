@@ -2,10 +2,18 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import { getTradaApp } from '@trada/shared/appManifest'
-import { AUTO_NUMBER_KINDS, folioEntityName, folioStringArray, isFolioRecordActive, type ContractRecognitionClient } from '@trada/core-db'
+import {
+  AUTO_NUMBER_KINDS,
+  folioEntityName,
+  folioEntityRoles,
+  folioEntitySupplierSubtypes,
+  isFolioOwnEntity,
+  isFolioRecordActive,
+  type ContractRecognitionClient,
+} from '@trada/core-db'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
-import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
+import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogsWithOptions } from './catalog.js'
 import { etagMatchesHeader, sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
@@ -43,7 +51,7 @@ function parseEditableKind(value: string) {
   return value
 }
 
-function fieldsForCreate(recordKind: ReturnType<typeof parseKind>, value: unknown) {
+function fieldsForCreate(recordKind: ReturnType<typeof parseKind>, value: unknown, supplierSubtypes?: readonly string[]) {
   const raw: Record<string, unknown> | unknown =
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? { ...(value as Record<string, unknown>) }
@@ -52,7 +60,7 @@ function fieldsForCreate(recordKind: ReturnType<typeof parseKind>, value: unknow
     const fields = raw as Record<string, unknown>
     if (fields['资料状态'] == null) fields['资料状态'] = '正常'
   }
-  return normalizeFields(recordKind, raw, true)
+  return normalizeFields(recordKind, raw, true, false, { supplierSubtypes })
 }
 
 export function createCoreFolioApp(repository: PostgresFolioRepository, options: CreateCoreFolioAppOptions = {}) {
@@ -85,7 +93,9 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
           version: r.version,
           code: r.code,
           name: folioEntityName(r.fields),
-          usage: folioStringArray(r.fields['主体用途']),
+          usage: isFolioOwnEntity(r) ? ['我方主体'] : [],
+          roles: folioEntityRoles(r.fields),
+          supplierSubtypes: folioEntitySupplierSubtypes(r.fields),
         }))
       const available = new Map(entities.map((e) => [e.id, e.version]))
       const contacts = allContacts.flatMap((contact) => {
@@ -218,7 +228,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
           response.status(304).end()
           return
         }
-        const records = canView ? await repository.listRecords() : []
+        const [records, supplierSubtypes] = await Promise.all([
+          canView ? repository.listRecords() : Promise.resolve([]),
+          repository.listSupplierSubtypes(),
+        ])
         response.json({
           masterDataMode: 'core-pg',
           autoNumberKinds: [...AUTO_NUMBER_KINDS],
@@ -229,7 +242,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
             canEdit: actor.canEdit,
             permissionKeys: capState.effectivePermissionKeys,
           },
-          catalogs: unifiedCatalogs,
+          catalogs: unifiedCatalogsWithOptions(supplierSubtypes),
           records,
           sync: { configured: false, running: false, conflicts: [], counts: {} },
         })
@@ -269,6 +282,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
         response.vary('Cookie')
       }
 
+      const supplierSubtypes = await repository.listSupplierSubtypes()
       response.json({
         masterDataMode: 'core-pg',
         autoNumberKinds: [...AUTO_NUMBER_KINDS],
@@ -279,10 +293,37 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
           canEdit: actor.canEdit,
           permissionKeys: capState.effectivePermissionKeys,
         },
-        catalogs: unifiedCatalogs,
+        catalogs: unifiedCatalogsWithOptions(supplierSubtypes),
         records,
         sync: { configured: false, running: false, conflicts: [], counts: {} },
       })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/supplier-subtypes', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const options = await repository.listSupplierSubtypes()
+      response.set('Cache-Control', 'no-store').json({ options })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/supplier-subtypes', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const canAdd =
+        (await repository.allowsCapability(actor, 'records.create')) ||
+        (await repository.allowsCapability(actor, 'records.edit'))
+      if (!canAdd) throw new HttpError(403, '当前账号没有新增供应商细分权限')
+      const result = await repository.addSupplierSubtype(request.body?.value, {
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.status(result.created ? 201 : 200).json(result)
     } catch (error) {
       next(error)
     }
@@ -428,9 +469,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
     try {
       const actor = requireEditor(request as AuthenticatedRequest)
       const recordKind = parseEditableKind(String(request.params.kind))
+      const supplierSubtypes = recordKind === 'entities' ? await repository.listSupplierSubtypes() : undefined
       const record = await repository.createRecord({
         kind: recordKind,
-        fields: fieldsForCreate(recordKind, request.body?.fields),
+        fields: fieldsForCreate(recordKind, request.body?.fields, supplierSubtypes),
         actorAuthUserId: actor.authUserId,
         actorDisplayName: actor.displayName,
       })
@@ -446,7 +488,8 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
       const recordKind = parseEditableKind(String(request.params.kind))
       const id = String(request.params.id)
       const expectedVersion = parseVersion(request.body?.version)
-      const fields = normalizeFields(recordKind, request.body?.fields, true, true)
+      const supplierSubtypes = recordKind === 'entities' ? await repository.listSupplierSubtypes() : undefined
+      const fields = normalizeFields(recordKind, request.body?.fields, true, true, { supplierSubtypes })
       if (fields['资料状态'] === null) {
         const current = await repository.getRecord(recordKind, id)
         fields['资料状态'] = current.availability === 'archived' ? '归档' : '正常'

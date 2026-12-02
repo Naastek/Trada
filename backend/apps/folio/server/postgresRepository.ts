@@ -7,6 +7,8 @@ import {
   createFolioContract,
   DOCUMENT_NATURE_TO_LABEL,
   ensureCoreSchema,
+  FOLIO_CORE_SUPPLIER_SUBTYPES,
+  FOLIO_SUPPLIER_SUBTYPE_FIELD,
   getContractFulfillmentProgress,
   getFolioContract,
   isAutoNumberKind,
@@ -247,8 +249,74 @@ export class PostgresFolioRepository {
     )
   }
 
+  async listSupplierSubtypes(): Promise<string[]> {
+    const rows = (
+      await this.pool
+        .query<QueryResultRow & { option_value: string }>(
+          `SELECT option_value
+           FROM folio.field_options
+           WHERE kind = 'entities' AND field_name = $1
+           ORDER BY is_core DESC, sort_order ASC, created_at ASC, option_value ASC`,
+          [FOLIO_SUPPLIER_SUBTYPE_FIELD],
+        )
+        .catch(() => ({ rows: [] as Array<{ option_value: string }> }))
+    ).rows
+    const custom = rows
+      .map((row) => row.option_value.trim())
+      .filter((val) => val.length > 0 && !(FOLIO_CORE_SUPPLIER_SUBTYPES as readonly string[]).includes(val))
+    return [...FOLIO_CORE_SUPPLIER_SUBTYPES, ...new Set(custom)]
+  }
+
+  async addSupplierSubtype(
+    rawValue: unknown,
+    actor: { actorAuthUserId: string; actorDisplayName?: string | null },
+  ): Promise<{ option: string; options: string[]; created: boolean }> {
+    const trimmed = typeof rawValue === 'string' ? rawValue.trim().replace(/\s+/g, ' ') : ''
+    if (!trimmed) throw new HttpError(400, '供应商细分名称不能为空')
+    if (trimmed.length > 24) throw new HttpError(400, '供应商细分名称不能超过 24 个字符')
+    if (/[,，;；/\\\r\n\t]/.test(trimmed)) throw new HttpError(400, '供应商细分名称不能包含分隔符或换行')
+    const normalized = trimmed.toLocaleLowerCase()
+
+    let option = trimmed
+    let created = false
+    try {
+      await this.pool.query(
+        `INSERT INTO folio.field_options (
+           kind, field_name, option_value, normalized_value, is_core, sort_order, created_by_auth_user_id, created_by_display_name
+         )
+         VALUES ('entities', $1, $2, $3, false, 100, $4, $5)`,
+        [FOLIO_SUPPLIER_SUBTYPE_FIELD, trimmed, normalized, actor.actorAuthUserId, actor.actorDisplayName ?? null],
+      )
+      created = true
+      await this.writeAuditLog(this.pool, {
+        actorAuthUserId: actor.actorAuthUserId,
+        actorDisplayName: actor.actorDisplayName ?? null,
+        action: 'field_option.created',
+        targetType: 'supplier_subtypes',
+        targetId: trimmed,
+        details: { kind: 'entities', fieldName: FOLIO_SUPPLIER_SUBTYPE_FIELD, optionValue: trimmed },
+      })
+    } catch (error: unknown) {
+      const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : ''
+      if (code !== '23505') throw error
+      const existingRow = (
+        await this.pool.query<QueryResultRow & { option_value: string }>(
+          `SELECT option_value
+           FROM folio.field_options
+           WHERE kind = 'entities' AND field_name = $1 AND normalized_value = $2
+           LIMIT 1`,
+          [FOLIO_SUPPLIER_SUBTYPE_FIELD, normalized],
+        )
+      ).rows[0]
+      option = existingRow?.option_value ?? trimmed
+      created = false
+    }
+    const options = await this.listSupplierSubtypes()
+    return { option, options, created }
+  }
+
   async getBootstrapWatermark(): Promise<string> {
-    const [recordsRes, contractsRes, filesRes] = await Promise.all([
+    const [recordsRes, contractsRes, filesRes, optionsRes] = await Promise.all([
       this.pool.query<QueryResultRow & {
         cnt: number | string
         version_sum: number | string
@@ -269,11 +337,17 @@ export class PostgresFolioRepository {
       this.pool.query<QueryResultRow & { cnt: number | string }>(
         `SELECT COUNT(*)::int AS cnt FROM folio.contract_files`,
       ),
+      this.pool
+        .query<QueryResultRow & { cnt: number | string; max_created: Date | string | null }>(
+          `SELECT COUNT(*)::int AS cnt, MAX(created_at) AS max_created FROM folio.field_options`,
+        )
+        .catch(() => ({ rows: [{ cnt: 0, max_created: null }] })),
     ])
 
     const rec = recordsRes.rows[0]
     const con = contractsRes.rows[0]
     const fil = filesRes.rows[0]
+    const opt = optionsRes.rows[0]
 
     return JSON.stringify([
       Number(rec?.cnt ?? 0),
@@ -283,6 +357,8 @@ export class PostgresFolioRepository {
       String(con?.version_sum ?? '0'),
       con?.max_updated ? toIso(con.max_updated) : '',
       Number(fil?.cnt ?? 0),
+      Number(opt?.cnt ?? 0),
+      opt?.max_created ? toIso(opt.max_created) : '',
     ])
   }
 
@@ -391,7 +467,8 @@ export class PostgresFolioRepository {
   }
 
   async createRecord(input: CreateRecordInput): Promise<FolioRecord> {
-    const normalized = normalizeFields(input.kind, input.fields, true)
+    const supplierSubtypes = input.kind === 'entities' ? await this.listSupplierSubtypes() : undefined
+    const normalized = normalizeFields(input.kind, input.fields, true, false, { supplierSubtypes })
 
     if (input.kind === 'contracts') {
       return this.withTx(async (client) => {
@@ -496,7 +573,8 @@ export class PostgresFolioRepository {
   }
 
   async updateRecord(input: UpdateRecordInput): Promise<FolioRecord> {
-    const normalized = normalizeFields(input.kind, input.fields, true, true)
+    const supplierSubtypes = input.kind === 'entities' ? await this.listSupplierSubtypes() : undefined
+    const normalized = normalizeFields(input.kind, input.fields, true, true, { supplierSubtypes })
 
     if (input.kind === 'contracts') {
       return this.withTx(async (client) => {

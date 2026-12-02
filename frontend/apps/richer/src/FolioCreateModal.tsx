@@ -60,12 +60,13 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
   }, [table, role]);
 
   const initialFields = useMemo<Record<string, unknown> | undefined>(() => {
-    if (table === "customer_groups") return { 往来角色: ["客户"] };
-    if (table === "own_entities") return { 主体用途: ["我方主体"] };
+    if (table === "customer_groups") return { 角色: ["客户"] };
+    if (table === "own_entities") return { 角色: ["我方"] };
     if (table === "parties") {
-      return role
-        ? { 主体用途: ["往来主体"], 往来角色: [role] }
-        : { 主体用途: ["往来主体"] };
+      if (role === "客户") return { 角色: ["客户"] };
+      if (role === "供应商") return { 角色: ["供应商"], 供应商细分: ["货品"] };
+      if (role === "物流商") return { 角色: ["供应商"], 供应商细分: ["物流"] };
+      return undefined;
     }
     return undefined;
   }, [table, role]);

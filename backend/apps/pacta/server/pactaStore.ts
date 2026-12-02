@@ -13,7 +13,9 @@ import {
   extractProductPackageUnitFromFields,
   extractProductUnitWeightKgFromFields,
   folioEntityName,
+  folioEntityRoles,
   folioEntityShortName,
+  folioEntitySupplierSubtypes,
   folioGroupName,
   folioLocationName,
   folioProductName,
@@ -23,6 +25,9 @@ import {
   getContractFulfillmentProgress,
   getFolioFileById,
   getFolioSigningAssetById,
+  isFolioCustomerEntity,
+  isFolioGoodsSupplierEntity,
+  isFolioOwnEntity,
   isFolioRecordActive,
   listContractFulfillmentSummaries,
   listFolioSigningAssets,
@@ -120,6 +125,7 @@ export interface PactaCatalogEntity {
   shortName: string
   usage: string[]
   roles: string[]
+  supplierSubtypes?: string[]
   groupIds: string[]
 }
 
@@ -679,10 +685,13 @@ export class PactaStore {
       } else if (row.kind === 'entities') {
         const name = folioEntityName(fields) || row.code || row.id
         const shortName = folioEntityShortName(fields) || name
-        const usage = folioStringArray(fields['主体用途'])
-        const roles = folioStringArray(fields['往来角色'])
+        const roles = folioEntityRoles(fields)
+        const supplierSubtypes = folioEntitySupplierSubtypes(fields)
+        const usage: string[] = []
+        if (roles.includes('我方')) usage.push('我方主体')
+        if (roles.includes('客户') || roles.includes('供应商')) usage.push('往来主体')
         const groupIds = folioStringArray(fields['所属集团'])
-        entities.push({ id: row.id, code: row.code, name, shortName, usage, roles, groupIds })
+        entities.push({ id: row.id, code: row.code, name, shortName, usage, roles, supplierSubtypes, groupIds })
       } else if (row.kind === 'products') {
         const officialName = folioProductShortOrFullName(fields) || folioProductName(fields) || row.code || row.id
         const aliasName = folioText(fields['别名']) || folioText(fields['简称']) || officialName
@@ -722,20 +731,20 @@ export class PactaStore {
       }
     }
 
-    const serviceCompanies = entities.filter(
-      (e) => e.usage.includes('我方主体') || e.roles.includes('我方主体') || e.usage.includes('服务主体'),
+    const serviceCompanies = entities.filter((e) =>
+      isFolioOwnEntity({ kind: 'entities', fields: { 角色: e.roles, 主体用途: e.usage } }),
     )
     const customers = entities.filter((e) => {
-      const isCustomer =
-        e.roles.includes('客户') ||
-        e.roles.includes('买方') ||
-        (e.usage.includes('往来主体') && !e.roles.includes('供应商'))
+      const isCustomer = isFolioCustomerEntity({ kind: 'entities', fields: { 角色: e.roles, 主体用途: e.usage } })
       if (!isCustomer) return false
       if (e.groupIds.length === 0) return true
       return e.groupIds.some((gid) => this.canAccessCustomerGroup(actor, gid))
     })
-    const upstreamCompanies = entities.filter(
-      (e) => e.roles.includes('供应商') || e.roles.includes('卖方') || e.usage.includes('上游供应商'),
+    const upstreamCompanies = entities.filter((e) =>
+      isFolioGoodsSupplierEntity({
+        kind: 'entities',
+        fields: { 角色: e.roles, 供应商细分: e.supplierSubtypes },
+      }),
     )
 
     const shipFromWarehouses = locations.filter(

@@ -166,7 +166,7 @@ function request<T>(path: string, init: RequestInit = {}) {
 }
 
 export const folioBootstrapCache = createSessionSwrCache<Bootstrap>({
-  key: 'folio.bootstrap.v2',
+  key: 'folio.bootstrap.v3',
   maxBytes: 3_000_000,
 })
 
@@ -195,7 +195,7 @@ export const folioContactsCache = createSessionSwrCache<{ contacts: FolioContact
 })
 
 export const folioCatalogGroupingCache = createSessionSwrCache<Record<string, string>>({
-  key: 'folio.catalog-grouping.v1',
+  key: 'folio.catalog-grouping.v2',
 })
 
 export function readCachedCatalogGrouping(kind: string): string | null {
@@ -271,6 +271,15 @@ export const folioApi = {
     }),
   catalogGrouping: (kind: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`),
   saveCatalogGrouping: (kind: string, field: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`, { method: 'PUT', body: JSON.stringify({ field }) }),
+  listSupplierSubtypes: () => request<{ options: string[] }>('/supplier-subtypes'),
+  addSupplierSubtype: async (value: string) => {
+    const res = await request<{ option: string; options: string[]; created: boolean }>('/supplier-subtypes', {
+      method: 'POST',
+      body: JSON.stringify({ value }),
+    })
+    folioBootstrapCache.clear()
+    return res
+  },
   contacts: (entityId?: string) =>
     entityId
       ? request<{ contacts: FolioContact[] }>(`/contacts?entityId=${encodeURIComponent(entityId)}`)

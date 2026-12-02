@@ -1,4 +1,5 @@
 import { createSessionSwrCache } from './sessionDataCache'
+import { isOwnEntityFields } from './entityRoleRules'
 import './signingAssets.css'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { LayoutGrid, Pencil, Plus, RefreshCw, Signature, Stamp, Table2, Trash2 } from 'lucide-react'
@@ -67,8 +68,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 function isOwnEntity(record: FolioRecord): boolean {
   if (record.kind !== 'entities' || record.availability === 'archived') return false
-  const usage = record.fields['主体用途']
-  return Array.isArray(usage) && usage.includes('我方主体')
+  return isOwnEntityFields(record.fields)
 }
 
 function entityDisplayName(record: FolioRecord): string {

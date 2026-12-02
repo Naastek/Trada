@@ -129,7 +129,9 @@ export function ContractEntryForm({
   const displayFolioCode = existingContract ? existingContract.code : bootstrap.nextCode
 
   const ownEntityOptions = useMemo(() => {
-    const own = bootstrap.entities.filter((e) => e.usage.includes('我方主体'))
+    const own = bootstrap.entities.filter(
+      (e) => e.roles.includes('我方') || e.roles.includes('我方主体') || e.usage.includes('我方主体'),
+    )
     const pool = own.length ? own : bootstrap.entities
     return pool.map((e) => ({
       value: e.id,
@@ -138,16 +140,22 @@ export function ContractEntryForm({
   }, [bootstrap.entities])
 
   const counterpartyOptions = useMemo(() => {
-    const roleWanted =
-      form.contractKind === 'purchase'
-        ? '供应商'
-        : form.contractKind === 'sale'
-          ? '客户'
-          : form.contractKind === 'transport'
-            ? '物流商'
-            : null
-    const matched = roleWanted
-      ? bootstrap.entities.filter((e) => e.roles.includes(roleWanted) || e.id === form.counterpartyEntityId)
+    const matchesKind = (e: (typeof bootstrap.entities)[number]) => {
+      if (e.id === form.counterpartyEntityId) return true
+      const subtypes = e.supplierSubtypes ?? []
+      if (form.contractKind === 'purchase') {
+        return e.roles.includes('供应商') && (subtypes.length === 0 || subtypes.includes('货品'))
+      }
+      if (form.contractKind === 'sale') {
+        return e.roles.includes('客户')
+      }
+      if (form.contractKind === 'transport') {
+        return (e.roles.includes('供应商') && subtypes.includes('物流')) || e.roles.includes('物流商')
+      }
+      return true
+    }
+    const matched = ['purchase', 'sale', 'transport'].includes(form.contractKind)
+      ? bootstrap.entities.filter(matchesKind)
       : bootstrap.entities
     const pool = matched.length ? matched : bootstrap.entities
     return pool.map((e) => ({

@@ -128,7 +128,7 @@ export function CustomerCenterPage({ data, reload, title = '往来集团', canMa
   const [savingAcceptedProducts, setSavingAcceptedProducts] = useState(false)
   const [folioEditor, setFolioEditor] = useState<{ recordId?: string | null } | null>(null)
   const [pendingAdoption, setPendingAdoption] = useState<{ recordId: string; label: string; error: string; submitting: boolean } | null>(null)
-  const customerInitialFields = useMemo(() => ({ 往来角色: ['客户'] }), [])
+  const customerInitialFields = useMemo(() => ({ 角色: ['客户'] }), [])
 
   const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCustomer = data.customers.find((row) => row.id === effectiveCustomerId)

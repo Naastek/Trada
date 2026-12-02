@@ -363,6 +363,7 @@ export function ChoiceSelectField({
   allLabel,
   showEmptyOption = true,
   allowMultiSelect = false,
+  defaultMultiSelect = false,
   disabled = false,
   fieldClassName,
   invalid = false,
@@ -390,6 +391,7 @@ export function ChoiceSelectField({
         allLabel={allLabel}
         showEmptyOption={showEmptyOption}
         allowMultiSelect={allowMultiSelect}
+        defaultMultiSelect={defaultMultiSelect}
         disabled={disabled}
         invalid={invalid || Boolean(error)}
         onBlur={onBlur}
@@ -413,6 +415,7 @@ export function ChoiceSelectControl({
   allLabel,
   showEmptyOption = true,
   allowMultiSelect = false,
+  defaultMultiSelect = false,
   ariaLabel = `选择${label}`,
   ariaDescribedBy,
   autoFocus = false,
@@ -547,7 +550,7 @@ export function ChoiceSelectControl({
           allLabel={allLabel}
           showEmptyOption={showEmptyOption}
           allowMultiSelect={allowMultiSelect}
-          defaultMultiSelect={selectedValues.length > 1}
+          defaultMultiSelect={defaultMultiSelect || selectedValues.length > 1}
           onRequestClose={() => closePopover(true)}
           sortOptions={sortOptions}
           wrapOptionLabels={wrapOptionLabels}

@@ -1192,6 +1192,7 @@ export class PactaBusinessStore {
     }
     for (const entity of catalog.entities) {
       const isCarrier =
+        (entity.roles.includes('供应商') && (entity.supplierSubtypes ?? []).includes('物流')) ||
         entity.roles.some((r) => /物流|承运|运输|carrier/i.test(r)) ||
         entity.usage.some((u) => /物流|承运/i.test(u))
       const boundPartyId = partySourceIdByFolioId.get(entity.id)
@@ -1202,7 +1203,7 @@ export class PactaBusinessStore {
     // Fallback: include all counterparty entities if no explicit carrier exists yet
     if (carrierMap.size === 0) {
       for (const entity of catalog.entities) {
-        if (!entity.usage.includes('我方主体')) {
+        if (!entity.roles.includes('我方') && !entity.usage.includes('我方主体')) {
           carrierMap.set(entity.id, entity.name)
         }
       }

@@ -39,8 +39,8 @@ import {
 const toast = createToastDispatcher('folio:toast')
 
 const CATALOG_DIMENSIONS: Record<string, string[]> = {
-  groups: ['往来角色'],
-  entities: ['主体用途', '往来角色', '所属集团'],
+  groups: ['角色'],
+  entities: ['角色', '供应商细分', '所属集团'],
   products: ['品牌', '包装单位', '计量单位'],
   locations: ['所属集团', '所在地区'],
 }

@@ -85,10 +85,10 @@ function RecognitionRawInputBox({
 type QuickCreateEntityTarget = 'pickupServiceCompany' | 'deliveryServiceCompany' | 'upstreamCompany' | 'customer'
 
 const QUICK_CREATE_ENTITY_INITIAL_FIELDS: Record<QuickCreateEntityTarget, Record<string, unknown>> = {
-  pickupServiceCompany: { 主体用途: ['我方主体'] },
-  deliveryServiceCompany: { 主体用途: ['我方主体'] },
-  upstreamCompany: { 主体用途: ['往来主体'], 往来角色: ['供应商'] },
-  customer: { 主体用途: ['往来主体'], 往来角色: ['客户'] },
+  pickupServiceCompany: { 角色: ['我方'] },
+  deliveryServiceCompany: { 角色: ['我方'] },
+  upstreamCompany: { 角色: ['供应商'], 供应商细分: ['货品'] },
+  customer: { 角色: ['客户'] },
 }
 
 import { type DraftInputSessionState } from "./draftSessionStorage"

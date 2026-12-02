@@ -1,7 +1,8 @@
 import { hasRicherPermission } from './permissions.js'
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
-import { resolveLocalSourceId } from '@trada/core-db'
+import { isFolioRecordActive, resolveLocalSourceId } from '@trada/core-db'
+import { isFolioCounterpartyEntity, mappedPartyRoles } from './folioMasterDataSync.js'
 import type { CreateLegalContractInput,CreateTradeDealInput,UpdateTradeDealInput } from './businessRepository.js'
 import { dealCodePrefix,nextDealCode } from './dealCode.js'
 import { DecimalValue } from './decimal.js'
@@ -36,18 +37,15 @@ export async function repo_requireActiveParty(this: PostgresRicherBusinessReposi
       }>("select id, code, fields, version, availability from folio.records where id = $1 and kind = 'entities' limit 1", [partyId])).rows[0]
       if (folioRow) {
         const fields = (folioRow.fields ?? {}) as Record<string, unknown>
-        const purposes = Array.isArray(fields['主体用途']) ? fields['主体用途'].map(String) : []
-        const isCounterparty = purposes.length === 0 || purposes.includes('往来主体')
-        const isActive = fields['资料状态'] !== '归档' && folioRow.availability !== 'archived'
+        const isCounterparty = isFolioCounterpartyEntity({ kind: 'entities', fields })
+        const isActive = isFolioRecordActive({ availability: folioRow.availability ?? 'available', fields })
         if (isCounterparty && isActive) {
           const name = (typeof fields['全名'] === 'string' && fields['全名'].trim())
             || (typeof fields['简称'] === 'string' && fields['简称'].trim())
             || folioRow.code?.trim()
             || folioRow.id
           const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
-          const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
-          const roleMap: Record<string, 'customer' | 'supplier' | 'carrier'> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
-          const mappedRoles = [...new Set(rawRoles.map((item) => roleMap[item]).filter((item): item is 'customer' | 'supplier' | 'carrier' => Boolean(item)))]
+          const mappedRoles = mappedPartyRoles(fields)
           const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
           const localGroupId = folioGroupIds[0] ? await resolveLocalSourceId(client, 'customer_groups', folioGroupIds[0]) : null
           const byName = (await client.query<{ id: string; status: string }>('select id, status from parties where name=$1 limit 1 for update', [name])).rows[0]

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { FolioRecord } from './api'
+import { readEntityRoles, readEntitySupplierSubtypes } from '../../../integrations/folioCatalog/entityRoleRules'
 
 export function receiveFormDeskEntityDraft(params: URLSearchParams, onDraft: (name: string, shortName: string) => void) {
   const opener: Window | null = window.opener
@@ -21,11 +22,27 @@ export function receiveFormDeskEntityDraft(params: URLSearchParams, onDraft: (na
   return {
     dispose,
     canReturn(record: FolioRecord) {
-      const usage = record.fields['主体用途']
-      const roles = record.fields['往来角色']
-      const expectedRole = params.get('role')
-      return record.kind === 'entities' && Boolean(record.code?.trim()) && record.availability === 'available' && record.fields['资料状态'] !== '归档' &&
-        Array.isArray(usage) && usage.includes(params.get('usage')) && (!expectedRole || Array.isArray(roles) && roles.includes(expectedRole))
+      const roles = readEntityRoles(record.fields)
+      const subtypes = readEntitySupplierSubtypes(record.fields)
+      const rawUsage = params.get('usage')
+      const rawRole = params.get('role')
+      const rawSubRole = params.get('subRole')
+      const expectedRole =
+        rawRole === '我方主体'
+          ? '我方'
+          : rawRole === '物流商'
+            ? '供应商'
+            : rawRole || (rawUsage === '我方主体' || rawUsage === '我方' ? '我方' : null)
+      const expectedSubRole = rawSubRole || (rawRole === '物流商' ? '物流' : null)
+      const active =
+        record.kind === 'entities' &&
+        Boolean(record.code?.trim()) &&
+        record.availability === 'available' &&
+        record.fields['资料状态'] !== '归档'
+      if (!active) return false
+      if (expectedRole && !roles.includes(expectedRole)) return false
+      if (expectedSubRole && !subtypes.includes(expectedSubRole)) return false
+      return true
     },
     complete(id: string) {
       dispose()

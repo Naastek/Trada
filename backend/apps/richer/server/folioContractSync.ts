@@ -13,7 +13,7 @@ import {
   type FolioTradeTerm,
 } from '@trada/core-db'
 import type { Currency, LegalContract } from './domain.js'
-import { ensureLocalProduct } from './folioMasterDataSync.js'
+import { ensureLocalProduct, mappedPartyRoles } from './folioMasterDataSync.js'
 import { withTransaction } from './postgresRepositoryHelpers.js'
 
 type FolioSyncCandidateRow = QueryResultRow & {
@@ -224,9 +224,7 @@ async function ensureLocalEntity(
       )
     }
   } else {
-    const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
-    const roleMap: Record<string, 'customer' | 'supplier' | 'carrier'> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
-    const mappedRoles = [...new Set(rawRoles.map((r) => roleMap[r]).filter((r): r is 'customer' | 'supplier' | 'carrier' => Boolean(r)))]
+    const mappedRoles = mappedPartyRoles(fields)
     const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
     const localGroupId = folioGroupIds[0] ? await resolveLocalSourceId(client, 'customer_groups', folioGroupIds[0]) : null
 

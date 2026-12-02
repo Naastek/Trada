@@ -33,6 +33,7 @@ export interface PactaCatalogEntity {
   shortName: string
   usage: string[]
   roles: string[]
+  supplierSubtypes?: string[]
   groupIds: string[]
 }
 

@@ -1,6 +1,6 @@
 import { HttpError } from './httpError.js'
 
-export interface FolioEntity { id: string; version: number; code?: string | null; name: string; usage: string[] }
+export interface FolioEntity { id: string; version: number; code?: string | null; name: string; usage: string[]; roles?: string[]; supplierSubtypes?: string[] }
 export interface FolioContact { id: string; version: number; name: string; phone: string; role?: string; entityId: string; entityVersion: number }
 export interface FolioCatalog { entities: FolioEntity[]; contacts: FolioContact[] }
 export interface FolioCatalogOptions { baseUrl?: string; token?: string; fetcher?: typeof fetch }
@@ -23,7 +23,19 @@ function parseCatalog(input: unknown): FolioCatalog {
   const entities: FolioEntity[] = data.entities.map((item) => {
     const entity = object(item)
     if (!Array.isArray(entity.usage) || entity.usage.length > 20) throw new Error('invalid entity usage')
-    return { id: text(entity.id, 100), version: version(entity.version), code: entity.code == null || typeof entity.code === 'string' && !entity.code.trim() ? null : text(entity.code, 100), name: text(entity.name), usage: entity.usage.map((value: unknown) => text(value, 100)) }
+    const roles = Array.isArray(entity.roles) ? entity.roles.slice(0, 20).map((value: unknown) => text(value, 100)) : undefined
+    const supplierSubtypes = Array.isArray(entity.supplierSubtypes)
+      ? entity.supplierSubtypes.slice(0, 40).map((value: unknown) => text(value, 100))
+      : undefined
+    return {
+      id: text(entity.id, 100),
+      version: version(entity.version),
+      code: entity.code == null || typeof entity.code === 'string' && !entity.code.trim() ? null : text(entity.code, 100),
+      name: text(entity.name),
+      usage: entity.usage.map((value: unknown) => text(value, 100)),
+      ...(roles ? { roles } : {}),
+      ...(supplierSubtypes ? { supplierSubtypes } : {}),
+    }
   })
   const entityVersions = new Map(entities.map((entity) => [entity.id, entity.version]))
   if (entityVersions.size !== entities.length) throw new Error('duplicate entity')

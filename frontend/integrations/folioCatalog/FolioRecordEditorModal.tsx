@@ -23,6 +23,8 @@ import { clearFolioCatalogWorkspaceCache } from './FolioCatalogWorkspace'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
 import {
+  FOLIO_ROLE_FIELD,
+  FOLIO_SUPPLIER_SUBTYPE_FIELD,
   applyEntityRoleLinkage,
   entityFieldDescription,
   isEntityRoleRequired,
@@ -32,6 +34,7 @@ import {
 import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
+import { SupplierSubtypeCreateModal } from './SupplierSubtypeCreateModal'
 import { canonicalFolioStatus, folioRecordStatus } from './folioTable'
 import type { FolioCatalogKey } from './FolioCatalogWorkspace'
 import './styles.css'
@@ -41,7 +44,7 @@ export interface FolioRecordEditorModalProps {
   catalogKey: FolioCatalogKey
   /** Pass recordId to edit/view an existing Folio record; omit to create a new record. */
   recordId?: string | null
-  /** Optional initial field values when creating a new record (e.g. `{ 主体用途: ['往来主体'], 往来角色: ['客户'] }`). */
+  /** Optional initial field values when creating a new record (e.g. `{ 角色: ['客户'] }`). */
   initialFields?: Record<string, unknown>
   /** Optional initial detail tab when editing an entity ('details' | 'contacts' | 'stamps' | 'history'). */
   initialTab?: 'details' | 'contacts' | 'stamps' | 'history'
@@ -78,6 +81,7 @@ export function FolioRecordEditorModal({
   const formId = useId()
   const readonlyPreview = isReadOnlyPreviewActive()
   const { confirm, confirmDialog } = useConfirmDialog()
+  const [subtypeModalOpen, setSubtypeModalOpen] = useState(false)
 
   const resolveEffectiveBoot = useCallback(
     (data: Bootstrap): Bootstrap => (readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data),
@@ -291,10 +295,10 @@ export function FolioRecordEditorModal({
       setDraft((current) => applyEntityRoleLinkage(catalog?.key, current, field.name, next))
       setFieldErrors((current) => {
         const clearRole = shouldClearEntityRoleError(catalog?.key, field.name, next)
-        if (!current[field.name] && (!clearRole || !current['往来角色'])) return current
+        if (!current[field.name] && (!clearRole || !current[FOLIO_SUPPLIER_SUBTYPE_FIELD])) return current
         const copy = { ...current }
         delete copy[field.name]
-        if (clearRole) delete copy['往来角色']
+        if (clearRole) delete copy[FOLIO_SUPPLIER_SUBTYPE_FIELD]
         return copy
       })
       setDirty(true)
@@ -342,6 +346,8 @@ export function FolioRecordEditorModal({
         )
       }
 
+      const isRoleMultiField = field.name === FOLIO_ROLE_FIELD || field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD
+      const isSupplierSubtype = catalog?.key === 'entities' && field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD
       return (
         <ChoiceSelectField
           key={field.name}
@@ -349,12 +355,18 @@ export function FolioRecordEditorModal({
           description={entityFieldDescription(catalog?.key, field.name)}
           allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'}
           allowMultiSelect={field.type === 'multiSelect' || !field.single}
+          defaultMultiSelect={isRoleMultiField}
           options={choices}
           selectedValues={selectedValues}
           required={field.required || isEntityRoleRequired(catalog?.key, field.name, draft)}
           disabled={disabled}
           error={err}
           sortOptions={false}
+          createAction={
+            isSupplierSubtype && !disabled
+              ? { label: '新增供应商细分', onSelect: () => setSubtypeModalOpen(true) }
+              : undefined
+          }
           onSelectedValuesChange={onChange}
         />
       )
@@ -510,6 +522,44 @@ export function FolioRecordEditorModal({
         )}
       </Modal>
       {confirmDialog}
+      <SupplierSubtypeCreateModal
+        open={subtypeModalOpen}
+        onClose={() => setSubtypeModalOpen(false)}
+        onCreated={({ option, options }) => {
+          setBoot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  catalogs: prev.catalogs.map((cat) =>
+                    cat.key !== 'entities'
+                      ? cat
+                      : {
+                          ...cat,
+                          fields: cat.fields.map((f) =>
+                            f.name === FOLIO_SUPPLIER_SUBTYPE_FIELD ? { ...f, options } : f,
+                          ),
+                        },
+                  ),
+                }
+              : prev,
+          )
+          setDraft((current) => {
+            const existing = Array.isArray(current[FOLIO_SUPPLIER_SUBTYPE_FIELD])
+              ? current[FOLIO_SUPPLIER_SUBTYPE_FIELD].map(String)
+              : []
+            const nextSubtypes = existing.includes(option) ? existing : [...existing, option]
+            return applyEntityRoleLinkage(catalog?.key, current, FOLIO_SUPPLIER_SUBTYPE_FIELD, nextSubtypes)
+          })
+          setFieldErrors((current) => {
+            if (!current[FOLIO_SUPPLIER_SUBTYPE_FIELD]) return current
+            const copy = { ...current }
+            delete copy[FOLIO_SUPPLIER_SUBTYPE_FIELD]
+            return copy
+          })
+          setDirty(true)
+          toast(`已新增供应商细分「${option}」`, 'success')
+        }}
+      />
     </>
   )
 }

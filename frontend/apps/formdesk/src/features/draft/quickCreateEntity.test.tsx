@@ -16,8 +16,8 @@ const folioCatalogs = [
     fields: [
       { name: '全名', type: 'text', required: true },
       { name: '简称', type: 'text' },
-      { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
-      { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] },
+      { name: '角色', type: 'multiSelect', options: ['我方', '客户', '供应商'] },
+      { name: '供应商细分', type: 'multiSelect', options: ['货品', '物流', '仓储'] },
       { name: '资料状态', type: 'select', options: ['正常', '归档'] },
     ],
   },
@@ -99,8 +99,8 @@ describe('DraftWorkbench quick-create entity actions', () => {
     {
       comboboxName: '提货抬头',
       createLabel: '新增我方主体',
-      expectedUsage: '我方主体',
-      expectedRole: '未选择',
+      expectedRole: '我方',
+      expectedSubtype: null,
       createdId: 'svc-new',
       createdName: '新建提货我方主体',
       assertDraft: (draft: DraftFormValues) => expect(draft.pickupServiceCompanyId).toBe('svc-new'),
@@ -112,8 +112,8 @@ describe('DraftWorkbench quick-create entity actions', () => {
     {
       comboboxName: '送货抬头',
       createLabel: '新增我方主体',
-      expectedUsage: '我方主体',
-      expectedRole: '未选择',
+      expectedRole: '我方',
+      expectedSubtype: null,
       createdId: 'svc-deliv',
       createdName: '新建送货我方主体',
       assertDraft: (draft: DraftFormValues) => expect(draft.deliveryServiceCompanyId).toBe('svc-deliv'),
@@ -125,8 +125,8 @@ describe('DraftWorkbench quick-create entity actions', () => {
     {
       comboboxName: '上游公司',
       createLabel: '新增上游公司',
-      expectedUsage: '往来主体',
       expectedRole: '供应商',
+      expectedSubtype: '货品',
       createdId: 'up-new',
       createdName: '吉维尼上游测试有限公司',
       assertDraft: (draft: DraftFormValues) => expect(draft.upstreamCompanyName).toBe('吉维尼上游测试有限公司'),
@@ -138,8 +138,8 @@ describe('DraftWorkbench quick-create entity actions', () => {
     {
       comboboxName: '客户',
       createLabel: '新增客户',
-      expectedUsage: '往来主体',
       expectedRole: '客户',
+      expectedSubtype: null,
       createdId: 'cust-new',
       createdName: '新建客户测试有限公司',
       assertDraft: (draft: DraftFormValues) => expect(draft.customerId).toBe('cust-new'),
@@ -149,8 +149,8 @@ describe('DraftWorkbench quick-create entity actions', () => {
       }),
     },
   ])(
-    'opens FolioRecordEditorModal from $comboboxName, prefills usage/role, refreshes bootstrap, and selects the created entity',
-    async ({ comboboxName, createLabel, expectedUsage, expectedRole, createdId, createdName, assertDraft, addToMasterData }) => {
+    'opens FolioRecordEditorModal from $comboboxName, prefills role/subtype, refreshes bootstrap, and selects the created entity',
+    async ({ comboboxName, createLabel, expectedRole, expectedSubtype, createdId, createdName, assertDraft, addToMasterData }) => {
       const writes: Array<Record<string, unknown>> = []
       vi.stubGlobal(
         'fetch',
@@ -207,8 +207,12 @@ describe('DraftWorkbench quick-create entity actions', () => {
       fireEvent.click(await screen.findByRole('button', { name: createLabel }))
 
       const dialog = await screen.findByRole('dialog', { name: '新建主体' })
-      expect(within(dialog).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent(expectedUsage)
-      expect(within(dialog).getByRole('combobox', { name: '选择往来角色' })).toHaveTextContent(expectedRole)
+      expect(within(dialog).getByRole('combobox', { name: '选择角色' })).toHaveTextContent(expectedRole)
+      if (expectedSubtype) {
+        expect(within(dialog).getByRole('combobox', { name: '选择供应商细分' })).toHaveTextContent(expectedSubtype)
+      } else {
+        expect(within(dialog).queryByRole('combobox', { name: '选择供应商细分' })).not.toBeInTheDocument()
+      }
 
       fireEvent.change(within(dialog).getByRole('textbox', { name: '全名' }), { target: { value: createdName } })
       fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))

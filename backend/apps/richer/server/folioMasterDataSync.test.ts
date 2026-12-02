@@ -220,4 +220,42 @@ describe('Richer <-> Folio four master data auto-sync & binding self-healing', (
     const localProd = (await pool.query<{ code: string; name: string }>('select code, name from products where id = $1', ['fp-new'])).rows[0]
     expect(localProd).toEqual({ code: 'FP-000009', name: '棕榈液油' })
   })
+
+  it('uses unified 角色 + 供应商细分 for on-demand party binding in deals and contract sync when no local party exists yet', async () => {
+    const { pool, repo } = await createMasterDataFixture()
+    await pool.query(`INSERT INTO categories (id, name) VALUES ('cat-default', '未分类')`)
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields, availability, version) VALUES
+        ('fe-own-only', 'entities', 'FE-000101', '{"全名":"纯我方主体","角色":["我方"],"供应商细分":[],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fe-cust-new', 'entities', 'FE-000102', '{"全名":"首次绑定客户","角色":["客户"],"供应商细分":[],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fe-carrier-new', 'entities', 'FE-000103', '{"全名":"首次绑定物流商","角色":["供应商"],"供应商细分":["物流"],"资料状态":"正常"}'::jsonb, 'available', 1)
+    `)
+
+    // 1. On-demand deal/execution lookup (repo_requireActiveParty): rejects pure 我方, binds 客户 & 物流商 with accurate roles
+    await expect(
+      (repo as unknown as { requireActiveParty: (c: typeof pool, id: string) => Promise<unknown> }).requireActiveParty(pool, 'fe-own-only'),
+    ).rejects.toThrow('请选择启用的往来主体')
+
+    const ensuredCust = await (repo as unknown as { requireActiveParty: (c: typeof pool, id: string) => Promise<{ id: string; name: string }> }).requireActiveParty(pool, 'fe-cust-new')
+    expect(ensuredCust).toEqual({ id: 'fe-cust-new', name: '首次绑定客户' })
+    const custRoles = (await pool.query<{ role: string }>('select role from party_roles where party_id = $1', ['fe-cust-new'])).rows.map((r) => r.role)
+    expect(custRoles).toEqual(['customer'])
+
+    // 2. On-demand contract sync for transport contract with unbound carrier entity (no local parties row yet)
+    const transportContract = await createFolioContract(pool, {
+      title: '华东冷链运输合同',
+      contractKind: 'transport',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own-only'],
+      counterpartyEntityIds: ['fe-carrier-new'],
+      productIds: [],
+      actorAuthUserId: admin.authUserId,
+    })
+    await syncFolioContractsToRicher(pool)
+
+    const carrierRoles = (await pool.query<{ role: string }>('select role from party_roles where party_id = $1', ['fe-carrier-new'])).rows.map((r) => r.role)
+    expect(carrierRoles).toEqual(['carrier'])
+    const syncedContract = (await pool.query<{ party_id: string }>('select party_id from legal_contracts where folio_contract_id = $1', [transportContract.id])).rows[0]
+    expect(syncedContract?.party_id).toBe('fe-carrier-new')
+  })
 })

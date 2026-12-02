@@ -5,6 +5,7 @@ import { ChoiceSelectControl } from "@trada/ui/choiceSelect";
 import { Modal, ModalActions } from "@trada/ui/surfaces";
 import { ErrorState } from "@trada/ui/states";
 import { errorMessage } from "./errorMessage";
+import { readEntityRoles, readGroupRoles } from "../../../integrations/folioCatalog/entityRoleRules";
 import {
   ApiError,
   type Bootstrap,
@@ -111,9 +112,21 @@ export function FolioBindingDialog({
       ),
     [catalog],
   );
-  const primary = records.filter(
-    (row) => row.kind === (table ? folioKinds[table] : "") && (table !== "customer_groups" || Array.isArray(row.fields["往来角色"]) && row.fields["往来角色"].includes("客户")) && (!["own_entities", "parties"].includes(table ?? "") || Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes(table === "own_entities" ? "我方主体" : "往来主体")),
-  );
+  const primary = records.filter((row) => {
+    if (row.kind !== (table ? folioKinds[table] : "")) return false;
+    if (table === "customer_groups") {
+      return readGroupRoles(row.fields).includes("客户");
+    }
+    if (table === "own_entities") {
+      return readEntityRoles(row.fields).includes("我方");
+    }
+    if (table === "parties") {
+      const roles = readEntityRoles(row.fields);
+      const legacyUsages = Array.isArray(row.fields["主体用途"]) ? row.fields["主体用途"].map(String) : [];
+      return roles.includes("客户") || roles.includes("供应商") || (!Array.isArray(row.fields["角色"]) && legacyUsages.includes("往来主体"));
+    }
+    return true;
+  });
   const selected = primary.find(row => row.id === folioRecordId);
   const usesLegacySku = table === "products" && selected !== undefined && !Object.hasOwn(selected.fields, "产品全名");
   const skus = records.filter(

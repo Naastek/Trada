@@ -7,7 +7,7 @@ describe("folio navigation", () => {
       "http://127.0.0.1:5182/trada/folio/?kind=groups&action=create&role=客户",
     );
     expect(folioUrl("own_entities", "create")).toBe(
-      "http://127.0.0.1:5182/trada/folio/?kind=entities&action=create&usage=我方主体",
+      "http://127.0.0.1:5182/trada/folio/?kind=entities&action=create&role=我方",
     );
     expect(folioUrl("products", "create")).toBe(
       "http://127.0.0.1:5182/trada/folio/?kind=products&action=create",

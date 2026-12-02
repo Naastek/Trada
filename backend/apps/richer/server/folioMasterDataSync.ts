@@ -3,13 +3,15 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   extractFolioProductSpecification,
   folioEntityName,
+  folioEntityRoles,
   folioEntityShortName,
+  folioEntitySupplierSubtypes,
   folioGroupName,
   folioLinkedGroupIds,
   folioProductName,
   folioProductShortOrFullName,
-  folioStringArray,
   folioText,
+  isFolioCounterpartyEntity as isCoreFolioCounterpartyEntity,
   isFolioCustomerGroup,
   isFolioOwnEntity,
   isFolioRecordActive,
@@ -37,21 +39,25 @@ type BindingRow = QueryResultRow & {
   status: string
 }
 
-const ROLE_MAP: Record<string, Party['roles'][number]> = {
-  客户: 'customer',
-  供应商: 'supplier',
-  物流商: 'carrier',
-}
-
-function isFolioCounterpartyEntity(row: Pick<FolioMasterRow, 'kind' | 'fields'>): boolean {
+export function isFolioCounterpartyEntity(row: Pick<FolioMasterRow, 'kind' | 'fields'>): boolean {
   if (row.kind !== 'entities') return false
-  const purposes = folioStringArray((row.fields ?? {})['主体用途'])
-  return purposes.length === 0 || purposes.includes('往来主体')
+  const fields = row.fields ?? {}
+  const roles = folioEntityRoles(fields)
+  // Entities with no roles specified yet are treated as counterparties unless explicitly pure 我方
+  if (roles.length === 0) return true
+  return isCoreFolioCounterpartyEntity({ kind: 'entities', fields })
 }
 
-function mappedPartyRoles(fields: Record<string, unknown>): Party['roles'] {
-  const rawRoles = folioStringArray(fields['往来角色'])
-  return [...new Set(rawRoles.map((item) => ROLE_MAP[item]).filter((item): item is Party['roles'][number] => Boolean(item)))]
+export function mappedPartyRoles(fields: Record<string, unknown>): Party['roles'] {
+  const roles = folioEntityRoles(fields)
+  const subtypes = folioEntitySupplierSubtypes(fields)
+  const out = new Set<Party['roles'][number]>()
+  if (roles.includes('客户')) out.add('customer')
+  if (roles.includes('供应商')) {
+    if (subtypes.includes('物流')) out.add('carrier')
+    if (subtypes.length === 0 || subtypes.some((s) => s !== '物流')) out.add('supplier')
+  }
+  return [...out]
 }
 
 function recordedVersion(binding: BindingRow | undefined, folioId: string): number | null {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
-import { listFolioContracts, resolveFolioRecordId, resolveLocalSourceId, type FolioContractKind } from '@trada/core-db'
+import { folioEntityRoles, folioEntitySupplierSubtypes, listFolioContracts, resolveFolioRecordId, resolveLocalSourceId, type FolioContractKind } from '@trada/core-db'
 import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
 import { HttpError } from './httpError.js'
@@ -308,9 +308,15 @@ export function createApp(options: CreateAppOptions = {}) {
           } else if (resource === 'parties') {
             const name = typeof fields['全名'] === 'string' && fields['全名'].trim() ? fields['全名'].trim() : folioRow.code ?? folioRecordId
             const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
-            const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
-            const roleMap: Record<string, 'customer' | 'supplier' | 'carrier'> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
-            const mappedRoles = [...new Set(rawRoles.map((r) => roleMap[r]).filter((r): r is 'customer' | 'supplier' | 'carrier' => Boolean(r)))]
+            const entityRoles = folioEntityRoles(fields)
+            const supplierSubtypes = folioEntitySupplierSubtypes(fields)
+            const mappedRoleSet = new Set<'customer' | 'supplier' | 'carrier'>()
+            if (entityRoles.includes('客户')) mappedRoleSet.add('customer')
+            if (entityRoles.includes('供应商')) {
+              if (supplierSubtypes.includes('物流')) mappedRoleSet.add('carrier')
+              if (supplierSubtypes.length === 0 || supplierSubtypes.some((s) => s !== '物流')) mappedRoleSet.add('supplier')
+            }
+            const mappedRoles = [...mappedRoleSet]
             const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
             const localGroupId = folioGroupIds[0] ? await resolveLocalSourceId(client, 'customer_groups', folioGroupIds[0]) : null
             if (!sourceRecordId) {
