@@ -152,8 +152,8 @@ describe('Folio catalog search and row activation', () => {
       expect(frozenHeader).toHaveAttribute('data-frozen', 'true')
       expect(frozenHeader).toHaveAttribute('data-frozen-edge', 'true')
       const tableEl = container.querySelector('table.folio-catalog-table') as HTMLTableElement
-      // Readable minimums: code (112px) + 集团名称 wide-content (224px) + sync status (104px) = 440px > 347px viewport
-      expect(tableEl.style.width).toContain('440px')
+      // Readable minimums: code (112px) + 集团名称 wide-content (224px) + sync status adaptive header (112px) = 448px > 347px viewport
+      expect(tableEl.style.width).toContain('448px')
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalRect
       if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth)
@@ -254,5 +254,57 @@ describe('Folio catalog search and row activation', () => {
 
     expect(container.querySelector('th[draggable="true"]')).toBeNull()
     expect(screen.getByRole('button', { name: /分组/ })).toBeDisabled()
+  })
+
+  it('merges freeze action into the header quick menu without duplicate column menu buttons', () => {
+    const entityCatalog: Catalog = {
+      key: 'entities',
+      label: '主体',
+      nameField: '主体名称',
+      fields: [
+        { name: '主体名称', type: 'text' },
+        { name: '主体用途', type: 'multiSelect', options: ['采购主体', '销售主体'] },
+        { name: '税号', type: 'text' },
+      ],
+    }
+    const entityRecord: FolioRecord = {
+      ...record,
+      kind: 'entities',
+      code: 'FE-000001',
+      fields: { 主体名称: '上海测试有限公司', 主体用途: ['采购主体'], 税号: '91310115MA1K38888X' },
+    }
+    const { container } = render(
+      <FolioCatalogTable
+        catalog={entityCatalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[entityRecord]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={vi.fn()}
+        renderCell={(_rec, column) => column === '税号' ? '91310115MA1K38888X' : '采购主体'}
+      />,
+    )
+
+    // No duplicate legacy "..." column menu triggers
+    expect(container.querySelector('.folio-column-menu-trigger')).toBeNull()
+    // Default code column is frozen via view engine
+    const codeHeader = container.querySelector('th[data-col-key="code"]')
+    expect(codeHeader).toHaveAttribute('data-frozen', 'true')
+
+    // Open quick menu on code column and unfreeze it
+    fireEvent.click(screen.getByRole('button', { name: '编号列快捷菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消冻结此列' }))
+    expect(container.querySelector('th[data-col-key="code"]')).not.toHaveAttribute('data-frozen', 'true')
+
+    // Freeze up to 税号 via quick menu
+    fireEvent.click(screen.getByRole('button', { name: '税号列快捷菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '冻结至此列' }))
+    expect(container.querySelector('th[data-col-key="税号"]')).toHaveAttribute('data-frozen', 'true')
   })
 })

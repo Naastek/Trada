@@ -217,6 +217,139 @@ export const SEMANTIC_COLUMN_WIDTHS_PX: Record<DataTableColumnWidth, number> = {
 
 export const MIN_RESIZABLE_COLUMN_WIDTH = 72
 export const MAX_RESIZABLE_COLUMN_WIDTH = 1200
+export const AUTO_FIT_SAMPLE_ROW_LIMIT = 50
+export const AUTO_FIT_MAX_COLUMN_WIDTH = 320
+export const AUTO_FIT_DOUBLE_CLICK_MAX_WIDTH = 640
+
+const AUTO_FIT_MAX_BY_SEMANTIC_WIDTH: Partial<Record<DataTableColumnWidth, number>> = {
+  'compact-control': 120,
+  status: 160,
+  date: 200,
+  quantity: 220,
+  amount: 220,
+  identity: 280,
+  'wide-content': 420,
+}
+
+const CJK_OR_FULLWIDTH_RE = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/
+const NARROW_ASCII_RE = /[ijlIt1.,:;'"`|!()[\]{}/\\\- ]/
+const WIDE_ASCII_RE = /[MW@%&QGOD]/
+
+/** Estimate rendered text width in pixels deterministically across browser and headless test environments. */
+export function estimateTextWidthPx(text: string, fontSize = 13, bold = false): number {
+  if (!text) return 0
+  let units = 0
+  for (const ch of text) {
+    if (CJK_OR_FULLWIDTH_RE.test(ch)) {
+      units += bold ? 1.08 : 1.05
+    } else if (NARROW_ASCII_RE.test(ch)) {
+      units += bold ? 0.42 : 0.38
+    } else if (WIDE_ASCII_RE.test(ch)) {
+      units += bold ? 0.86 : 0.8
+    } else {
+      units += bold ? 0.65 : 0.62
+    }
+  }
+  return Math.ceil(units * fontSize)
+}
+
+export interface HeaderMinWidthOptions {
+  showQuickMenu?: boolean
+  hasActiveSort?: boolean
+  sortable?: boolean
+  isPinned?: boolean
+  resizable?: boolean
+}
+
+/** Compute the minimum pixel width needed so a column header label and its action buttons do not truncate. */
+export function computeHeaderMinColumnWidth<Row>(
+  column: Pick<DataTableColumn<Row>, 'title' | 'width' | 'filterControl' | 'headerMenu'>,
+  options: HeaderMinWidthOptions = {},
+): number {
+  const titleWidth = estimateTextWidthPx(column.title, 12, true)
+  const toolCount = Number(Boolean(column.filterControl))
+    + Number(Boolean(column.headerMenu))
+    + Number(Boolean(options.showQuickMenu))
+  const toolsWidth = toolCount > 0 ? 4 + toolCount * 24 + Math.max(0, toolCount - 1) * 2 : 0
+  const sortWidth = options.hasActiveSort ? 20 : (options.sortable ? 4 : 0)
+  const pinWidth = options.isPinned ? 15 : 0
+  const cellPadding = 24
+  const resizeBuffer = options.resizable ? 4 : 0
+  if (column.width === 'compact-control' && !column.title && toolCount === 0) {
+    return MIN_RESIZABLE_COLUMN_WIDTH
+  }
+  return clampColumnWidth(titleWidth + toolsWidth + sortWidth + pinWidth + cellPadding + resizeBuffer)
+}
+
+function extractAutoFitCellText<Row>(column: DataTableColumn<Row>, row: Row): string {
+  const raw = column.getValue
+    ? column.getValue(row)
+    : (row && typeof row === 'object' ? (row as Record<string, unknown>)[column.key] : undefined)
+  if (raw === null || raw === undefined) return ''
+  if (typeof raw === 'string') return raw
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw)
+  return ''
+}
+
+export interface AutoFitColumnWidthOptions extends HeaderMinWidthOptions {
+  /** Maximum pixel width allowed for content-driven expansion. Defaults to semantic cap. */
+  maxContentWidth?: number
+  /** Whether to treat semantic width as a lower bound (true for initial render, false for double-click fit). */
+  preserveSemanticMin?: boolean
+}
+
+/** Compute an adaptive column width covering header text/buttons and sampled cell contents within a sane cap. */
+export function computeAutoFitColumnWidth<Row>(
+  column: DataTableColumn<Row>,
+  rows: readonly Row[],
+  options: AutoFitColumnWidthOptions = {},
+): number {
+  if (typeof column.pixelWidth === 'number' && Number.isFinite(column.pixelWidth)) {
+    return clampColumnWidth(column.pixelWidth)
+  }
+
+  const preserveSemanticMin = options.preserveSemanticMin ?? true
+  const baseWidth = preserveSemanticMin
+    ? defaultTableColumnWidth(column as DataTableColumn<unknown>)
+    : (typeof column.minWidth === 'number' && Number.isFinite(column.minWidth)
+        ? clampColumnWidth(column.minWidth)
+        : MIN_RESIZABLE_COLUMN_WIDTH)
+
+  const headerMinWidth = computeHeaderMinColumnWidth(column, options)
+
+  const skipContentSampling = Boolean(
+    column.pinnedEnd
+    || column.width === 'compact-control'
+    || column.width === 'actions'
+    || column.width === 'wide-actions',
+  )
+  if (skipContentSampling || rows.length === 0) {
+    return clampColumnWidth(Math.max(baseWidth, headerMinWidth))
+  }
+
+  const contentCap = options.maxContentWidth
+    ?? AUTO_FIT_MAX_BY_SEMANTIC_WIDTH[column.width ?? 'content']
+    ?? AUTO_FIT_MAX_COLUMN_WIDTH
+  const sampleCount = Math.min(rows.length, AUTO_FIT_SAMPLE_ROW_LIMIT)
+  let maxContentWidth = 0
+  for (let i = 0; i < sampleCount; i += 1) {
+    const text = extractAutoFitCellText(column, rows[i])
+    if (!text) continue
+    // Split multi-line text and measure the longest line, capping string length for speed
+    const lines = text.length > 240 ? [text.slice(0, 240)] : text.split(/\r?\n/)
+    for (const line of lines) {
+      const lineWidth = estimateTextWidthPx(line.trim(), 13, false) + 24
+      if (lineWidth > maxContentWidth) {
+        maxContentWidth = lineWidth
+        if (maxContentWidth >= contentCap) break
+      }
+    }
+    if (maxContentWidth >= contentCap) break
+  }
+
+  const cappedContentWidth = Math.min(contentCap, maxContentWidth)
+  return clampColumnWidth(Math.max(baseWidth, headerMinWidth, cappedContentWidth))
+}
 
 export function clampColumnWidth(value: number): number {
   return Math.min(MAX_RESIZABLE_COLUMN_WIDTH, Math.max(MIN_RESIZABLE_COLUMN_WIDTH, Math.round(value)))

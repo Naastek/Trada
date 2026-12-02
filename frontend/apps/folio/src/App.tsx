@@ -70,8 +70,6 @@ function isOwnEntityRecord(record: FolioRecord | null | undefined): boolean {
   return Boolean(record && record.kind === 'entities' && Array.isArray(record.fields['主体用途']) && record.fields['主体用途'].includes('我方主体'))
 }
 
-const DEFAULT_FROZEN_COLUMNS = ['code']
-
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
 const toast = createToastDispatcher(TOAST_EVENT)
@@ -302,7 +300,6 @@ export default function App() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   const [batchSummary, setBatchSummary] = useState<{ kind: string; message: string } | null>(null)
   const hasParkedDrafts = Object.keys(parkedDrafts).length > 0
-  const [frozenByCatalog, setFrozenByCatalog] = useState<Record<string, string[]>>({})
   const [focusedField, setFocusedField] = useState('')
   const [warehouseGroup, setWarehouseGroup] = useState('')
   const [previewTargetCanEdit, setPreviewTargetCanEdit] = useState(false)
@@ -1103,11 +1100,6 @@ export default function App() {
     onQueryChange: query => changeCatalogLocation({ query, statusScope, sort }),
     onSort: field => changeCatalogLocation({ query, statusScope, sort: nextFolioSort(sort, field) }),
     onStatusScopeChange: statusScope => changeCatalogLocation({ query, statusScope, sort }),
-    frozenColumns: frozenByCatalog[catalog.key] ?? DEFAULT_FROZEN_COLUMNS,
-    onToggleFrozen: key => setFrozenByCatalog(current => {
-      const columns = current[catalog.key] ?? DEFAULT_FROZEN_COLUMNS
-      return { ...current, [catalog.key]: columns.includes(key) ? columns.filter(column => column !== key) : [...columns, key] }
-    }),
     scoped: Boolean(activeWarehouseGroup),
     filterSource: records,
     renderLinks: (record, field, disabled) => {

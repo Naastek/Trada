@@ -27,10 +27,13 @@ import {
   type DataTableColumnSpec,
 } from '../table'
 import {
+  AUTO_FIT_DOUBLE_CLICK_MAX_WIDTH,
   MAX_RESIZABLE_COLUMN_WIDTH,
   MIN_RESIZABLE_COLUMN_WIDTH,
   buildGroupedEntries,
   clampColumnWidth,
+  computeAutoFitColumnWidth,
+  computeHeaderMinColumnWidth,
   defaultTableColumnWidth,
   groupedColumns,
   orderedVisibleColumns,
@@ -438,9 +441,31 @@ export function DataTable<Row = Record<string, unknown>>({
 
   const visibleColumns = useMemo(() => orderedVisibleColumns(columns, effectiveSettings), [columns, effectiveSettings])
 
+  const getColumnHeaderOptions = useCallback((column: DataTableColumn<Row>) => {
+    const resolvedSortField = column.sortField ?? (viewEnabled && isColumnSortable(column) ? column.key : undefined)
+    const hasActiveSort = Boolean(resolvedSortField && activeSorts.some((item) => item.field === resolvedSortField))
+    const isPinned = Boolean(!column.pinnedEnd && (effectiveSettings?.columns?.[column.key]?.pinned ?? column.pinned))
+    return {
+      showQuickMenu: Boolean(viewEnabled && headerMenuEnabled && !column.pinnedEnd),
+      sortable: Boolean(resolvedSortField),
+      hasActiveSort,
+      isPinned,
+      resizable: Boolean(canResize && !column.pinnedEnd && column.resizable !== false),
+    }
+  }, [viewEnabled, headerMenuEnabled, activeSorts, effectiveSettings, canResize])
+
+  const autoFitWidths = useMemo(() => {
+    const widths: Record<string, number> = {}
+    for (const column of visibleColumns) {
+      widths[column.key] = computeAutoFitColumnWidth(column, rows, getColumnHeaderOptions(column))
+    }
+    return widths
+  }, [visibleColumns, rows, getColumnHeaderOptions])
+
   const columnWidth = (column: DataTableColumn<Row>) => clampColumnWidth(
     resizedColumnWidths[column.key]
       ?? effectiveSettings?.columns?.[column.key]?.pixelWidth
+      ?? autoFitWidths[column.key]
       ?? defaultTableColumnWidth(column as DataTableColumn<unknown>),
   )
 
@@ -625,6 +650,46 @@ export function DataTable<Row = Record<string, unknown>>({
     setResizedColumnWidths((current) => ({ ...current, [column.key]: nextWidth }))
     if (viewEnabled) viewController.setColumnWidth(column.key, nextWidth)
     onColumnResize?.(column.key, nextWidth)
+  }
+
+  const autoFitColumnOnDoubleClick = (column: DataTableColumn<Row>, sourceIndex: number) => {
+    const options = getColumnHeaderOptions(column)
+    const headerMin = computeHeaderMinColumnWidth(column, options)
+    let fitWidth = computeAutoFitColumnWidth(column, effectiveRows, {
+      ...options,
+      maxContentWidth: AUTO_FIT_DOUBLE_CLICK_MAX_WIDTH,
+      preserveSemanticMin: false,
+    })
+
+    const tableElement = internalTableRef.current
+    if (tableElement) {
+      const colSelector = `[aria-colindex="${sourceIndex + 1}"]`
+      const cells = tableElement.querySelectorAll<HTMLElement>(`tbody ${colSelector}:not(.trada-table-empty-state__cell)`)
+      let domOverflowWidth = 0
+      cells.forEach((cell) => {
+        if (cell.scrollWidth > cell.clientWidth) {
+          domOverflowWidth = Math.max(domOverflowWidth, cell.scrollWidth + 4)
+        }
+        const truncated = cell.querySelector<HTMLElement>('.trada-truncated-cell')
+        if (truncated && truncated.scrollWidth > truncated.clientWidth) {
+          domOverflowWidth = Math.max(domOverflowWidth, truncated.scrollWidth + 24)
+        }
+      })
+      const headerCell = tableElement.querySelector<HTMLElement>(`thead ${colSelector}`)
+      if (headerCell) {
+        const labelEl = headerCell.querySelector<HTMLElement>('.trada-data-table__header-label')
+        if (labelEl && labelEl.scrollWidth > labelEl.clientWidth) {
+          const toolsEl = headerCell.querySelector<HTMLElement>('.trada-data-table__header-tools')
+          const toolsWidth = toolsEl ? toolsEl.getBoundingClientRect().width + 4 : 0
+          domOverflowWidth = Math.max(domOverflowWidth, labelEl.scrollWidth + toolsWidth + 28)
+        }
+      }
+      if (domOverflowWidth > 0) {
+        fitWidth = Math.max(fitWidth, Math.min(AUTO_FIT_DOUBLE_CLICK_MAX_WIDTH, domOverflowWidth))
+      }
+    }
+
+    applyResize(column, Math.max(headerMin, fitWidth))
   }
 
   const startColumnResize = (event: ReactPointerEvent<HTMLButtonElement>, column: DataTableColumn<Row>, startWidth: number) => {
@@ -928,6 +993,11 @@ export function DataTable<Row = Record<string, unknown>>({
                             event.preventDefault()
                             applyResize(column, MAX_RESIZABLE_COLUMN_WIDTH)
                           }
+                        }}
+                        onDoubleClick={(event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          autoFitColumnOnDoubleClick(column, entry.sourceIndex)
                         }}
                         onPointerDown={(event) => startColumnResize(event, column, entry.pixelWidth)}
                       />

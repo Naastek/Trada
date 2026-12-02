@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pencil, Pin, Search } from 'lucide-react'
+import { Ellipsis, Pencil, Search } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -188,7 +188,6 @@ export function FolioCatalogTable({
   pendingDraftIds, batchDraftIds, failedDraftIds, onSaveBatch, batchSummary, parkedFields,
   parkedUnits,
   frozenColumns: frozen,
-  onToggleFrozen,
   renderCell, renderLinks, readGroupingDefault, canSaveGroupingDefault,
 }: FolioCatalogTableProps) {
   const columns = useMemo(() => folioTableColumns(catalog).filter(column => column.key !== 'actions'), [catalog])
@@ -703,6 +702,7 @@ export function FolioCatalogTable({
         title: headerLabel(column.key),
         width: column.width,
         minWidth: column.key === 'code' ? 112 : column.minWidth,
+        pinned: frozen ? frozen.includes(column.key) : isCodeColumn,
         required: isCodeColumn || column.key === catalog.nameField || (catalog.key === 'skus' && column.key === 'name'),
         filterType: inferredFilterType,
         groupable: !isCodeColumn,
@@ -750,20 +750,6 @@ export function FolioCatalogTable({
             }))}
           />
         ) : undefined,
-        headerMenu: (
-          <MenuTrigger>
-            <MenuButton aria-label={`${headerLabel(column.key)}列操作`} className="folio-column-menu-trigger">
-              {frozen?.includes(column.key) ? <Pin size={13} /> : <Ellipsis size={14} />}
-            </MenuButton>
-            <Popover className="folio-table-popover" placement="bottom end">
-              <Menu aria-label={`${headerLabel(column.key)}列操作`} onAction={() => onToggleFrozen?.(column.key)}>
-                <MenuItem id="freeze">{frozen?.includes(column.key) ? '解除冻结' : '冻结此列'}</MenuItem>
-              </Menu>
-              {frozen?.includes(column.key) && sticky.offsets[column.key] === undefined
-                ? <small>当前宽度不足，扩大窗口后恢复冻结</small> : null}
-            </Popover>
-          </MenuTrigger>
-        ),
         headerCellProps: isFrozen ? { className: 'folio-frozen-cell' } : undefined,
         getCellProps: (record) => {
           const highlighted = (sourceColumn?.key === column.key && highlightIds.has(record.id)) ||

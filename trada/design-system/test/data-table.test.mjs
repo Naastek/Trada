@@ -24,7 +24,9 @@ const {
   TableSortHeader,
   TableToolbar,
   TruncatedCell,
+  computeAutoFitColumnWidth,
   computeDataTableMinWidth,
+  computeHeaderMinColumnWidth,
   nextTableSortDirection,
   resolveGridKeyAction,
   tableAriaSort,
@@ -521,6 +523,100 @@ test('unified DataTable supports sorting, header menu, column resize, collapsibl
     assert.equal(typeof MatrixTable, 'function')
     assert.equal(typeof TableColumnSettings, 'function')
     assert.equal(typeof TableControlSummary, 'function')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('DataTable auto-fits column widths to header labels/buttons and cell contents and supports double-click fit', async () => {
+  const headerWithButtonsWidth = computeHeaderMinColumnWidth(
+    {
+      key: 'role',
+      title: '往来角色与主体用途',
+      width: 'content',
+      filterControl: React.createElement('div', null, 'filter'),
+      headerMenu: React.createElement('button', { type: 'button' }, 'menu'),
+    },
+    { showQuickMenu: true, resizable: true },
+  )
+  assert.ok(headerWithButtonsWidth > 180, `expected header min width > 180, got ${headerWithButtonsWidth}`)
+
+  const taxIdWidth = computeAutoFitColumnWidth(
+    { key: 'taxId', title: '税号', width: 'content', render: (r) => r.taxId },
+    [{ taxId: '91310115MA1K38888X' }],
+    { showQuickMenu: true, resizable: true },
+  )
+  assert.ok(taxIdWidth > 144, `expected taxId width > 144, got ${taxIdWidth}`)
+
+  const cappedRemarkWidth = computeAutoFitColumnWidth(
+    { key: 'remark', title: '备注', width: 'content', render: (r) => r.remark },
+    [{ remark: '这是一段非常长的备注文本，用来验证自适应列宽存在合理上限而不会无限拉宽整个表格导致横向布局失控。'.repeat(3) }],
+    { showQuickMenu: true, resizable: true },
+  )
+  assert.equal(cappedRemarkWidth, 320)
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.local/' })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  const resized = []
+  const columns = [
+    {
+      key: 'taxId',
+      title: '税号',
+      width: 'content',
+      render: (row) => row.taxId,
+    },
+    {
+      key: 'purpose',
+      title: '主体用途与往来角色',
+      width: 'content',
+      filterControl: React.createElement('div', null, '筛选'),
+      render: (row) => row.purpose,
+    },
+  ]
+  const rows = [
+    { id: '1', taxId: '91310115MA1K38888X', purpose: '采购主体' },
+  ]
+  try {
+    await act(async () => root.render(
+      React.createElement(DataTable, {
+        ariaLabel: '主体目录',
+        columns,
+        rows,
+        resizable: true,
+        viewMode: 'full',
+        tableId: 'test.autofit',
+        onColumnResize: (key, width) => resized.push([key, width]),
+      }),
+    ))
+
+    const cols = [...document.querySelectorAll('colgroup col')]
+    assert.equal(cols.length, 2)
+    const initialTaxWidth = Number.parseInt(cols[0].style.width, 10)
+    const initialPurposeWidth = Number.parseInt(cols[1].style.width, 10)
+    assert.ok(initialTaxWidth > 144, `expected initial taxId col > 144, got ${initialTaxWidth}`)
+    assert.ok(initialPurposeWidth > 144, `expected initial purpose col > 144, got ${initialPurposeWidth}`)
+
+    const firstHandle = document.querySelector('button.trada-data-table__resize-handle')
+    assert.ok(firstHandle)
+    await act(async () => {
+      firstHandle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+    })
+    assert.equal(Number.parseInt(document.querySelector('colgroup col').style.width, 10), 72)
+
+    await act(async () => {
+      firstHandle.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    })
+    const refittedWidth = Number.parseInt(document.querySelector('colgroup col').style.width, 10)
+    assert.ok(refittedWidth >= initialTaxWidth, `expected double-click fit >= ${initialTaxWidth}, got ${refittedWidth}`)
+    assert.equal(resized.at(-1)?.[0], 'taxId')
+    assert.equal(resized.at(-1)?.[1], refittedWidth)
   } finally {
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }

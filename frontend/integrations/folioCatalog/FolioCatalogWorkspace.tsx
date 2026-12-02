@@ -97,7 +97,6 @@ type RowDraft = {
   conflict?: FolioRecord | null
 }
 
-const DEFAULT_FROZEN_COLUMNS = ['code']
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/
 const SKU_PACKAGING_FIELDS = new Set(['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'])
 
@@ -323,7 +322,6 @@ export function FolioCatalogWorkspace({
   const [statusScope, setStatusScope] = useState<FolioStatusScope>('active')
   const [sort, setSort] = useState<FolioSort | null>(null)
   const [warehouseGroup, setWarehouseGroup] = useState('')
-  const [frozenByCatalog, setFrozenByCatalog] = useState<Record<string, string[]>>({})
 
   const [editingRow, setEditingRow] = useState(false)
   const [focusedField, setFocusedField] = useState('')
@@ -991,12 +989,6 @@ export function FolioCatalogWorkspace({
     onQueryChange: setQuery,
     onSort: (field) => setSort((current) => nextFolioSort(current, field)),
     onStatusScopeChange: setStatusScope,
-    frozenColumns: frozenByCatalog[catalog.key] ?? DEFAULT_FROZEN_COLUMNS,
-    onToggleFrozen: (key) =>
-      setFrozenByCatalog((current) => {
-        const columns = current[catalog.key] ?? DEFAULT_FROZEN_COLUMNS
-        return { ...current, [catalog.key]: columns.includes(key) ? columns.filter((column) => column !== key) : [...columns, key] }
-      }),
     scoped: Boolean(activeWarehouseGroup),
     filterSource: records,
     renderLinks: (record, field, disabled) => {
