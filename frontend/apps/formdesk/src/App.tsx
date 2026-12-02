@@ -1,4 +1,5 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewSyncProvider } from './components/TableViewSyncProvider'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { FOLIO_SESSION_EXPIRED_EVENT, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
@@ -834,7 +835,7 @@ export default function App() {
   const mountedFolioCatalog = activeFolioCatalog ?? lastFolioCatalog
 
   return (
-    <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
+    <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><TableViewSyncProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())} userLabel={bootstrap.currentUser.name || bootstrap.currentUser.username}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
     <FeishuSettingsProvider key={(bootstrap.authenticatedUser ?? bootstrap.currentUser).id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -992,7 +993,7 @@ export default function App() {
         ) : null}
       </>
     </AppShell></FeishuSettingsProvider>
-    </MasterDataPreferencesProvider></AccountThemeProvider>
+    </MasterDataPreferencesProvider></TableViewSyncProvider></AccountThemeProvider>
   )
 }
 

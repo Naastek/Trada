@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Checkbox } from '@trada/ui/checkbox'
-import { SearchField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, ProductRecord } from '../../../shared/types'
@@ -44,16 +43,9 @@ function FavoriteProductsPanel({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [savingId, setSavingId] = useState('')
-  const [productQuery, setProductQuery] = useState('')
 
   const favoriteIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
-  const filteredProducts = bootstrap.masterData.products.filter((product) => {
-    const q = productQuery.trim().toLowerCase()
-    if (!q) return true
-    return getProductInternalName(product).toLowerCase().includes(q)
-      || (product.aliasName || '').toLowerCase().includes(q)
-      || (product.unit || '').toLowerCase().includes(q)
-  })
+  const products = bootstrap.masterData.products
 
   async function toggleFavorite(product: ProductRecord, favorite: boolean) {
     if (readOnly) return
@@ -77,25 +69,13 @@ function FavoriteProductsPanel({
   return (
     <Panel title="我的常用产品">
       <Stack>
-        <TableToolbar
-          label="筛选常用产品"
-          summary={`当前 ${filteredProducts.length} 个`}
-          onReset={productQuery.trim() ? () => setProductQuery('') : undefined}
-        >
-          <SearchField
-            ariaLabel="搜索常用产品"
-            clearable
-            placeholder="搜索产品名称、单据简称或单位"
-            size="compact"
-            value={productQuery}
-            onValueChange={setProductQuery}
-          />
-        </TableToolbar>
         <DataTable<ProductRecord>
           ariaLabel="我的常用产品"
-          rows={filteredProducts}
+          rows={products}
           rowKey={(product) => product.id}
           stickyFirstColumn
+          tableId="formdesk.favorite_products"
+          viewMode="compact"
           viewportClassName="settings-table-viewport"
           emptyTitle="没有匹配的产品"
           emptyMessage="请调整搜索关键词后重试。"
@@ -104,24 +84,31 @@ function FavoriteProductsPanel({
               key: 'product',
               title: 'Folio 产品',
               width: 'wide-content',
+              required: true,
+              getValue: (product) => getProductInternalName(product),
               render: (product) => getProductInternalName(product),
             },
             {
               key: 'alias',
               title: '单据简称',
               width: 'content',
+              getValue: (product) => product.aliasName || '',
               render: (product) => product.aliasName || '—',
             },
             {
               key: 'unit',
               title: '单据单位',
               width: 'status',
+              filterType: 'enum',
+              getValue: (product) => product.unit || '箱',
               render: (product) => product.unit || '箱',
             },
             {
               key: 'favorite',
               title: '我的常用',
               width: 'compact-control',
+              filterType: 'enum',
+              getValue: (product) => (favoriteIds.has(product.id) ? '已收藏' : '未收藏'),
               render: (product) => (
                 <Checkbox
                   ariaLabel={`收藏 ${product.officialName}`}

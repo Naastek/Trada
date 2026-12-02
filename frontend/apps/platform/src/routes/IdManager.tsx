@@ -13,7 +13,7 @@ import { Field, SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Panel, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, StatusBadge, SuccessState } from "@trada/ui/states"
-import { DataTable, TableToolbar, nextTableSortDirection, type DataTableColumn, type TableSortDirection } from "@trada/ui/table"
+import { DataTable, TableToolbar, type DataTableColumn } from "@trada/ui/table"
 import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
@@ -747,30 +747,17 @@ function LoginRecordsPanel() {
   }, [])
 
   const [query, setQuery] = useState('')
-  const [sortKey, setSortKey] = useState<'loggedInAt' | 'username' | null>(null)
-  const [sortDirection, setSortDirection] = useState<TableSortDirection>('none')
 
   const filteredRecords = useMemo(() => {
     const normalized = query.trim().toLowerCase()
-    const matched = normalized
+    return normalized
       ? records.filter((record) =>
           record.username.toLowerCase().includes(normalized) ||
           (record.displayName ?? '').toLowerCase().includes(normalized) ||
           (record.userAgent ?? '').toLowerCase().includes(normalized),
         )
       : records
-    if (!sortKey || sortDirection === 'none') return matched
-    const factor = sortDirection === 'asc' ? 1 : -1
-    return [...matched].sort((left, right) => {
-      if (sortKey === 'loggedInAt') return (Date.parse(left.loggedInAt) - Date.parse(right.loggedInAt)) * factor
-      return left.username.localeCompare(right.username, 'zh-CN') * factor
-    })
-  }, [query, records, sortDirection, sortKey])
-
-  function applySort(key: 'loggedInAt' | 'username', next: TableSortDirection) {
-    setSortKey(next === 'none' ? null : key)
-    setSortDirection(next)
-  }
+  }, [query, records])
 
   return (
     <Panel className="login-records-panel" hint="最近 200 条成功登录" title="登录记录">
@@ -803,14 +790,15 @@ function LoginRecordsPanel() {
               key: 'loggedInAt',
               title: '登录时间',
               width: 'date',
-              sortField: 'loggedInAt',
+              filterType: 'date',
               render: (record: LoginRecord) => formatLoginTime(record.loggedInAt),
             },
             {
               key: 'username',
               title: '账号',
               width: 'identity',
-              sortField: 'username',
+              required: true,
+              getValue: (record: LoginRecord) => `${record.displayName || record.username} ${record.username}`,
               render: (record: LoginRecord) => (
                 <>
                   <span className="account-display-name">{record.displayName || record.username}</span>
@@ -828,14 +816,11 @@ function LoginRecordsPanel() {
           emptyMessage="没有匹配的登录记录。"
           rowKey={(record) => record.id}
           rows={filteredRecords}
-          sort={sortKey && sortDirection !== 'none' ? { field: sortKey, direction: sortDirection } : null}
           stickyFirstColumn
           tableClassName="account-table login-records-table"
+          tableId="platform.id_manager_login_records"
+          viewMode="compact"
           viewportClassName="table-wrap"
-          onSort={(field) => {
-            const next = sortKey === field ? nextTableSortDirection(sortDirection) : 'asc'
-            applySort(field as 'loggedInAt' | 'username', next)
-          }}
         />
       ) : null}
     </Panel>
@@ -1013,6 +998,9 @@ function ModuleRoleLabelMatrix({
           })),
         ]}
         emptyMessage="暂无账号可编辑。"
+        tableId="platform.role_label_matrix"
+        viewMode="compact"
+        viewProtection={{ inlineEditing: true }}
         emptyTitle="暂无账号"
         rowKey={(account) => account.id}
         rows={accounts}

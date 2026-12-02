@@ -35,18 +35,16 @@ describe('AuditLog', () => {
     render(<AuditLog entries={[{ ...entries[0], id: 'local-date', when: value }]} onOpenCategory={vi.fn()} />)
 
     const date = '2026-07-14'
-    fireEvent.click(screen.getByRole('button', { name: '时间筛选' }))
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: date } })
-    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: date } })
+    fireEvent.change(screen.getByLabelText('搜索表格'), { target: { value: date } })
 
     expect(within(screen.getByRole('table')).getByText('更新规则分类：交通费')).toBeInTheDocument()
   })
 
-  it('enables sticky first-column horizontal scrolling and truncated summary inspection', () => {
+  it('enables Scheme 03 compact view console and truncated summary inspection', () => {
     const { container } = render(<AuditLog entries={[entries[0]]} onOpenCategory={vi.fn()} />)
     const table = screen.getByRole('table')
     expect(table).toHaveClass('trada-data-table')
-    expect(table).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(table.closest('[data-table-view-mode="compact"]')).not.toBeNull()
     expect(table.style.getPropertyValue('--trada-data-table-auto-min-width')).toBe('52rem')
     expect(container.querySelector('.trada-truncated-cell')).toBeInTheDocument()
   })

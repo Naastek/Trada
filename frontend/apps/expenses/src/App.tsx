@@ -3,6 +3,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { feishuIntegrationHref, notifyFeishuIntegrationNavigation } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewSyncProvider } from './components/TableViewSyncProvider'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -488,7 +489,7 @@ export default function App() {
         </Suspense>
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>
   ) : null
-  return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
+  return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><TableViewSyncProvider toastEventName="expenses:toast" authUserId={authUserId} userLabel={currentUserName}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '系统管理员' : '普通用户' }}>
@@ -561,7 +562,7 @@ export default function App() {
     <Modal className="rule-editor-modal" mobilePresentation="sheet" open={Boolean(editor)} title={editor?.category ? `编辑报销类目：${editor.category.name}` : '新建报销类目'} onClose={() => setEditor(null)}>
       {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="类目名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()} loading={saving}>保存类目</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
-  </AppShell>}</FeishuSettingsProvider></SummaryPreferencesProvider></AccountThemeProvider>
+  </AppShell>}</FeishuSettingsProvider></SummaryPreferencesProvider></TableViewSyncProvider></AccountThemeProvider>
 }
 
 const ITEM_TYPE_RULE_COLUMNS: readonly DataTableColumn<StatePayload['item_types'][number]>[] = [
@@ -589,6 +590,8 @@ function ReferenceTables({ state }: { state: StatePayload }) {
             rowKey={(itemType) => itemType.key}
             rows={state.item_types}
             stickyFirstColumn
+            tableId="expenses.item_type_rules"
+            viewMode="compact"
           />
         </section>
         <section className="reference-tables__section" aria-label="业务用途关键词">
@@ -599,6 +602,8 @@ function ReferenceTables({ state }: { state: StatePayload }) {
             rowKey={(rule) => rule.category}
             rows={state.context_resolvers}
             stickyFirstColumn
+            tableId="expenses.context_resolvers"
+            viewMode="compact"
           />
         </section>
       </div>

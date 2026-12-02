@@ -60,18 +60,23 @@ export function AccountTable({
       key: 'display-name',
       title: '显示名',
       width: 'identity',
+      required: true,
+      getValue: (account) => accountDisplayName(account),
       render: (account) => <span className="account-display-name">{accountDisplayName(account)}</span>,
     },
     {
       key: 'username',
       title: '用户名',
       width: 'identity',
+      required: true,
       render: (account) => <span className="account-name">{account.username}</span>,
     },
     {
       key: 'status',
       title: '状态',
       width: 'status',
+      filterType: 'enum',
+      getValue: (account) => statusLabel(account.status),
       filterActive: Boolean(onStatusFilterChange && statusFilter !== 'all'),
       filterControl: onStatusFilterChange ? (
         <TableFilterOptions
@@ -94,6 +99,8 @@ export function AccountTable({
       key: 'account-type',
       title: '账号类型',
       width: 'content',
+      filterType: 'enum',
+      getValue: (account) => (account.isPlatformAdmin ? '平台管理员' : '普通账号'),
       filterActive: Boolean(onAccountTypeFilterChange && accountTypeFilter !== 'all'),
       filterControl: onAccountTypeFilterChange ? (
         <TableFilterOptions
@@ -111,6 +118,8 @@ export function AccountTable({
       key: 'updated-at',
       title: '更新时间',
       width: 'date',
+      filterType: 'date',
+      getValue: (account) => formatDate(account.updatedAt, { timeZone: PASSAUTH_TIME_ZONE }),
       render: (account) => formatDate(account.updatedAt, { timeZone: PASSAUTH_TIME_ZONE }),
     },
     {
@@ -184,6 +193,8 @@ export function AccountTable({
       rows={accounts}
       stickyFirstColumn
       tableClassName="account-table"
+      tableId="platform.accounts"
+      viewMode="full"
       viewportClassName="table-wrap"
     />
   )

@@ -1,5 +1,6 @@
 import type { EvidenceTone } from '@trada/ui/evidence'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewSyncProvider } from './TableViewSyncProvider'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -225,7 +226,7 @@ export default function App() {
   const shellAdmin = actor ? isPlatformAdmin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
   const navItem = (mobile = false) => <button aria-current="page" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} type="button" title="即时核对"><ScanSearch size={16} /><span>即时核对</span></button>
-  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label={`${APP_BRAND.subtitle}主导航`} className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
+  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={shellAuthUserId}><TableViewSyncProvider toastEventName="buttercheck:toast" authUserId={shellAuthUserId} userLabel={shellDisplayName}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label={`${APP_BRAND.subtitle}主导航`} className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
 <p className="butter-exit-note">退出后将清除当前核对内容</p>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}<p className="butter-exit-note">退出后将清除当前核对内容</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></>}>
@@ -265,5 +266,5 @@ export default function App() {
         </Suspense>
       </ContentRefreshTransition>
     )}
-  </AppShell></FeishuSettingsProvider></AccountThemeProvider>
+  </AppShell></FeishuSettingsProvider></TableViewSyncProvider></AccountThemeProvider>
 }

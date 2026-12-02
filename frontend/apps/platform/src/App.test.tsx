@@ -118,7 +118,7 @@ describe('PassAuth UI', () => {
     const columns = table.querySelectorAll('colgroup col')
     const operatorRow = getAccountRow('operator')
 
-    expect(table).toHaveClass('trada-data-table--sticky-first-col')
+    expect(table.closest('[data-table-view-mode="full"]')).not.toBeNull()
     expect(columns).toHaveLength(8)
     expect(within(operatorRow).queryByRole('checkbox')).not.toBeInTheDocument()
     expect(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i })).toBeInTheDocument()

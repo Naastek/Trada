@@ -396,6 +396,9 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
             rows={templates.length === 0 ? [] : BUSINESS_APPS}
             stickyFirstColumn
             tableClassName="pa-matrix-table"
+            tableId="platform.role_template_matrix"
+            viewMode="compact"
+            viewProtection={{ lockGrouping: true }}
             viewportClassName="pa-table-scroll"
           />
         </div>
@@ -423,11 +426,15 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
           <div className="pa-table-surface">
             <DataTable
               ariaLabel="绑定成员对账"
+              tableId="platform.role_template_reconcile"
+              viewMode="compact"
               columns={[
                 {
                   key: 'member',
                   title: '成员',
                   width: 'identity',
+                  required: true,
+                  getValue: (acc) => `${accountDisplayName(acc)} @${acc.username}`,
                   getCellProps: () => ({ className: 'pa-cell-member' }),
                   render: (acc) => (
                     <div className="pa-member-inline">

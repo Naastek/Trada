@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { SegmentedControl, TextAction } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
 import { StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn, type TableActiveFilter } from '@trada/ui/table'
@@ -90,6 +89,8 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
       title: '提供字段',
       width: 'content',
       minWidth: '6.5rem',
+      required: true,
+      getValue: (item) => item.field.fieldLabel,
       render: (item) => item.field.fieldLabel,
     },
     {
@@ -97,6 +98,7 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
       title: '原文',
       width: 'wide-content',
       minWidth: '12rem',
+      getValue: (item) => (item.field.value ?? item.field.observation?.raw) || '',
       render: (item) => {
         const row = item.field
         const displayValue = (row.value ?? row.observation?.raw) || '—'
@@ -130,6 +132,7 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
       title: '关联资料',
       width: 'content',
       minWidth: '9.5rem',
+      getValue: (item) => item.field.relationships.join(' '),
       render: (item) => (
         <div className="butter-attachment-relations">
           {item.field.relationships.length ? item.field.relationships.map((relation) => <span key={relation}>{relation}</span>) : '—'}
@@ -141,6 +144,8 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
       title: '核对情况',
       width: 'status',
       minWidth: '7rem',
+      filterType: 'enum',
+      getValue: (item) => item.field.status,
       render: (item) => (
         <StatusBadge indicator="icon" tone={overviewStatusTone(item.field.status)}>
           {item.field.status}
@@ -173,15 +178,8 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
         activeFilters={activeFilters}
         label="筛选附件与关联"
         summary={`显示 ${visibleRowCount} / ${totalRowCount} 条`}
-        onReset={activeFilters.length ? () => { setQuery(''); setStatusScope('all') } : undefined}
+        onReset={activeFilters.length ? () => setStatusScope('all') : undefined}
       >
-        <SearchField
-          ariaLabel="搜索附件或字段"
-          clearable
-          placeholder="搜索资料名、字段或原值"
-          value={query}
-          onValueChange={setQuery}
-        />
         <SegmentedControl
           ariaLabel="附件核对状态筛选"
           mode="group"
@@ -196,7 +194,7 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
       <DataTable
         ariaLabel="附件与关联"
         columns={columns}
-        emptyAction={activeFilters.length ? <TextAction onClick={() => { setQuery(''); setStatusScope('all') }}>清除筛选</TextAction> : undefined}
+        emptyAction={activeFilters.length ? <TextAction onClick={() => setStatusScope('all')}>清除筛选</TextAction> : undefined}
         emptyTitle={task.materials.length ? '无匹配的附件记录' : '尚未上传资料'}
         rowGroupPath={(item) => [{
           key: item.material.id,
@@ -216,6 +214,9 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
         rows={overviewRows}
         stickyFirstColumn={false}
         tableClassName="butter-attachment-table"
+        tableId="buttercheck.attachment_overview"
+        viewMode="compact"
+        viewProtection={{ lockGrouping: true }}
         viewportClassName="butter-attachment-scroll"
         viewportProps={{ role: 'region', 'aria-label': '附件字段与关联关系', tabIndex: 0 }}
       />

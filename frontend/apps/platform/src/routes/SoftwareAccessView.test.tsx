@@ -139,7 +139,7 @@ describe('SoftwareAccessView grant matrix', () => {
     )
 
     // Clicking app header button navigates to single-app tab
-    const folioHeaderBtn = within(table).getByRole('button', { name: /Folio/ })
+    const folioHeaderBtn = within(table).getByRole('button', { name: /Folio.*·/ })
     await user.click(folioHeaderBtn)
     expect(onTabChange).toHaveBeenCalledWith('folio')
     expect(await screen.findByRole('tab', { name: /Folio · 资料/ })).toHaveAttribute('aria-selected', 'true')

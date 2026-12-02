@@ -2,13 +2,11 @@ import { requestErrorMessage } from '../errorMessage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
-import { DataTable, TableToolbar, type DataTableColumn, type TableActiveFilter } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
@@ -31,6 +29,7 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
       key: 'submitter',
       title: '提交人',
       width: 'identity' as const,
+      getValue: (approval: FeishuApprovalRecord) => `${approval.submittedBy?.displayName || '未知用户'} ${approval.submittedBy?.username ?? ''}`.trim(),
       render: (approval: FeishuApprovalRecord) => (
         <div className="feishu-approval-stack">
           <strong>{approval.submittedBy?.displayName || '未知用户'}</strong>
@@ -42,6 +41,8 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
       key: 'batch',
       title: '报销批次',
       width: 'identity',
+      required: true,
+      getValue: (approval) => `${approval.batchTitle || '报销申请'} ${approval.serialNumber ?? ''}`.trim(),
       render: (approval) => (
         <div className="feishu-approval-stack">
           <strong>{approval.batchTitle || '报销申请'}</strong>
@@ -54,12 +55,15 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
       title: '报销金额',
       width: 'amount',
       numeric: true,
+      getValue: (approval) => approval.totalAmountCents / 100,
       render: (approval) => <strong>{formatAmount(approval.totalAmountCents)}</strong>,
     },
     {
       key: 'status',
       title: '审批状态',
       width: 'status',
+      filterType: 'enum',
+      getValue: (approval) => STATUS[approval.status].label,
       render: (approval) => {
         const status = STATUS[approval.status]
         return (
@@ -119,6 +123,8 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
       rows={approvals}
       stickyFirstColumn
       tableClassName="feishu-approval-table"
+      tableId={showSubmitter ? 'expenses.feishu_inbox_others' : 'expenses.feishu_inbox'}
+      viewMode="full"
       viewportClassName="table-wrap"
     />
   )
@@ -131,8 +137,6 @@ export function FeishuInboxPage({ authUserId = null, isPlatformAdmin = false, op
   const [refreshing, setRefreshing] = useState(false)
   const hasLoadedRef = useRef(cachedApprovals !== null)
   const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
   const load = useCallback(async (silent = false) => {
     const showInitialLoading = !silent && !hasLoadedRef.current
     if (showInitialLoading) setLoading(true)
@@ -158,38 +162,13 @@ export function FeishuInboxPage({ authUserId = null, isPlatformAdmin = false, op
   }, [authUserId])
   useEffect(() => { void load(hasLoadedRef.current) }, [load])
 
-  const filteredApprovals = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    return approvals.filter((approval) => {
-      if (statusFilter && approval.status !== statusFilter) return false
-      if (!normalized) return true
-      const haystack = [
-        approval.batchTitle ?? '',
-        approval.serialNumber ?? '',
-        approval.submittedBy?.displayName ?? '',
-        approval.submittedBy?.username ?? '',
-        STATUS[approval.status].label,
-      ].join(' ').toLowerCase()
-      return haystack.includes(normalized)
-    })
-  }, [approvals, query, statusFilter])
-
-  const activeFilters: TableActiveFilter[] = []
-  if (query.trim()) activeFilters.push({ key: 'query', label: '关键词', value: query.trim(), onRemove: () => setQuery('') })
-  if (statusFilter) activeFilters.push({ key: 'status', label: '审批状态', value: STATUS[statusFilter as FeishuApprovalRecord['status']]?.label ?? statusFilter, onRemove: () => setStatusFilter('') })
-  const resetFilters = () => { setQuery(''); setStatusFilter('') }
-
   const refresh = <Button disabled={loading || refreshing} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
-  const toolbar = <TableToolbar activeFilters={activeFilters} label="筛选审批记录" summary={`共 ${filteredApprovals.length} 笔`} onReset={activeFilters.length ? resetFilters : undefined}>
-    <SearchField ariaLabel="搜索审批记录" clearable placeholder="搜索标题、编号或提交人" value={query} onValueChange={setQuery} />
-    <ChoiceSelectControl allLabel="全部状态" ariaLabel="按审批状态筛选" label="审批状态" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} selectedValues={statusFilter ? [statusFilter] : []} sortOptions={false} onSelectedValuesChange={(values) => setStatusFilter(values[0] ?? '')} />
-  </TableToolbar>
   const content = (records: FeishuApprovalRecord[], totalCount: number, emptyMessage: string, showSubmitter = false) => loading
     ? <LoadingState motif="sync" message="正在加载审批记录" />
     : error
       ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} />
       : totalCount
-        ? <ApprovalTable approvals={records} hasFilters={activeFilters.length > 0} openingId={openingId} showSubmitter={showSubmitter} onResetFilters={resetFilters} onOpenApproval={onOpenApproval} onReviseApproval={onReviseApproval} />
+        ? <ApprovalTable approvals={records} openingId={openingId} showSubmitter={showSubmitter} onOpenApproval={onOpenApproval} onReviseApproval={onReviseApproval} />
         : <EmptyState message={emptyMessage} />
 
   const pendingCount = approvals.filter((approval) => approval.status === 'pending').length
@@ -203,15 +182,12 @@ export function FeishuInboxPage({ authUserId = null, isPlatformAdmin = false, op
     { id: 'approved', label: '已通过', value: `${approvedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvedCount > 0, priority: 4 },
     { id: 'visible-records', label: '可见审批', value: `${approvals.length} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvals.length > 0, priority: 5 },
   ]
-  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{approvals.length ? toolbar : null}{content(filteredApprovals, approvals.length, '暂无报销审批')}</Panel></div>
+  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{content(approvals, approvals.length, '暂无报销审批')}</Panel></div>
   const ownAll = approvals.filter((approval) => approval.isOwn)
   const otherAll = approvals.filter((approval) => !approval.isOwn)
-  const ownApprovals = filteredApprovals.filter((approval) => approval.isOwn)
-  const otherApprovals = filteredApprovals.filter((approval) => !approval.isOwn)
   return <div className="stack">
     <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="全部可见审批" title="审批摘要" />
-    {approvals.length ? toolbar : null}
-    <Panel title="我的报销审批" actions={refresh}>{content(ownApprovals, ownAll.length, '暂无本人报销审批')}</Panel>
-    <Panel title="其他成员报销审批">{content(otherApprovals, otherAll.length, '暂无其他成员报销审批', true)}</Panel>
+    <Panel title="我的报销审批" actions={refresh}>{content(ownAll, ownAll.length, '暂无本人报销审批')}</Panel>
+    <Panel title="其他成员报销审批">{content(otherAll, otherAll.length, '暂无其他成员报销审批', true)}</Panel>
   </div>
 }

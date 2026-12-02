@@ -1,5 +1,6 @@
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewSyncProvider } from './components/TableViewSyncProvider'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
@@ -500,7 +501,7 @@ function PassAuthWorkspace({
   }
 
   return (
-    <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
+    <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><TableViewSyncProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT} userLabel={account.displayName || account.username}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
       {view === 'overview' ? (
         <>
           <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载所有应用…" /></FullscreenState>}>
@@ -773,7 +774,7 @@ function PassAuthWorkspace({
           </ContentRefreshTransition>
         </AppShell>
       )}
-    </SummaryPreferencesProvider></FeishuSettingsProvider></AccountThemeProvider>
+    </SummaryPreferencesProvider></FeishuSettingsProvider></TableViewSyncProvider></AccountThemeProvider>
   )
 }
 

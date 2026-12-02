@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Field, SearchField, SelectField } from '@trada/ui/form'
+import { Field, SelectField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, CustomerAssignmentsPayload, ProductRecord, UserRecord } from '../../../shared/types'
@@ -69,7 +69,6 @@ function CustomerPermissionsPanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [savingId, setSavingId] = useState('')
-  const [customerQuery, setCustomerQuery] = useState('')
 
   useEffect(() => {
     let active = true
@@ -107,14 +106,6 @@ function CustomerPermissionsPanel({
     }
   }
 
-  const filteredCustomers = bootstrap.masterData.customers.filter((customer) => {
-    const q = customerQuery.trim().toLowerCase()
-    if (!q) return true
-    return formatCustomerName(customer).toLowerCase().includes(q)
-      || (customer.shortName || '').toLowerCase().includes(q)
-      || (customer.name || '').toLowerCase().includes(q)
-  })
-
   return (
     <Panel title="账号客户权限">
       <Stack>
@@ -123,33 +114,24 @@ function CustomerPermissionsPanel({
         {error ? <ErrorState message={error} /> : null}
         {!loading && data ? (
           <>
-            <TableToolbar
-              label="筛选往来主体"
-              summary={`当前 ${filteredCustomers.length} 家`}
-              onReset={customerQuery.trim() ? () => setCustomerQuery('') : undefined}
-            >
-              <SearchField
-                ariaLabel="搜索往来主体"
-                clearable
-                placeholder="搜索客户名称或简称"
-                size="compact"
-                value={customerQuery}
-                onValueChange={setCustomerQuery}
-              />
-            </TableToolbar>
-            <DataTable<(typeof filteredCustomers)[number]>
+            <DataTable<BootstrapPayload['masterData']['customers'][number]>
               ariaLabel="往来主体可操作成员"
-              rows={filteredCustomers}
+              rows={bootstrap.masterData.customers}
               rowKey={(customer) => customer.id}
               stickyFirstColumn
+              tableId="formdesk.customer_assignments"
+              viewMode="compact"
+              viewProtection={{ inlineEditing: !readOnly }}
               viewportClassName="settings-table-viewport"
-              emptyTitle={customerQuery.trim() ? '没有匹配的客户' : '暂无客户'}
-              emptyMessage={customerQuery.trim() ? '请调整搜索关键词后重试。' : '请先在往来主体中维护客户资料。'}
+              emptyTitle="暂无客户"
+              emptyMessage="请先在往来主体中维护客户资料。"
               columns={[
                 {
                   key: 'customer',
                   title: '往来主体（客户）',
                   width: 'wide-content',
+                  required: true,
+                  getValue: (customer) => formatCustomerName(customer),
                   render: (customer) => formatCustomerName(customer),
                 },
                 {
@@ -173,7 +155,7 @@ function CustomerPermissionsPanel({
                     )
                   },
                 },
-              ] satisfies DataTableColumn<(typeof filteredCustomers)[number]>[]}
+              ] satisfies DataTableColumn<BootstrapPayload['masterData']['customers'][number]>[]}
             />
           </>
         ) : null}
@@ -219,15 +201,7 @@ function ProductSettingsAdminPanel({
   const [unit, setUnit] = useState('')
   const [requiresContract, setRequiresContract] = useState(false)
   const [savingId, setSavingId] = useState('')
-  const [productQuery, setProductQuery] = useState('')
-
-  const filteredProducts = bootstrap.masterData.products.filter((product) => {
-    const q = productQuery.trim().toLowerCase()
-    if (!q) return true
-    return getProductInternalName(product).toLowerCase().includes(q)
-      || (product.aliasName || '').toLowerCase().includes(q)
-      || (product.unit || '').toLowerCase().includes(q)
-  })
+  const products = bootstrap.masterData.products
 
   function beginEdit(product: ProductRecord) {
     setEditingId(product.id)
@@ -264,25 +238,14 @@ function ProductSettingsAdminPanel({
     <Panel title="制单产品配置">
       <Stack>
         <p>产品全名与规格归属 Folio；此处维护 FormDesk 全局单据简称、单位与合同校验开关。</p>
-        <TableToolbar
-          label="筛选制单产品"
-          summary={`当前 ${filteredProducts.length} 个`}
-          onReset={productQuery.trim() ? () => setProductQuery('') : undefined}
-        >
-          <SearchField
-            ariaLabel="搜索制单产品"
-            clearable
-            placeholder="搜索产品名称、单据简称或单位"
-            size="compact"
-            value={productQuery}
-            onValueChange={setProductQuery}
-          />
-        </TableToolbar>
         <DataTable<ProductRecord>
           ariaLabel="制单产品配置"
-          rows={filteredProducts}
+          rows={products}
           rowKey={(product) => product.id}
           stickyFirstColumn
+          tableId="formdesk.product_settings"
+          viewMode="compact"
+          viewProtection={{ inlineEditing: Boolean(editingId) }}
           viewportClassName="settings-table-viewport"
           emptyTitle="没有匹配的产品"
           emptyMessage="请调整搜索关键词后重试。"
@@ -291,6 +254,8 @@ function ProductSettingsAdminPanel({
               key: 'product',
               title: 'Folio 产品',
               width: 'wide-content',
+              required: true,
+              getValue: (product) => getProductInternalName(product),
               render: (product) => getProductInternalName(product),
             },
             {
@@ -298,6 +263,7 @@ function ProductSettingsAdminPanel({
               title: '单据简称',
               width: 'content',
               allowOverflow: true,
+              getValue: (product) => product.aliasName || '',
               render: (product) =>
                 editingId === product.id ? (
                   <Field aria-label="单据简称" label="单据简称" value={aliasName} onChange={setAliasName} />
@@ -310,6 +276,8 @@ function ProductSettingsAdminPanel({
               title: '单据单位',
               width: 'status',
               allowOverflow: true,
+              filterType: 'enum',
+              getValue: (product) => product.unit || '箱',
               render: (product) =>
                 editingId === product.id ? (
                   <Field aria-label="单据单位" label="单据单位" value={unit} onChange={setUnit} />
@@ -321,6 +289,8 @@ function ProductSettingsAdminPanel({
               key: 'contract',
               title: '必选合同',
               width: 'status',
+              filterType: 'enum',
+              getValue: (product) => (product.requiresContract ? '是' : '否'),
               render: (product) =>
                 editingId === product.id ? (
                   <Checkbox ariaLabel="必选合同" checked={requiresContract} onCheckedChange={setRequiresContract} />

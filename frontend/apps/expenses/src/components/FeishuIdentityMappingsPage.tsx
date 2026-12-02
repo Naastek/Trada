@@ -4,7 +4,7 @@ import { TableActions } from '@trada/ui/layout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
 import { TextAction, Button } from '@trada/ui/controls'
-import { Field, FormGrid, SearchField, SelectField } from '@trada/ui/form'
+import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { HelpTip, Modal, ModalActions, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
@@ -28,7 +28,6 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
   const [editorOpen, setEditorOpen] = useState(false)
   const [connections, setConnections] = useState<FeishuConnection[]>([])
   const [connectionId, setConnectionId] = useState(preferredConnectionId)
-  const [query, setQuery] = useState('')
   const loadSequenceRef = useRef(0)
 
   const load = useCallback(async () => {
@@ -73,21 +72,6 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
 
-  const filteredLinks = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    if (!normalized) return links
-    return links.filter((link) => {
-      const account = accountById.get(link.authUserId)
-      const haystack = [
-        account ? accountLabel(account) : '',
-        link.feishuUserName,
-        link.feishuUserId,
-        link.accountOptionId,
-      ].join(' ').toLowerCase()
-      return haystack.includes(normalized)
-    })
-  }, [accountById, links, query])
-
   const currentConnection = connections.find((connection) => connection.id === connectionId) ?? connections[0]
 
   if (loading && !connections.length) return <LoadingState motif="sync" message="正在读取账号绑定…" />
@@ -98,12 +82,9 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
       {currentConnection ? <p className="muted">当前飞书连接：<strong>{currentConnection.name}</strong></p> : null}
       <TableToolbar
         actions={<Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增账号绑定</Button>}
-        activeFilters={query.trim() ? [{ key: 'query', label: '关键词', value: query.trim(), onRemove: () => setQuery('') }] : undefined}
-        label="筛选账号绑定"
-        summary={`共 ${filteredLinks.length} 条`}
-        onReset={query.trim() ? () => setQuery('') : undefined}
+        label="账号绑定操作"
       >
-        <SearchField ariaLabel="搜索账号绑定" clearable placeholder="搜索用户或飞书名称" value={query} onValueChange={setQuery} />
+        {null}
       </TableToolbar>
       {links.length ? (
         <DataTable
@@ -112,6 +93,11 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
               key: 'user',
               title: 'Trada 用户',
               width: 'identity',
+              required: true,
+              getValue: (link: FeishuIdentity) => {
+                const account = accountById.get(link.authUserId)
+                return account ? accountLabel(account) : '账号已不存在或不可见'
+              },
               render: (link: FeishuIdentity) => {
                 const account = accountById.get(link.authUserId)
                 return account ? accountLabel(account) : '账号已不存在或不可见'
@@ -121,12 +107,21 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
               key: 'feishu',
               title: '飞书用户名称',
               width: 'identity',
+              getValue: (link: FeishuIdentity) => link.feishuUserName || '未填写名称',
               render: (link: FeishuIdentity) => link.feishuUserName || '未填写名称',
             },
             {
               key: 'account',
               title: '收款账户',
               width: 'content',
+              getValue: (link: FeishuIdentity) => {
+                const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
+                return ['textarea', 'input'].includes(accountWidgetType)
+                  ? '用户在偏好设置维护'
+                  : accountWidgetType === 'account'
+                    ? '当前流程控件不受 OpenAPI 支持'
+                    : accountOption?.label || link.accountOptionId || '未配置'
+              },
               render: (link: FeishuIdentity) => {
                 const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
                 return ['textarea', 'input'].includes(accountWidgetType)
@@ -140,6 +135,8 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
               key: 'updated',
               title: '更新时间',
               width: 'date',
+              filterType: 'date',
+              getValue: (link: FeishuIdentity) => link.updatedAt,
               render: (link: FeishuIdentity) => formatDisplayDateTime(link.updatedAt),
             },
             {
@@ -153,11 +150,12 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
               ),
             },
           ] satisfies DataTableColumn<FeishuIdentity>[]}
-          emptyAction={<TextAction onClick={() => setQuery('')}>清除筛选</TextAction>}
           emptyTitle="无匹配的账号绑定"
           rowKey={(link) => link.authUserId}
-          rows={filteredLinks}
+          rows={links}
           stickyFirstColumn
+          tableId="expenses.feishu_identity_mappings"
+          viewMode="compact"
           viewportClassName="table-wrap"
         />
       ) : <EmptyState message="暂无账号绑定。" />}

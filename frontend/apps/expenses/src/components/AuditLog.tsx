@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react'
-import { SearchField } from '@trada/ui/form'
-import { DataTable, TableFilterDateRange, TableFilterOptions, TableToolbar, TruncatedCell, type DataTableColumn } from '@trada/ui/table'
+import { useMemo } from 'react'
+import { DataTable, TruncatedCell, type DataTableColumn } from '@trada/ui/table'
 import type { AuditEntry } from '../api/client'
 import { formatDisplayDate, formatDisplayDateTime } from '../formatDisplayDateTime'
 
@@ -30,94 +29,37 @@ function displaySummary(entry: AuditEntry) {
   return entry.summary
 }
 
-function localDateKey(value: string) {
-  return formatDisplayDate(value)
-}
-
 export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; onOpenCategory: (categoryName: string) => void }) {
-  const [query, setQuery] = useState('')
-  const [action, setAction] = useState('')
-  const [category, setCategory] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const actions = useMemo(() => [...new Set(entries.map((entry) => entry.action))], [entries])
-  const categories = useMemo(() => [...new Set(entries.map((entry) => entry.categoryName).filter((value): value is string => Boolean(value)))], [entries])
-  const filtered = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
-    return entries.filter((entry) => {
-      if (action && entry.action !== action) return false
-      if (category && entry.categoryName !== category) return false
-      const entryDate = localDateKey(entry.when)
-      if (startDate && entryDate < startDate) return false
-      if (endDate && entryDate > endDate) return false
-      if (!normalizedQuery) return true
-      return [displaySummary(entry), entry.categoryName ?? '', entry.who.displayName ?? '', actionLabel(entry.action)].some((value) => value.toLowerCase().includes(normalizedQuery))
-    })
-  }, [action, category, endDate, entries, query, startDate])
-
-  const hasFilters = Boolean(query || action || category || startDate || endDate)
-
   const columns = useMemo<DataTableColumn<AuditEntry>[]>(() => [
     {
       key: 'when',
       title: '时间',
       width: 'date',
-      filterActive: Boolean(startDate || endDate),
-      filterControl: (
-        <TableFilterDateRange
-          fromLabel="开始日期"
-          toLabel="结束日期"
-          value={{ from: startDate, to: endDate }}
-          onChange={(next) => {
-            setStartDate(next?.from ?? '')
-            setEndDate(next?.to ?? '')
-          }}
-          onClear={() => {
-            setStartDate('')
-            setEndDate('')
-          }}
-        />
-      ),
+      filterType: 'date',
+      getValue: (entry) => formatDisplayDate(entry.when),
       render: (entry) => formatDisplayDateTime(entry.when),
     },
     {
       key: 'who',
       title: '操作人',
       width: 'identity',
+      getValue: (entry) => entry.who.displayName?.trim() || '未记录操作者',
       render: (entry) => entry.who.displayName?.trim() || '未记录操作者',
     },
     {
       key: 'action',
       title: '动作',
       width: 'content',
-      filterActive: Boolean(action),
-      filterControl: (
-        <TableFilterOptions
-          allLabel="全部动作"
-          label="动作"
-          options={actions.map((value) => ({ value, label: actionLabel(value) }))}
-          sortOptions={false}
-          value={action}
-          onChange={setAction}
-        />
-      ),
+      filterType: 'enum',
+      getValue: (entry) => actionLabel(entry.action),
       render: (entry) => actionLabel(entry.action),
     },
     {
       key: 'category',
       title: '分类或项目',
       width: 'content',
-      filterActive: Boolean(category),
-      filterControl: (
-        <TableFilterOptions
-          allLabel="全部分类和项目"
-          label="分类或项目"
-          options={categories.map((value) => ({ value, label: value }))}
-          sortOptions={false}
-          value={category}
-          onChange={setCategory}
-        />
-      ),
+      filterType: 'enum',
+      getValue: (entry) => entry.categoryName ?? '',
       render: (entry) => (
         entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action)
           ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button>
@@ -128,24 +70,20 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
       key: 'summary',
       title: '摘要',
       width: 'wide-content',
+      getValue: (entry) => displaySummary(entry),
       render: (entry) => <TruncatedCell text={displaySummary(entry)}>{displaySummary(entry)}</TruncatedCell>,
     },
-  ], [action, actions, categories, category, endDate, onOpenCategory, startDate])
+  ], [onOpenCategory])
 
   return <div className="audit-log">
-    <TableToolbar
-      label="筛选变更记录"
-      summary={`当前 ${filtered.length} 条`}
-      onReset={hasFilters ? () => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') } : undefined}
-    >
-      <SearchField ariaLabel="搜索变更记录" clearable placeholder="操作人、分类、项目或摘要" size="compact" value={query} onValueChange={setQuery} />
-    </TableToolbar>
     <DataTable
       columns={columns}
       emptyMessage={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'}
       rowKey={(entry) => entry.id}
-      rows={filtered}
+      rows={entries}
       stickyFirstColumn
+      tableId="expenses.audit_log"
+      viewMode="compact"
       viewportClassName="table-wrap"
     />
   </div>

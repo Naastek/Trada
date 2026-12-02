@@ -125,6 +125,9 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
         rowKey={(option) => option.keys[0]}
         columns={adminPreferenceColumns}
         stickyFirstColumn
+        tableId="formdesk.admin_visibility_preferences"
+        viewMode="compact"
+        viewProtection={{ inlineEditing: true }}
       />
     </>}
   </div>

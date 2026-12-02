@@ -4,7 +4,7 @@ import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { Field, FieldFrame, SearchField } from '@trada/ui/form'
+import { Field, FieldFrame } from '@trada/ui/form'
 import { RowActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
@@ -13,7 +13,6 @@ import {
   TableToolbar,
   type DataTableColumn,
   type TableActiveFilter,
-  type TableSortDirection,
 } from '@trada/ui/table'
 import {
   assignAccountRoleTemplate,
@@ -75,8 +74,6 @@ export function MemberDirectory({
   const [appFilter, setAppFilter] = useState('all')
   const [feishuFilter, setFeishuFilter] = useState('all')
   const [activityFilter, setActivityFilter] = useState('all')
-  const [sortBy, setSortBy] = useState<'activity' | 'apps'>('activity')
-  const [sortDir, setSortDir] = useState<TableSortDirection>('desc')
 
   const [drawerAccountId, setDrawerAccountId] = useState<string | null>(initialAccountId)
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(initialDrawerTab)
@@ -252,7 +249,7 @@ export function MemberDirectory({
   const filteredAccounts = useMemo(() => {
     const q = search.trim().toLowerCase()
     const now = new Date()
-    const list = accounts.filter((acc) => {
+    return accounts.filter((acc) => {
       if (q) {
         const tplName = acc.roleTemplateName ?? (acc.roleTemplateId ? templateById.get(acc.roleTemplateId)?.name ?? '' : '')
         const hay = `${accountDisplayName(acc)} ${acc.username} ${acc.platformRoleLabel ?? ''} ${tplName}`.toLowerCase()
@@ -294,17 +291,6 @@ export function MemberDirectory({
       }
       return true
     })
-
-    if (sortDir === 'none') return list
-    const mult = sortDir === 'asc' ? 1 : -1
-    return [...list].sort((a, b) => {
-      if (sortBy === 'apps') {
-        return (enabledModulesCount(a) - enabledModulesCount(b)) * mult
-      }
-      const scoreA = classifyAccountActivity(a, now).sortScore
-      const scoreB = classifyAccountActivity(b, now).sortScore
-      return (scoreA - scoreB) * mult
-    })
   }, [
     accounts,
     search,
@@ -314,8 +300,6 @@ export function MemberDirectory({
     appFilter,
     feishuFilter,
     activityFilter,
-    sortBy,
-    sortDir,
     templateById,
     totalReportCount,
   ])
@@ -387,28 +371,10 @@ export function MemberDirectory({
     { value: 'standalone', label: '独立池', count: filterCounts.standalone },
   ]
 
-  const appOptions: CountedFilterOption[] = [
-    { value: 'all', label: '全部软件', count: filterCounts.total },
-    ...BUSINESS_APPS.map((app) => ({
-      value: app.key,
-      label: `${app.label} ${app.cn}`,
-      count: filterCounts.byApp.get(app.key) ?? 0,
-    })),
-  ]
-
   const feishuOptions: CountedFilterOption[] = [
     { value: 'all', label: '全部飞书状态', count: filterCounts.total },
     { value: 'bound', label: '已绑定', count: filterCounts.feishuYes },
     { value: 'unbound', label: '未绑定', count: filterCounts.feishuNo },
-  ]
-
-  const activityOptions: CountedFilterOption[] = [
-    { value: 'all', label: '全部活跃状态', count: filterCounts.total },
-    { value: 'online', label: '当前在线', count: filterCounts.online },
-    { value: 'trusted', label: '免密续期活跃', count: filterCounts.trusted },
-    { value: 'recent30', label: '30 天内活跃', count: filterCounts.recent30 },
-    { value: 'stale', label: '超 30 天未活跃', count: filterCounts.stale },
-    { value: 'never', label: '从未登录', count: filterCounts.never },
   ]
 
   function openDrawer(accountId: string, tab: DrawerTab = 'apps', app: ModuleKey | null = null) {
@@ -483,18 +449,9 @@ export function MemberDirectory({
             新增账号
           </Button>
         }
-        summary={`共 ${filteredAccounts.length} 人`}
-        onReset={activeFilters.length > 0 || search.trim() ? resetAllFilters : undefined}
+        onReset={activeFilters.length > 0 ? resetAllFilters : undefined}
       >
-        <SearchField
-          ariaLabel="搜索成员"
-          className="pa-search-input"
-          clearable
-          placeholder="搜索姓名、用户名、岗位或备注"
-          size="compact"
-          value={search}
-          onValueChange={setSearch}
-        />
+        {null}
       </TableToolbar>
 
       {loading ? (
@@ -513,6 +470,8 @@ export function MemberDirectory({
                 key: 'member',
                 title: '成员',
                 width: 'identity',
+                required: true,
+                getValue: (acc) => `${accountDisplayName(acc)} @${acc.username}`,
                 getCellProps: (acc) => {
                   const name = accountDisplayName(acc)
                   const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
@@ -553,12 +512,9 @@ export function MemberDirectory({
                 key: 'status',
                 title: '状态',
                 width: 'status',
-                titleContent: (
-                  <span className="pa-th-inner">
-                    <span>状态</span>
-                    <CountedColumnFilter label="状态" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
-                  </span>
-                ),
+                filterType: 'enum',
+                getValue: (acc) => (acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'),
+                headerMenu: <CountedColumnFilter label="状态" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />,
                 render: (acc) => (
                   <StatusBadge
                     tone={acc.status === 'disabled' ? 'neutral' : acc.mustChangePassword ? 'warning' : 'ok'}
@@ -571,12 +527,13 @@ export function MemberDirectory({
                 key: 'role',
                 title: '身份与角色',
                 width: 'content',
-                titleContent: (
-                  <span className="pa-th-inner">
-                    <span>身份与角色</span>
-                    <CountedColumnFilter label="身份与角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
-                  </span>
-                ),
+                filterType: 'enum',
+                getValue: (acc) => {
+                  if (acc.isPlatformAdmin) return '系统管理员'
+                  const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                  return acc.roleTemplateName ?? tpl?.name ?? '普通用户 · 按人单配'
+                },
+                headerMenu: <CountedColumnFilter label="身份与角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />,
                 getCellProps: () => ({ className: 'pa-cell-role' }),
                 render: (acc) => {
                   const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
@@ -602,12 +559,13 @@ export function MemberDirectory({
                 key: 'manager',
                 title: '汇报上级',
                 width: 'content',
-                titleContent: (
-                  <span className="pa-th-inner">
-                    <span>汇报上级</span>
-                    <CountedColumnFilter label="汇报上级" options={managerOptions} value={managerFilter} onChange={setManagerFilter} />
-                  </span>
-                ),
+                getValue: (acc) => {
+                  const manager = acc.managerAccountId ? accountById.get(acc.managerAccountId) : null
+                  if (manager) return accountDisplayName(manager)
+                  const totalCount = totalReportCount.get(acc.id) ?? 0
+                  return acc.inOrgTree || totalCount > 0 ? '汇报顶层' : '独立池'
+                },
+                headerMenu: <CountedColumnFilter label="汇报上级" options={managerOptions} value={managerFilter} onChange={setManagerFilter} />,
                 getCellProps: () => ({ className: 'pa-cell-manager' }),
                 render: (acc) => {
                   const manager = acc.managerAccountId ? accountById.get(acc.managerAccountId) : null
@@ -632,8 +590,8 @@ export function MemberDirectory({
                 key: 'apps',
                 title: '开通软件',
                 width: 'quantity',
-                sortField: 'apps',
-                headerMenu: <CountedColumnFilter label="开通软件" options={appOptions} value={appFilter} onChange={setAppFilter} />,
+                numeric: true,
+                getValue: (acc) => enabledModulesCount(acc),
                 getCellProps: (acc) => ({ className: 'pa-cell-apps', title: enabledModulesSummary(acc) }),
                 render: (acc) => {
                   const enabled = enabledModulesCount(acc)
@@ -649,12 +607,9 @@ export function MemberDirectory({
                 key: 'feishu',
                 title: '飞书',
                 width: 'status',
-                titleContent: (
-                  <span className="pa-th-inner">
-                    <span>飞书</span>
-                    <CountedColumnFilter label="飞书" options={feishuOptions} value={feishuFilter} onChange={setFeishuFilter} />
-                  </span>
-                ),
+                filterType: 'enum',
+                getValue: (acc) => (acc.feishuBound ? '已绑定' : '未绑定'),
+                headerMenu: <CountedColumnFilter label="飞书" options={feishuOptions} value={feishuFilter} onChange={setFeishuFilter} />,
                 getCellProps: () => ({ className: 'pa-cell-feishu' }),
                 render: (acc) => (
                   <span className={acc.feishuBound ? 'pa-feishu-bound' : 'pa-muted-text'}>
@@ -666,8 +621,8 @@ export function MemberDirectory({
                 key: 'activity',
                 title: '最后活跃',
                 width: 'date',
-                sortField: 'activity',
-                headerMenu: <CountedColumnFilter label="最后活跃" options={activityOptions} value={activityFilter} onChange={setActivityFilter} />,
+                filterType: 'date',
+                getValue: (acc) => acc.lastActiveAt ?? '',
                 render: (acc) => <ActivityCell account={acc} />,
               },
               {
@@ -705,16 +660,12 @@ export function MemberDirectory({
             rowClassName={(acc) => `pa-directory-row${drawerAccountId === acc.id ? ' is-selected' : ''}`}
             rowKey={(acc) => acc.id}
             rows={filteredAccounts}
-            sort={sortDir !== 'none' ? { field: sortBy, direction: sortDir } : null}
             stickyFirstColumn
             tableClassName="pa-directory-table"
+            tableId="platform.member_directory"
+            viewMode="full"
             viewportClassName="pa-table-scroll"
             onRowClick={(acc) => openDrawer(acc.id)}
-            onSort={(field) => {
-              const next: TableSortDirection = sortBy === field ? (sortDir === 'none' ? 'asc' : sortDir === 'asc' ? 'desc' : 'none') : 'asc'
-              setSortBy(field as 'apps' | 'activity')
-              setSortDir(next)
-            }}
           />
         </div>
       )}

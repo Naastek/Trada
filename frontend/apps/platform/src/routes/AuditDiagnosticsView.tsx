@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Button, SegmentedControl } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import {
   getSystemConnections,
   listLoginRecords,
@@ -19,8 +18,6 @@ type AuditTab = 'records' | 'connections'
 export function AuditDiagnosticsView() {
   const [tab, setTab] = useState<AuditTab>('records')
   const [records, setRecords] = useState<LoginRecord[]>([])
-  const [totalRecords, setTotalRecords] = useState(0)
-  const [search, setSearch] = useState('')
   const [recordsLoading, setRecordsLoading] = useState(true)
   const [recordsError, setRecordsError] = useState('')
 
@@ -34,7 +31,6 @@ export function AuditDiagnosticsView() {
     try {
       const res = await listLoginRecords({ q: queryText.trim() || undefined, limit: 100 })
       setRecords(res.records)
-      setTotalRecords(res.total ?? res.records.length)
     } catch (err) {
       setRecordsError(requestErrorMessage(err, '无法加载登录记录'))
     } finally {
@@ -56,8 +52,8 @@ export function AuditDiagnosticsView() {
   }, [])
 
   useEffect(() => {
-    if (tab === 'records') void loadRecords(search)
-  }, [tab, search, loadRecords])
+    if (tab === 'records') void loadRecords('')
+  }, [tab, loadRecords])
 
   useEffect(() => {
     if (tab === 'connections' && connections.length === 0) {
@@ -167,36 +163,23 @@ export function AuditDiagnosticsView() {
 
       {tab === 'records' ? (
         <>
-          <TableToolbar
-            summary={`共 ${totalRecords} 条`}
-            onReset={search.trim() ? () => setSearch('') : undefined}
-          >
-            <SearchField
-              ariaLabel="搜索登录记录"
-              className="pa-search-input"
-              clearable
-              placeholder="搜索姓名、用户名或设备信息"
-              size="compact"
-              value={search}
-              onValueChange={setSearch}
-            />
-          </TableToolbar>
-
-          {recordsLoading ? (
-            <LoadingState message="正在加载登录流水..." />
-          ) : recordsError ? (
-            <ErrorState message={recordsError} action={<Button onClick={() => void loadRecords(search)}>重试</Button>} />
+          {recordsError ? (
+            <ErrorState message={recordsError} action={<Button onClick={() => void loadRecords('')}>重试</Button>} />
           ) : (
             <div className="pa-table-surface">
               <DataTable
                 ariaLabel="登录流水"
                 columns={recordColumns}
                 emptyMessage="暂无匹配的登录记录。"
+                loading={recordsLoading}
+                loadingMessage="正在加载登录流水..."
                 rowClassName={() => 'pa-directory-row'}
                 rowKey={(rec) => rec.id}
                 rows={records}
                 stickyFirstColumn
                 tableClassName="pa-directory-table"
+                tableId="platform.audit_login_records"
+                viewMode="compact"
                 viewportClassName="pa-table-scroll"
               />
             </div>
@@ -217,6 +200,8 @@ export function AuditDiagnosticsView() {
             rows={connections}
             stickyFirstColumn
             tableClassName="pa-directory-table"
+            tableId="platform.audit_connections"
+            viewMode="compact"
             viewportClassName="pa-table-scroll"
           />
         </div>

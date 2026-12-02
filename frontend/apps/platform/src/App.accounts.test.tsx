@@ -33,7 +33,7 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     expect(within(table).getByRole('columnheader', { name: /最后活跃/ })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: /操作/ })).toBeInTheDocument()
 
-    const searchInput = screen.getByRole('searchbox', { name: '搜索成员' })
+    const searchInput = screen.getByRole('searchbox', { name: '搜索表格' })
     await user.type(searchInput, 'operator')
     expect(getAccountRow('operator')).toBeInTheDocument()
     expect(screen.queryByText('@disabled-user')).not.toBeInTheDocument()

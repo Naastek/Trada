@@ -32,6 +32,7 @@ import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebar
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewSyncProvider } from './components/TableViewSyncProvider'
 import type { FeishuBatchFinalizeFile,FeishuBatchWorkbench,SealAssetVersion,SealCaseRecord,SealLayer } from '../shared/types'
 import { caseApprovalProofUrl,casePdfUrl,fetchBootstrap,refreshPassAuthSession,requestErrorMessage,SESSION_EXPIRED_EVENT,type BootstrapPayload } from './api/client'
 import { approvedTaskStampAssets,hasSealPermission,latestAssetRecords,missingRequiredStampAssetIds,permissionSummary,recentEditableArchivedCaseIds,requiresPassAuthLogin,taskStampRequirementsNeedReview,type LocalDraftFiles,type SealPermissionKey } from './appHelpers'
@@ -588,9 +589,11 @@ export default function App() {
 
   const renderShellHost = (authUserId: string | null, providerKey: string, disabled: boolean, children: import('react').ReactNode) => (
     <AccountThemeProvider toastEventName="seal:toast" authUserId={authUserId}>
-      <FeishuSettingsProvider key={providerKey} disabled={disabled}>
-        {children}
-      </FeishuSettingsProvider>
+      <TableViewSyncProvider toastEventName="seal:toast" authUserId={authUserId} userLabel={bootstrap?.currentUser.displayName || bootstrap?.currentUser.username || shellSnapshot?.displayName}>
+        <FeishuSettingsProvider key={providerKey} disabled={disabled}>
+          {children}
+        </FeishuSettingsProvider>
+      </TableViewSyncProvider>
     </AccountThemeProvider>
   )
 

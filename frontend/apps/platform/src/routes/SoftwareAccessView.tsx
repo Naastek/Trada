@@ -4,7 +4,6 @@ import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
 import { RowActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
@@ -244,11 +243,11 @@ export function SoftwareAccessView({
   const [data, setData] = useState<SoftwareMembersResponse | null>(() => initialMembers)
   const [loading, setLoading] = useState(() => initialApp !== 'matrix' && !initialMembers)
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
+  const [search] = useState('')
   const [showUnauthorized, setShowUnauthorized] = useState(false)
 
   // Matrix tab filters
-  const [matrixSearch, setMatrixSearch] = useState('')
+  const [matrixSearch] = useState('')
   const [matrixRoleFilter, setMatrixRoleFilter] = useState<string>('')
   const [showDisabled, setShowDisabled] = useState(false)
 
@@ -727,24 +726,14 @@ export function SoftwareAccessView({
             }
             summary={`共 ${filteredMatrixAccounts.length} 人 · 已开通 ${matrixGrantedCellCount} 项次`}
             onReset={
-              matrixSearch || matrixRoleFilter || showDisabled
+              matrixRoleFilter || showDisabled
                 ? () => {
-                    setMatrixSearch('')
                     setMatrixRoleFilter('')
                     setShowDisabled(false)
                   }
                 : undefined
             }
           >
-            <SearchField
-              ariaLabel="搜索授权矩阵成员"
-              className="pa-search-input"
-              clearable
-              placeholder="搜索成员姓名、用户名或角色"
-              size="compact"
-              value={matrixSearch}
-              onValueChange={setMatrixSearch}
-            />
             <ChoiceSelectControl
               allLabel="全部人员角色"
               label="人员角色"
@@ -772,6 +761,8 @@ export function SoftwareAccessView({
                     key: 'member',
                     title: '成员',
                     width: 'identity',
+                    required: true,
+                    getValue: (acc: AccountWithGrants) => `${accountDisplayName(acc)} @${acc.username}`,
                     getCellProps: () => ({ className: 'pa-cell-member' }),
                     render: (acc: AccountWithGrants) => (
                       <div className="pa-member-inline">
@@ -785,6 +776,12 @@ export function SoftwareAccessView({
                     key: 'role',
                     title: '人员角色',
                     width: 'content',
+                    filterType: 'enum',
+                    getValue: (acc: AccountWithGrants) => {
+                      if (acc.isPlatformAdmin) return '系统管理员'
+                      const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                      return tpl?.name ?? acc.roleTemplateName ?? '按人单配'
+                    },
                     render: (acc: AccountWithGrants) => {
                       if (acc.isPlatformAdmin) {
                         return <span className="pa-role-text pa-role-text--admin">系统管理员</span>
@@ -809,6 +806,7 @@ export function SoftwareAccessView({
                       key: app.key,
                       title: `${app.label} ${app.cn}`,
                       width: 'status',
+                      sortable: false,
                       headerCellProps: { className: 'pa-grant-matrix-th-cell' },
                       titleContent: (
                         <button
@@ -876,6 +874,8 @@ export function SoftwareAccessView({
                 rows={filteredMatrixAccounts}
                 stickyFirstColumn
                 tableClassName="pa-directory-table pa-grant-matrix-table"
+                tableId="platform.software_access_matrix"
+                viewMode="full"
                 viewportClassName="pa-table-scroll"
               />
             </div>
@@ -902,15 +902,6 @@ export function SoftwareAccessView({
             }
             summary={`已开通 ${data?.members.length ?? 0} / ${activeCountsByApp.totalActive} 人`}
           >
-            <SearchField
-              ariaLabel="搜索授权成员"
-              className="pa-search-input"
-              clearable
-              placeholder="搜索成员姓名或用户名"
-              size="compact"
-              value={search}
-              onValueChange={setSearch}
-            />
             <Checkbox checked={showUnauthorized} size="compact" onCheckedChange={setShowUnauthorized}>
               <span>显示未开通成员（{unauthorizedActiveAccounts.length}）</span>
             </Checkbox>
@@ -924,11 +915,18 @@ export function SoftwareAccessView({
             <div className="pa-table-surface">
               <DataTable
                 ariaLabel={`${activeDescriptor.label} 授权成员`}
+                tableId="platform.software_access_members"
+                viewMode="compact"
                 columns={[
                   {
                     key: 'member',
                     title: '成员',
                     width: 'identity',
+                    required: true,
+                    getValue: (row) => {
+                      const account = row.kind === 'member' ? row.member.account : row.account
+                      return `${accountDisplayName(account)} @${account.username}`
+                    },
                     getCellProps: () => ({ className: 'pa-cell-member' }),
                     render: (row) => {
                       const account = row.kind === 'member' ? row.member.account : row.account

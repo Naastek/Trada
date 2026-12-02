@@ -1,17 +1,14 @@
 import { CopyButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
-import { SearchField } from '@trada/ui/form'
 import { StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTable, TableFilterOptions, TableToolbar, TruncatedCell, type DataTableColumn, type TableActiveFilter, type TableSortDirection } from '@trada/ui/table'
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
+import { DataTable, TruncatedCell, type DataTableColumn } from '@trada/ui/table'
+import { useMemo } from 'react'
 import type { SealCaseRecord } from '../../shared/types'
 import { caseApprovalProofUrl, casePdfUrl, sealedPdfUrl, type BootstrapPayload } from '../api/client'
 import { hasSealPermission } from '../appHelpers'
 import { caseAssetUsage, caseDisplayReason, caseDisplayTitle, formatSealDateTime } from '../appPresentation'
 import { statusLabel } from '../casePresentation'
-
-type ArchiveSortKey = 'reason' | 'operator' | 'time'
 
 function archiveStatusTone(status: SealCaseRecord['status']): StatusBadgeTone {
   if (status === 'archived') return 'ok'
@@ -20,8 +17,8 @@ function archiveStatusTone(status: SealCaseRecord['status']): StatusBadgeTone {
 }
 
 type ArchiveViewProps = {
-  query: string
-  setQuery: Dispatch<SetStateAction<string>>
+  query?: string
+  setQuery?: unknown
   feishuOnly: boolean
   filteredArchivedCases: SealCaseRecord[]
   canDownloadArchivedPdfs: boolean
@@ -31,8 +28,6 @@ type ArchiveViewProps = {
 }
 
 export function ArchiveView({
-  query,
-  setQuery,
   feishuOnly,
   filteredArchivedCases,
   canDownloadArchivedPdfs,
@@ -40,65 +35,15 @@ export function ArchiveView({
   onReeditCase,
   bootstrap
 }: ArchiveViewProps) {
-  const [statusFilter, setStatusFilter] = useState('')
-  const [operatorFilter, setOperatorFilter] = useState('')
-  const [sortState, setSortState] = useState<{ key: ArchiveSortKey | null; direction: TableSortDirection }>({ key: null, direction: 'none' })
-
-  const statusOptions = useMemo(() => {
-    const unique = Array.from(new Set(filteredArchivedCases.map((record) => record.status)))
-    return unique.map((status) => ({ value: status, label: statusLabel(status) }))
-  }, [filteredArchivedCases])
-
-  const operatorOptions = useMemo(() => {
-    const unique = Array.from(new Set(filteredArchivedCases.map((record) => record.operatorDisplayName).filter(Boolean)))
-    return unique.map((name) => ({ value: name, label: name }))
-  }, [filteredArchivedCases])
-
-  const visibleCases = useMemo(() => {
-    const filtered = filteredArchivedCases.filter((record) => {
-      if (statusFilter && record.status !== statusFilter) return false
-      if (operatorFilter && record.operatorDisplayName !== operatorFilter) return false
-      return true
-    })
-    if (!sortState.key || sortState.direction === 'none') return filtered
-    const factor = sortState.direction === 'asc' ? 1 : -1
-    return [...filtered].sort((left, right) => {
-      if (sortState.key === 'reason') {
-        return factor * (caseDisplayReason(left) || caseDisplayTitle(left)).localeCompare(caseDisplayReason(right) || caseDisplayTitle(right), 'zh-CN')
-      }
-      if (sortState.key === 'operator') {
-        return factor * (left.operatorDisplayName || '').localeCompare(right.operatorDisplayName || '', 'zh-CN')
-      }
-      return factor * (left.archivedAt || left.updatedAt).localeCompare(right.archivedAt || right.updatedAt)
-    })
-  }, [filteredArchivedCases, operatorFilter, sortState, statusFilter])
-
-  const activeFilters: TableActiveFilter[] = []
-  if (query.trim()) activeFilters.push({ key: 'query', label: '关键词', value: query.trim(), onRemove: () => setQuery('') })
-  if (statusFilter) activeFilters.push({ key: 'status', label: '状态', value: statusLabel(statusFilter as SealCaseRecord['status']), onRemove: () => setStatusFilter('') })
-  if (operatorFilter) activeFilters.push({ key: 'operator', label: '操作人', value: operatorFilter, onRemove: () => setOperatorFilter('') })
-
-  const resetAll = () => {
-    setQuery('')
-    setStatusFilter('')
-    setOperatorFilter('')
-    setSortState({ key: null, direction: 'none' })
-  }
-
-  const handleSort = (field: string) => {
-    const key = field as ArchiveSortKey
-    const next: TableSortDirection = sortState.key === key
-      ? (sortState.direction === 'asc' ? 'desc' : sortState.direction === 'desc' ? 'none' : 'asc')
-      : 'asc'
-    setSortState(next === 'none' ? { key: null, direction: 'none' } : { key, direction: next })
-  }
+  const visibleCases = useMemo(() => filteredArchivedCases, [filteredArchivedCases])
 
   const columns: readonly DataTableColumn<SealCaseRecord>[] = [
     {
       key: 'reason',
       title: '用印事由',
       width: 'wide-content',
-      sortField: 'reason',
+      required: true,
+      getValue: (record) => caseDisplayReason(record) || caseDisplayTitle(record),
       render: (record) => record.status === 'closed' ? (
         <div className="archive-record-summary">
           <strong>{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
@@ -114,16 +59,8 @@ export function ArchiveView({
       key: 'status',
       title: '状态',
       width: 'status' as const,
-      filterActive: Boolean(statusFilter),
-      filterControl: ({ close }: { close: () => void }) => (
-        <TableFilterOptions
-          label="状态"
-          options={statusOptions}
-          value={statusFilter}
-          onChange={setStatusFilter}
-          onRequestClose={close}
-        />
-      ),
+      filterType: 'enum' as const,
+      getValue: (record: SealCaseRecord) => statusLabel(record.status),
       render: (record: SealCaseRecord) => (
         <StatusBadge indicator="icon" tone={archiveStatusTone(record.status)}>{statusLabel(record.status)}</StatusBadge>
       ),
@@ -132,23 +69,15 @@ export function ArchiveView({
       key: 'operator',
       title: '操作人',
       width: 'identity',
-      sortField: 'operator',
-      filterActive: Boolean(operatorFilter),
-      filterControl: ({ close }) => (
-        <TableFilterOptions
-          label="操作人"
-          options={operatorOptions}
-          value={operatorFilter}
-          onChange={setOperatorFilter}
-          onRequestClose={close}
-        />
-      ),
+      filterType: 'enum',
+      getValue: (record) => record.operatorDisplayName,
       render: (record) => record.operatorDisplayName,
     },
     {
       key: 'assets',
       title: '调用资产',
       width: 'content',
+      getValue: (record) => caseAssetUsage(record).map((asset) => asset.summary).join(' '),
       render: (record) => caseAssetUsage(record).length > 0 ? (
         <div className="usage-list">
           {caseAssetUsage(record).map((asset) => (
@@ -228,34 +157,17 @@ export function ArchiveView({
               title="归档记录"
               hint="仅本人最近 3 条已归档记录可调整盖章位置并基于原文件重新导出，不允许上传或替换文件。"
             >
-              <TableToolbar
-                activeFilters={activeFilters}
-                label="筛选用印归档"
-                summary={`共 ${visibleCases.length} 条`}
-                onReset={activeFilters.length || sortState.key ? resetAll : undefined}
-              >
-                <SearchField
-                  ariaLabel="搜索用印事由、操作人、文件名"
-                  className="search-box"
-                  clearable
-                  placeholder="搜索用印事由、操作人、文件名"
-                  value={query}
-                  onValueChange={setQuery}
-                />
-              </TableToolbar>
               <DataTable
                 ariaLabel="用印归档记录"
                 columns={columns}
-                emptyAction={activeFilters.length ? <TextAction onClick={resetAll}>清除筛选</TextAction> : undefined}
-                emptyMessage={activeFilters.length ? '调整或清空筛选条件' : undefined}
-                emptyTitle={activeFilters.length ? '没有匹配结果' : '暂无用印归档记录'}
+                emptyTitle="暂无用印归档记录"
                 rowKey={(record) => record.id}
                 rows={visibleCases}
-                sort={sortState.key && sortState.direction !== 'none' ? { field: sortState.key, direction: sortState.direction } : null}
                 stickyFirstColumn
                 tableClassName="archive-table"
+                tableId="seal.archive"
+                viewMode="full"
                 viewportClassName="archive-table-wrap"
-                onSort={handleSort}
               />
             </Panel>
           </section>

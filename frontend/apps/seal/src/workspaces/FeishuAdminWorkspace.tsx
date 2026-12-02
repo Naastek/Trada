@@ -600,6 +600,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     rows={feishuCompanyRows}
                     stickyFirstColumn
                     tableClassName="archive-table feishu-mapping-table"
+                    tableId="seal.feishu_company_mapping"
+                    viewMode="compact"
+                    viewProtection={{ inlineEditing: editing }}
                     viewportClassName="archive-table-wrap"
                   />
                   {editing ? <Button disabled={isSaving || feishuCompanyOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => {
@@ -670,6 +673,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     rows={feishuStampRows}
                     stickyFirstColumn
                     tableClassName="archive-table feishu-mapping-table"
+                    tableId="seal.feishu_stamp_mapping"
+                    viewMode="compact"
+                    viewProtection={{ inlineEditing: editing }}
                     viewportClassName="archive-table-wrap"
                   />
                   {editing ? <Button disabled={isSaving || feishuCompanyRows.length === 0 || electronicStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
@@ -747,6 +753,8 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     rows={feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId)}
                     stickyFirstColumn
                     tableClassName="archive-table feishu-mapping-table"
+                    tableId="seal.feishu_identity_links"
+                    viewMode="compact"
                     viewportClassName="archive-table-wrap"
                   />
                   {editing ? <div className="feishu-identity-form">
