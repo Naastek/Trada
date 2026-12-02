@@ -433,7 +433,7 @@
         },
         {
           "app": "pacta",
-          "source": "frontend/apps/pacta/src/components/ContractsOrdersPage.tsx",
+          "source": "frontend/apps/pacta/src/components/PactaDraftWorkbenchPage.tsx",
           "import": "@trada/ui/floating"
         }
       ],
@@ -441,6 +441,43 @@
         {
           "kind": "source",
           "path": "trada/design-system/src/floating.tsx",
+          "status": "inspected"
+        }
+      ]
+    },
+    {
+      "entry": "./contextMenu",
+      "source": "trada/design-system/src/contextMenu.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "垂直右键与行操作浮层菜单统一排版与焦点管理",
+      "excludes": [
+        "业务数据/权限/金额计算",
+        "业务API与写入流程"
+      ],
+      "members": [
+        {
+          "layer": "component",
+          "names": [
+            "ContextMenu",
+            "ContextMenuItem",
+            "ContextMenuProps"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/components/DealDirectoryTree.tsx",
+          "import": "@trada/ui/contextMenu"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/contextMenu.tsx",
           "status": "inspected"
         }
       ]
@@ -1085,6 +1122,8 @@
             "DataTableHorizontalWindow",
             "DataTableProps",
             "DataTableRowClickMeta",
+            "DataTableRowContextMenuConfig",
+            "DataTableRowContextMenuItem",
             "DataTableRowGroupSegment",
             "DataTableRowPopupState",
             "DataTableRowProps",
@@ -2235,6 +2274,10 @@
       "owner": "@trada/ui"
     },
     "trada/design-system/src/floating.tsx": {
+      "layer": "component",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/contextMenu.tsx": {
       "layer": "component",
       "owner": "@trada/ui"
     },

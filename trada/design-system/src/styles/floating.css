@@ -145,6 +145,33 @@
   min-height: 32px;
   border-radius: 6px;
 }
+.trada-context-menu {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.trada-context-menu__header {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+.trada-context-menu__header strong {
+  font-size: 13px;
+  color: var(--color-heading);
+}
+.trada-context-menu__header span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.trada-context-menu__actions {
+  display: grid;
+  gap: 6px;
+}
+.trada-context-menu__actions > button {
+  justify-content: flex-start;
+  width: 100%;
+}
 .trada-floating-layer[data-state='closed'] { pointer-events: none; }
 .modal-backdrop[data-state='closed'] { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {

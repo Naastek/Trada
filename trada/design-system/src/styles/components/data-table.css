@@ -1535,36 +1535,3 @@ button.trada-table-state-chip:hover {
   padding-inline: 10px;
   font-size: 12px;
 }
-
-.trada-data-table__row-context-menu {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-}
-
-.trada-data-table__row-context-menu-header {
-  display: grid;
-  gap: 2px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.trada-data-table__row-context-menu-header strong {
-  font-size: 13px;
-  color: var(--color-heading);
-}
-
-.trada-data-table__row-context-menu-header span {
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.trada-data-table__row-context-menu-actions {
-  display: grid;
-  gap: 6px;
-}
-
-.trada-data-table__row-context-menu-actions > button {
-  justify-content: flex-start;
-  width: 100%;
-}

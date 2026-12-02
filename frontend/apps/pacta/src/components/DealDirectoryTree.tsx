@@ -14,8 +14,7 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react'
-import { Button } from '@trada/ui/controls'
-import { FloatingPopover } from '@trada/ui/floating'
+import { ContextMenu, type ContextMenuItem } from '@trada/ui/contextMenu'
 import type { PactaDealSummary } from '../types'
 
 export type DealTreeFilter = 'all' | 'ungrouped' | string
@@ -279,117 +278,90 @@ export function DealDirectoryTree({
         </div>
       ) : null}
 
-      <FloatingPopover
+      <ContextMenu
         id="pacta-deal-tree-menu"
-        className="pacta-row-context-menu"
         exclusiveGroup="pacta-row-actions"
         anchorPoint={contextMenu?.point ?? { x: 0, y: 0 }}
         open={Boolean(contextMenu)}
         initialFocus={Boolean(contextMenu?.initialFocus)}
         returnFocusRef={contextMenuAnchorRef}
-        mobileSheet
-        role="menu"
         width={236}
         label={contextMenu ? `合同归组 ${contextMenu.deal.name || contextMenu.deal.code} 操作` : '合同归组操作'}
-        onClose={() => closeContextMenu(true)}
-      >
-        {contextMenu ? (
-          <>
-            <div className="pacta-row-context-menu__header">
-              <strong>{contextMenu.deal.name || contextMenu.deal.code}</strong>
-              <span>
-                {contextMenu.deal.code} · {contextMenu.deal.status === 'active' ? '进行中' : '已归档只读'}
-              </span>
-            </div>
-            <div className="pacta-row-context-menu__actions">
-              <Button
-                role="menuitem"
-                variant="secondary"
-                icon={<Settings size={14} aria-hidden="true" />}
-                onClick={() => {
-                  const targetId = contextMenu.deal.id
-                  closeContextMenu(false)
-                  onSelectFilter(targetId)
-                  onOpenDealSettings(targetId)
-                }}
-              >
-                打开归组设置
-              </Button>
-              {contextMenu.deal.status === 'active' && !readOnly ? (
-                <Button
-                  role="menuitem"
-                  variant="secondary"
-                  icon={<Pencil size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const targetId = contextMenu.deal.id
-                    closeContextMenu(false)
-                    onSelectFilter(targetId)
-                    onOpenDealSettings(targetId, { editMode: true })
-                  }}
-                >
-                  编辑归组信息
-                </Button>
-              ) : null}
-              {canLaunchDispatchForDeal(contextMenu.deal) ? (
-                <Button
-                  role="menuitem"
-                  variant="secondary"
-                  icon={<Truck size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const target = contextMenu.deal
-                    closeContextMenu(false)
-                    onLaunchOrderFromDeal(target)
-                  }}
-                >
-                  排车制单
-                </Button>
-              ) : null}
-              {onOpenOtherCostsForDeal ? (
-                <Button
-                  role="menuitem"
-                  variant="secondary"
-                  icon={<Receipt size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const targetId = contextMenu.deal.id
-                    closeContextMenu(false)
-                    onOpenOtherCostsForDeal(targetId)
-                  }}
-                >
-                  业务杂费{contextMenu.deal.otherCostCount > 0 ? `（${contextMenu.deal.otherCostCount}）` : ''}
-                </Button>
-              ) : null}
-              {contextMenu.deal.status === 'active' && !readOnly ? (
-                <Button
-                  role="menuitem"
-                  variant="secondary"
-                  icon={<Archive size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const target = contextMenu.deal
-                    closeContextMenu(false)
-                    void onArchiveDeal(target)
-                  }}
-                >
-                  归档关闭
-                </Button>
-              ) : null}
-              {contextMenu.deal.status === 'active' && !readOnly && contextMenu.deal.canDelete ? (
-                <Button
-                  role="menuitem"
-                  variant="danger"
-                  icon={<Trash2 size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const target = contextMenu.deal
-                    closeContextMenu(false)
-                    void onDeleteDeal(target)
-                  }}
-                >
-                  删除空组
-                </Button>
-              ) : null}
-            </div>
-          </>
-        ) : null}
-      </FloatingPopover>
+        title={contextMenu ? contextMenu.deal.name || contextMenu.deal.code : undefined}
+        subtitle={
+          contextMenu
+            ? `${contextMenu.deal.code} · ${contextMenu.deal.status === 'active' ? '进行中' : '已归档只读'}`
+            : undefined
+        }
+        items={
+          contextMenu
+            ? (() => {
+                const targetDeal = contextMenu.deal
+                const items: ContextMenuItem[] = [
+                  {
+                    key: 'settings',
+                    label: '打开归组设置',
+                    icon: <Settings size={14} aria-hidden="true" />,
+                    onSelect: () => {
+                      onSelectFilter(targetDeal.id)
+                      onOpenDealSettings(targetDeal.id)
+                    },
+                  },
+                ]
+                if (targetDeal.status === 'active' && !readOnly) {
+                  items.push({
+                    key: 'edit',
+                    label: '编辑归组信息',
+                    icon: <Pencil size={14} aria-hidden="true" />,
+                    onSelect: () => {
+                      onSelectFilter(targetDeal.id)
+                      onOpenDealSettings(targetDeal.id, { editMode: true })
+                    },
+                  })
+                }
+                if (canLaunchDispatchForDeal(targetDeal)) {
+                  items.push({
+                    key: 'dispatch',
+                    label: '排车制单',
+                    icon: <Truck size={14} aria-hidden="true" />,
+                    onSelect: () => onLaunchOrderFromDeal(targetDeal),
+                  })
+                }
+                if (onOpenOtherCostsForDeal) {
+                  items.push({
+                    key: 'other-costs',
+                    label: `业务杂费${targetDeal.otherCostCount > 0 ? `（${targetDeal.otherCostCount}）` : ''}`,
+                    icon: <Receipt size={14} aria-hidden="true" />,
+                    onSelect: () => onOpenOtherCostsForDeal(targetDeal.id),
+                  })
+                }
+                if (targetDeal.status === 'active' && !readOnly) {
+                  items.push({
+                    key: 'archive',
+                    label: '归档关闭',
+                    icon: <Archive size={14} aria-hidden="true" />,
+                    onSelect: () => {
+                      void onArchiveDeal(targetDeal)
+                    },
+                  })
+                }
+                if (targetDeal.status === 'active' && !readOnly && targetDeal.canDelete) {
+                  items.push({
+                    key: 'delete',
+                    label: '删除空组',
+                    icon: <Trash2 size={14} aria-hidden="true" />,
+                    variant: 'danger',
+                    onSelect: () => {
+                      void onDeleteDeal(targetDeal)
+                    },
+                  })
+                }
+                return items
+              })()
+            : []
+        }
+        onClose={closeContextMenu}
+      />
     </aside>
   )
 }

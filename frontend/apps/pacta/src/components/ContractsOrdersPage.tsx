@@ -7,7 +7,6 @@ import {
   FolderKanban,
   FolderPlus,
   Pencil,
-  Plus,
   RefreshCw,
   Settings,
   Truck,
@@ -1678,15 +1677,9 @@ export function ContractsOrdersPage({
                         },
                         {
                           key: 'dispatch',
-                          label: '排车制单',
+                          label: '提货、送货、制单',
                           icon: <Truck size={14} aria-hidden="true" />,
                           onSelect: () => handleLaunchFromContract(row.contract, row.product, 'dispatch'),
-                        },
-                        {
-                          key: 'order',
-                          label: '录入订单',
-                          icon: <Plus size={14} aria-hidden="true" />,
-                          onSelect: () => handleLaunchFromContract(row.contract, row.product, 'order'),
                         },
                         {
                           key: 'edit',

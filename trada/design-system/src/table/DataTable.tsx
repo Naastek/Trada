@@ -16,8 +16,8 @@ import {
 } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Pin, X } from 'lucide-react'
 import { Checkbox, type CheckedState } from '../checkbox'
+import { ContextMenu } from '../contextMenu'
 import { Button } from '../controls'
-import { FloatingPopover } from '../floating'
 import { ScrollArea } from '../scrollArea'
 import { LoadingState } from '../states'
 import {
@@ -1201,53 +1201,20 @@ export function DataTable<Row = Record<string, unknown>>({
       </ScrollArea>
       {controlsPosition === 'bottom' ? controlBar : null}
       {rowContextMenu && !onRowContextMenu ? (
-        <FloatingPopover
+        <ContextMenu
           anchorPoint={builtInContextMenu?.point ?? { x: 0, y: 0 }}
-          className="trada-data-table__row-context-menu"
           exclusiveGroup={rowContextMenu.exclusiveGroup ?? 'trada-data-table-row-menu'}
           id={contextMenuId}
           initialFocus={Boolean(builtInContextMenu?.initialFocus)}
+          items={builtInContextMenu ? rowContextMenu.items(builtInContextMenu.row) : []}
           label={builtInContextMenu ? (rowContextMenu.label?.(builtInContextMenu.row) ?? '行操作') : '行操作'}
-          mobileSheet
-          onClose={() => closeBuiltInContextMenu(true)}
+          onClose={closeBuiltInContextMenu}
           open={Boolean(builtInContextMenu)}
           returnFocusRef={contextMenuAnchorRef}
-          role="menu"
+          subtitle={builtInContextMenu ? rowContextMenu.subtitle?.(builtInContextMenu.row) : undefined}
+          title={builtInContextMenu ? rowContextMenu.title?.(builtInContextMenu.row) : undefined}
           width={rowContextMenu.width ?? 236}
-        >
-          {builtInContextMenu ? (() => {
-            const titleNode = rowContextMenu.title?.(builtInContextMenu.row)
-            const subtitleNode = rowContextMenu.subtitle?.(builtInContextMenu.row)
-            const menuItems = rowContextMenu.items(builtInContextMenu.row)
-            return (
-              <>
-                {titleNode || subtitleNode ? (
-                  <div className="trada-data-table__row-context-menu-header">
-                    {titleNode ? <strong>{titleNode}</strong> : null}
-                    {subtitleNode ? <span>{subtitleNode}</span> : null}
-                  </div>
-                ) : null}
-                <div className="trada-data-table__row-context-menu-actions">
-                  {menuItems.map((item) => (
-                    <Button
-                      disabled={item.disabled}
-                      icon={item.icon}
-                      key={item.key}
-                      onClick={() => {
-                        closeBuiltInContextMenu(false)
-                        item.onSelect()
-                      }}
-                      role="menuitem"
-                      variant={item.variant === 'danger' ? 'danger' : 'secondary'}
-                    >
-                      {item.label}
-                    </Button>
-                  ))}
-                </div>
-              </>
-            )
-          })() : null}
-        </FloatingPopover>
+        />
       ) : null}
     </div>
   )

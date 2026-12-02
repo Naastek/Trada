@@ -46,6 +46,10 @@
       "types": "./src/floating.tsx",
       "default": "./src/floating.tsx"
     },
+    "./contextMenu": {
+      "types": "./src/contextMenu.tsx",
+      "default": "./src/contextMenu.tsx"
+    },
     "./syncStatus": {
       "types": "./src/syncStatus.tsx",
       "default": "./src/syncStatus.tsx"

@@ -1,4 +1,5 @@
 import type { HTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react'
+import type { ContextMenuItem } from '../contextMenu'
 import type { DataTableColumnWidth } from '../table'
 
 export type TableSortOrder = 'asc' | 'desc'
@@ -128,14 +129,7 @@ export interface DataTableRowPopupState {
   controls?: string
 }
 
-export interface DataTableRowContextMenuItem {
-  key: string
-  label: ReactNode
-  icon?: ReactNode
-  variant?: 'secondary' | 'danger'
-  disabled?: boolean
-  onSelect: () => void
-}
+export type DataTableRowContextMenuItem = ContextMenuItem
 
 export interface DataTableRowContextMenuConfig<Row = Record<string, unknown>> {
   /** Optional header title rendered at the top of the menu. */

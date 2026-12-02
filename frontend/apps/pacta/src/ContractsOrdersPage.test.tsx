@@ -241,8 +241,9 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     const firstBodyRow = container.querySelector('tbody > tr') as HTMLElement
     fireEvent.contextMenu(firstBodyRow, { clientX: 240, clientY: 180 })
     const menu = await screen.findByRole('menu', { name: '合同 FC-000011 操作' })
-    expect(within(menu).getByRole('menuitem', { name: '排车制单' })).toBeTruthy()
-    expect(within(menu).getByRole('menuitem', { name: '录入订单' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: '提货、送货、制单' })).toBeTruthy()
+    expect(within(menu).queryByRole('menuitem', { name: '排车制单' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: '录入订单' })).toBeNull()
     expect(within(menu).getByRole('menuitem', { name: '编辑合同' })).toBeTruthy()
 
     // Clicking 查看合同详情 opens contract detail tab
@@ -314,7 +315,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     const row = container.querySelector('tbody > tr') as HTMLElement
     fireEvent.contextMenu(row, { clientX: 200, clientY: 160 })
     const menu = await screen.findByRole('menu', { name: '合同 FC-000015 操作' })
-    await user.click(within(menu).getByRole('menuitem', { name: '排车制单' }))
+    await user.click(within(menu).getByRole('menuitem', { name: '提货、送货、制单' }))
     expect(onLaunchOrderEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         mode: 'from_purchase',

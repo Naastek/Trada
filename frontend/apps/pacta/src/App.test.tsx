@@ -580,7 +580,7 @@ describe('Pacta App workspace', () => {
     const saleRow = screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement
     fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
     const rowMenu = await screen.findByRole('menu')
-    await user.click(within(rowMenu).getByRole('menuitem', { name: '录入订单' }))
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '提货、送货、制单' }))
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('自动识别')).toBeInTheDocument()

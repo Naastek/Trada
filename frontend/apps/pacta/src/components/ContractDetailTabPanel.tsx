@@ -6,7 +6,6 @@ import {
   FileText,
   FolderKanban,
   Pencil,
-  Plus,
   RefreshCw,
   Save,
   Truck,
@@ -318,21 +317,13 @@ export function ContractDetailTabPanel({
   ) : (
     <PageActions>
       {canLaunchOrder ? (
-        <>
-          <Button
-            variant="primary"
-            icon={<Truck size={14} aria-hidden="true" />}
-            onClick={() => handleLaunch(productProgress[0]?.productId, 'dispatch')}
-          >
-            排车制单
-          </Button>
-          <Button
-            icon={<Plus size={14} aria-hidden="true" />}
-            onClick={() => handleLaunch(productProgress[0]?.productId, 'order')}
-          >
-            录入订单
-          </Button>
-        </>
+        <Button
+          variant="primary"
+          icon={<Truck size={14} aria-hidden="true" />}
+          onClick={() => handleLaunch(productProgress[0]?.productId, 'dispatch')}
+        >
+          提货、送货、制单
+        </Button>
       ) : null}
       {canEdit ? (
         <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={() => setEditMode(true)}>
@@ -668,7 +659,7 @@ export function ContractDetailTabPanel({
                           key: 'actions',
                           title: '操作',
                           width: 'actions',
-                          pixelWidth: 184,
+                          pixelWidth: 148,
                           align: 'right' as const,
                           resizable: false,
                           render: (item: PactaContractProductProgress) => (
@@ -677,14 +668,7 @@ export function ContractDetailTabPanel({
                                 icon={<Truck size={13} aria-hidden="true" />}
                                 onClick={() => handleLaunch(item.productId, 'dispatch')}
                               >
-                                排车制单
-                              </TextAction>
-                              <TextAction
-                                muted
-                                icon={<Plus size={13} aria-hidden="true" />}
-                                onClick={() => handleLaunch(item.productId, 'order')}
-                              >
-                                录入订单
+                                提货、送货、制单
                               </TextAction>
                             </TableActions>
                           ),
