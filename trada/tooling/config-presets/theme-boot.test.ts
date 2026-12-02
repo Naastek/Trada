@@ -6,9 +6,10 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
+import vm from 'node:vm'
 import { build } from 'vite'
 import { RUNTIME_ENABLED_APPS, type RuntimeEnabledAppKey } from '@trada/shared/appManifest'
-import { createTradaThemeBootPlugin, injectThemeBootHtml, serveThemeBootScript, THEME_BOOT_SOURCE, themeBootAssetName, themeBootUrl } from './theme-boot.js'
+import { buildStaticBootShellMarkup, createTradaThemeBootPlugin, injectThemeBootHtml, serveThemeBootScript, THEME_BOOT_SOURCE, themeBootAssetName, themeBootUrl } from './theme-boot.js'
 
 const fixtures: string[] = []
 after(async () => { await Promise.all(fixtures.map((root) => rm(root, { recursive: true, force: true }))) })
@@ -18,18 +19,70 @@ test('all runtime Apps use one hashed classic script at their manifest base path
   const hash = createHash('sha256').update(THEME_BOOT_SOURCE).digest('hex').slice(0, 12)
   assert.equal(themeBootAssetName(), `assets/theme-boot.${hash}.js`)
   assert.notEqual(themeBootAssetName(`${THEME_BOOT_SOURCE}// changed\n`), themeBootAssetName())
-  assert.doesNotMatch(THEME_BOOT_SOURCE, /localStorage|sessionStorage|fetch\s*\(|eval\s*\(|Function\s*\(/)
+  assert.doesNotMatch(THEME_BOOT_SOURCE, /sessionStorage|fetch\s*\(|eval\s*\(|Function\s*\(/)
   for (const app of RUNTIME_ENABLED_APPS) {
     const url = themeBootUrl(app.key)
     assert.equal(url, `${app.publicBasePath}assets/theme-boot.${hash}.js`)
-    const html = injectThemeBootHtml('<html><head><link rel="stylesheet" href="./assets/app.css"></head><body><script type="module" src="./app.js"></script></body></html>', app.key)
+    const html = injectThemeBootHtml('<html><head><link rel="stylesheet" href="./assets/app.css"></head><body><div id="root"></div><script type="module" src="./app.js"></script></body></html>', app.key)
     const script = `<script src="${url}"></script>`
     assert.ok(html.indexOf(script) > html.indexOf('<head>'))
     assert.ok(html.indexOf(script) < html.indexOf('<link rel="stylesheet"'))
     assert.ok(html.indexOf(script) < html.indexOf('<script type="module"'))
+    assert.ok(html.includes(buildStaticBootShellMarkup(app.key)), `${app.key}: injects static boot shell inside #root`)
     assert.equal((html.match(/theme-boot\./g) || []).length, 1)
     assert.throws(() => injectThemeBootHtml(html, app.key), /already contains/)
   }
+})
+
+test('THEME_BOOT_SOURCE safely restores whitelisted theme and sidebar collapse state, and falls back when unauthenticated or previewing', () => {
+  const runBoot = (pathname: string, store: Record<string, string>) => {
+    const dataset: Record<string, string> = {}
+    vm.runInNewContext(THEME_BOOT_SOURCE, {
+      document: { documentElement: { dataset } },
+      location: { pathname },
+      localStorage: { getItem: (key: string) => store[key] ?? null },
+      Date,
+    })
+    return dataset
+  }
+
+  // No session -> default turquoise and hide boot shell
+  assert.deepEqual(runBoot('/trada/folio/', {}), { theme: 'turquoise', tradaBootNoSession: '1' })
+
+  // Login route -> hide boot shell even with stale session
+  const validSession = JSON.stringify({ authUserId: 'u-1', savedAt: Date.now() })
+  assert.deepEqual(
+    runBoot('/trada/login', { 'trada.shell.session.v1': validSession, 'trada.theme.v1:u-1': JSON.stringify({ version: 1, theme: 'indigo' }) }),
+    { theme: 'turquoise', tradaBootNoSession: '1' },
+  )
+
+  // Valid session + whitelisted theme + collapsed sidebar
+  assert.deepEqual(
+    runBoot('/trada/folio/', {
+      'trada.shell.session.v1': validSession,
+      'trada.theme.v1:u-1': JSON.stringify({ version: 1, theme: 'indigo' }),
+      'trada.sidebar.collapsed.v1': '1',
+    }),
+    { theme: 'indigo', tradaSidebarCollapsed: '1' },
+  )
+
+  // Invalid theme value -> fallback to turquoise
+  assert.deepEqual(
+    runBoot('/trada/folio/', {
+      'trada.shell.session.v1': validSession,
+      'trada.theme.v1:u-1': JSON.stringify({ version: 1, theme: 'evil-theme' }),
+    }),
+    { theme: 'turquoise' },
+  )
+
+  // Read-only preview -> keep turquoise
+  assert.deepEqual(
+    runBoot('/trada/folio/', {
+      'trada.shell.session.v1': JSON.stringify({ authUserId: 'u-1', savedAt: Date.now(), preview: true }),
+      'trada.theme.v1:u-1': JSON.stringify({ version: 1, theme: 'terracotta' }),
+    }),
+    { theme: 'turquoise' },
+  )
 })
 
 test('development route returns JavaScript only at the manifest asset URL', () => {

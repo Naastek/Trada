@@ -64,17 +64,27 @@
     }
   }
 
+  ::view-transition-group(trada-sidebar) {
+    animation-duration: 0ms;
+  }
+
+  ::view-transition-old(trada-sidebar),
+  ::view-transition-new(trada-sidebar) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
   ::view-transition-group(root) {
-    animation-duration: var(--trada-motion-duration-stage);
+    animation-duration: 240ms;
     animation-timing-function: var(--trada-motion-ease-page);
   }
 
   ::view-transition-old(root) {
-    animation: trada-motion-app-exit 180ms var(--trada-motion-ease-exit) both;
+    animation: trada-motion-app-exit 160ms var(--trada-motion-ease-exit) both;
   }
 
   ::view-transition-new(root) {
-    animation: trada-motion-app-enter var(--trada-motion-duration-stage) var(--trada-motion-ease-page) both;
+    animation: trada-motion-app-enter 240ms var(--trada-motion-ease-page) both;
   }
 
   :root.trada-app-navigating-out {
@@ -90,13 +100,12 @@
       transform var(--trada-motion-duration-fast) var(--trada-motion-ease-exit);
   }
 
-  .app-shell,
   .trada-root-ready {
     animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-page) backwards;
   }
 
-  .app-shell > :is(.main-area, .main-content) > .app-shell__main-viewport {
-    animation: trada-motion-stage-enter var(--trada-motion-duration-stage) var(--trada-motion-ease-page) backwards;
+  .app-shell:not(.trada-boot-shell) > :is(.main-area, .main-content) > .app-shell__main-viewport {
+    animation: trada-motion-stage-enter 260ms var(--trada-motion-ease-page) backwards;
   }
 
   .trada-fullscreen-state > * {
@@ -312,7 +321,7 @@
 @keyframes trada-motion-app-enter {
   from {
     opacity: 0;
-    transform: translateX(32px);
+    transform: translateX(14px);
   }
 
   to {
@@ -324,7 +333,7 @@
 @keyframes trada-motion-stage-enter {
   from {
     opacity: 0;
-    transform: translateX(32px);
+    transform: translateX(14px);
   }
 
   to {
@@ -670,7 +679,7 @@
 }
 
 @media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
-  :is(.app-shell, .trada-root-ready, .trada-content-transition--animating) {
+  :is(.trada-root-ready, .trada-content-transition--animating) {
     animation-name: trada-mobile-view-enter;
     animation-duration: var(--trada-motion-duration-page);
     animation-timing-function: var(--trada-motion-ease-page);

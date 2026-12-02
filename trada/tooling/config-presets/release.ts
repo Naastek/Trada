@@ -104,6 +104,15 @@ export function renderReleaseLauncher(template: string, metadata: ReleaseMetadat
   return template.replace(marker, `<p class="launcher-version" aria-label="${escapeHtml(`Trada 版本 v${metadata.trada.version}`)}" title="${escapeHtml(detail)}">${escapeHtml(label)}${metadata.source.dirty ? '（开发）' : ''}</p>`)
 }
 
+const LAUNCHER_FONT_IMPORTS = [
+  '@import "./fonts/hanken-grotesk/face.css";',
+  '@import "./fonts/newsreader/face.css";',
+  '@import "./fonts/noto-sans-sc/face.css";',
+  '@import "./fonts/noto-serif-sc/face.css";',
+  '@import "./fonts/space-grotesk/face.css";',
+  '@import "./fonts/spline-sans-mono/face.css";',
+].join('\n')
+
 /** The selector is copied, not bundled by Vite; ship shared tokens and fonts in its own root. */
 export async function copyLauncherTypography(repoRoot: string, output: string): Promise<void> {
   const stylesheet = resolve(output, 'styles.css')
@@ -112,7 +121,8 @@ export async function copyLauncherTypography(repoRoot: string, output: string): 
   if ([...css.matchAll(importPattern)].length !== 1) throw new Error('Launcher must import shared foundation exactly once')
   const source = resolve(repoRoot, 'trada/design-system/src/styles')
   await cp(resolve(source, 'fonts'), resolve(output, 'fonts'), { recursive: true })
-  await cp(resolve(source, 'typography.css'), resolve(output, 'typography.css'))
+  const typographySource = await readFile(resolve(source, 'typography.css'), 'utf8')
+  await writeFile(resolve(output, 'typography.css'), `${LAUNCHER_FONT_IMPORTS}\n\n${typographySource}`)
   const typographyImport = '@import "./typography.css";'
   const foundation = await readFile(resolve(source, 'foundation.css'), 'utf8')
   let bundled = ''

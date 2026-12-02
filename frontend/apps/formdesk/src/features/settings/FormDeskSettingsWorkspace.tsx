@@ -9,37 +9,20 @@ import { Panel } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
-import type { BootstrapPayload, CustomerAssignmentsPayload, ProductRecord, UserRecord } from '../../../shared/types'
+import type { BootstrapPayload, CustomerAssignmentsPayload, ProductRecord } from '../../../shared/types'
 import { getProductInternalName } from '../../../shared/productDisplay'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { AdminPreferencePanel } from '../../components/AdminPreferencePanel'
 import { preferenceResources, useMasterDataPreferences, type PreferenceResource } from '../../components/masterDataPreferences'
-import { canAccessFormDeskPermission, formatCustomerName, settingsPanelLabels } from '../../workspaceModel'
+import { formatCustomerName, settingsPanelLabels } from '../../workspaceModel'
 import { AppSettingsWorkspace } from './AppSettingsWorkspace'
+
+import { canAccessFormDeskSettings, getFormDeskSettingsCapabilities } from './formdeskSettingsAccess'
+export { canAccessFormDeskSettings, getFormDeskSettingsCapabilities }
 
 export type FormDeskSettingsTab = 'customerPermissions' | 'userVisibility' | 'productSettings' | 'export'
 
 const SETTINGS_TABS: readonly FormDeskSettingsTab[] = ['customerPermissions', 'userVisibility', 'productSettings', 'export']
-
-export function getFormDeskSettingsCapabilities(user: UserRecord) {
-  const canManageCustomerAssignments = user.modulePermissions
-    ? canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage')
-    : user.role === 'admin'
-  const canWriteProductSettings = user.modulePermissions
-    ? canAccessFormDeskPermission(user, 'formdesk.productSettings.write')
-    : user.role === 'admin'
-  const effectiveKeys = user.modulePermissions?.effectivePermissionKeys
-  const canExport = Array.isArray(effectiveKeys)
-    ? effectiveKeys.includes('formdesk.page.settings') && effectiveKeys.includes('formdesk.settings.exportData')
-    : user.role === 'admin'
-
-  return { canManageCustomerAssignments, canWriteProductSettings, canExport }
-}
-
-export function canAccessFormDeskSettings(user: UserRecord): boolean {
-  const { canManageCustomerAssignments, canWriteProductSettings, canExport } = getFormDeskSettingsCapabilities(user)
-  return canManageCustomerAssignments || canWriteProductSettings || canExport
-}
 
 function readUrlSettingsTab(): FormDeskSettingsTab | null {
   if (typeof window === 'undefined') return null

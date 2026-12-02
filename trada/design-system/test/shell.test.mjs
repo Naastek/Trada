@@ -430,9 +430,10 @@ test('shared motion styles deliver 1s top-to-bottom staggered cascade and cross-
   assert.match(motionCss, /--trada-motion-duration-stage:\s*1000ms/)
   assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
   assert.match(motionCss, /\.app-shell > \.sidebar\s*\{\s*view-transition-name:\s*trada-sidebar;/s)
+  assert.match(motionCss, /::view-transition-group\(trada-sidebar\)\s*\{\s*animation-duration:\s*0ms;/s)
   assert.match(motionCss, /::view-transition-group\(root\)/)
   assert.match(motionCss, /@keyframes trada-motion-app-exit[\s\S]*?translateX\(-4px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?opacity:\s*0;[\s\S]*?translateX\(32px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?opacity:\s*0;[\s\S]*?translateX\(14px\)/)
   assert.match(motionCss, /@keyframes trada-motion-view-content-enter[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-14px\)/)
   assert.match(motionCss, /@keyframes trada-motion-cascade-enter-a[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-14px\)/)
   assert.match(motionCss, /@keyframes trada-motion-cascade-settle-a[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-8px\)/)
@@ -459,7 +460,7 @@ test('shared motion styles deliver 1s top-to-bottom staggered cascade and cross-
   // DOM transform animations must use backwards fill-mode (never forwards/both) so transform returns to none on finish.
   assert.match(motionCss, /\.trada-content-transition--animating > \*,\s*\n\s*\.trada-route-loading\s*\{[^}]*backwards;/s)
   assert.match(motionCss, /\.trada-content-transition--animating \[data-trada-cascade='a'\]\s*\{[^}]*backwards;/s)
-  assert.match(motionCss, /\.app-shell > :is\(\.main-area,\s*\.main-content\) > \.app-shell__main-viewport\s*\{[^}]*backwards;/s)
+  assert.match(motionCss, /\.app-shell:not\(\.trada-boot-shell\) > :is\(\.main-area,\s*\.main-content\) > \.app-shell__main-viewport\s*\{[^}]*backwards;/s)
 })
 
 test('AppShell shows bottom-right release update card, snoozes to expanded/collapsed sidebar and mobile markers, and distinguishes feature vs patch copy', async () => {

@@ -1,9 +1,8 @@
-@import "./fonts/hanken-grotesk/face.css";
-@import "./fonts/newsreader/face.css";
-@import "./fonts/noto-sans-sc/face.css";
-@import "./fonts/noto-serif-sc/face.css";
-@import "./fonts/space-grotesk/face.css";
-@import "./fonts/spline-sans-mono/face.css";
+/* Shared @font-face declarations (/trada/fonts/<family>/face.css) are loaded in
+   parallel via <link rel="stylesheet"> injected by createTradaThemeBootPlugin for
+   all 11 runtime Apps (and copied into dist-selector/typography.css for the static
+   launcher) so the ~206 KB CJK slice rules are cached once across the site instead
+   of duplicated into every App's entry CSS bundle. */
 
 /* One font stack for every App and the static launcher. No local() sources:
    installed font versions must not override the shipped files. */

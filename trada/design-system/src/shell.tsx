@@ -7,6 +7,7 @@ import {
   RELEASE_METADATA_SOURCE_IS_FALLBACK,
   type AppReleaseUpdate,
 } from '@trada/shared/releaseVersions'
+import { normalizeTradaAppUrl, prefetchTradaAppAssets } from '@trada/shared/appPrefetch'
 import { groupAppSwitchOptions, TRADA_OVERVIEW_PATH, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
@@ -229,44 +230,15 @@ const APP_SWITCH_HOVER_OPEN_DELAY_MS = 120
 const APP_SWITCH_HOVER_CLOSE_DELAY_MS = 160
 const APP_SWITCH_PREFETCH_DELAY_MS = 60
 
-type NetworkInfo = { saveData?: boolean; effectiveType?: string }
-
-function shouldSkipAppPrefetch(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return true
-  if (typeof navigator !== 'undefined') {
-    if (navigator.onLine === false) return true
-    const connection = (navigator as Navigator & { connection?: NetworkInfo }).connection
-    if (connection?.saveData) return true
-    if (connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g') return true
-  }
-  return false
-}
-
-/** Best-effort browser resource hint: prefetches the target app entry document and notifies host asset warmers. */
+/** Best-effort browser resource hint: prefetches the target app entry document, parses its entry JS/CSS assets, and notifies host warmers. */
 function prefetchAppEntry(href: string, onPrefetchApp?: (targetHref: string) => void): void {
-  if (shouldSkipAppPrefetch()) return
-  const head = document.head
-  if (!head) return
-  let targetUrl: URL
-  try {
-    targetUrl = new URL(href, window.location.origin)
-  } catch {
-    return
-  }
-  if (targetUrl.origin !== window.location.origin || !targetUrl.pathname.startsWith('/trada/')) return
-  const cacheKey = targetUrl.pathname
-  const existing = head.querySelector(`link[rel="prefetch"][data-trada-app-prefetch="${cacheKey}"]`)
-  if (existing) return
-  const link = document.createElement('link')
-  link.rel = 'prefetch'
-  link.setAttribute('as', 'document')
-  link.href = targetUrl.href
-  link.dataset.tradaAppPrefetch = cacheKey
-  head.appendChild(link)
+  const targetUrl = normalizeTradaAppUrl(href)
+  if (!targetUrl) return
+  if (!prefetchTradaAppAssets(targetUrl.href)) return
   onPrefetchApp?.(targetUrl.href)
   if (typeof window.CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new window.CustomEvent('trada:prefetch-app-entry', {
-      detail: { href: targetUrl.href, pathname: cacheKey },
+      detail: { href: targetUrl.href, pathname: targetUrl.pathname },
     }))
   }
 }
@@ -1195,6 +1167,11 @@ export function AppShell({
   }
 
   useEffect(() => {
+    try {
+      window.localStorage?.setItem('trada.sidebar.collapsed.v1', collapsed ? '1' : '0')
+    } catch {
+      // Storage is optional in private/sandboxed contexts.
+    }
     if (!collapsed) {
       navTooltipAnchorRef.current = null
       setNavTooltip(null)

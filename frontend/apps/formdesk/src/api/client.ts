@@ -110,6 +110,39 @@ function readRevokedAtMs(): number {
   }
 }
 
+export type FormDeskShellSessionSnapshot = {
+  authUserId: string
+  displayName: string
+  isPlatformAdmin: boolean
+}
+
+export function readFormDeskShellSessionSnapshot(): FormDeskShellSessionSnapshot | null {
+  if (typeof window === 'undefined' || isReadOnlyPreviewActive() || Boolean(previewUserId())) return null
+  try {
+    const raw = window.localStorage.getItem(SHELL_SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as {
+      version?: unknown
+      authUserId?: unknown
+      displayName?: unknown
+      isPlatformAdmin?: unknown
+      savedAt?: unknown
+    } | null
+    if (!parsed || parsed.version !== 1 || typeof parsed.authUserId !== 'string' || !parsed.authUserId.trim()) return null
+    if (typeof parsed.savedAt === 'number' && (parsed.savedAt < readRevokedAtMs() || Date.now() - parsed.savedAt > 30 * 60 * 1000)) {
+      return null
+    }
+    const displayName = typeof parsed.displayName === 'string' && parsed.displayName.trim() ? parsed.displayName.trim() : '当前账号'
+    return {
+      authUserId: parsed.authUserId,
+      displayName,
+      isPlatformAdmin: parsed.isPlatformAdmin === true,
+    }
+  } catch {
+    return null
+  }
+}
+
 function readActiveShellAuthUserId(): string | null {
   if (typeof window === 'undefined') return null
   try {

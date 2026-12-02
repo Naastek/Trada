@@ -459,44 +459,29 @@ export default function App() {
   if (needsLogin && integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} />
   if (needsLogin) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="expenses" />
   if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Expenses…" /></FullscreenState>
-  if (loading && shellSnapshot) {
-    const shellNav = NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || shellSnapshot.isPlatformAdmin)
-    return (
-      <AccountThemeProvider toastEventName="expenses:toast" authUserId={shellSnapshot.authUserId}>
-        <SummaryPreferencesProvider appId="expenses" userId={shellSnapshot.authUserId}>
-          <AppShell
-            collapsed={sidebarCollapsed}
-            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-            brand={APP_BRAND}
-            appSwitchOptions={APP_SWITCH_OPTIONS}
-            version={getAppReleaseVersion('expenses')}
-            nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div>)}</SidebarNavGroup> : null })}</nav>}
-            footer={<SidebarUserMenu userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} /></SidebarUserMenu>}
-            mobile={{ menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view), menu: null }}
-          >
-            <LoadingState variant="page" message="正在加载 Expenses…" />
-          </AppShell>
-        </SummaryPreferencesProvider>
-      </AccountThemeProvider>
-    )
-  }
-  if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
-  if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>
-  const integrationContent = view === 'feishu' || view === 'feishu-identities' ? (
+  if (!loading && !state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
+  if (!loading && (view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>
+  const activeAuthUserId = state ? authUserId : shellSnapshot!.authUserId
+  const activeUserName = state ? currentUserName : shellSnapshot!.displayName
+  const activeIsPlatformAdmin = state ? isPlatformAdmin : shellSnapshot!.isPlatformAdmin
+  const integrationContent = !loading && (view === 'feishu' || view === 'feishu-identities') ? (
       <main className="expenses-integration-embed"><Page title="Expenses 飞书集成">
         <Suspense fallback={<LoadingState motif="sync" variant="page" message="正在加载飞书集成…" />}>
           {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅系统管理员可以管理账号绑定。" />}
         </Suspense>
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>
   ) : null
-  return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><TableViewSyncProvider toastEventName="expenses:toast" authUserId={authUserId} userLabel={currentUserName}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
+  const shellNav = loading
+    ? NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || activeIsPlatformAdmin)
+    : visibleNav
+  return <AccountThemeProvider toastEventName="expenses:toast" authUserId={activeAuthUserId}><TableViewSyncProvider toastEventName="expenses:toast" authUserId={activeAuthUserId} userLabel={activeUserName}><SummaryPreferencesProvider appId="expenses" userId={activeAuthUserId}><FeishuSettingsProvider key={activeAuthUserId} disabled={loading || sessionExpired}>{integrationContent ?? <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
-    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
-    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '系统管理员' : '普通用户' }}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
+    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => loading ? <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div> : <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
+    footer={<SidebarUserMenu productActions={loading ? undefined : <FeishuSettingsSidebarAction />} userIdentity={{ displayName: activeUserName, role: activeIsPlatformAdmin ? '系统管理员' : '普通用户' }}>
+<SidebarUserMenuAction disabled={loading || loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => { if (!loading) void logout() }} />
 </SidebarUserMenu>}
-    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
-    overlay={<>
+    mobile={{ productActions: loading ? undefined : <FeishuSettingsMobileAction />, menuOpen: loading ? false : mobileMenuOpen, onToggleMenu: () => { if (!loading) setMobileMenuOpen((value) => !value) }, subtitle: viewTitle(view), menu: loading ? null : <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    overlay={loading ? undefined : <>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
       ) : null}
@@ -504,7 +489,7 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`} />
     </>}
   >
-    <ContentRefreshTransition
+    {loading || !state ? <LoadingState variant="page" message="正在加载 Expenses…" /> : <ContentRefreshTransition
       preserveScroll={false}
       transitionIndex={Math.max(0, visibleNav.findIndex((item) => item.view === view))}
       transitionKey={view}
@@ -548,7 +533,7 @@ export default function App() {
         </div>
       </Page>}
     </Suspense>
-    </ContentRefreshTransition>
+    </ContentRefreshTransition>}
     <Modal className="rule-transfer-modal" mobilePresentation="sheet" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
         <section>

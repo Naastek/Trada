@@ -15,6 +15,22 @@
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
 }
 
+:root[data-trada-boot-no-session="1"] .trada-boot-shell {
+  display: none;
+}
+
+:root[data-trada-sidebar-collapsed="1"] .trada-boot-shell {
+  grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
+}
+
+:root[data-trada-sidebar-collapsed="1"] .trada-boot-shell .sidebar {
+  align-items: center;
+}
+
+:root[data-trada-sidebar-collapsed="1"] .trada-boot-shell .brand-block {
+  display: none;
+}
+
 .mobile-header,
 .mobile-status-bar-backdrop {
   display: none;

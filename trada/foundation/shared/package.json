@@ -45,6 +45,10 @@
     "./onlinePresence": {
       "types": "./dist/onlinePresence.d.ts",
       "default": "./dist/onlinePresence.js"
+    },
+    "./appPrefetch": {
+      "types": "./dist/appPrefetch.d.ts",
+      "default": "./dist/appPrefetch.js"
     }
   },
   "files": ["dist"]

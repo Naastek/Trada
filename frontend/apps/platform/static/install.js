@@ -17,8 +17,10 @@ if ('serviceWorker' in navigator) {
   // Sub-app entry shells load install.js only to register the shared service worker.
   if (!status || !launcher || !retry || !loginActions) return
   const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
+  const SESSION_RECENT_VERIFY_WINDOW_MS = 60 * 1000
   const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
   let lastActivityAt = Date.now()
+  let lastSessionVerifiedAt = 0
   let idleTimer = null
   let trusted = false
   let activePreview = null
@@ -131,6 +133,7 @@ if ('serviceWorker' in navigator) {
           return false
         }
         trusted = body.trusted === true
+        lastSessionVerifiedAt = Date.now()
         scheduleIdleExpiry()
         showLauncher(body.account)
         return true
@@ -159,7 +162,21 @@ if ('serviceWorker' in navigator) {
     const target = event.target
     if (!(target instanceof Element)) return
     const link = target.closest('a.app-link')
-    if (!(link instanceof HTMLAnchorElement)) return
+    if (!(link instanceof HTMLAnchorElement) || link.hidden) return
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const recentlyVerified = lastSessionVerifiedAt > 0 && (Date.now() - lastSessionVerifiedAt) < SESSION_RECENT_VERIFY_WINDOW_MS
+    if (recentlyVerified && (trusted || (Date.now() - lastActivityAt) < SESSION_IDLE_TIMEOUT_MS)) {
+      if (trusted && !activePreview) {
+        void fetch('/trada/passauth/api/auth/session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          keepalive: true,
+          headers: { accept: 'application/json' },
+        }).catch(() => {})
+      }
+      return
+    }
     event.preventDefault()
     if (openingApp) return
     openingApp = true

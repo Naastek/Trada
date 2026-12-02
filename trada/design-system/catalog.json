@@ -2370,6 +2370,7 @@
       "layer": "integration",
       "owner": "@trada/ui",
       "systemImports": [
+        "@trada/shared/appPrefetch",
         "@trada/shared/releaseVersions"
       ]
     },

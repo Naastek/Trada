@@ -1043,29 +1043,38 @@ export function App() {
 
   if (!ready) {
     if (shellSnapshot) {
+      const skeletonCollapsed = (() => {
+        try {
+          return localStorage.getItem('stoka:sidebar') === 'collapsed'
+        } catch {
+          return false
+        }
+      })()
       return (
-        <AppShell
-          collapsed={false}
-          onToggleCollapsed={() => undefined}
-          brand={appBrandFor('stoka')}
-          appSwitchOptions={APP_SWITCH_OPTIONS}
-          version={getAppReleaseVersion('stoka')}
-          mainClassName="main-area"
-          nav={<nav className="nav-list" aria-label="主导航" />}
-          footer={
-            <SidebarUserMenu
-              userIdentity={{
-                displayName: shellSnapshot.displayName,
-                role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户',
-              }}
-            >
-              <SidebarUserMenuAction disabled icon={<LogOut size={16} />} label="退出登录" onClick={() => undefined} />
-            </SidebarUserMenu>
-          }
-          mobile={{ menuOpen: false, onToggleMenu: () => undefined, light: false, subtitle: '正在加载 Stoka…', menu: null }}
-        >
-          <PageLoadingFallback>正在加载 Stoka…</PageLoadingFallback>
-        </AppShell>
+        <AccountThemeProvider toastEventName="stoka:toast" authUserId={shellSnapshot.authUserId ?? null}>
+          <AppShell
+            collapsed={skeletonCollapsed}
+            onToggleCollapsed={() => undefined}
+            brand={appBrandFor('stoka')}
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            version={getAppReleaseVersion('stoka')}
+            mainClassName="main-area"
+            nav={<nav className="nav-list" aria-label="主导航" />}
+            footer={
+              <SidebarUserMenu
+                userIdentity={{
+                  displayName: shellSnapshot.displayName,
+                  role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户',
+                }}
+              >
+                <SidebarUserMenuAction disabled icon={<LogOut size={16} />} label="退出登录" onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{ menuOpen: false, onToggleMenu: () => undefined, light: false, subtitle: '正在加载 Stoka…', menu: null }}
+          >
+            <PageLoadingFallback>正在加载 Stoka…</PageLoadingFallback>
+          </AppShell>
+        </AccountThemeProvider>
       )
     }
     return <FullscreenState loading><LoadingState message="正在加载 Stoka…" /></FullscreenState>

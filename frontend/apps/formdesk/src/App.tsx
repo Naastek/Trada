@@ -1,7 +1,8 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { TableViewSyncProvider } from './components/TableViewSyncProvider'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { FOLIO_SESSION_EXPIRED_EVENT, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
+import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
+import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
@@ -24,7 +25,7 @@ import type { ToastTone } from "@trada/ui/toast"
 import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
 import { resolveDocument } from "../shared/documentResolver"
 import { applyAutomaticSigningLayers, createEmptySignatureLayers } from "../shared/signingLayers"
-import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapStatusWithCache, fetchBootstrapWithCache, readCachedBootstrapPayload, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
+import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapStatusWithCache, fetchBootstrapWithCache, readCachedBootstrapPayload, readFormDeskShellSessionSnapshot, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
 import { dispatchFormDeskToast } from "./components/toastEvents"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
 import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
@@ -32,7 +33,9 @@ import { MasterDataPreferencesProvider } from "./components/MasterDataPreference
 import { LegacyUserPreviewNotice } from "./components/LegacyUserPreviewNotice"
 import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
-import { DraftWorkbench } from "./features/draft/DraftWorkbench"
+const loadDraftWorkbench = () =>
+  import('./features/draft/DraftWorkbench').then((mod) => ({ default: mod.DraftWorkbench }))
+const DraftWorkbench = lazy(loadDraftWorkbench)
 import {
   clearDraftSession,
   createEmptyDraftInputSession,
@@ -43,7 +46,7 @@ import {
   type DraftInputSessionState,
 } from "./features/draft/draftSessionStorage"
 import type { PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
-import { canAccessFormDeskSettings } from "./features/settings/FormDeskSettingsWorkspace"
+import { canAccessFormDeskSettings } from "./features/settings/formdeskSettingsAccess"
 import { useLiveBootstrap } from './useLiveBootstrap'
 
 const loadFolioCatalogWorkspace = () =>
@@ -803,7 +806,41 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    void loadDraftWorkbench()
+  }, [])
+
   if (loading || previewSwitchBusy) {
+    const shellSnapshot = !previewSwitchBusy ? readFormDeskShellSessionSnapshot() : null
+    if (shellSnapshot) {
+      return (
+        <AccountThemeProvider toastEventName="formdesk:toast" authUserId={shellSnapshot.authUserId}>
+          <AppShell
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+            brand={APP_BRAND}
+            brandHiddenWhenCollapsed
+            mainClassName="main-area"
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            version={getAppReleaseVersion('formdesk')}
+            nav={<nav aria-label="主导航" className="nav-list" />}
+            footer={
+              <SidebarUserMenu
+                userIdentity={{
+                  displayName: shellSnapshot.displayName,
+                  role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户',
+                }}
+              >
+                <SidebarUserMenuAction disabled icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{ menuOpen: false, onToggleMenu: () => undefined, subtitle: viewLabel(activeView), menu: null }}
+          >
+            <LoadingState variant="page" message="正在准备制单台。" />
+          </AppShell>
+        </AccountThemeProvider>
+      )
+    }
     return <FullscreenState loading><LoadingState message="正在准备制单台。" /></FullscreenState>
   }
 
@@ -909,22 +946,24 @@ export default function App() {
           transitionKey={activeView}
         >
           {activeView === 'draft' ? (
-            <FormDeskMultiDraftWorkspace
-              bootstrap={bootstrap}
-              notices={workspaceTools}
-              primaryDraft={draft}
-              primaryInputSession={draftInputSession}
-              primaryResolved={resolved}
-              primarySignatureLayers={effectiveSignatureLayers}
-              draftStorageKey={draftStorageKey}
-              onPrimaryDraftChange={setDraft}
-              onPrimaryInputSessionChange={setDraftInputSession}
-              onBootstrapChange={setBootstrap}
-              onRefreshBootstrap={refreshBootstrapCatalog}
-              onPrimaryDraftReset={resetDraftWorkbench}
-              onPrimarySignatureLayersChange={setSignatureLayers}
-              onToast={pushToast}
-            />
+            <Suspense fallback={<LoadingState variant="page" message="正在加载制单台…" />}>
+              <FormDeskMultiDraftWorkspace
+                bootstrap={bootstrap}
+                notices={workspaceTools}
+                primaryDraft={draft}
+                primaryInputSession={draftInputSession}
+                primaryResolved={resolved}
+                primarySignatureLayers={effectiveSignatureLayers}
+                draftStorageKey={draftStorageKey}
+                onPrimaryDraftChange={setDraft}
+                onPrimaryInputSessionChange={setDraftInputSession}
+                onBootstrapChange={setBootstrap}
+                onRefreshBootstrap={refreshBootstrapCatalog}
+                onPrimaryDraftReset={resetDraftWorkbench}
+                onPrimarySignatureLayersChange={setSignatureLayers}
+                onToast={pushToast}
+              />
+            </Suspense>
           ) : null}
           {mountedFolioCatalog ? (
             <div hidden={!activeFolioCatalog} style={activeFolioCatalog ? undefined : { display: 'none' }}>
