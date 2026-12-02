@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
@@ -16,10 +16,11 @@ import {
   LABEL_TO_DOCUMENT_NATURE,
   listFolioContracts,
   nextFolioCode,
+  saveAndUpsertFolioFile,
   syncSequencesToMax,
   updateFolioContract,
   upsertFolioContractProductQuotas,
-  upsertFolioFile,
+  type DownstreamViewerScope,
   type FolioContract,
   type FolioContractProductQuotaInput,
   type FolioCurrency,
@@ -66,7 +67,7 @@ function recordLabel(kind: RecordKind, fields: CatalogFields): string {
   return typeof val === 'string' && val.trim() ? val.trim() : '未命名资料'
 }
 
-function contractToFolioRecord(contract: FolioContract): FolioRecord {
+export function contractToFolioRecord(contract: FolioContract): FolioRecord {
   const fields: CatalogFields = {
     合同名称: contract.title,
     合同类型: CONTRACT_KIND_TO_LABEL[contract.contractKind] ?? '采购合同',
@@ -89,7 +90,7 @@ function contractToFolioRecord(contract: FolioContract): FolioRecord {
       type: f.mimeType,
     })),
     备注: contract.notes,
-    资料状态: contract.status === 'archived' ? '归档' : '正常',
+    资料状态: contract.status === 'deleted' ? '已删除' : contract.status === 'archived' ? '归档' : '正常',
   }
 
   return {
@@ -101,7 +102,11 @@ function contractToFolioRecord(contract: FolioContract): FolioRecord {
     createdAt: contract.createdAt,
     updatedAt: contract.updatedAt,
     syncStatus: 'synced',
-    availability: contract.status === 'archived' ? 'archived' : 'available',
+    availability: contract.status === 'deleted' ? 'deleted' : contract.status === 'archived' ? 'archived' : 'available',
+    deletedAt: contract.deletedAt ?? null,
+    purgeAt: contract.purgeAt ?? null,
+    deletedByDisplayName: contract.deletedByDisplayName ?? null,
+    preDeleteStatus: contract.preDeleteStatus ?? null,
     readonlyFields: [],
   }
 }
@@ -332,7 +337,8 @@ export class PostgresFolioRepository {
         max_updated: Date | string | null
       }>(
         `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(version), 0) AS version_sum, MAX(updated_at) AS max_updated
-         FROM folio.contracts`,
+         FROM folio.contracts
+         WHERE status <> 'deleted' OR deleted_at > now() - interval '30 days'`,
       ),
       this.pool.query<QueryResultRow & { cnt: number | string }>(
         `SELECT COUNT(*)::int AS cnt FROM folio.contract_files`,
@@ -379,7 +385,7 @@ export class PostgresFolioRepository {
          WHERE kind <> 'contracts'
          ORDER BY updated_at DESC, id ASC`,
       ),
-      listFolioContracts(this.pool),
+      listFolioContracts(this.pool, { includeDeleted: true }),
     ])
 
     const records = recordRows.rows.map((row): FolioRecord => ({
@@ -400,7 +406,7 @@ export class PostgresFolioRepository {
 
   async getRecord(kind: RecordKind, id: string): Promise<FolioRecord> {
     if (kind === 'contracts') {
-      const contract = await getFolioContract(this.pool, id)
+      const contract = await getFolioContract(this.pool, id, { includeDeleted: true })
       if (!contract) throw new HttpError(404, '合同不存在')
       return contractToFolioRecord(contract)
     }
@@ -938,10 +944,10 @@ export class PostgresFolioRepository {
     const sha256 = createHash('sha256').update(input.data).digest('hex')
     const ext = path.extname(input.name).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 16)
     const storageKey = `${sha256}${ext}`
-    const fullPath = path.join(this.storageDir, storageKey)
-    writeFileSync(fullPath, input.data)
 
-    const file = await upsertFolioFile(this.pool, {
+    const file = await saveAndUpsertFolioFile(this.pool, {
+      bytes: input.data,
+      storageDir: this.storageDir,
       fileName: input.name,
       mimeType: input.type,
       byteSize: input.data.length,
@@ -955,6 +961,118 @@ export class PostgresFolioRepository {
       name: file.fileName,
       size: file.byteSize,
       type: file.mimeType,
+    }
+  }
+
+  async resolveDownstreamViewerScope(input: {
+    authUserId: string
+    isPlatformAdmin: boolean
+    pactaModuleAllowed: boolean
+    richerModuleAllowed: boolean
+    richerSubordinateIds: string[]
+  }): Promise<DownstreamViewerScope> {
+    if (input.isPlatformAdmin) {
+      return {
+        isPlatformAdmin: true,
+        pacta: { allowed: true, canReadFulfillment: true, allCustomerGroups: true, customerGroupIds: [] },
+        richer: { allowed: true, globalScope: true, visibleOwnerAuthUserIds: [] },
+      }
+    }
+
+    const pactaScope = {
+      allowed: false,
+      canReadFulfillment: false,
+      allCustomerGroups: false,
+      customerGroupIds: [] as string[],
+    }
+
+    if (input.pactaModuleAllowed) {
+      try {
+        const row = (
+          await this.pool.query<
+            QueryResultRow & {
+              role: string | null
+              customer_group_ids: unknown
+              permission_overrides_json: unknown
+            }
+          >(
+            `SELECT role, customer_group_ids, permission_overrides_json
+             FROM pacta.user_profiles
+             WHERE auth_user_id = $1
+             LIMIT 1`,
+            [input.authUserId],
+          )
+        ).rows[0]
+
+        if (row) {
+          const overrides = (row.permission_overrides_json ?? {}) as { allow?: unknown; deny?: unknown }
+          const allow = Array.isArray(overrides.allow) ? overrides.allow.filter((v): v is string => typeof v === 'string') : []
+          const deny = new Set(
+            Array.isArray(overrides.deny) ? overrides.deny.filter((v): v is string => typeof v === 'string') : [],
+          )
+          // Pacta default grants fulfillment.read unless explicitly denied; customer_scope.all requires role=admin or explicit allow
+          const canReadFulfillment = !deny.has('pacta.fulfillment.read')
+          const allCustomerGroups =
+            !deny.has('pacta.customer_scope.all') &&
+            (row.role === 'admin' || allow.includes('pacta.customer_scope.all'))
+          const customerGroupIds = Array.isArray(row.customer_group_ids)
+            ? row.customer_group_ids.filter((v): v is string => typeof v === 'string')
+            : []
+          pactaScope.allowed = true
+          pactaScope.canReadFulfillment = canReadFulfillment
+          pactaScope.allCustomerGroups = allCustomerGroups
+          pactaScope.customerGroupIds = customerGroupIds
+        }
+      } catch {
+        // Fail-closed if pacta.user_profiles is absent or unreadable
+      }
+    }
+
+    const richerScope = {
+      allowed: false,
+      globalScope: false,
+      visibleOwnerAuthUserIds: [input.authUserId, ...input.richerSubordinateIds],
+    }
+
+    if (input.richerModuleAllowed) {
+      try {
+        const row = (
+          await this.pool.query<
+            QueryResultRow & {
+              role: string | null
+              status: string | null
+              permission_overrides: unknown
+            }
+          >(
+            `SELECT role, status, permission_overrides
+             FROM public.richer_profiles
+             WHERE auth_user_id = $1
+             LIMIT 1`,
+            [input.authUserId],
+          )
+        ).rows[0]
+
+        if (row && row.status === 'active') {
+          const overrides = (row.permission_overrides ?? {}) as { allow?: unknown; deny?: unknown }
+          const allow = Array.isArray(overrides.allow) ? overrides.allow.filter((v): v is string => typeof v === 'string') : []
+          const deny = new Set(
+            Array.isArray(overrides.deny) ? overrides.deny.filter((v): v is string => typeof v === 'string') : [],
+          )
+          const globalScope =
+            !deny.has('data.scope.global') &&
+            (row.role === 'admin' || row.role === 'finance' || allow.includes('data.scope.global'))
+          richerScope.allowed = true
+          richerScope.globalScope = globalScope
+        }
+      } catch {
+        // Fail-closed if public.richer_profiles is absent or unreadable
+      }
+    }
+
+    return {
+      isPlatformAdmin: false,
+      pacta: pactaScope,
+      richer: richerScope,
     }
   }
 

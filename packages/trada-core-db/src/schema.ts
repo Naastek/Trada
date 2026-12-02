@@ -126,6 +126,23 @@ export const folioFiles = folioSchema.table(
   ],
 )
 
+export const folioFileCleanupJobs = folioSchema.table(
+  'file_cleanup_jobs',
+  {
+    jobId: text('job_id').primaryKey(),
+    storageKey: text('storage_key').notNull().unique(),
+    baseName: text('base_name').notNull(),
+    sha256: text('sha256').notNull(),
+    folioCleaned: boolean('folio_cleaned').notNull().default(false),
+    pactaCleaned: boolean('pacta_cleaned').notNull().default(false),
+    richerCleaned: boolean('richer_cleaned').notNull().default(false),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error').notNull().default(''),
+    ...timestamps,
+  },
+  (table) => [index('idx_folio_file_cleanup_jobs_sha256').on(table.sha256)],
+)
+
 export const folioContracts = folioSchema.table(
   'contracts',
   {
@@ -148,6 +165,10 @@ export const folioContracts = folioSchema.table(
     priceBasis: text('price_basis'),
     paymentDays: integer('payment_days'),
     status: text('status').notNull().default('active'),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedByAuthUserId: text('deleted_by_auth_user_id'),
+    deletedByDisplayName: text('deleted_by_display_name'),
+    preDeleteStatus: text('pre_delete_status'),
     partyRolesSummary: text('party_roles_summary'),
     notes: text('notes'),
     version: integer('version').notNull().default(1),
@@ -158,6 +179,9 @@ export const folioContracts = folioSchema.table(
     index('idx_folio_contracts_status').on(table.status),
     index('idx_folio_contracts_customer_group').on(table.customerGroupId),
     index('idx_folio_contracts_parent').on(table.parentContractId),
+    index('idx_folio_contracts_deleted_at')
+      .on(table.deletedAt)
+      .where(sql`${table.status} = 'deleted'`),
     check(
       'chk_folio_contracts_kind',
       sql`${table.contractKind} in ('purchase', 'sale', 'transport', 'tripartite', 'other')`,
@@ -166,7 +190,11 @@ export const folioContracts = folioSchema.table(
       'chk_folio_contracts_nature',
       sql`${table.documentNature} in ('formal', 'framework', 'addendum', 'quotation', 'other')`,
     ),
-    check('chk_folio_contracts_status', sql`${table.status} in ('active', 'archived')`),
+    check('chk_folio_contracts_status', sql`${table.status} in ('active', 'archived', 'deleted')`),
+    check(
+      'chk_folio_contracts_deleted_state',
+      sql`(${table.status} = 'deleted' and ${table.deletedAt} is not null and ${table.preDeleteStatus} in ('active', 'archived')) or (${table.status} in ('active', 'archived') and ${table.deletedAt} is null and ${table.preDeleteStatus} is null)`,
+    ),
     check(
       'chk_folio_contracts_currency',
       sql`${table.currency} is null or ${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`,

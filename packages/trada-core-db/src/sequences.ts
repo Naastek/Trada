@@ -61,6 +61,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     await ensureContractProductQuotaColumns(client)
     await ensureContractCommercialColumns(client)
     await ensureContractDraftsSchema(client)
+    await ensureContractDeletionSchema(client)
     await ensurePactaCoreSchema(client)
     await ensureFolioFieldOptionsSchema(client)
     await ensureFolioRoleModelMigrated(client)
@@ -150,19 +151,30 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
       expiry_date date,
       currency text CHECK (currency IS NULL OR currency IN ('CNY', 'USD', 'HKD', 'EUR')),
       total_amount numeric(18, 2) CHECK (total_amount IS NULL OR total_amount >= 0),
-      status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+      status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived', 'deleted')),
+      deleted_at timestamptz,
+      deleted_by_auth_user_id text,
+      deleted_by_display_name text,
+      pre_delete_status text,
       party_roles_summary text,
       notes text,
       version integer NOT NULL DEFAULT 1,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      CHECK (effective_date IS NULL OR expiry_date IS NULL OR expiry_date >= effective_date)
+      CHECK (effective_date IS NULL OR expiry_date IS NULL OR expiry_date >= effective_date),
+      CONSTRAINT chk_folio_contracts_deleted_state CHECK (
+        (status = 'deleted' AND deleted_at IS NOT NULL AND pre_delete_status IN ('active', 'archived'))
+        OR (status IN ('active', 'archived') AND deleted_at IS NULL AND pre_delete_status IS NULL)
+      )
     )
   `)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_folio_contracts_kind ON folio.contracts (contract_kind)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_folio_contracts_status ON folio.contracts (status)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_folio_contracts_customer_group ON folio.contracts (customer_group_id)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_folio_contracts_parent ON folio.contracts (parent_contract_id)`)
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_contracts_deleted_at ON folio.contracts (deleted_at) WHERE status = 'deleted'`,
+  ).catch(() => {})
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS folio.contract_parties (
@@ -266,6 +278,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   await ensureContractProductQuotaColumns(client)
   await ensureContractCommercialColumns(client)
   await ensureContractDraftsSchema(client)
+  await ensureContractDeletionSchema(client)
   await ensurePactaCoreSchema(client)
   await ensureFolioFieldOptionsSchema(client)
   await ensureFolioRoleModelMigrated(client)
@@ -798,11 +811,138 @@ export async function ensureSigningAssetSchema(client: Queryable): Promise<void>
 }
 
 /**
+ * Ensures soft-deletion columns/constraints on `folio.contracts` and the cross-app
+ * `folio.file_cleanup_jobs` queue table exist. Strictly additive and idempotent on
+ * both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensureContractDeletionSchema(client: Queryable): Promise<void> {
+  const columns: Array<{ name: string; sql: string }> = [
+    { name: 'deleted_at', sql: `ALTER TABLE folio.contracts ADD COLUMN deleted_at timestamptz` },
+    { name: 'deleted_by_auth_user_id', sql: `ALTER TABLE folio.contracts ADD COLUMN deleted_by_auth_user_id text` },
+    { name: 'deleted_by_display_name', sql: `ALTER TABLE folio.contracts ADD COLUMN deleted_by_display_name text` },
+    { name: 'pre_delete_status', sql: `ALTER TABLE folio.contracts ADD COLUMN pre_delete_status text` },
+  ]
+  for (const col of columns) {
+    const exists = await client
+      .query(`SELECT ${col.name} FROM folio.contracts LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!exists) {
+      await client.query(col.sql).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+    }
+  }
+
+  // Upgrade status CHECK constraint & add joint deleted-state CHECK constraint on real PostgreSQL
+  // (pg-mem lacks pg_constraint / pg_get_constraintdef).
+  try {
+    const constraintRows = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'folio' AND r.relname = 'contracts' AND c.contype = 'c'`,
+      )
+    ).rows
+
+    let hasUpdatedStatusCheck = false
+    let hasDeletedStateCheck = false
+    for (const row of constraintRows) {
+      if (row.conname === 'chk_folio_contracts_deleted_state') {
+        hasDeletedStateCheck = true
+      }
+      if (row.condef.includes('status') && row.condef.includes('archived') && !row.condef.includes('deleted_at')) {
+        if (row.condef.includes('deleted')) {
+          hasUpdatedStatusCheck = true
+        } else {
+          await client.query(`ALTER TABLE folio.contracts DROP CONSTRAINT IF EXISTS "${row.conname.replace(/"/g, '""')}"`)
+        }
+      }
+    }
+
+    if (!hasUpdatedStatusCheck) {
+      await client.query(
+        `ALTER TABLE folio.contracts ADD CONSTRAINT chk_folio_contracts_status CHECK (status IN ('active', 'archived', 'deleted'))`,
+      )
+    }
+    if (!hasDeletedStateCheck) {
+      await client.query(
+        `ALTER TABLE folio.contracts ADD CONSTRAINT chk_folio_contracts_deleted_state CHECK (
+          (status = 'deleted' AND deleted_at IS NOT NULL AND pre_delete_status IN ('active', 'archived'))
+          OR (status IN ('active', 'archived') AND deleted_at IS NULL AND pre_delete_status IS NULL)
+        )`,
+      )
+    }
+  } catch {
+    // pg-mem does not support pg_constraint inspection or ALTER TABLE constraint updates
+  }
+
+  await client
+    .query(`CREATE INDEX IF NOT EXISTS idx_folio_contracts_deleted_at ON folio.contracts (deleted_at) WHERE status = 'deleted'`)
+    .catch(() => {})
+
+  const hasCleanupJobs = await client
+    .query(`SELECT 1 FROM folio.file_cleanup_jobs LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasCleanupJobs) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS folio.file_cleanup_jobs (
+        job_id text PRIMARY KEY,
+        storage_key text NOT NULL UNIQUE,
+        base_name text NOT NULL,
+        sha256 text NOT NULL,
+        folio_cleaned boolean NOT NULL DEFAULT false,
+        pacta_cleaned boolean NOT NULL DEFAULT false,
+        richer_cleaned boolean NOT NULL DEFAULT false,
+        attempts integer NOT NULL DEFAULT 0,
+        last_error text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `)
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_folio_file_cleanup_jobs_sha256 ON folio.file_cleanup_jobs (sha256)`,
+    )
+  }
+}
+
+/**
+ * Acquires a PostgreSQL transaction-scoped advisory lock using `hashtextextended`.
+ * Safe no-op on pg-mem where `pg_advisory_xact_lock` / `hashtextextended` are unavailable.
+ */
+export async function acquireAdvisoryXactLock(client: Queryable, lockKey: string): Promise<void> {
+  try {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [lockKey])
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (
+      msg.includes('pg_advisory_xact_lock') ||
+      msg.includes('hashtextextended') ||
+      msg.includes('does not exist') ||
+      msg.includes('not implemented')
+    ) {
+      return
+    }
+    throw error
+  }
+}
+
+function isPoolLike(client: Queryable): client is Pool {
+  return typeof (client as Pool).connect === 'function'
+}
+
+/**
  * Allocates the next official Folio code atomically inside the active transaction.
- * Guarantees uniqueness even if historical records already occupy higher numbers.
+ * Acquires the same sequence advisory lock used by `syncSequencesToMax` so concurrent
+ * calibration and allocation can never race or roll back a sequence.
  */
 export async function nextFolioCode(client: Queryable, kind: AutoNumberKind): Promise<string> {
   const { sequenceName } = FOLIO_SEQUENCE_MAP[kind]
+  await acquireAdvisoryXactLock(client, `folio:seq:${sequenceName}`)
   const row = (await client.query<QueryResultRow & { val: string | number }>(`SELECT nextval('${sequenceName}') AS val`)).rows[0]
   const seqVal = Number(row?.val)
   if (!Number.isSafeInteger(seqVal) || seqVal < 1) {
@@ -811,42 +951,108 @@ export async function nextFolioCode(client: Queryable, kind: AutoNumberKind): Pr
   return formatFolioCode(kind, seqVal)
 }
 
+async function advanceSequenceMonotonically(
+  client: Queryable,
+  sequenceName: string,
+  maxVal: number,
+): Promise<number> {
+  // Real PostgreSQL path: single atomic query respecting uncalled sequence state
+  // (is_called = false => effectiveAllocated = last_value - 1) and never rolling back.
+  try {
+    const row = (
+      await client.query<QueryResultRow & { effective_watermark: string | number }>(
+        `SELECT CASE
+           WHEN $1::bigint > (CASE WHEN s.is_called THEN s.last_value ELSE s.last_value - 1 END)
+           THEN setval($2::regclass, $1::bigint, true)
+           ELSE (CASE WHEN s.is_called THEN s.last_value ELSE s.last_value - 1 END)
+         END AS effective_watermark
+         FROM public.${sequenceName} s`,
+        [maxVal, `public.${sequenceName}`],
+      )
+    ).rows[0]
+    const wm = Number(row?.effective_watermark)
+    if (Number.isSafeInteger(wm) && wm >= 0) {
+      return wm
+    }
+  } catch {
+    // Fallback for pg-mem where selecting from a sequence relation or ::regclass is unsupported.
+  }
+
+  let effectiveAllocated = 0
+  try {
+    const currRow = (
+      await client.query<QueryResultRow & { val: string | number }>(`SELECT currval('${sequenceName}') AS val`)
+    ).rows[0]
+    const parsed = Number(currRow?.val)
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      effectiveAllocated = parsed
+    }
+  } catch {
+    // Uncalled sequence => effectiveAllocated remains 0
+    effectiveAllocated = 0
+  }
+
+  if (maxVal > effectiveAllocated) {
+    await client.query(`SELECT setval('${sequenceName}', $1, true)`, [maxVal])
+    return maxVal
+  }
+  return effectiveAllocated
+}
+
 /**
- * Advances every native sequence to at least the maximum existing numeric suffix
- * across `folio.records` and `folio.contracts`, so new codes never collide.
+ * Monotonically advances every native sequence to at least the maximum existing numeric suffix
+ * across `folio.records` and `folio.contracts`, so new codes never collide and sequences never
+ * roll back after physical purges.
  */
-export async function syncSequencesToMax(client: Queryable): Promise<Record<AutoNumberKind, number>> {
+export async function syncSequencesToMax(poolOrClient: Queryable): Promise<Record<AutoNumberKind, number>> {
   const watermarks = {} as Record<AutoNumberKind, number>
 
   for (const kind of AUTO_NUMBER_KINDS) {
     const { prefix, sequenceName } = FOLIO_SEQUENCE_MAP[kind]
-    let maxVal = 0
 
-    const recordCodes = (
-      await client.query<QueryResultRow & { code: string | null }>(
-        `SELECT code FROM folio.records WHERE kind = $1 AND code IS NOT NULL`,
-        [kind],
-      )
-    ).rows
-    for (const row of recordCodes) {
-      const n = extractSequenceNumber(prefix, row.code)
-      if (n !== null && n > maxVal) maxVal = n
-    }
+    const runOne = async (client: Queryable): Promise<number> => {
+      await acquireAdvisoryXactLock(client, `folio:seq:${sequenceName}`)
 
-    if (kind === 'contracts') {
-      const contractCodes = (
-        await client.query<QueryResultRow & { code: string | null }>(`SELECT code FROM folio.contracts WHERE code IS NOT NULL`)
+      let maxVal = 0
+      const recordCodes = (
+        await client.query<QueryResultRow & { code: string | null }>(
+          `SELECT code FROM folio.records WHERE kind = $1 AND code IS NOT NULL`,
+          [kind],
+        )
       ).rows
-      for (const row of contractCodes) {
+      for (const row of recordCodes) {
         const n = extractSequenceNumber(prefix, row.code)
         if (n !== null && n > maxVal) maxVal = n
       }
+
+      if (kind === 'contracts') {
+        const contractCodes = (
+          await client.query<QueryResultRow & { code: string | null }>(`SELECT code FROM folio.contracts WHERE code IS NOT NULL`)
+        ).rows
+        for (const row of contractCodes) {
+          const n = extractSequenceNumber(prefix, row.code)
+          if (n !== null && n > maxVal) maxVal = n
+        }
+      }
+
+      return advanceSequenceMonotonically(client, sequenceName, maxVal)
     }
 
-    if (maxVal > 0) {
-      await client.query(`SELECT setval('${sequenceName}', $1, true)`, [maxVal])
+    if (isPoolLike(poolOrClient)) {
+      const txClient = await poolOrClient.connect()
+      try {
+        await txClient.query('BEGIN')
+        watermarks[kind] = await runOne(txClient)
+        await txClient.query('COMMIT')
+      } catch (error) {
+        await txClient.query('ROLLBACK').catch(() => {})
+        throw error
+      } finally {
+        txClient.release()
+      }
+    } else {
+      watermarks[kind] = await runOne(poolOrClient)
     }
-    watermarks[kind] = maxVal
   }
 
   return watermarks

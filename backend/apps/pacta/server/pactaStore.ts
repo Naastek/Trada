@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   assignPactaDispatchAndPickup,
@@ -44,6 +45,7 @@ import {
   titleContainsContractToken,
   toDateOnly,
   updateFolioSigningAsset,
+  acquireFileStorageLocks,
   upsertFolioFile,
   type AssignPactaDispatchInput,
   type CreatePactaOrderBatchInput,
@@ -2137,6 +2139,11 @@ export class PactaStore {
 
     const receiptFile = await this.withTransaction(async (client) => {
       await ensurePactaCoreSchema(client)
+      await acquireFileStorageLocks(client, input.storageKey, input.sha256)
+      await client.query(
+        `DELETE FROM folio.file_cleanup_jobs WHERE storage_key = $1 OR base_name = $2 OR sha256 = $3`,
+        [input.storageKey, path.basename(input.storageKey), input.sha256],
+      ).catch(() => {})
       const file = await upsertFolioFile(client, {
         fileName: input.fileName,
         mimeType: input.mimeType,

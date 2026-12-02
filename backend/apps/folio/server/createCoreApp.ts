@@ -1,22 +1,30 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
+import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
 import { getTradaApp } from '@trada/shared/appManifest'
 import {
   AUTO_NUMBER_KINDS,
+  FOLIO_CONTRACT_RETENTION_DAYS,
   folioEntityName,
   folioEntityRoles,
   folioEntitySupplierSubtypes,
+  getFolioContract,
+  inspectFolioContractReferences,
   isFolioOwnEntity,
   isFolioRecordActive,
+  redactContractReferenceBlockers,
+  restoreFolioContract,
+  softDeleteFolioContract,
   type ContractRecognitionClient,
+  type DownstreamViewerScope,
 } from '@trada/core-db'
-import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest, type FolioActor } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogsWithOptions } from './catalog.js'
 import { etagMatchesHeader, sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
-import type { PostgresFolioRepository } from './postgresRepository.js'
+import { contractToFolioRecord, type PostgresFolioRepository } from './postgresRepository.js'
 import { registerContractEditorRoutes } from './registerContractEditorRoutes.js'
 import { registerSigningAssetRoutes } from './registerSigningAssetRoutes.js'
 
@@ -407,6 +415,176 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
         actorDisplayName: actor.displayName,
       })
       response.json({ fulfillment })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  async function resolveViewerDownstreamScope(
+    request: AuthenticatedRequest,
+    actor: FolioActor,
+  ): Promise<DownstreamViewerScope> {
+    if (actor.isPlatformAdmin) {
+      return repository.resolveDownstreamViewerScope({
+        authUserId: actor.authUserId,
+        isPlatformAdmin: true,
+        pactaModuleAllowed: true,
+        richerModuleAllowed: true,
+        richerSubordinateIds: [],
+      })
+    }
+
+    let pactaModuleAllowed = false
+    let richerModuleAllowed = false
+    let richerSubordinateIds: string[] = []
+
+    const canVerifyViaPassAuth = Boolean(options.verifyPlatformAccess || options.platformAuthVerifyUrl)
+    if (canVerifyViaPassAuth) {
+      const [pactaCheck, richerCheck] = await Promise.all([
+        authenticatePassAuthModuleRequest({
+          cookieHeader: request.headers.cookie,
+          moduleKey: 'pacta',
+          appLabel: 'Pacta 履约',
+          platformAuthMode: options.platformAuthMode ?? 'required',
+          platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+          platformSessionCookieName: options.platformSessionCookieName,
+          verifyPlatformAccess: options.verifyPlatformAccess,
+          createHttpError: (status, message) => new HttpError(status, message),
+        }).catch(() => null),
+        authenticatePassAuthModuleRequest({
+          cookieHeader: request.headers.cookie,
+          moduleKey: 'richer',
+          appLabel: 'Richer 管理会计',
+          platformAuthMode: options.platformAuthMode ?? 'required',
+          platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+          platformSessionCookieName: options.platformSessionCookieName,
+          verifyPlatformAccess: options.verifyPlatformAccess,
+          createHttpError: (status, message) => new HttpError(status, message),
+        }).catch(() => null),
+      ])
+      pactaModuleAllowed = Boolean(pactaCheck)
+      if (richerCheck) {
+        richerModuleAllowed = true
+        richerSubordinateIds = Array.isArray(richerCheck.subordinateAccountIds)
+          ? richerCheck.subordinateAccountIds
+          : []
+      }
+    }
+
+    return repository.resolveDownstreamViewerScope({
+      authUserId: actor.authUserId,
+      isPlatformAdmin: false,
+      pactaModuleAllowed,
+      richerModuleAllowed,
+      richerSubordinateIds,
+    })
+  }
+
+  app.get('/api/contracts/:id/delete-check', async (request, response, next) => {
+    try {
+      const authReq = request as AuthenticatedRequest
+      const actor = requireEditor(authReq)
+      const id = String(request.params.id)
+      const contract = await getFolioContract(repository.pool, id, {
+        includeDeleted: true,
+        includeExpiredDeleted: true,
+      })
+      if (!contract) throw new HttpError(404, '合同不存在')
+      if (contract.status === 'deleted') {
+        const isExpired = Boolean(contract.purgeAt && new Date(contract.purgeAt).getTime() <= Date.now())
+        if (isExpired) {
+          throw new HttpError(410, '合同删除已满 30 天，已进入自动清理队列')
+        }
+      }
+
+      const [inspection, scope] = await Promise.all([
+        inspectFolioContractReferences(repository.pool, id),
+        resolveViewerDownstreamScope(authReq, actor),
+      ])
+      const blockers = redactContractReferenceBlockers(inspection.blockers, scope)
+      response.set('Cache-Control', 'no-store').json({
+        deletable: inspection.deletable,
+        contract: {
+          id: contract.id,
+          code: contract.code,
+          title: contract.title,
+          status: contract.status,
+        },
+        retentionDays: FOLIO_CONTRACT_RETENTION_DAYS,
+        blockers,
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/contracts/:id', async (request, response, next) => {
+    try {
+      const authReq = request as AuthenticatedRequest
+      const actor = requireEditor(authReq)
+      const id = String(request.params.id)
+      const rawExpected = request.body?.expectedVersion
+      const expectedVersion =
+        rawExpected === undefined || rawExpected === null ? undefined : parseVersion(rawExpected)
+
+      const result = await softDeleteFolioContract(repository.pool, {
+        id,
+        expectedVersion,
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+
+      if (result.outcome === 'not_found') {
+        throw new HttpError(404, '合同不存在')
+      }
+      if (result.outcome === 'expired') {
+        throw new HttpError(410, '合同删除已满 30 天，已进入自动清理队列')
+      }
+      if (result.outcome === 'version_conflict') {
+        throw new HttpError(409, '合同已被其他人修改，请刷新后重试')
+      }
+      if (result.outcome === 'blocked') {
+        const scope = await resolveViewerDownstreamScope(authReq, actor)
+        const blockers = redactContractReferenceBlockers(result.blockers, scope)
+        response.status(409).json({
+          message: '合同已被其他业务使用，无法删除',
+          blockers,
+        })
+        return
+      }
+
+      response.json({
+        record: contractToFolioRecord(result.contract),
+        deletedAt: result.deletedAt,
+        purgeAt: result.purgeAt,
+        alreadyDeleted: result.outcome === 'already_deleted',
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/:id/restore', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const id = String(request.params.id)
+      const result = await restoreFolioContract(repository.pool, {
+        id,
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+
+      if (result.outcome === 'not_found') {
+        throw new HttpError(404, '合同不存在或已到期彻底清理')
+      }
+      if (result.outcome === 'expired') {
+        throw new HttpError(410, '合同删除已满 30 天，无法恢复')
+      }
+
+      response.json({
+        record: contractToFolioRecord(result.contract),
+        alreadyRestored: result.outcome === 'already_restored',
+      })
     } catch (error) {
       next(error)
     }

@@ -2,7 +2,11 @@ import { mkdirSync } from 'node:fs'
 import pg from 'pg'
 import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl, localHttpOrigin } from '@trada/shared/runtimeTopology'
-import { createRicherContractRecognitionClient } from '@trada/core-db'
+import {
+  consumeAppFileCleanupJobs,
+  createRicherContractRecognitionClient,
+  purgeExpiredDeletedContracts,
+} from '@trada/core-db'
 
 import { createCoreFolioApp } from './createCoreApp.js'
 import { createTaskAssigneeDirectory } from './taskAssignees.js'
@@ -55,10 +59,48 @@ const server = app.listen(port, host, () => {
   console.log(`Folio Core PG API listening on http://${host}:${port}`)
 })
 
+const PURGE_INTERVAL_MS = 3_600_000
+const PURGE_INITIAL_DELAY_MS = 30_000
+let purgeRunning = false
+async function runExpiredContractPurgeCycle() {
+  if (purgeRunning) return
+  purgeRunning = true
+  try {
+    const purged = await purgeExpiredDeletedContracts(pool, {
+      onWarning: (msg) => console.warn(msg),
+    })
+    const cleaned = await consumeAppFileCleanupJobs(pool, {
+      app: 'folio',
+      storageDir,
+    })
+    if (purged.purged > 0 || purged.skippedBlocked > 0 || cleaned.deletedFiles > 0) {
+      console.log(
+        `[folio-contract-purge] purgedCount=${purged.purged} skippedBlocked=${purged.skippedBlocked} cleanedFiles=${cleaned.deletedFiles}`,
+      )
+    }
+  } catch (error) {
+    console.error('[folio-contract-purge] cycle failed:', error instanceof Error ? error.message : String(error))
+  } finally {
+    purgeRunning = false
+  }
+}
+
+const purgeInitialTimer = setTimeout(() => {
+  void runExpiredContractPurgeCycle()
+}, PURGE_INITIAL_DELAY_MS)
+purgeInitialTimer.unref()
+
+const purgeIntervalTimer = setInterval(() => {
+  void runExpiredContractPurgeCycle()
+}, PURGE_INTERVAL_MS)
+purgeIntervalTimer.unref()
+
 let closing = false
 function shutdown() {
   if (closing) return
   closing = true
+  clearTimeout(purgeInitialTimer)
+  clearInterval(purgeIntervalTimer)
   server.close(() => {
     void repository.close().finally(() => process.exit(0))
   })

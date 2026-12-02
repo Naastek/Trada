@@ -19,6 +19,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (path === '/signing-assets' || path === '/signing-asset-folders' || /^\/signing-assets\/[^/]+\/image$/.test(path)) return ['records.view']
     if (path === '/contract-editor/bootstrap' || path === '/contract-editor/drafts' || /^\/contract-editor\/(?:contracts|attachments)\/[^/]+$/.test(path)) return ['records.view']
     if (/^\/contracts\/[^/]+\/fulfillment$/.test(path)) return ['records.view']
+    if (/^\/contracts\/[^/]+\/delete-check$/.test(path)) return ['records.edit', 'records.view']
     if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
   }
   if (method === 'POST') {
@@ -33,6 +34,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (/^\/tasks\/[^/]+\/read$/.test(path)) return ['tasks.view']
     if (/^\/tasks\/[^/]+\/(assign|transfer)$/.test(path)) return ['tasks.manage']
     if (/^\/tasks\/[^/]+\/resolve$/.test(path)) return ['tasks.manage', 'records.edit']
+    if (/^\/contracts\/[^/]+\/restore$/.test(path)) return ['records.edit', 'records.view']
     if (path === '/attachments') return ['attachments.upload']
     if (path === '/read-model/run' || path === '/sync/run' || /^\/sync\/(?:missing\/[^/]+\/archive|uncertain\/[^/]+\/resolve|conflicts\/[^/]+\/resolve)$/.test(path)) return ['sync.run']
   }
@@ -43,6 +45,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
   if (method === 'DELETE') {
     if (/^\/signing-assets\/[^/]+$/.test(path)) return ['records.view']
     if (/^\/contract-editor\/drafts\/[^/]+$/.test(path)) return ['records.view']
+    if (/^\/contracts\/[^/]+$/.test(path)) return ['records.edit', 'records.view']
   }
   if (method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)) return ['contacts.edit']
   if (method === 'PUT' && /^\/contract-editor\/contracts\/[^/]+$/.test(path)) return ['records.edit']

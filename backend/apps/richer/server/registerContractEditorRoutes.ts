@@ -4,6 +4,7 @@ import path from 'node:path'
 import express from 'express'
 import type { Pool } from 'pg'
 import {
+  acquireFileStorageLocks,
   archiveFolioContractDraft,
   completeFolioContractDraft,
   ContractEditorValidationError,
@@ -15,6 +16,7 @@ import {
   loadContractEditorCatalogData,
   matchRecognizedContractEntities,
   normalizeContractEditorPayload,
+  saveAndUpsertFolioFile,
   saveFolioContractDraft,
   toCreateFolioContractInput,
   toUpdateFolioContractInput,
@@ -29,6 +31,8 @@ import type { ContractVisionPreparer } from './contractVision.js'
 import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { HttpError } from './httpError.js'
 import { hasRicherPermission } from './permissions.js'
+import { isGlobalReader } from './domain.js'
+import { visibleOwnerAuthUserIds } from './postgresRepositoryHelpers.js'
 
 const MAX_CONTRACT_FILE_BYTES = 10 * 1024 * 1024
 const ALLOWED_CONTRACT_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png'])
@@ -259,23 +263,78 @@ export function registerRicherContractEditorRoutes(
           throw new HttpError(400, '附件大小无效（须不超过 10 MB）')
         }
         const sha256 = createHash('sha256').update(request.body).digest('hex')
-        const duplicate = await findFolioContractByFileSha256(pool, sha256)
+        const duplicate = await findFolioContractByFileSha256(pool, sha256, { includeDeleted: false })
+        let canSeeDuplicate = false
+        if (duplicate) {
+          if (isGlobalReader(actor)) {
+            canSeeDuplicate = true
+          } else {
+            const visibleOwners = visibleOwnerAuthUserIds(actor)
+            const matchRow = await pool
+              .query<{ ok: number }>(
+                `SELECT 1 AS ok
+                 FROM legal_contracts lc
+                 LEFT JOIN trade_deals td ON td.id = lc.deal_id
+                 WHERE lc.folio_contract_id = $1
+                   AND COALESCE(td.owner_auth_user_id, lc.owner_auth_user_id) = ANY($2::text[])
+                 LIMIT 1`,
+                [duplicate.id, visibleOwners],
+              )
+              .catch(() => ({ rowCount: 0 }))
+            canSeeDuplicate = Boolean(matchRow.rowCount)
+          }
+        }
         const ext = path.extname(name).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 16)
         const storageKey = `${sha256}${ext}`
-        saveFileBytes(storageKey, request.body)
 
-        const file = await upsertFolioFile(pool, {
-          fileName: name,
-          mimeType: type,
-          byteSize: request.body.length,
-          sha256,
-          storageKey,
-          ownerAuthUserId: actor.authUserId,
-        })
+        let file
+        if (storageDir) {
+          const mirrorDirs = folioStorageDir && folioStorageDir !== storageDir ? [folioStorageDir] : []
+          file = await saveAndUpsertFolioFile(pool, {
+            bytes: request.body,
+            storageDir,
+            mirrorStorageDirs: mirrorDirs,
+            fileName: name,
+            mimeType: type,
+            byteSize: request.body.length,
+            sha256,
+            storageKey,
+            ownerAuthUserId: actor.authUserId,
+          })
+        } else {
+          const client = await pool.connect()
+          try {
+            await client.query('BEGIN')
+            await acquireFileStorageLocks(client, storageKey, sha256)
+            await client.query(
+              `DELETE FROM folio.file_cleanup_jobs WHERE storage_key = $1 OR base_name = $2 OR sha256 = $3`,
+              [storageKey, path.basename(storageKey), sha256],
+            )
+            saveFileBytes(storageKey, request.body)
+            file = await upsertFolioFile(client, {
+              fileName: name,
+              mimeType: type,
+              byteSize: request.body.length,
+              sha256,
+              storageKey,
+              ownerAuthUserId: actor.authUserId,
+            })
+            await client.query('COMMIT')
+          } catch (err) {
+            await client.query('ROLLBACK').catch(() => {})
+            throw err
+          } finally {
+            client.release()
+          }
+        }
 
         response.status(201).json({
           file,
-          duplicateContract: duplicate ? { id: duplicate.id, code: duplicate.code, title: duplicate.title } : null,
+          duplicateContract:
+            duplicate && canSeeDuplicate
+              ? { id: duplicate.id, code: duplicate.code, title: duplicate.title, status: duplicate.status }
+              : null,
+          ...(duplicate && !canSeeDuplicate ? { duplicateProtected: true } : {}),
         })
       } catch (error) {
         next(error)

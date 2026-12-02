@@ -8,7 +8,9 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value)
 
 export type FolioContractKind = 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
 export type FolioDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
-export type FolioContractStatus = 'active' | 'archived'
+export type FolioContractLiveStatus = 'active' | 'archived'
+export type FolioContractStatus = FolioContractLiveStatus | 'deleted'
+export const FOLIO_CONTRACT_RETENTION_DAYS = 30
 export type FolioCurrency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type QuotaDeductionBasis = 'auto_direction' | 'outbound' | 'received'
 export type FolioPricingMode = 'unit_price' | 'total_amount'
@@ -152,6 +154,11 @@ export interface FolioContract {
   priceBasis: FolioPriceBasis | null
   paymentDays: number | null
   status: FolioContractStatus
+  deletedAt?: string | null
+  purgeAt?: string | null
+  deletedByAuthUserId?: string | null
+  deletedByDisplayName?: string | null
+  preDeleteStatus?: FolioContractLiveStatus | null
   partyRolesSummary: string | null
   notes: string | null
   files: FolioFileRecord[]
@@ -197,7 +204,7 @@ export interface CreateFolioContractInput {
   tradeTerm?: FolioTradeTerm | null
   priceBasis?: FolioPriceBasis | null
   paymentDays?: number | null
-  status?: FolioContractStatus
+  status?: FolioContractLiveStatus
   notes?: string | null
   fileIds?: string[]
   actorAuthUserId: string
@@ -441,9 +448,17 @@ export async function attachFolioContractFile(
 export async function findFolioContractByFileSha256(
   client: Queryable,
   sha256: string,
+  options: { includeDeleted?: boolean } = {},
 ): Promise<FolioContract | null> {
   const normalized = sha256.trim()
   if (!normalized) return null
+  const includeDeleted = Boolean(options.includeDeleted)
+  const whereStatus = includeDeleted
+    ? `(c.status IN ('active', 'archived') OR (c.status = 'deleted' AND c.deleted_at > now() - interval '30 days'))`
+    : `c.status IN ('active', 'archived')`
+  const orderExpr = includeDeleted
+    ? `CASE WHEN c.status = 'active' THEN 0 WHEN c.status = 'archived' THEN 1 ELSE 2 END`
+    : `CASE WHEN c.status = 'active' THEN 0 ELSE 1 END`
   const row = (
     await client.query<QueryResultRow & { contract_id: string }>(
       `SELECT cf.contract_id
@@ -451,13 +466,14 @@ export async function findFolioContractByFileSha256(
        JOIN folio.contract_files cf ON cf.file_id = f.id
        JOIN folio.contracts c ON c.id = cf.contract_id
        WHERE f.sha256 = $1
-       ORDER BY CASE WHEN c.status = 'active' THEN 0 ELSE 1 END, cf.sort_order ASC, c.created_at ASC
+         AND ${whereStatus}
+       ORDER BY ${orderExpr}, cf.sort_order ASC, c.created_at ASC
        LIMIT 1`,
       [normalized],
     )
   ).rows[0]
   if (!row?.contract_id) return null
-  return getFolioContract(client, row.contract_id)
+  return getFolioContract(client, row.contract_id, { includeDeleted })
 }
 
 /**
@@ -825,14 +841,31 @@ async function syncContractProductQuotas(
   }
 }
 
+async function assertValidParentContract(client: Queryable, parentContractId: string | null | undefined, selfId: string): Promise<void> {
+  if (!parentContractId) return
+  if (parentContractId === selfId) {
+    throw new Error('前序合同不能指向自身')
+  }
+  const parentRow = (
+    await client.query<QueryResultRow & { id: string; status: string }>(
+      `SELECT id, status FROM folio.contracts WHERE id = $1 LIMIT 1`,
+      [parentContractId],
+    )
+  ).rows[0]
+  if (!parentRow || parentRow.status === 'deleted') {
+    throw new Error('前序合同不存在或已删除，无法关联')
+  }
+}
+
 export async function upsertFolioContractProductQuotas(
   client: Queryable,
   contractId: string,
   quotas: FolioContractProductQuotaInput[],
   options: { replace?: boolean } = {},
 ): Promise<FolioContract> {
-  const existing = await getFolioContract(client, contractId)
+  const existing = await getFolioContract(client, contractId, { includeDeleted: true, includeExpiredDeleted: true })
   if (!existing) throw new Error(`Folio 合同不存在：${contractId}`)
+  if (existing.status === 'deleted') throw new Error('已删除的合同不可修改，请先恢复后再操作')
   await syncContractProductQuotas(client, contractId, {
     productIds: options.replace ? quotas.map((q) => q.productId) : existing.productIds,
     productQuotas: quotas,
@@ -846,16 +879,14 @@ export async function upsertFolioContractProductQuotas(
 export async function createFolioContract(client: Queryable, input: CreateFolioContractInput): Promise<FolioContract> {
   const id = input.id ?? randomUUID()
   const code = input.code?.trim() || (await nextFolioCode(client, 'contracts'))
-  const status: FolioContractStatus = input.status ?? 'active'
+  const status: FolioContractLiveStatus = input.status ?? 'active'
   const ownEntityIds = [...new Set(input.ownEntityIds.filter(Boolean))]
   const counterpartyEntityIds = [...new Set(input.counterpartyEntityIds.filter(Boolean))]
   const productIds = [...new Set((input.productIds ?? []).filter(Boolean))]
   const fileIds = [...new Set((input.fileIds ?? []).filter(Boolean))]
   const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
 
-  if (input.parentContractId && input.parentContractId === id) {
-    throw new Error('前序合同不能指向自身')
-  }
+  await assertValidParentContract(client, input.parentContractId, id)
   if (input.effectiveDate && input.expiryDate && input.expiryDate < input.effectiveDate) {
     throw new Error('合同到期日不能早于约定生效日')
   }
@@ -966,7 +997,7 @@ export interface UpdateFolioContractInput {
   tradeTerm?: FolioTradeTerm | null
   priceBasis?: FolioPriceBasis | null
   paymentDays?: number | null
-  status: FolioContractStatus
+  status: FolioContractLiveStatus
   notes?: string | null
   fileIds?: string[]
   actorAuthUserId: string
@@ -979,12 +1010,11 @@ export async function updateFolioContract(
   id: string,
   input: UpdateFolioContractInput,
 ): Promise<FolioContract> {
-  const existing = await getFolioContract(client, id)
+  const existing = await getFolioContract(client, id, { includeDeleted: true, includeExpiredDeleted: true })
   if (!existing) throw new Error('合同不存在')
+  if (existing.status === 'deleted') throw new Error('已删除的合同不可编辑，请先恢复后再修改')
   if (existing.version !== input.expectedVersion) throw new Error('合同已被其他人修改，请刷新后重试')
-  if (input.parentContractId && input.parentContractId === id) {
-    throw new Error('前序合同不能指向自身')
-  }
+  await assertValidParentContract(client, input.parentContractId, id)
   if (input.effectiveDate && input.expiryDate && input.expiryDate < input.effectiveDate) {
     throw new Error('合同到期日不能早于约定生效日')
   }
@@ -1107,8 +1137,16 @@ export async function updateFolioContract(
   return (await getFolioContract(client, id))!
 }
 
-export async function getFolioContract(client: Queryable, id: string): Promise<FolioContract | null> {
-  const list = await listFolioContracts(client, { id })
+export async function getFolioContract(
+  client: Queryable,
+  id: string,
+  options: { includeDeleted?: boolean; includeExpiredDeleted?: boolean } = {},
+): Promise<FolioContract | null> {
+  const list = await listFolioContracts(client, {
+    id,
+    includeDeleted: options.includeDeleted,
+    includeExpiredDeleted: options.includeExpiredDeleted,
+  })
   return list[0] ?? null
 }
 
@@ -1117,6 +1155,8 @@ export async function listFolioContracts(
   filters: {
     id?: string
     status?: FolioContractStatus
+    includeDeleted?: boolean
+    includeExpiredDeleted?: boolean
     contractKinds?: FolioContractKind[]
     query?: string
   } = {},
@@ -1132,6 +1172,15 @@ export async function listFolioContracts(
   if (filters.status) {
     conditions.push(`c.status = $${idx++}`)
     params.push(filters.status)
+    if (filters.status === 'deleted' && !filters.includeExpiredDeleted) {
+      conditions.push(`c.deleted_at > now() - interval '30 days'`)
+    }
+  } else if (filters.includeDeleted) {
+    if (!filters.includeExpiredDeleted) {
+      conditions.push(`(c.status <> 'deleted' OR c.deleted_at > now() - interval '30 days')`)
+    }
+  } else {
+    conditions.push(`c.status <> 'deleted'`)
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
@@ -1155,12 +1204,24 @@ export async function listFolioContracts(
       price_basis?: string | null
       payment_days?: number | string | null
       status: FolioContractStatus
+      deleted_at?: Date | string | null
+      purge_at?: Date | string | null
+      deleted_by_auth_user_id?: string | null
+      deleted_by_display_name?: string | null
+      pre_delete_status?: FolioContractLiveStatus | null
       party_roles_summary: string | null
       notes: string | null
       version: number
       created_at: Date | string
       updated_at: Date | string
-    }>(`SELECT * FROM folio.contracts c ${where} ORDER BY c.updated_at DESC, c.code DESC`, params)
+    }>(
+      `SELECT c.*,
+              CASE WHEN c.deleted_at IS NOT NULL THEN c.deleted_at + interval '30 days' ELSE NULL END AS purge_at
+       FROM folio.contracts c
+       ${where}
+       ORDER BY c.updated_at DESC, c.code DESC`,
+      params,
+    )
   ).rows
 
   if (!rows.length) return []
@@ -1311,6 +1372,11 @@ export async function listFolioContracts(
         priceBasis: normalizePriceBasis(row.price_basis),
         paymentDays: row.payment_days == null ? null : Number(row.payment_days),
         status: row.status,
+        deletedAt: row.deleted_at ? toIso(row.deleted_at) : null,
+        purgeAt: row.purge_at ? toIso(row.purge_at) : null,
+        deletedByAuthUserId: row.deleted_by_auth_user_id ?? null,
+        deletedByDisplayName: row.deleted_by_display_name ?? null,
+        preDeleteStatus: row.pre_delete_status ?? null,
         partyRolesSummary: row.party_roles_summary,
         notes: row.notes,
         files: filesByContract.get(row.id) ?? [],
@@ -1341,6 +1407,7 @@ export async function listPriceFreeFolioContracts(
   filters: {
     id?: string
     status?: FolioContractStatus
+    includeDeleted?: boolean
     contractKinds?: FolioContractKind[]
     query?: string
   } = {},
@@ -1393,9 +1460,15 @@ export async function upsertFolioContractFromRicher(
   }
 
   if (input.folioContractId) {
-    const existing = await getFolioContract(client, input.folioContractId)
+    const existing = await getFolioContract(client, input.folioContractId, {
+      includeDeleted: true,
+      includeExpiredDeleted: true,
+    })
     if (!existing) {
       throw new Error(`Folio 合同不存在：${input.folioContractId}`)
+    }
+    if (existing.status === 'deleted') {
+      throw new Error('已删除的合同不可修改，请先恢复后再操作')
     }
 
     const replaceRelations = Boolean(input.replaceRelations)

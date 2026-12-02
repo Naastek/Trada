@@ -11,7 +11,7 @@ export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 
 export type CatalogField = { name: string; type: FieldType; required?: boolean; options?: string[]; target?: string; single?: boolean; derived?: boolean }
 export type Catalog = { key: string; label: string; nameField: string; fields: CatalogField[] }
 export type Attachment = { fileToken: string; name: string; size?: number; type?: string }
-export type FolioRecord = { id: string; kind: string; code: string | null; fields: Record<string, unknown>; version: number; createdAt: string; updatedAt: string; syncStatus: 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'; availability: 'available' | 'archived'; readonlyFields: string[]; legacySkuRecordIds?: string[] }
+export type FolioRecord = { id: string; kind: string; code: string | null; fields: Record<string, unknown>; version: number; createdAt: string; updatedAt: string; syncStatus: 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'; availability: 'available' | 'archived' | 'deleted'; deletedAt?: string | null; purgeAt?: string | null; deletedByDisplayName?: string | null; preDeleteStatus?: 'active' | 'archived' | null; readonlyFields: string[]; legacySkuRecordIds?: string[] }
 export type ContactRolePhone = { role: string; phone: string }
 export type FolioContact = { id: string; entityId: string; name: string; phone: string; rolePhones?: ContactRolePhone[]; status: '正常' | '归档'; version: number; createdAt: string; updatedAt: string }
 export type ContactRevision = { contact: FolioContact; actorAuthUserId: string; actorDisplayName: string | null; recordedAt: string }
@@ -145,6 +145,22 @@ export type ContractProductQuotaPatch = {
   agreedQuantity: number | null
   agreedUnit?: string | null
   quotaDeductionBasis?: QuotaDeductionBasis
+}
+
+export type ContractDeleteBlocker = {
+  category: string
+  label: string
+  count: number
+  summary: string
+  references: Array<{ code?: string; title?: string; status?: string }>
+  redactedCount: number
+}
+
+export type ContractDeleteCheckResult = {
+  deletable: boolean
+  contract: { id: string; code: string; title: string; status: string }
+  retentionDays: number
+  blockers: ContractDeleteBlocker[]
 }
 
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
@@ -320,6 +336,27 @@ export const folioApi = {
       method: 'PUT',
       body: JSON.stringify({ quotas }),
     }),
+  checkContractDelete: (id: string) =>
+    request<ContractDeleteCheckResult>(`/contracts/${encodeURIComponent(id)}/delete-check`),
+  deleteContract: async (id: string, expectedVersion?: number) => {
+    const res = await request<{ record: FolioRecord; deletedAt: string; purgeAt: string; alreadyDeleted: boolean }>(
+      `/contracts/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify(expectedVersion != null ? { expectedVersion } : {}),
+      },
+    )
+    folioHistoryDefaultCache.clear()
+    return res
+  },
+  restoreContract: async (id: string) => {
+    const res = await request<{ record: FolioRecord; alreadyRestored: boolean }>(
+      `/contracts/${encodeURIComponent(id)}/restore`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    folioHistoryDefaultCache.clear()
+    return res
+  },
   impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string | null; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
   sync: () => request<SyncState>('/sync'),
   projection: () => request<ProjectionStatus>('/projection'),

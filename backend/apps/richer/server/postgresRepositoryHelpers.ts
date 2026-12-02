@@ -495,7 +495,14 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[])`
   }
-  const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc left join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
+  const hasFolioContracts = await queryable
+    .query('select 1 from folio.contracts limit 0')
+    .then(() => true, () => false)
+  const folioJoin = hasFolioContracts ? ' left join folio.contracts fc on fc.id=lc.folio_contract_id' : ''
+  if (hasFolioContracts) {
+    where += ` and (fc.id is null or fc.status <> 'deleted')`
+  }
+  const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc left join trade_deals td on td.id=lc.deal_id${folioJoin} ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
   if (!rows.length) return []
   const revisions = (await queryable.query<ContractRevisionRow>('select * from legal_contract_revisions where contract_id=any($1::text[]) order by contract_id,revision_number', [rows.map(row => row.id)])).rows
   const folioReferences = await folioReferencesByOwner(queryable, 'legal_contract_revision', revisions.map(row => row.id))

@@ -69,7 +69,9 @@ export function registerContractEditorRoutes(
   app.get('/api/contract-editor/contracts/:id', async (request, response, next) => {
     try {
       requireActor(request as AuthenticatedRequest)
-      const contract = await getFolioContract(repository.pool, String(request.params.id))
+      const contract = await getFolioContract(repository.pool, String(request.params.id), {
+        includeDeleted: true,
+      })
       if (!contract) throw new HttpError(404, '合同不存在')
       response.set('Cache-Control', 'no-store').json({ contract })
     } catch (error) {
@@ -168,7 +170,11 @@ export function registerContractEditorRoutes(
           throw new HttpError(400, '附件大小无效（须不超过 10 MB）')
         }
         const sha256 = createHash('sha256').update(request.body).digest('hex')
-        const duplicate = await findFolioContractByFileSha256(repository.pool, sha256)
+        const capState = await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin)
+        const canViewRecords = capState.effectivePermissionKeys.includes('records.view')
+        const duplicate = canViewRecords
+          ? await findFolioContractByFileSha256(repository.pool, sha256, { includeDeleted: true })
+          : null
         const uploaded = await repository.uploadAttachment({
           data: request.body,
           name,
@@ -187,7 +193,9 @@ export function registerContractEditorRoutes(
             ownerAuthUserId: actor.authUserId,
             createdAt: new Date().toISOString(),
           },
-          duplicateContract: duplicate ? { id: duplicate.id, code: duplicate.code, title: duplicate.title } : null,
+          duplicateContract: duplicate
+            ? { id: duplicate.id, code: duplicate.code, title: duplicate.title, status: duplicate.status }
+            : null,
         })
       } catch (error) {
         next(error)

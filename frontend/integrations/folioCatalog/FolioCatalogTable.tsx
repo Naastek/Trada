@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pencil, Search } from 'lucide-react'
+import { Ellipsis, Pencil, RotateCcw, Search } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -17,6 +17,7 @@ import {
   TruncatedCell,
   type DataTableColumn,
   type DataTableFrozenLayout,
+  type DataTableRowContextMenuConfig,
   type TableActiveFilter,
 } from '@trada/ui/table'
 import { folioApi, readCachedCatalogGrouping, writeCachedCatalogGrouping, type Catalog, type CatalogField, type FolioRecord } from './api'
@@ -99,6 +100,8 @@ export type FolioCatalogTableProps = {
   emptyKind: 'none' | 'filtered' | null
   disabled: boolean
   onOpen: (record: FolioRecord) => void
+  onRestoreRecord?: (record: FolioRecord) => void
+  rowContextMenu?: DataTableRowContextMenuConfig<FolioRecord>
   openActionLabel?: string
   toolbarActions?: ReactNode
   toolbarFilters?: ReactNode
@@ -223,6 +226,8 @@ export function FolioCatalogTable({
   emptyKind,
   disabled,
   onOpen,
+  onRestoreRecord,
+  rowContextMenu,
   openActionLabel,
   toolbarActions,
   toolbarFilters,
@@ -608,6 +613,18 @@ export function FolioCatalogTable({
     fillDown()
   }
 
+  const deletedCount = useMemo(
+    () => (catalog.key === 'contracts' ? (filterSource ?? rows).filter((r) => r.availability === 'deleted').length : 0),
+    [catalog.key, filterSource, rows],
+  )
+  const statusFilterOptions = useMemo(() => {
+    if (catalog.key !== 'contracts') return [...FOLIO_STATUS_FILTER_OPTIONS]
+    return [
+      ...FOLIO_STATUS_FILTER_OPTIONS,
+      { value: 'deleted', label: deletedCount > 0 ? `已删除 (${deletedCount})` : '已删除' },
+    ]
+  }, [catalog.key, deletedCount])
+
   const mobileField = rowEditor?.mobile && columns.find(column =>
     catalogColumnField(catalog, column.key)?.name === rowEditor.activeField)
   const filterCount = activeFilters.length + Number(statusScope !== 'active')
@@ -616,7 +633,7 @@ export function FolioCatalogTable({
     ...(statusScope !== 'active' ? [{
       key: 'statusScope',
       label: '资料状态',
-      value: FOLIO_STATUS_FILTER_OPTIONS.find(option => option.value === statusScope)?.label ?? '全部状态',
+      value: statusFilterOptions.find(option => option.value === statusScope)?.label ?? '全部状态',
       onRemove: () => onStatusScopeChange('active'),
     }] : []),
     ...activeFilters.map((field) => {
@@ -807,7 +824,7 @@ export function FolioCatalogTable({
           <TableFilterOptions
             allLabel="全部状态"
             label="资料状态"
-            options={[...FOLIO_STATUS_FILTER_OPTIONS]}
+            options={statusFilterOptions}
             sortOptions={false}
             value={statusScope === 'all' ? '' : statusScope}
             onChange={(value) => onStatusScopeChange(parseStatusScope(value ? [value] : []))}
@@ -853,6 +870,29 @@ export function FolioCatalogTable({
         const code = record.code?.trim() || '待编号'
         const openDisabled = disabled || Boolean(rowEditor) || Boolean(rangeDraftIds?.includes(record.id))
         if (editing) return rowEditor?.actions
+        if (record.availability === 'deleted') {
+          if (onRestoreRecord) {
+            return (
+              <TextAction
+                disabled={openDisabled}
+                icon={<RotateCcw aria-hidden="true" size={14} />}
+                title={`恢复${catalog.label} · ${code}`}
+                onClick={() => onRestoreRecord(record)}
+              >
+                恢复
+              </TextAction>
+            )
+          }
+          return (
+            <TextAction
+              disabled={openDisabled}
+              title={`查看${catalog.label} · ${code}`}
+              onClick={() => onOpen(record)}
+            >
+              查看
+            </TextAction>
+          )
+        }
         if (!openActionLabel) return null
         return (
           <TextAction
@@ -1029,6 +1069,7 @@ export function FolioCatalogTable({
         loadingMessage="正在加载默认分组"
         pinnedColumns={frozen}
         resizable
+        rowContextMenu={rowContextMenu}
         rowGroupPath={groupBy ? (record) => {
           if (detachedEditor && record.id === edited.id) return []
           const g = groupByRecordId.get(record.id)

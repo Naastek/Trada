@@ -447,7 +447,7 @@ export function FolioCatalogWorkspace({
     () => displayCatalogs.find((item) => item.key === (selected?.kind ?? catalogKey)) ?? displayCatalogs.find((item) => item.key === catalogKey),
     [displayCatalogs, selected?.kind, catalogKey],
   )
-  const availableRecords = useMemo(() => boot?.records?.filter((record) => record.availability !== 'archived') ?? [], [boot])
+  const availableRecords = useMemo(() => boot?.records?.filter((record) => record.availability !== 'archived' && record.availability !== 'deleted') ?? [], [boot])
 
   const warehouseTabs = useMemo(() => {
     if (catalogKey !== 'locations' || !boot) return []

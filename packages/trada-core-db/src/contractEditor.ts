@@ -7,8 +7,8 @@ import {
   type CreateFolioContractInput,
   type FolioCommercialTermsScope,
   type FolioContractKind,
+  type FolioContractLiveStatus,
   type FolioContractProductQuotaInput,
-  type FolioContractStatus,
   type FolioCurrency,
   type FolioDocumentNature,
   type FolioPriceBasis,
@@ -230,7 +230,7 @@ export interface NormalizedContractEditorPayload {
   tradeTerm: FolioTradeTerm | null
   priceBasis: FolioPriceBasis | null
   paymentDays: number | null
-  status: FolioContractStatus
+  status: FolioContractLiveStatus
   notes: string | null
   fileIds: string[]
   productIds: string[]
@@ -433,7 +433,7 @@ export function normalizeContractEditorPayload(
     commercialTermsScope === 'per_product' ? consensusValue(productQuotas.map((q) => q.paymentDays)) : headerPaymentDays
 
   const statusRaw = optionalString(rawBody.status, 32)
-  const status: FolioContractStatus = statusRaw === 'archived' ? 'archived' : 'active'
+  const status: FolioContractLiveStatus = statusRaw === 'archived' ? 'archived' : 'active'
 
   let expectedVersion: number | undefined
   if (options.requireVersion) {

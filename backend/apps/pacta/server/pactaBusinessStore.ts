@@ -480,7 +480,7 @@ async function ensureRicherLegalContractRow(
       `SELECT id, code, title, contract_kind, document_nature,
               signed_date, effective_date, expiry_date, currency, status
        FROM folio.contracts
-       WHERE id = $1`,
+       WHERE id = $1 AND status <> 'deleted'`,
       [contractIdOrFolioId],
     )
   ).rows[0]
@@ -625,8 +625,10 @@ export class PactaBusinessStore {
                 p.customer_group_id AS party_customer_group_id,
                 lc.created_at
          FROM legal_contracts lc
+         LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id
          LEFT JOIN parties p ON p.id = lc.party_id
          LEFT JOIN own_entities oe ON oe.id = lc.own_entity_id
+         WHERE COALESCE(fc.status, 'active') <> 'deleted'
          ORDER BY lc.created_at DESC`,
       ),
       this.pool
@@ -644,6 +646,7 @@ export class PactaBusinessStore {
         >(
           `SELECT id, code, title, contract_kind, document_nature, status, customer_group_id, created_at
            FROM folio.contracts
+           WHERE status <> 'deleted'
            ORDER BY created_at DESC`,
         )
         .catch(() => ({ rows: [] })),

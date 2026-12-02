@@ -177,6 +177,7 @@ async function querySyncCandidates(
       lc.updated_at as lc_updated_at
     from folio.contracts fc
     left join legal_contracts lc on lc.folio_contract_id = fc.id
+    where fc.status <> 'deleted'
     order by fc.created_at asc, fc.code asc
   `)
   return res.rows

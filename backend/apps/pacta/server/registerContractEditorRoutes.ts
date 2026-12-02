@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import express from 'express'
 import {
+  acquireFileStorageLocks,
   archiveFolioContractDraft,
   completeFolioContractDraft,
   ContractEditorValidationError,
@@ -13,6 +14,7 @@ import {
   loadContractEditorCatalogData,
   matchRecognizedContractEntities,
   normalizeContractEditorPayload,
+  saveAndUpsertFolioFile,
   saveFolioContractDraft,
   toCreateFolioContractInput,
   toUpdateFolioContractInput,
@@ -25,6 +27,7 @@ import { requireActor, type AuthenticatedRequest } from './auth.js'
 import { createPactaFileStorage, type PactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import { hasPactaPermission } from './permissions.js'
 
 const MAX_CONTRACT_FILE_BYTES = 10 * 1024 * 1024
 const ALLOWED_CONTRACT_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png'])
@@ -200,23 +203,62 @@ export function registerPactaContractEditorRoutes(
           throw new HttpError(400, '附件大小无效（须不超过 10 MB）')
         }
         const sha256 = createHash('sha256').update(request.body).digest('hex')
-        const duplicate = await findFolioContractByFileSha256(store.pool, sha256)
+        const duplicate = await findFolioContractByFileSha256(store.pool, sha256, { includeDeleted: false })
+        const canSeeDuplicate =
+          Boolean(duplicate) &&
+          hasPactaPermission(actor, 'pacta.contracts.read') &&
+          store.canActorAccessCustomerGroup(actor, duplicate!.customerGroupId)
         const ext = path.extname(name).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 16)
         const storageKey = `${sha256}${ext}`
-        saveFileBytes(storageKey, request.body)
 
-        const file = await upsertFolioFile(store.pool, {
-          fileName: name,
-          mimeType: type,
-          byteSize: request.body.length,
-          sha256,
-          storageKey,
-          ownerAuthUserId: actor.authUserId,
-        })
+        let file
+        if (options.storageDir) {
+          const mirrorDirs = options.folioStorageDir ? [options.folioStorageDir] : []
+          file = await saveAndUpsertFolioFile(store.pool, {
+            bytes: request.body,
+            storageDir: options.storageDir,
+            mirrorStorageDirs: mirrorDirs,
+            fileName: name,
+            mimeType: type,
+            byteSize: request.body.length,
+            sha256,
+            storageKey,
+            ownerAuthUserId: actor.authUserId,
+          })
+        } else {
+          const client = await store.pool.connect()
+          try {
+            await client.query('BEGIN')
+            await acquireFileStorageLocks(client, storageKey, sha256)
+            await client.query(
+              `DELETE FROM folio.file_cleanup_jobs WHERE storage_key = $1 OR base_name = $2 OR sha256 = $3`,
+              [storageKey, path.basename(storageKey), sha256],
+            )
+            saveFileBytes(storageKey, request.body)
+            file = await upsertFolioFile(client, {
+              fileName: name,
+              mimeType: type,
+              byteSize: request.body.length,
+              sha256,
+              storageKey,
+              ownerAuthUserId: actor.authUserId,
+            })
+            await client.query('COMMIT')
+          } catch (err) {
+            await client.query('ROLLBACK').catch(() => {})
+            throw err
+          } finally {
+            client.release()
+          }
+        }
 
         response.status(201).json({
           file,
-          duplicateContract: duplicate ? { id: duplicate.id, code: duplicate.code, title: duplicate.title } : null,
+          duplicateContract:
+            duplicate && canSeeDuplicate
+              ? { id: duplicate.id, code: duplicate.code, title: duplicate.title, status: duplicate.status }
+              : null,
+          ...(duplicate && !canSeeDuplicate ? { duplicateProtected: true } : {}),
         })
       } catch (error) {
         next(error)

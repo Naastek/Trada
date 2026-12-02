@@ -3,7 +3,7 @@ import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDa
 
 export type ContractKind = 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
 export type DocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
-export type ContractStatus = 'active' | 'archived'
+export type ContractStatus = 'active' | 'archived' | 'deleted'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type PricingMode = 'unit_price' | 'total_amount'
 export type TaxBasis = 'tax_inclusive' | 'tax_exclusive'
@@ -91,6 +91,10 @@ export interface ContractEditorContract {
   priceBasis: PriceBasis | null
   paymentDays: number | null
   status: ContractStatus
+  deletedAt?: string | null
+  purgeAt?: string | null
+  deletedByDisplayName?: string | null
+  preDeleteStatus?: 'active' | 'archived' | null
   partyRolesSummary: string | null
   notes: string | null
   files: ContractEditorFileRecord[]
@@ -258,7 +262,8 @@ export function createContractEditorApi(apiBasePath: string, sessionExpiredEvent
     uploadAttachment: (file: File) =>
       transport.requestJson<{
         file: ContractEditorFileRecord
-        duplicateContract: { id: string; code: string; title: string } | null
+        duplicateContract: { id: string; code: string; title: string; status?: ContractStatus } | null
+        duplicateProtected?: boolean
       }>('/contract-editor/attachments', {
         method: 'POST',
         body: file,

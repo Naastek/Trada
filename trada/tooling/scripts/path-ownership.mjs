@@ -90,6 +90,7 @@ export const APP_OWNED_PACKAGES = Object.freeze([
       'src/sequences.ts',
       'src/signingAssets.ts',
       'src/originalContractNumberMerge.ts',
+      'src/contractDeletion.ts',
     ]),
   }),
 ])

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { Save } from 'lucide-react'
+import { RotateCcw, Save, Trash2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button } from '@trada/ui/controls'
 import { ErrorState, LoadingState } from '@trada/ui/states'
@@ -34,6 +34,19 @@ export interface ContractEditorModalProps {
   onClose: () => void
   onSaved?: (contract: ContractEditorContract) => void
   onOpenDuplicateContract?: (duplicate: { id: string; code: string; title: string }) => void
+  onRequestDelete?: (contract: ContractEditorContract) => void
+  onRequestRestore?: (contract: ContractEditorContract) => void
+  deletedInfo?: { deletedAt: string; purgeAt: string; deletedBy?: string | null } | null
+}
+
+function formatDateYmd(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 export function ContractEditorModal({
@@ -47,6 +60,9 @@ export function ContractEditorModal({
   onClose,
   onSaved,
   onOpenDuplicateContract,
+  onRequestDelete,
+  onRequestRestore,
+  deletedInfo = null,
 }: ContractEditorModalProps) {
   const api = useMemo(
     () => createContractEditorApi(apiBasePath, sessionExpiredEventName),
@@ -107,14 +123,31 @@ export function ContractEditorModal({
   if (!open) return null
 
   const isEdit = Boolean(contractId)
+  const isDeletedContract = Boolean(contract?.status === 'deleted' || deletedInfo)
+  const effectiveDeletedAt = deletedInfo?.deletedAt ?? contract?.deletedAt ?? null
+  const effectivePurgeAt = deletedInfo?.purgeAt ?? contract?.purgeAt ?? null
   const canEdit =
     !effectiveReadOnly &&
     Boolean(bootstrap && (isEdit ? bootstrap.permissions.canEdit : bootstrap.permissions.canCreate))
+  const formReadOnly = effectiveReadOnly || isDeletedContract
   const modalTitle = isEdit
-    ? `${canEdit ? '编辑' : '查看'}合同${contract ? ` · ${contract.code}` : ''}`
+    ? `${isDeletedContract ? '已删除' : canEdit ? '编辑' : '查看'}合同${contract ? ` · ${contract.code}` : ''}`
     : '新建合同'
 
   const showTabs = Boolean(contract && extraTabs.length > 0)
+
+  const deletedBanner = isDeletedContract ? (
+    <div
+      className="trada-contract-entry__duplicate"
+      role="status"
+      style={{ marginBottom: 12 }}
+    >
+      <span>
+        该合同已于 <strong>{formatDateYmd(effectiveDeletedAt)}</strong> 删除，将于{' '}
+        <strong>{formatDateYmd(effectivePurgeAt)}</strong> 截止恢复并自动彻底清理（清理后仅保留在历史数据库备份中）。
+      </span>
+    </div>
+  ) : null
 
   return (
     <Modal
@@ -124,6 +157,7 @@ export function ContractEditorModal({
       mobilePresentation="sheet"
       className="trada-contract-editor-modal"
     >
+      {deletedBanner}
       {loading && !bootstrap ? (
         <LoadingState message="正在加载合同信息…" />
       ) : error || !bootstrap || (isEdit && !contract) ? (
@@ -147,7 +181,7 @@ export function ContractEditorModal({
               api={api}
               bootstrap={bootstrap}
               existingContract={contract}
-              readOnly={effectiveReadOnly}
+              readOnly={formReadOnly}
               formId={formId}
               hideFooter
               onSavingChange={setSaving}
@@ -170,7 +204,7 @@ export function ContractEditorModal({
           api={api}
           bootstrap={bootstrap}
           existingContract={contract}
-          readOnly={effectiveReadOnly}
+          readOnly={formReadOnly}
           formId={formId}
           hideFooter
           onSavingChange={setSaving}
@@ -183,8 +217,35 @@ export function ContractEditorModal({
       )}
 
       <ModalActions align="end">
+        {activeTab === 'details' && isEdit && contract && !isDeletedContract && canEdit && onRequestDelete ? (
+          <Button
+            type="button"
+            variant="danger"
+            icon={<Trash2 size={15} />}
+            disabled={saving}
+            style={{ marginRight: 'auto' }}
+            onClick={() => onRequestDelete(contract)}
+          >
+            删除合同
+          </Button>
+        ) : null}
         {contract && extraActions ? extraActions(contract) : null}
-        {activeTab === 'details' && canEdit && bootstrap && (!isEdit || contract) ? (
+        {activeTab === 'details' && isDeletedContract && contract && canEdit && onRequestRestore ? (
+          <>
+            <Button
+              type="button"
+              variant="primary"
+              icon={<RotateCcw size={15} />}
+              disabled={saving}
+              onClick={() => onRequestRestore(contract)}
+            >
+              恢复合同
+            </Button>
+            <Button disabled={saving} onClick={onClose}>
+              关闭
+            </Button>
+          </>
+        ) : activeTab === 'details' && !isDeletedContract && canEdit && bootstrap && (!isEdit || contract) ? (
           <>
             <Button
               type="submit"

@@ -1,7 +1,7 @@
 import type { CatalogFields, RecordKind } from './catalog.js'
 
 export type SyncStatus = 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'
-export type Availability = 'available' | 'archived'
+export type Availability = 'available' | 'archived' | 'deleted'
 export type ReadModelState = { status: 'available' | 'archived' | 'missing' }
 
 export interface FolioRecord {
@@ -14,6 +14,10 @@ export interface FolioRecord {
   updatedAt: string
   syncStatus: SyncStatus
   availability: Availability
+  deletedAt?: string | null
+  purgeAt?: string | null
+  deletedByDisplayName?: string | null
+  preDeleteStatus?: 'active' | 'archived' | null
   readonlyFields: string[]
   legacySkuRecordIds?: string[]
   readModelState?: ReadModelState

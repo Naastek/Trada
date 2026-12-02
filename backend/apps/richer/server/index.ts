@@ -1,6 +1,6 @@
 import { createApp } from './createApp.js'
 import pg from 'pg'
-import { ensureCoreSchema } from '@trada/core-db'
+import { consumeAppFileCleanupJobs, ensureCoreSchema } from '@trada/core-db'
 
 import { PostgresProfileRepository } from './profileRepository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
@@ -32,6 +32,24 @@ const contractRecognizer = new SettingsBackedContractRecognizer(apiSettingsStore
 const contractVisionPreparer = createContractVisionPreparer()
 
 await runPendingDocumentCleanup(businessRepository, documentStorage)
+await consumeAppFileCleanupJobs(pool, { app: 'richer', storageDir: config.storageDir }).catch((error) => {
+  console.warn('[richer-file-cleanup]', error instanceof Error ? error.message : String(error))
+})
+
+const FILE_CLEANUP_INTERVAL_MS = 3_600_000
+let richerFileCleanupRunning = false
+const richerFileCleanupTimer = setInterval(() => {
+  if (richerFileCleanupRunning) return
+  richerFileCleanupRunning = true
+  void consumeAppFileCleanupJobs(pool, { app: 'richer', storageDir: config.storageDir })
+    .catch((error) => {
+      console.warn('[richer-file-cleanup]', error instanceof Error ? error.message : String(error))
+    })
+    .finally(() => {
+      richerFileCleanupRunning = false
+    })
+}, FILE_CLEANUP_INTERVAL_MS)
+richerFileCleanupTimer.unref()
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
@@ -59,6 +77,7 @@ let shuttingDown = false
 function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
+  clearInterval(richerFileCleanupTimer)
   server.close(() => { void pool.end().finally(() => process.exit(0)) })
 }
 process.on('SIGTERM', shutdown)

@@ -10,7 +10,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, RotateCcw, Save, Server, Stamp, Trash2, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -30,7 +30,7 @@ import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } fro
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { formatDate, formatDateTime } from '@trada/ui/format'
-import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
+import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type ContractDeleteBlocker, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
 import { FolioCatalogTable, FolioCellText, FolioLocationTable, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import {
@@ -298,7 +298,7 @@ export default function App() {
   if (!visitedViews.has(view)) {
     setVisitedViews(effectiveVisitedViews)
   }
-  const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [subtypeModalOpen, setSubtypeModalOpen] = useState(false); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
+  const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [contractDeleteDialog, setContractDeleteDialog] = useState<{ kind: 'blocked'; contract: { id: string; code: string; title: string }; blockers: ContractDeleteBlocker[] } | { kind: 'confirm'; contract: { id: string; code: string; title: string; version: number }; retentionDays: number } | null>(null); const [contractDeleteBusy, setContractDeleteBusy] = useState(false); const [subtypeModalOpen, setSubtypeModalOpen] = useState(false); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
   const fillPreviousBatch = useRef<string[]>([])
@@ -443,7 +443,7 @@ export default function App() {
     window.addEventListener('focus', resume)
     return () => { stopped = true; window.clearInterval(timer); window.removeEventListener('focus', resume) }
   }, [primaryMode, currentRecords])
-  const availableRecords = useMemo(() => boot?.records.filter((record) => record.availability !== 'archived') ?? [], [boot])
+  const availableRecords = useMemo(() => boot?.records.filter((record) => record.availability !== 'archived' && record.availability !== 'deleted') ?? [], [boot])
   const warehouseTabs = useMemo(() => {
     if (view !== 'locations' || !boot) return []
     const groupCatalog = boot.catalogs.find(item => item.key === 'groups')
@@ -1104,13 +1104,129 @@ export default function App() {
     if (record.kind === 'locations' && field.name === catalog.nameField) return recordName(record, catalog)
     return field.name === catalog.nameField ? recordOptionLabel(record, catalog, boot.catalogs, boot.records) : referenceValue(field, record.fields[field.name])
   }
+  const canEditContracts = masterDataWritable && hasCapability('records.edit')
+
+  async function requestContractDelete(target: { id: string; code: string; title: string; version: number }) {
+    if (!canEditContracts || contractDeleteBusy) return
+    setContractDeleteBusy(true)
+    try {
+      const check = await folioApi.checkContractDelete(target.id)
+      if (!check.deletable) {
+        setContractDeleteDialog({
+          kind: 'blocked',
+          contract: { id: check.contract.id, code: check.contract.code, title: check.contract.title },
+          blockers: check.blockers,
+        })
+      } else {
+        setContractDeleteDialog({
+          kind: 'confirm',
+          contract: { id: check.contract.id, code: check.contract.code, title: check.contract.title, version: target.version },
+          retentionDays: check.retentionDays,
+        })
+      }
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '检查合同引用失败，请稍后重试', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  async function confirmContractDelete() {
+    if (!contractDeleteDialog || contractDeleteDialog.kind !== 'confirm' || contractDeleteBusy) return
+    setContractDeleteBusy(true)
+    try {
+      const target = contractDeleteDialog.contract
+      await folioApi.deleteContract(target.id, target.version)
+      setContractDeleteDialog(null)
+      if (contractEditorModal.open && contractEditorModal.contractId === target.id) {
+        setContractEditorModal({ open: false, contractId: null })
+      }
+      toast(`已将合同 ${target.code} 移入「已删除」回收站（30 天内可恢复）`, 'success')
+      void load()
+      void loadTaskCounts()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '删除合同失败，请稍后重试', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  async function requestContractRestore(target: { id: string; code: string; title: string }) {
+    if (!canEditContracts || contractDeleteBusy) return
+    setContractDeleteBusy(true)
+    try {
+      await folioApi.restoreContract(target.id)
+      if (contractEditorModal.open && contractEditorModal.contractId === target.id) {
+        setContractEditorModal({ open: false, contractId: null })
+      }
+      toast(`已恢复合同 ${target.code}`, 'success')
+      void load()
+      void loadTaskCounts()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '恢复合同失败，请稍后重试', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
   const tableProps = catalog && ({
     catalog, query, sort, statusScope,
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
     canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
     onEditCell: catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
-    openActionLabel: catalog.key === 'contracts' ? (masterDataWritable && hasCapability('records.edit') ? '编辑' : '查看') : undefined,
-    disabled: saving || uploading,
+    openActionLabel: catalog.key === 'contracts' ? (canEditContracts ? '编辑' : '查看') : undefined,
+    onRestoreRecord: catalog.key === 'contracts' && canEditContracts
+      ? (record: FolioRecord) => {
+          void requestContractRestore({
+            id: record.id,
+            code: record.code ?? record.id,
+            title: String(record.fields['合同名称'] ?? record.code ?? ''),
+          })
+        }
+      : undefined,
+    rowContextMenu: catalog.key === 'contracts'
+      ? {
+          label: (record: FolioRecord) => `合同操作 · ${record.code ?? record.id}`,
+          items: (record: FolioRecord) => {
+            const title = String(record.fields['合同名称'] ?? record.code ?? '')
+            const code = record.code ?? record.id
+            if (record.availability === 'deleted') {
+              return [
+                {
+                  key: 'view',
+                  label: '查看详情',
+                  onSelect: () => openRecord(record),
+                },
+                ...(canEditContracts
+                  ? [{
+                      key: 'restore',
+                      label: '恢复合同',
+                      icon: <RotateCcw size={14} aria-hidden="true" />,
+                      onSelect: () => { void requestContractRestore({ id: record.id, code, title }) },
+                    }]
+                  : []),
+              ]
+            }
+            return [
+              {
+                key: 'open',
+                label: canEditContracts ? '编辑合同' : '查看合同',
+                onSelect: () => openRecord(record),
+              },
+              ...(canEditContracts
+                ? [{
+                    key: 'delete',
+                    label: '删除合同',
+                    variant: 'danger' as const,
+                    icon: <Trash2 size={14} aria-hidden="true" />,
+                    onSelect: () => { void requestContractDelete({ id: record.id, code, title, version: record.version }) },
+                  }]
+                : []),
+            ]
+          },
+        }
+      : undefined,
+    disabled: saving || uploading || contractDeleteBusy,
     ...(catalog.key !== 'skus' && catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? {
       onStageSelect: stageSelectDrafts,
       onStageRange: stageRangeFill,
@@ -1444,6 +1560,36 @@ export default function App() {
         void load()
         void loadTaskCounts()
       }}
+      deletedInfo={
+        contractModalRecord?.availability === 'deleted' && contractModalRecord.deletedAt && contractModalRecord.purgeAt
+          ? {
+              deletedAt: contractModalRecord.deletedAt,
+              purgeAt: contractModalRecord.purgeAt,
+              deletedBy: contractModalRecord.deletedByDisplayName,
+            }
+          : null
+      }
+      onRequestDelete={
+        canEditContracts
+          ? (item) =>
+              void requestContractDelete({
+                id: item.id,
+                code: item.code,
+                title: item.title,
+                version: item.version,
+              })
+          : undefined
+      }
+      onRequestRestore={
+        canEditContracts
+          ? (item) =>
+              void requestContractRestore({
+                id: item.id,
+                code: item.code,
+                title: item.title,
+              })
+          : undefined
+      }
       extraTabs={
         contractEditorModal.contractId
           ? [
@@ -1519,11 +1665,96 @@ export default function App() {
       }}
     />
   )
+  const contractDeleteModal = contractDeleteDialog ? (
+    contractDeleteDialog.kind === 'blocked' ? (
+      <Modal
+        open
+        title={`无法删除合同 · ${contractDeleteDialog.contract.code}`}
+        mobilePresentation="sheet"
+        onClose={() => setContractDeleteDialog(null)}
+      >
+        <Stack>
+          <p>
+            合同 <strong>{contractDeleteDialog.contract.title}</strong>（{contractDeleteDialog.contract.code}）已被以下业务使用，禁止删除：
+          </p>
+          <Stack compact>
+            {contractDeleteDialog.blockers.map((blocker) => (
+              <div
+                key={blocker.category}
+                style={{
+                  border: '1px solid var(--border-subtle, #e2e8f0)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                  {blocker.label}（{blocker.count}）
+                </div>
+                <div style={{ fontSize: 13 }}>{blocker.summary}</div>
+                {blocker.references.length > 0 ? (
+                  <ul style={{ margin: '6px 0 0 18px', padding: 0, fontSize: 13 }}>
+                    {blocker.references.map((ref, idx) => (
+                      <li key={`${blocker.category}-${ref.code ?? idx}`}>
+                        {ref.code ? <strong>{ref.code}</strong> : null}
+                        {ref.title ? ` ${ref.title}` : ''}
+                        {ref.status ? `（${ref.status}）` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ))}
+          </Stack>
+          <p style={{ fontSize: 13, opacity: 0.85 }}>
+            {contractDeleteDialog.blockers.length === 1 && contractDeleteDialog.blockers[0]?.category === 'child_contracts'
+              ? '若子合同在回收站内，可先恢复子合同并清空其「前序合同」后再删除本合同；不再继续执行的合同请将资料状态改为「归档」。'
+              : '已被业务使用的合同请将资料状态改为「归档」以保留历史记录。'}
+          </p>
+        </Stack>
+        <ModalActions align="end">
+          <Button variant="primary" onClick={() => setContractDeleteDialog(null)}>
+            知道了
+          </Button>
+        </ModalActions>
+      </Modal>
+    ) : (
+      <Modal
+        open
+        title={`删除合同 · ${contractDeleteDialog.contract.code}`}
+        mobilePresentation="sheet"
+        onClose={() => !contractDeleteBusy && setContractDeleteDialog(null)}
+      >
+        <Stack compact>
+          <p>
+            确定删除合同 <strong>{contractDeleteDialog.contract.title}</strong>（{contractDeleteDialog.contract.code}）吗？
+          </p>
+          <p style={{ fontSize: 13, opacity: 0.85 }}>
+            删除后将在全站隐藏，{contractDeleteDialog.retentionDays} 天内可在 Folio「合同 → 资料状态 → 已删除」中恢复；满{' '}
+            {contractDeleteDialog.retentionDays} 天即不可恢复，并将自动从数据库与附件目录彻底清理（仅保留在最近 60 天的历史数据库备份中）。
+          </p>
+        </Stack>
+        <ModalActions align="end">
+          <Button disabled={contractDeleteBusy} onClick={() => setContractDeleteDialog(null)}>
+            取消
+          </Button>
+          <Button
+            variant="danger"
+            icon={<Trash2 size={15} />}
+            loading={contractDeleteBusy}
+            loadingLabel="正在删除…"
+            onClick={() => void confirmContractDelete()}
+          >
+            确认删除
+          </Button>
+        </ModalActions>
+      </Modal>
+    )
+  ) : null
   const orderedFolioViews: View[] = [...displayCatalogs.map((item) => item.key), 'signing-assets', 'history', 'tasks']
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionIndex={Math.max(0, orderedFolioViews.indexOf(view))} transitionKey={view}>{content}</ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense>{subtypeModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense>{subtypeModal}{contractDeleteModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}{subtypeModal}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell>)
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}{subtypeModal}{contractDeleteModal}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell>)
 }
 
 async function downloadAttachment(attachment: Attachment) {

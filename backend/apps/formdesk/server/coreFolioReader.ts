@@ -217,8 +217,8 @@ export async function fetchCoreBootstrapVersion(pool: CoreQueryable): Promise<st
       `select
          (select count(*) from folio.records) as records_cnt,
          (select max(updated_at) from folio.records) as records_ts,
-         (select count(*) from folio.contracts) as contracts_cnt,
-         (select max(updated_at) from folio.contracts) as contracts_ts,
+         (select count(*) from folio.contracts where status = 'active') as contracts_cnt,
+         (select max(updated_at) from folio.contracts where status = 'active') as contracts_ts,
          (select count(*) from folio.signing_assets) as signing_cnt,
          (select max(updated_at) from folio.signing_assets) as signing_ts`,
     )

@@ -1,7 +1,7 @@
 import type { DataTableColumnSpec } from '@trada/ui/table'
 import type { Catalog, CatalogField, FolioRecord } from './api'
 
-export type FolioStatusScope = 'all' | 'active' | 'inactive'
+export type FolioStatusScope = 'all' | 'active' | 'inactive' | 'deleted'
 export type FolioSortDirection = 'asc' | 'desc'
 export type FolioSort = { field: string; direction: FolioSortDirection }
 
@@ -9,6 +9,14 @@ export const FOLIO_STATUS_FILTER_OPTIONS = [
   { value: 'active', label: '正常' },
   { value: 'inactive', label: '归档' },
 ] as const
+
+export function contractRemainingDays(purgeAt?: string | null): number | null {
+  if (!purgeAt) return null
+  const ms = new Date(purgeAt).getTime() - Date.now()
+  if (!Number.isFinite(ms)) return null
+  if (ms <= 0) return 0
+  return Math.max(1, Math.ceil(ms / 86_400_000))
+}
 
 export function normalizeSearchQuery(value: string) {
   return value.trim().toLocaleLowerCase()
@@ -48,12 +56,19 @@ export function sameFillValue(field: CatalogField, left: unknown, right: unknown
 }
 
 export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope, availability?: string) {
+  const deleted = availability === 'deleted' || canonicalFolioStatus(fields['资料状态']) === '已删除'
+  if (scope === 'deleted') return deleted
+  if (deleted) return false
   if (scope === 'all') return true
   const archived = availability === 'archived' || canonicalFolioStatus(fields['资料状态']) === '归档'
   return scope === 'inactive' ? archived : !archived
 }
 
 export function folioRecordStatus(record: FolioRecord) {
+  if (record.availability === 'deleted' || canonicalFolioStatus(record.fields['资料状态']) === '已删除') {
+    const remaining = contractRemainingDays(record.purgeAt)
+    return remaining !== null && remaining > 0 ? `已删除（剩 ${remaining} 天）` : '已删除'
+  }
   return matchesStatusScope(record.fields, 'inactive', record.availability) ? '归档' : '正常'
 }
 
@@ -82,7 +97,7 @@ export function sortIndicator(direction: FolioSortDirection | undefined) {
 
 export function parseStatusScope(values: string[]): FolioStatusScope {
   const value = values[0]
-  if (value === 'inactive' || value === 'active') return value
+  if (value === 'inactive' || value === 'active' || value === 'deleted') return value
   return 'all'
 }
 

@@ -255,7 +255,7 @@ export function formStateFromContract(contract: ContractEditorContract): Contrac
     priceBasis: contract.priceBasis ?? 'delivered',
     paymentDays: contract.paymentDays != null ? String(contract.paymentDays) : '',
     notes: contract.notes ?? '',
-    status: contract.status,
+    status: contract.status === 'archived' || contract.preDeleteStatus === 'archived' ? 'archived' : 'active',
     files: contract.files ?? [],
     lines,
   }

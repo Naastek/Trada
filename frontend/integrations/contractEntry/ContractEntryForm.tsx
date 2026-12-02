@@ -107,7 +107,13 @@ export function ContractEntryForm({
 
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
-  const [duplicateContract, setDuplicateContract] = useState<{ id: string; code: string; title: string } | null>(null)
+  const [duplicateContract, setDuplicateContract] = useState<{
+    id: string
+    code: string
+    title: string
+    status?: 'active' | 'archived' | 'deleted'
+  } | null>(null)
+  const [duplicateProtected, setDuplicateProtected] = useState(false)
   const [recognizing, setRecognizing] = useState(false)
   const [recognition, setRecognition] = useState<ContractRecognitionResponse | null>(null)
   const [recognitionError, setRecognitionError] = useState('')
@@ -315,6 +321,10 @@ export function ContractEntryForm({
         if (!firstUploadedId) firstUploadedId = uploaded.file.id
         if (uploaded.duplicateContract) {
           setDuplicateContract(uploaded.duplicateContract)
+          setDuplicateProtected(false)
+        } else if (uploaded.duplicateProtected) {
+          setDuplicateContract(null)
+          setDuplicateProtected(true)
         }
         setForm((current) => {
           if (current.files.some((f) => f.id === uploaded.file.id)) return current
@@ -595,7 +605,15 @@ export function ContractEntryForm({
             {duplicateContract ? (
               <div className="trada-contract-entry__duplicate" role="status">
                 <span>
-                  检测到相同文件已归档为合同 <strong>{duplicateContract.code}</strong>（{duplicateContract.title}）
+                  {duplicateContract.status === 'deleted' ? (
+                    <>
+                      「已删除」回收站中存在相同原件的合同 <strong>{duplicateContract.code}</strong>（{duplicateContract.title}），可直接恢复，或继续保存为新合同
+                    </>
+                  ) : (
+                    <>
+                      检测到相同文件已归档为合同 <strong>{duplicateContract.code}</strong>（{duplicateContract.title}）
+                    </>
+                  )}
                 </span>
                 {onOpenDuplicateContract ? (
                   <Button
@@ -603,9 +621,13 @@ export function ContractEntryForm({
                     variant="secondary"
                     onClick={() => onOpenDuplicateContract(duplicateContract)}
                   >
-                    打开已有合同
+                    {duplicateContract.status === 'deleted' ? '查看/恢复原合同' : '打开已有合同'}
                   </Button>
                 ) : null}
+              </div>
+            ) : duplicateProtected ? (
+              <div className="trada-contract-entry__duplicate" role="status">
+                <span>系统内已存在相同原件的有效合同（不在当前账号查看范围内）</span>
               </div>
             ) : null}
             {form.files.length > 0 ? (

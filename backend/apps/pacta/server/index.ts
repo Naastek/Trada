@@ -8,7 +8,7 @@ import {
   parsePlatformAuthVerifyUrl,
 } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl, localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
-import { createRicherContractRecognitionClient } from '@trada/core-db'
+import { consumeAppFileCleanupJobs, createRicherContractRecognitionClient } from '@trada/core-db'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
 import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'
@@ -82,10 +82,40 @@ const server = app.listen(port, host, () => {
   console.log(`Pacta API listening on http://${host}:${port}`)
 })
 
+const FILE_CLEANUP_INTERVAL_MS = 3_600_000
+const FILE_CLEANUP_INITIAL_DELAY_MS = 30_000
+let cleanupRunning = false
+async function runPactaFileCleanupCycle() {
+  if (cleanupRunning) return
+  cleanupRunning = true
+  try {
+    const cleaned = await consumeAppFileCleanupJobs(pool, { app: 'pacta', storageDir })
+    if (cleaned.deletedFiles > 0 || cleaned.failed > 0) {
+      console.log(`[pacta-file-cleanup] deletedFiles=${cleaned.deletedFiles} failed=${cleaned.failed}`)
+    }
+  } catch (error) {
+    console.error('[pacta-file-cleanup] cycle failed:', error instanceof Error ? error.message : String(error))
+  } finally {
+    cleanupRunning = false
+  }
+}
+
+const cleanupInitialTimer = setTimeout(() => {
+  void runPactaFileCleanupCycle()
+}, FILE_CLEANUP_INITIAL_DELAY_MS)
+cleanupInitialTimer.unref()
+
+const cleanupIntervalTimer = setInterval(() => {
+  void runPactaFileCleanupCycle()
+}, FILE_CLEANUP_INTERVAL_MS)
+cleanupIntervalTimer.unref()
+
 let closing = false
 function shutdown() {
   if (closing) return
   closing = true
+  clearTimeout(cleanupInitialTimer)
+  clearInterval(cleanupIntervalTimer)
   server.close(() => {
     void Promise.allSettled([closePdfRenderer(), store.close()]).finally(() => process.exit(0))
   })

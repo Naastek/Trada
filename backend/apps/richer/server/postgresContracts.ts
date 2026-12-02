@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
 import {
   findFolioContractByFileSha256,
+  softDeleteFolioContract,
   getFolioContract,
   resolveFolioRecordId,
   upsertFolioContractFromRicher,
@@ -930,10 +931,26 @@ export async function repo_deleteLegalContract(this: PostgresRicherBusinessRepos
     return withTransaction(this.pool, async client => {
       const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null }>(`select lc.status,td.status deal_status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
+      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null; folio_contract_id: string | null }>(`select lc.status,td.status deal_status,lc.folio_contract_id from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
       if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
       if (!['draft', 'effective', 'archived'].includes(contract.status)) throw new HttpError(409, '终止或解约合同属于法律历史，不能删除')
+
+      // Contracts backed by Folio core DB must go through unified Folio soft-delete
+      // so syncFolioContractsToRicher never resurrects a deleted contract.
+      if (contract.folio_contract_id) {
+        const softDeleteRes = await softDeleteFolioContract(client, {
+          id: contract.folio_contract_id,
+          actorAuthUserId: actor.authUserId,
+          actorDisplayName: actor.displayName,
+        })
+        if (softDeleteRes.outcome === 'not_found') throw new HttpError(404, '法律合同不存在')
+        if (softDeleteRes.outcome === 'expired') throw new HttpError(410, '合同删除已满 30 天，已进入自动清理队列')
+        if (softDeleteRes.outcome === 'blocked') {
+          throw new HttpError(409, '合同已有归组、配对、订单、对账、其他成本或其他业务关联，不能删除；请改用归档')
+        }
+        return []
+      }
       const links = (await client.query<{ id: string }>('select id from contract_links where purchase_contract_id=$1 or sale_contract_id=$1 order by id for update', [id])).rows
       const linkIds = links.map((link) => link.id)
       const evidence = await client.query(`
