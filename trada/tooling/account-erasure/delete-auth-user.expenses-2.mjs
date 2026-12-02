@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, readdirSync, writeSync } from 'node:fs'
 import path from 'node:path'
 
-import { pathEntryExistsNoFollow } from '../scripts/ops/backup-integrity.mjs'
+import { pathEntryExistsNoFollow } from './backup-integrity.mjs'
 
 
 import { ACCOUNT_ERASURE_TERMINAL_ROOT_NAME, EXPENSES_JOURNAL_ENVELOPE_HEADER_SIZE, EXPENSES_JOURNAL_ENVELOPE_MAGIC, EXPENSES_JOURNAL_MIN_SLOT_SIZE, EXPENSES_JOURNAL_SLOT_HEADER_SIZE, EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION, EXPENSES_QUARANTINE_JOURNAL_NAME, EXPENSES_QUARANTINE_JOURNAL_RECEIPT_ACCOUNT_SCHEMA_VERSION, EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION, EXPENSES_QUARANTINE_ROOT_NAME, REMOVING_OPERATION_PREFIX, TERMINAL_ENTRY_PREFIX, TERMINAL_OPERATION_PREFIX, scalar } from './delete-auth-user-core.mjs'

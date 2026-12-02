@@ -16,15 +16,9 @@
 
 回退（仅机制故障且具备维护授权时）：停止并禁用新 timer，待缓存 service 完成，恢复 `/usr/local/libexec/shared-maintenance/cache-mechanism-20261107/shared-storage-gc.before` 到原脚本位置，移除本次新 service/timer 并 daemon-reload；现有每周 timer 恢复负责构建缓存。旧脚本备份在新机制完成下一次定时验收、无需回退后可退役，不能无限积累版本。无需重启应用或恢复数据。
 
-## 历史依赖压缩（限本次存量整改）
+## Trada 自包含日备助手
 
-`retired-dependencies.py` 沿用原任务实现，部署在 `/usr/local/libexec/shared-maintenance/`；只压缩根 `node_modules`，不压缩源码、配置或业务备份。持有既有部署和备份锁，拒绝 pending，以及 current、前后端/工具层状态、后端依赖清单和进程中仍被引用的发布。历史引用保守保留，不擅自宣布失败恢复结束。
-
-工具先构建归档并解压到本次临时目录，对比全部普通文件 SHA-256、权限、目录和符号链接，再复核原依赖未变。归档落盘并同步后才移除展开依赖；已有归档时拒绝重做，防止覆盖中断现场。此操作不是共享运行依赖池，也不改变各项目版本约束。
-
-恢复：在持有同样的锁且确认没有发布运行时，将对应发布下 `.trada-retired-node-modules.tar.gz` 解压到该发布根目录（先确认 `node_modules` 不存在），再验证归档内容和目标源码身份；无需重新联网安装。不要直接从压缩状态启动旧发布。
-
-退役条件：本次历史发布依赖清理全部结束后删除本工具、测试及服务器副本；归档随其所属旧发布在确认无恢复引用后退役。它不是新的每日任务或发布门禁。验证：`python3 trada/tooling/host-maintenance/retired-dependencies.test.py`。
+- `trada-daily-backup-helper.mjs`：部署在 `/usr/local/libexec/shared-maintenance/`，仅使用 Node.js 内置模块（Node 22.16+），负责在线 SQLite 备份、飞书身份三态探测与生命周期锁持有，以及直接对 `richer-postgres-1` 执行 `pg_dump -Fc` 与 Richer 附件清单归档。`shared-project-backup-producer` 不再反向读取 `/opt/trada/.trada-deploy/current` 下的业务源码或 `docker-compose.yml`。验证：`node --test trada/tooling/host-maintenance/trada-daily-backup-helper.test.mjs`。
 
 ## 项目独立去重仓库
 

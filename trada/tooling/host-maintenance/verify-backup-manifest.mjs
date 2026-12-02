@@ -141,7 +141,7 @@ function verifyTradaV3(root, manifest, releaseId) {
         fail(`Trada v3 SQLite backup was not verified: ${key}`)
       }
       secureFile(root, artifact.filename, artifact.sizeBytes, artifact.sha256)
-      const db = new DatabaseSync(path.join(root.absolute, artifact.filename), { readOnly: true })
+      const db = new DatabaseSync(`${pathToFileURL(path.join(root.absolute, artifact.filename)).href}?immutable=1`, { readOnly: true })
       try {
         const rows = db.prepare('PRAGMA quick_check').all()
         if (rows.length !== 1 || Object.values(rows[0])[0] !== 'ok') {
@@ -159,7 +159,18 @@ function verifyTradaV3(root, manifest, releaseId) {
       fail(`Trada v3 backup artifact format unsupported: ${key}`)
     }
   }
-  const extraEvidence = readdirSync(root.absolute).some(name => !expectedFiles.has(name))
+  const sqliteFiles = new Set(
+    keys.filter(key => artifacts[key]?.format === 'sqlite3').map(key => artifacts[key].filename),
+  )
+  const extraEvidence = readdirSync(root.absolute).some((name) => {
+    if (expectedFiles.has(name)) return false
+    if (name.endsWith('-shm') && sqliteFiles.has(name.slice(0, -4))) return false
+    if (name.endsWith('-wal') && sqliteFiles.has(name.slice(0, -4))) {
+      const info = lstatSync(path.join(root.absolute, name))
+      if (info.isFile() && info.size === 0) return false
+    }
+    return true
+  })
   const hasAllFullRequired = V3_FULL_REQUIRED.every(req => keys.includes(req))
   const coverage = kind === 'app'
     ? 'app-scoped'

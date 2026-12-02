@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { securePrivateDirectory, writePrivateFileAtomic } from '../scripts/ops/backup-integrity.mjs'
+import { securePrivateDirectory, writePrivateFileAtomic } from './backup-integrity.mjs'
 
 const APPS = ['folio', 'expenses', 'calculator', 'label', 'buttercheck']
 const COLUMNS = { overrides: ['auth_user_id', 'denied_keys_json', 'version', 'updated_at'], audit: ['id', 'actor_auth_user_id', 'target_auth_user_id', 'action', 'version', 'created_at'] }
@@ -78,7 +78,7 @@ export function eraseAccountCapabilities(options, apply = false) {
       const destination = path.join(directory, `${app}.sqlite`)
       const receiptPath = path.join(directory, `${app}.json`)
       if (!existsSync(destination)) {
-        execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/ops/create-deploy-backups.mjs', import.meta.url)), 'sqlite', '--source', source, '--destination', destination, '--database-identity', app, '--required-table', table], { stdio: 'pipe' })
+        execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/ops/deploy-backup.mjs', import.meta.url)), 'sqlite', '--source', source, '--destination', destination, '--required-table', table], { stdio: 'pipe' })
       }
       const backup = open(destination)
       let backupRow

@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, sta
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 
-import { securePrivateDirectory } from '../scripts/ops/backup-integrity.mjs'
+import { securePrivateDirectory } from './backup-integrity.mjs'
 import { normalizeAuthUserId } from './delete-auth-user.stoka-sql.mjs'
 
 

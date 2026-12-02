@@ -13,7 +13,7 @@ import { inspectExpensesDeletion } from './delete-auth-user.expenses-3.mjs'
 import { sqliteBackupTargetIdentity, digestBuffer, writeAccountErasureCheckpoint, assertAccountErasureIdentityCoverage, readAccountErasureCheckpoint, emptyPhaseMap, emptyResultMap, validateAccountErasureBackupSet, recoverAccountErasureCheckpointGenerations } from './delete-auth-user.checkpoint.mjs'
 import { acquireFeishuIdentityLifecycleLock } from '../scripts/ops/feishu-identity-lifecycle.mjs'
 import { eraseAccountCapabilities } from './account-capability-erasure.mjs'
-import { pathEntryExistsNoFollow } from '../scripts/ops/backup-integrity.mjs'
+import { pathEntryExistsNoFollow } from './backup-integrity.mjs'
 import { backupBeforeApply } from './delete-auth-user.backups.mjs'
 
 export function parseArgs(argv) {

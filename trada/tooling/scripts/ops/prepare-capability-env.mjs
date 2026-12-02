@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseEnvFile } from './deploy-plan.mjs'
-import { writePrivateFileAtomic } from './backup-integrity.mjs'
+import { writePrivateFileAtomic } from '../../account-erasure/backup-integrity.mjs'
 export function prepareCapabilityEnv(source, destination) {
   const stat = lstatSync(source)
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (stat.mode & 0o077)) throw new Error('PassAuth environment must be a private regular file')

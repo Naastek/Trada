@@ -240,35 +240,26 @@ PY
 }
 
 feishu_identity_state() {
-  local switch="$1" helper="$2" source=/var/lib/passauth/feishu-identity.sqlite
+  local switch="$1" helper="$2"
   [[ "$switch" == enabled || "$switch" == disabled ]] || fail 'PassAuth identity switch state is invalid'
-  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Feishu identity storage preflight is missing'
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada daily backup helper is missing'
   local service_uid
   service_uid="$(id -u ubuntu)" || fail 'PassAuth service UID is unavailable'
-  node --input-type=module - "$helper" "$switch" "$service_uid" <<'NODE'
-import { pathToFileURL } from 'node:url'
-const [helper, flag, uid] = process.argv.slice(2)
-const { inspectFeishuIdentityStorage } = await import(pathToFileURL(helper).href)
-const enabled = flag === 'enabled'
-const result = inspectFeishuIdentityStorage({
-  enabled,
-  passauthSqlitePath: '/var/lib/passauth/passauth.sqlite',
-  ...(enabled ? { sqlitePath: '/var/lib/passauth/feishu-identity.sqlite' } : {}),
-  expectedUid: Number(uid),
-})
-process.stdout.write(`${result.state}\n`)
-NODE
+  node "$helper" feishu-identity-state \
+    --enabled "$switch" \
+    --passauth-sqlite /var/lib/passauth/passauth.sqlite \
+    --expected-uid "$service_uid"
 }
 
 acquire_identity_lifecycle_lock() {
   local helper="$1" response
-  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Feishu identity lifecycle holder is missing'
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada daily backup helper is missing'
   identity_holder_dir="$(mktemp -d /run/lock/trada-identity-holder.XXXXXXXX)" ||
     fail 'cannot create private Feishu identity holder pipes'
   identity_holder_identity="$(stat -c '%d:%i' "$identity_holder_dir")"
   trap 'cleanup_identity_lifecycle_pipes' EXIT
   mkfifo -m 600 "$identity_holder_dir/command" "$identity_holder_dir/status"
-  node "$helper" hold --passauth-sqlite /var/lib/passauth/passauth.sqlite \
+  node "$helper" feishu-identity-hold --passauth-sqlite /var/lib/passauth/passauth.sqlite \
     <"$identity_holder_dir/command" >"$identity_holder_dir/status" &
   identity_holder_pid=$!
   exec 6>"$identity_holder_dir/command"
@@ -306,21 +297,14 @@ backup_trada() {
   exec 8>"$deploy_root/deploy.lock"
   flock -w 1800 8 || fail 'Trada deployment lock timed out during daily backup'
 
-  local release helper helper_usage storage_helper lifecycle_helper identity_switch identity_state identity_source_identity
+  local release helper identity_switch identity_state identity_source_identity
   release="$(readlink -f "$deploy_root/current")"
   [[ "$release" == "$deploy_root"/releases/* && -d "$release" ]] || fail 'Trada current release link is unsafe'
-  helper="$release/trada/tooling/scripts/ops/create-deploy-backups.mjs"
-  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada online SQLite backup helper is missing'
-  storage_helper="$release/trada/tooling/scripts/ops/feishu-identity-storage.mjs"
-  lifecycle_helper="$release/trada/tooling/scripts/ops/feishu-identity-lifecycle.mjs"
-  helper_usage="$(node "$helper" __feishu_identity_capability_probe__ 2>&1 || true)"
-  [[ "$helper_usage" == *'feishu-identity-sqlite'* ]] &&
-    grep -Fq -- "feishu-identity-state" "$helper" &&
-    grep -Fq -- '.feishu-identity-initialized.json' "$helper" ||
-    fail 'Trada current release lacks Feishu identity sidecar backup capability'
-  acquire_identity_lifecycle_lock "$lifecycle_helper"
+  helper=/usr/local/libexec/shared-maintenance/trada-daily-backup-helper.mjs
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada self-contained daily backup helper is missing'
+  acquire_identity_lifecycle_lock "$helper"
   identity_switch="$(passauth_identity_switch)"
-  identity_state="$(feishu_identity_state "$identity_switch" "$storage_helper")"
+  identity_state="$(feishu_identity_state "$identity_switch" "$helper")"
   local richer_component_name="trada-richer-daily-$business_date"
   local scan name revision latest_revision=0 set_count=0 latest_target=''
   scan="$(find "$root" -mindepth 1 -maxdepth 1 -name "daily-$business_date-v6*" -printf '%f\n' | LC_ALL=C sort)" ||
@@ -369,8 +353,6 @@ backup_trada() {
   fi
   local richer_root=/var/backups/trada/richer
   ensure_root "$richer_root"
-  local richer_script="$release/backend/apps/richer/scripts/backup-production.sh"
-  [[ -f "$richer_script" && ! -L "$richer_script" ]] || fail 'Trada Richer backup script is missing'
   local richer_parent richer_parent_identity richer_parent_owner richer_component
   richer_parent="$(mktemp -d "$richer_root/.trada-daily-$business_date-v6-XXXXXXXX")" || fail 'cannot reserve a private Richer stage parent'
   richer_parent_identity="$(stat -c '%d:%i' "$richer_parent")"
@@ -398,7 +380,7 @@ backup_trada() {
 
   # Policy v6: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer + pacta schemas)
   # lives in trada-richer-daily-YYYYMMDD/database.dump without duplicating it to top-level core.dump.
-  bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
+  node "$helper" richer-backup --env-file /etc/richer/richer.env --destination "$richer_component" >/dev/null
   verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
 
   local folio_files_dir="${TRADA_FOLIO_FILES_DIR:-/var/lib/folio/files}"
@@ -425,7 +407,7 @@ backup_trada() {
   rmdir -- "$richer_parent"
 
   identity_switch="$(passauth_identity_switch)"
-  [[ "$(feishu_identity_state "$identity_switch" "$storage_helper")" == "$identity_state" ]] ||
+  [[ "$(feishu_identity_state "$identity_switch" "$helper")" == "$identity_state" ]] ||
     fail 'Feishu identity runtime or storage state changed during daily backup'
   if [[ "$identity_state" != disabled-uninitialized ]]; then
     [[ "$(stat -c '%d:%i' /var/lib/passauth/feishu-identity.sqlite)" == "$identity_source_identity" ]] ||

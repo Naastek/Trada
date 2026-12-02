@@ -184,7 +184,7 @@ test('shared Stoka backup writer rejects a SET-only pg_dump stub before writing 
   const backupPath = path.join(tmpdir, 'stoka.sql')
 
   try {
-    const integrity = await import('../scripts/ops/backup-integrity.mjs')
+    const integrity = await import('./backup-integrity.mjs')
     assert.equal(typeof integrity.writeVerifiedStokaPostgresBackup, 'function')
     assert.throws(
       () => integrity.writeVerifiedStokaPostgresBackup('SET statement_timeout = 0;\n', backupPath),
@@ -202,7 +202,7 @@ test('private atomic writer refuses a dangling target entry without replacing it
 
   try {
     await symlink('missing-manifest.json', targetPath)
-    const integrity = await import('../scripts/ops/backup-integrity.mjs')
+    const integrity = await import('./backup-integrity.mjs')
 
     assert.throws(
       () => integrity.writePrivateFileAtomic(targetPath, 'replacement\n'),
@@ -225,7 +225,7 @@ test('private atomic writer publishes exactly one winner under concurrent no-ove
   const workerCount = 8
   const workerSource = `
     import { existsSync, writeFileSync } from 'node:fs'
-    import { writePrivateFileAtomic } from './trada/tooling/scripts/ops/backup-integrity.mjs'
+    import { writePrivateFileAtomic } from './trada/tooling/account-erasure/backup-integrity.mjs'
     const [targetPath, startPath, readyPath, marker] = process.argv.slice(1)
     writeFileSync(readyPath, '')
     const waitArray = new Int32Array(new SharedArrayBuffer(4))
@@ -305,7 +305,7 @@ test('private atomic writer rejects a published artifact with an unexpected extr
   const extraPath = path.join(tmpdir, 'unexpected-hardlink.json')
 
   try {
-    const integrity = await import('../scripts/ops/backup-integrity.mjs')
+    const integrity = await import('./backup-integrity.mjs')
     assert.throws(
       () => integrity.writePrivateFileAtomic(targetPath, 'verified\n', {
         linkSyncFn: (temporaryPath, destinationPath) => {
@@ -329,7 +329,7 @@ test('stable private file validation rejects an inode replacement during inspect
   try {
     await writeFile(filePath, 'original')
     await writeFile(replacementPath, 'replacement')
-    const integrity = await import('../scripts/ops/backup-integrity.mjs')
+    const integrity = await import('./backup-integrity.mjs')
     assert.equal(typeof integrity.withStablePrivateRegularFile, 'function')
 
     assert.throws(
@@ -348,7 +348,7 @@ test('delete-auth backup workflow writes a versioned identity and hash manifest 
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-manifest-'))
 
   try {
-    const integrity = await import('../scripts/ops/backup-integrity.mjs')
+    const integrity = await import('./backup-integrity.mjs')
     assert.equal(typeof integrity.writeBackupIntegrityManifest, 'function')
     const artifactPath = path.join(tmpdir, 'passauth.sqlite')
     await writeFile(artifactPath, 'verified-fixture')

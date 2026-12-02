@@ -44,7 +44,7 @@ function sha256File(filePath) {
   return { sha256: hash.digest('hex'), sizeBytes: statSync(filePath).size }
 }
 
-export async function backupSqliteDatabase(sourcePath, targetPath) {
+export async function backupSqliteDatabase(sourcePath, targetPath, { requiredTable = '' } = {}) {
   if (!existsSync(sourcePath)) {
     throw new Error(`SQLite source database not found: ${sourcePath}`)
   }
@@ -55,11 +55,17 @@ export async function backupSqliteDatabase(sourcePath, targetPath) {
     sourceDb.close()
   }
   chmodSync(targetPath, 0o600)
-  const checkDb = new sqlite.DatabaseSync(targetPath, { readOnly: true })
+  const checkDb = new sqlite.DatabaseSync(`${pathToFileURL(path.resolve(targetPath)).href}?immutable=1`, { readOnly: true })
   try {
     const rows = checkDb.prepare('PRAGMA quick_check').all()
     if (rows.length !== 1 || Object.values(rows[0])[0] !== 'ok') {
       throw new Error(`SQLite PRAGMA quick_check failed for ${targetPath}`)
+    }
+    if (requiredTable) {
+      const table = checkDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(requiredTable)
+      if (!table) {
+        throw new Error(`SQLite backup is missing required table ${requiredTable}: ${targetPath}`)
+      }
     }
   } finally {
     checkDb.close()
@@ -225,7 +231,22 @@ function parseCliArgs(argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createDeployBackup(parseCliArgs(process.argv.slice(2)))
+  const argv = process.argv.slice(2)
+  const run = argv[0] === 'sqlite'
+    ? (() => {
+        const opts = {}
+        for (let i = 1; i < argv.length; i += 2) {
+          if (!argv[i]?.startsWith('--') || argv[i + 1] === undefined) {
+            throw new Error(`Unknown sqlite argument: ${argv[i]}`)
+          }
+          opts[argv[i].slice(2)] = argv[i + 1]
+        }
+        return backupSqliteDatabase(opts.source, opts.destination, {
+          requiredTable: opts['required-table'] || '',
+        })
+      })()
+    : createDeployBackup(parseCliArgs(argv))
+  run
     .then((result) => {
       process.stdout.write(`${JSON.stringify(result)}\n`)
     })

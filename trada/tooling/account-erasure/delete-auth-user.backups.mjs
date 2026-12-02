@@ -1,4 +1,4 @@
-import { verifyStokaPostgresPlainDump, verifyStokaPostgresPlainDumpFile, securePrivateDirectory, readPrivateRegularFileStable } from '../scripts/ops/backup-integrity.mjs'
+import { verifyStokaPostgresPlainDump, verifyStokaPostgresPlainDumpFile, securePrivateDirectory, readPrivateRegularFileStable } from './backup-integrity.mjs'
 import { writeDeleteAuthPrivateFileNoReplace, backupSqliteDatabase } from './delete-auth-user.expenses-3.mjs'
 import path from 'node:path'
 import { digestBuffer } from './delete-auth-user.checkpoint.mjs'

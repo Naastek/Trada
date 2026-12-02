@@ -567,7 +567,7 @@ prune_trada_checkpoints() {
       log "retention|kept-unclassified|trada-checkpoint|$id"
       continue
     fi
-    if [[ "${backup_kind[$id]}" == full && ( ! -d "$quiesced" || ! -d "$pair" ) ]] ||
+    if [[ "${backup_kind[$id]}" == full && "${backup_coverage[$id]:-}" != unified-complete && ( ! -d "$quiesced" || ! -d "$pair" ) ]] ||
        [[ ",${backup_keys[$id]}," == *,richer,* && ! -d "$pair" ]]; then
       log "retention|kept-unpaired|trada-checkpoint|$id"
       continue
@@ -689,14 +689,6 @@ case "$project" in
     ;;
 esac
 execute_plan
-# 沿用已持有的共享/部署锁与准确删除计划；不扫描父目录扩大退出范围。
-# 历史收据默认永久保护，待逐项确认后再单独处理，不由此入口解除。
-if [[ "$apply" -eq 1 && "$category" != daily && ( "$project" == trada || "$project" == all ) &&
-      -f /etc/project-backup-dedup/trada.enabled ]]; then
-  checkpoint_args=()
-  for target in "${planned_target[@]}"; do checkpoint_args+=(--deleted-path "$target"); done
-  python3 -B /usr/local/libexec/shared-maintenance/project-checkpoint-dedup.py maintain --lock-held "${checkpoint_args[@]}" || fail 'checkpoint archive maintenance failed; preserve receipts and recovery state'
-fi
 if [[ "$apply" -eq 1 ]]; then
   for selected in "${dedup_projects[@]}"; do
     python3 -B /usr/local/libexec/shared-maintenance/project-backup-dedup.py retention --project "$selected" --lock-held --apply
