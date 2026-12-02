@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Request, Response } from 'express'
 
-function etagMatchesHeader(headerValue: string | undefined, etag: string): boolean {
+export function etagMatchesHeader(headerValue: string | undefined, etag: string): boolean {
   if (!headerValue) return false
   const normalizedTarget = etag.replace(/^W\//, '')
   return headerValue
@@ -15,7 +15,7 @@ export function sendConditionalJson(
   request: Request,
   response: Response,
   payload: unknown,
-  options: { readonlyPreview?: boolean } = {},
+  options: { readonlyPreview?: boolean; etag?: string } = {},
 ): void {
   const body = JSON.stringify(payload)
   const existingCacheControl = String(response.getHeader('Cache-Control') ?? '')
@@ -27,7 +27,7 @@ export function sendConditionalJson(
     response.end(body)
     return
   }
-  const etag = `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`
+  const etag = options.etag ?? `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`
   response.setHeader('Cache-Control', 'private, no-cache')
   response.vary('Cookie')
   response.setHeader('ETag', etag)

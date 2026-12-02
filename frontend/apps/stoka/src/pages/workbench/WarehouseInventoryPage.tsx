@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WarehouseInventoryHistory, WarehouseInventoryHistoryPoint, WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
+import {
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { compactDateTime, displayDate, todayLocalDate, ton } from '../../utils/format'
 import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TableActions, TextAction } from '../../components/Primitives'
@@ -184,7 +189,22 @@ export function WarehouseInventoryPage({
     overviewController.current?.abort()
     const controller = new AbortController()
     overviewController.current = controller
-    setLoading(true)
+    const cacheKey = `/api/warehouse-inventory/overview:${queryKey}:${rangesKey}`
+    const cached = validWindow
+      ? readCachedStokaEndpoint<{ overview: WarehouseInventoryOverview | null; periodInventories: PeriodInventory[] }>(
+          readActiveStokaAuthUserId(),
+          cacheKey,
+        )
+      : null
+    if (cached) {
+      setOverview(cached.data.overview)
+      setPeriodInventories(cached.data.periodInventories)
+      setLoadedQuery(queryKey)
+      setLastSyncedAt(new Date(cached.savedAt))
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     setMessage('')
     setSyncError('')
     if (!validWindow) {
@@ -221,17 +241,22 @@ export function WarehouseInventoryPage({
           return { ...identity, riskLevel, forecastKnown: known, currentShortageQtyTon: String(current), futureShortageQtyTon: String(future), nearestShortageDate: knownRows.flatMap((row) => row?.nearestShortageDate ? [row.nearestShortageDate] : []).sort()[0] ?? null }
         })
         const first = results.find((result) => result.data)?.data
-        setOverview(first ? { ...first, rows, pools: [] } : null)
+        const nextOverview = first ? { ...first, rows, pools: [] } : null
+        setOverview(nextOverview)
         setLoadedQuery(queryKey)
         const errors = results.filter((result) => result.error).map((result) => `${result.period.label}：${result.error}`).join('；')
         setMessage(errors)
         setSyncError(errors)
-        if (!errors) setLastSyncedAt(new Date())
+        if (!errors) {
+          writeCachedStokaEndpoint(readActiveStokaAuthUserId(), cacheKey, { overview: nextOverview, periodInventories: results })
+          setLastSyncedAt(new Date())
+        }
         return
       }
       const params = new URLSearchParams({ today: queryStart, horizonDays: String(queryDays), planModel })
       const result = await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`, { signal: controller.signal })
       if (requestId !== overviewRequest.current) return
+      writeCachedStokaEndpoint(readActiveStokaAuthUserId(), cacheKey, { overview: result, periodInventories: [] })
       setOverview(result)
       setLoadedQuery(queryKey)
       setLastSyncedAt(new Date())

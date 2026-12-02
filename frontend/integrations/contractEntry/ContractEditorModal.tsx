@@ -7,6 +7,10 @@ import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import {
   createContractEditorApi,
+  readCachedContractEditorBootstrap,
+  readCachedContractEditorContract,
+  writeCachedContractEditorBootstrap,
+  writeCachedContractEditorContract,
   type ContractEditorBootstrap,
   type ContractEditorContract,
 } from './api'
@@ -61,7 +65,15 @@ export function ContractEditorModal({
 
   const load = useCallback(async () => {
     if (!open) return
-    setLoading(true)
+    const cachedBoot = readCachedContractEditorBootstrap(apiBasePath)
+    const cachedContract = contractId ? readCachedContractEditorContract(apiBasePath, contractId) : null
+    if (cachedBoot && (!contractId || cachedContract)) {
+      setBootstrap(cachedBoot)
+      setContract(cachedContract)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     setError('')
     setActiveTab('details')
     try {
@@ -69,14 +81,20 @@ export function ContractEditorModal({
         api.bootstrap(),
         contractId ? api.getContract(contractId) : Promise.resolve(null),
       ])
+      writeCachedContractEditorBootstrap(apiBasePath, bootData)
       setBootstrap(bootData)
+      if (contractId && contractData?.contract) {
+        writeCachedContractEditorContract(apiBasePath, contractId, contractData.contract)
+      }
       setContract(contractData?.contract ?? null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '加载合同信息失败')
+      if (!cachedBoot || (contractId && !cachedContract)) {
+        setError(cause instanceof Error ? cause.message : '加载合同信息失败')
+      }
     } finally {
       setLoading(false)
     }
-  }, [api, open, contractId])
+  }, [api, apiBasePath, open, contractId])
 
   useEffect(() => {
     if (open) void load()

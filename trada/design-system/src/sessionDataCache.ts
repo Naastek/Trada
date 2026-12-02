@@ -34,6 +34,20 @@ export interface CachedSwrRecord<T> {
 const clearCallbacks = new Set<() => void>()
 let globalListenersBound = false
 
+export function isSwrCacheDisabled(): boolean {
+  if (typeof window === 'undefined') return true
+  if (isReadOnlyPreviewActive()) return true
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('passauthDebug') || params.get('integrationEmbed') === '1') {
+      return true
+    }
+  } catch {
+    return true
+  }
+  return false
+}
+
 function clearLastCacheUser(): void {
   if (typeof window === 'undefined') return
   try {
@@ -44,7 +58,7 @@ function clearLastCacheUser(): void {
 }
 
 function writeLastCacheUser(authUserId: string, savedAt: number): void {
-  if (typeof window === 'undefined' || isReadOnlyPreviewActive()) return
+  if (isSwrCacheDisabled()) return
   try {
     window.localStorage.setItem(
       LAST_CACHE_USER_STORAGE_KEY,
@@ -56,7 +70,7 @@ function writeLastCacheUser(authUserId: string, savedAt: number): void {
 }
 
 function readLastCacheUser(): string | null {
-  if (typeof window === 'undefined' || isReadOnlyPreviewActive()) return null
+  if (isSwrCacheDisabled()) return null
   try {
     const raw = window.localStorage.getItem(LAST_CACHE_USER_STORAGE_KEY)
     if (!raw) return null
@@ -121,7 +135,7 @@ export function readRevokedAtMs(): number {
 }
 
 export function readActiveShellAuthUserId(): string | null {
-  if (typeof window === 'undefined' || isReadOnlyPreviewActive()) return null
+  if (isSwrCacheDisabled()) return null
   try {
     const raw = window.localStorage.getItem(SHELL_SESSION_STORAGE_KEY)
     if (raw) {
@@ -249,7 +263,7 @@ export function createSessionSwrCache<T>(options: {
   bindGlobalInvalidationListeners()
 
   const readEntry = (expectedAuthUserId?: string | null): MemorySwrEntry<T> | null => {
-    if (typeof window === 'undefined' || isReadOnlyPreviewActive()) {
+    if (isSwrCacheDisabled()) {
       clear()
       return null
     }
@@ -355,7 +369,7 @@ export function createSessionSwrCache<T>(options: {
   }
 
   const write = (data: T, authUserId?: string | null, etag?: string | null): void => {
-    if (typeof window === 'undefined' || isReadOnlyPreviewActive()) return
+    if (isSwrCacheDisabled()) return
     const resolvedAuthUserId = authUserId !== undefined ? authUserId : readActiveShellAuthUserId()
     const now = Date.now()
     const normalizedEtag =
@@ -372,7 +386,7 @@ export function createSessionSwrCache<T>(options: {
   }
 
   const touch = (expectedAuthUserId?: string | null, etag?: string | null): void => {
-    if (typeof window === 'undefined' || isReadOnlyPreviewActive()) return
+    if (isSwrCacheDisabled()) return
     const existing = readEntry(expectedAuthUserId)
     if (!existing) return
     const now = Date.now()

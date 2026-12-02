@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import { isGlobalReader } from './domain.js'
 import express from 'express'
 
 import type { RicherAuthenticatedRequest } from './auth.js'
 import { requireRicherActor } from './auth.js'
-import { sendConditionalJson } from './conditionalJson.js'
+import { etagMatchesHeader, sendConditionalJson } from './conditionalJson.js'
 import type {
   AllocateVehicleFreightInput,
   ConfirmSettlementInput,
@@ -607,9 +608,31 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    const [recognizeContracts, recognitionSettings, businessPortfolios, reminderSettlements] = await Promise.all([
+    const [recognizeContracts, recognitionSettings] = await Promise.all([
       request.readonlyPreview ? false : recognitionIsConfigured(contractRecognizer),
       request.readonlyPreview ? undefined : apiSettingsStore?.getStatus(),
+    ])
+    let bootstrapEtag: string | undefined
+    if (!request.readonlyPreview && typeof repository.getBootstrapWatermark === 'function') {
+      const watermark = await repository.getBootstrapWatermark()
+      bootstrapEtag = `W/"${createHash('sha256')
+        .update(JSON.stringify([
+          actor,
+          recognizeContracts,
+          recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null,
+          watermark,
+        ]))
+        .digest('base64url')
+        .slice(0, 27)}"`
+      if (etagMatchesHeader(request.get('if-none-match'), bootstrapEtag)) {
+        response.setHeader('Cache-Control', 'private, no-cache')
+        response.vary('Cookie')
+        response.setHeader('ETag', bootstrapEtag)
+        response.status(304).end()
+        return
+      }
+    }
+    const [businessPortfolios, reminderSettlements] = await Promise.all([
       repository.listBusinessPortfolios(actor),
       repository.listReminderSettlements(),
     ])
@@ -619,7 +642,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const manageApiSettings = hasRicherPermission(actor, 'system.api_settings.manage')
     const viewAudit = hasRicherPermission(actor, 'system.audit.read')
     const globalReporting = isGlobalReader(actor)
-    sendConditionalJson(request, response, { actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && assignDealOwners, assignDealOwners, recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings, contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit, globalReporting }, businessPortfolios, reminderSettlements, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, { readonlyPreview: request.readonlyPreview })
+    sendConditionalJson(request, response, { actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && assignDealOwners, assignDealOwners, recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings, contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit, globalReporting }, businessPortfolios, reminderSettlements, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, { readonlyPreview: request.readonlyPreview, etag: bootstrapEtag })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)

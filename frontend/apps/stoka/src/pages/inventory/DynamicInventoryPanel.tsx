@@ -5,6 +5,11 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Button, Field, FieldFrame, FilterGrid, Panel, PageActions, SelectField, Stack, TextAction, DataTable, SegmentedControl, type DataTableColumn } from '../../components/Primitives'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
+import {
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
 import { planningProducts, ton } from '../../utils/format'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import type { AppData } from '../../types'
@@ -24,22 +29,36 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
   const [state, setState] = useState(() => readDynamicState(window.location.search, today))
   const products = planningProducts(data)
   const productId = products.some((product) => product.id === state.productId) ? state.productId : products[0]?.id ?? ''
-  const [result, setResult] = useState<{ key: string; data: DynamicInventoryResponse | null; error: string }>({ key: '', data: null, error: '' })
+  const requestKey = `${productId}:${state.days}:${planModel}`
+  const cacheEndpointKey = productId ? `/api/inspection/dynamic-inventory:${requestKey}` : ''
+  const [result, setResult] = useState<{ key: string; data: DynamicInventoryResponse | null; error: string }>(() => {
+    if (!cacheEndpointKey) return { key: '', data: null, error: '' }
+    const cached = readCachedStokaEndpoint<DynamicInventoryResponse>(readActiveStokaAuthUserId(), cacheEndpointKey)
+    return cached ? { key: requestKey, data: cached.data, error: '' } : { key: '', data: null, error: '' }
+  })
   const [loading, setLoading] = useState(false)
   const generation = useRef(0)
   const controller = useRef<AbortController | null>(null)
-  const requestKey = `${productId}:${state.days}:${planModel}`
   const load = useCallback(async () => {
     if (!productId) return
     const run = ++generation.current
     controller.current?.abort()
     const abort = new AbortController()
     controller.current = abort
-    setLoading(true)
+    const authUserId = readActiveStokaAuthUserId()
+    const cached = readCachedStokaEndpoint<DynamicInventoryResponse>(authUserId, cacheEndpointKey)
+    if (cached) {
+      setResult((previous) => (previous.key === requestKey && previous.data ? previous : { key: requestKey, data: cached.data, error: '' }))
+    } else {
+      setLoading(true)
+    }
     try {
       const query = new URLSearchParams({ productId, days: String(state.days), planModel })
       const response = await requestJson<DynamicInventoryResponse>(`/api/inspection/dynamic-inventory?${query}`, { signal: abort.signal })
-      if (generation.current === run) setResult({ key: requestKey, data: response, error: '' })
+      if (generation.current === run) {
+        writeCachedStokaEndpoint(readActiveStokaAuthUserId(), cacheEndpointKey, response)
+        setResult({ key: requestKey, data: response, error: '' })
+      }
     } catch (error) {
       const status = requestErrorStatus(error)
       const retain = status === null || status >= 500

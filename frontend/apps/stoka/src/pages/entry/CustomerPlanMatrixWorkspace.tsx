@@ -22,6 +22,11 @@ import { TableSystem } from '../../components/TableSystem'
 import { dispatchToast } from '../../components/toastEvents'
 import { notifyDataChanged, postJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
+import {
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
 import type { XsyWarehouseCandidate } from './inventoryMatrixModel'
 import {
   PLAN_HISTORY_STEP_MONTHS,
@@ -166,13 +171,21 @@ export function CustomerPlanMatrixWorkspace({
     async (preferredProductId?: string) => {
       if (!customerId) return
       const seq = ++requestSeq.current
-      setLoading((prev) => (payload?.customer?.id === customerId ? prev : true))
+      const endpointKey = `/api/customer-plan-matrix?customerId=${encodeURIComponent(customerId)}`
+      const cached = payload?.customer?.id === customerId
+        ? null
+        : readCachedStokaEndpoint<CustomerPlanMatrixPayload>(readActiveStokaAuthUserId(), endpointKey)
+      if (cached) {
+        applyLoadedPayload(cached.data, preferredProductId)
+        setLoading(false)
+      } else {
+        setLoading((prev) => (payload?.customer?.id === customerId ? prev : true))
+      }
       setLoadError('')
       try {
-        const next = await requestJson<CustomerPlanMatrixPayload>(
-          `/api/customer-plan-matrix?customerId=${encodeURIComponent(customerId)}`,
-        )
+        const next = await requestJson<CustomerPlanMatrixPayload>(endpointKey)
         if (seq !== requestSeq.current) return
+        writeCachedStokaEndpoint(readActiveStokaAuthUserId(), endpointKey, next)
         applyLoadedPayload(next, preferredProductId)
       } catch (error) {
         if (seq !== requestSeq.current) return

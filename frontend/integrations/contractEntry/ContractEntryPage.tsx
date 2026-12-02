@@ -9,6 +9,10 @@ import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import {
   createContractEditorApi,
+  readCachedContractEditorBootstrap,
+  readCachedContractEditorDrafts,
+  writeCachedContractEditorBootstrap,
+  writeCachedContractEditorDrafts,
   type ContractEditorBootstrap,
   type ContractEditorContract,
   type ContractEditorDraft,
@@ -80,15 +84,19 @@ export function ContractEntryPage({
   const readOnlyPreview = isReadOnlyPreviewActive()
   const { confirm, confirmDialog } = useConfirmDialog()
 
-  const [bootstrap, setBootstrap] = useState<ContractEditorBootstrap | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [bootstrap, setBootstrap] = useState<ContractEditorBootstrap | null>(() =>
+    readCachedContractEditorBootstrap(apiBasePath),
+  )
+  const [loading, setLoading] = useState(() => readCachedContractEditorBootstrap(apiBasePath) === null)
   const [loadError, setLoadError] = useState('')
 
   const tabIdCounterRef = useRef(1)
   const [tabs, setTabs] = useState<ContractEntryTab[]>(() => [createBlankEntryTab('entry-tab-1', 1)])
   const [activeTabId, setActiveTabId] = useState<string>('entry-tab-1')
 
-  const [drafts, setDrafts] = useState<ContractEditorDraft[]>([])
+  const [drafts, setDrafts] = useState<ContractEditorDraft[]>(() =>
+    readOnlyPreview ? [] : (readCachedContractEditorDrafts(apiBasePath) ?? []),
+  )
   const [draftsOpen, setDraftsOpen] = useState(false)
   const [draftsLoading, setDraftsLoading] = useState(false)
   const [archivingId, setArchivingId] = useState<string | null>(null)
@@ -123,17 +131,20 @@ export function ContractEntryPage({
   )
 
   const loadBootstrap = useCallback(async () => {
-    setLoading(true)
+    if (!bootstrapRef.current) setLoading(true)
     setLoadError('')
     try {
       const data = await api.bootstrap()
+      writeCachedContractEditorBootstrap(apiBasePath, data)
       setBootstrap(data)
     } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : '加载合同录入环境失败')
+      if (!bootstrapRef.current) {
+        setLoadError(cause instanceof Error ? cause.message : '加载合同录入环境失败')
+      }
     } finally {
       setLoading(false)
     }
-  }, [api])
+  }, [api, apiBasePath])
 
   // Silent draft list refresh: never pop toast or inline error banners outside the drafts modal.
   const loadDraftsSilently = useCallback(async () => {
@@ -144,13 +155,14 @@ export function ContractEntryPage({
     setDraftsLoading(true)
     try {
       const res = await api.listDrafts()
+      writeCachedContractEditorDrafts(apiBasePath, res.drafts)
       setDrafts(res.drafts)
     } catch {
       // Intentionally silent per UX spec: do not interrupt form editing with draft refresh failures.
     } finally {
       setDraftsLoading(false)
     }
-  }, [api, readOnlyPreview])
+  }, [api, apiBasePath, readOnlyPreview])
 
   useEffect(() => {
     void loadBootstrap()

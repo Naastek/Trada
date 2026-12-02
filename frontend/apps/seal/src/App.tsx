@@ -139,6 +139,7 @@ export default function App() {
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
   const [visitedAssetsView, setVisitedAssetsView] = useState(() => activeView === 'assets')
+  const [visitedWorkbenchView, setVisitedWorkbenchView] = useState(() => activeView === 'workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
@@ -586,6 +587,9 @@ export default function App() {
   if (activeView === 'assets' && !visitedAssetsView) {
     setVisitedAssetsView(true)
   }
+  if (activeView === 'workbench' && !visitedWorkbenchView) {
+    setVisitedWorkbenchView(true)
+  }
 
   const renderShellHost = (authUserId: string | null, providerKey: string, disabled: boolean, children: import('react').ReactNode) => (
     <AccountThemeProvider toastEventName="seal:toast" authUserId={authUserId}>
@@ -911,7 +915,9 @@ export default function App() {
           ) : null}
 
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
-          {activeView === 'workbench' && activeViewAccessible ? <WorkbenchView
+          {visitedWorkbenchView && canOpenView('workbench') ? (
+            <div hidden={!(activeView === 'workbench' && activeViewAccessible)} style={activeView === 'workbench' && activeViewAccessible ? undefined : { display: 'none' }}>
+            <WorkbenchView
             activeCase={activeCase}
             activeFeishuBatch={activeFeishuBatch}
             blockerError={workbenchBlockerError}
@@ -973,7 +979,9 @@ export default function App() {
             approvedStampsBlocked={approvedStampsBlocked}
             completeCurrentFeishuAttachment={completeCurrentFeishuAttachment}
             finalizeCurrentFeishuBatch={finalizeCurrentFeishuBatch}
-          /> : null}
+          />
+            </div>
+          ) : null}
 
         {activeView === 'drafts' && activeViewAccessible ? <DraftsView
             feishuOnly={feishuOnly}

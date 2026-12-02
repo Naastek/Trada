@@ -22,7 +22,7 @@ import {
   type AuthenticatedRequest,
   type PactaAuthOptions,
 } from './auth.js'
-import { sendConditionalJson } from './conditionalJson.js'
+import { sendConditionalJson, etagMatchesHeader } from './conditionalJson.js'
 import { createPactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
@@ -163,6 +163,19 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   app.get('/api/bootstrap', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
+      const readonlyPreview = isReadonlyPreview(request)
+      let bootstrapEtag: string | undefined
+      if (!readonlyPreview && typeof store.getBootstrapWatermark === 'function') {
+        const watermark = await store.getBootstrapWatermark(actor)
+        bootstrapEtag = `W/"${createHash('sha256').update(JSON.stringify([actor, watermark])).digest('base64url').slice(0, 27)}"`
+        if (etagMatchesHeader(request.get('if-none-match'), bootstrapEtag)) {
+          response.setHeader('Cache-Control', 'private, no-cache')
+          response.vary('Cookie')
+          response.setHeader('ETag', bootstrapEtag)
+          response.status(304).end()
+          return
+        }
+      }
       const bootstrap = await store.loadBootstrapData(actor)
       sendConditionalJson(
         request,
@@ -171,7 +184,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
           actor,
           ...bootstrap,
         },
-        { readonlyPreview: isReadonlyPreview(request) },
+        { readonlyPreview, etag: bootstrapEtag },
       )
     } catch (error) {
       next(error)

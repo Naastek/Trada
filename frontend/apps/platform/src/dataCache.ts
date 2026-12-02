@@ -2,18 +2,40 @@ import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDa
 import type {
   AccountWithGrants,
   AppPermissionCatalogEntry,
+  CurrentAccount,
+  LoginRecord,
+  ModuleConnectionDiagnostic,
   OrgTreeAccount,
   RoleTemplate,
   SoftwareMembersResponse,
+  TrustedDevice,
 } from './api'
 import {
   getOrgTree,
   getPermissionCatalogs,
   getSoftwareMembers,
+  getSystemConnections,
   listAccounts,
+  listLoginRecords,
   listRoleTemplates,
 } from './api'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+
+export const platformCurrentAccountCache: SessionSwrCache<CurrentAccount> = createSessionSwrCache({
+  key: 'platform.current-account.v1',
+})
+
+export const platformTrustedDevicesCache: SessionSwrCache<TrustedDevice[]> = createSessionSwrCache({
+  key: 'platform.trusted-devices.v1',
+})
+
+export const platformLoginRecordsCache: SessionSwrCache<LoginRecord[]> = createSessionSwrCache({
+  key: 'platform.login-records.v1',
+})
+
+export const platformConnectionsCache: SessionSwrCache<ModuleConnectionDiagnostic[]> = createSessionSwrCache({
+  key: 'platform.system-connections.v1',
+})
 
 export const platformAccountsCache: SessionSwrCache<AccountWithGrants[]> = createSessionSwrCache({
   key: 'platform.accounts.v1',
@@ -118,6 +140,25 @@ export async function prefetchSoftwareAccessData(
           .catch(() => undefined),
       )
     }
+  }
+  await Promise.all(tasks)
+}
+
+export async function prefetchAuditDiagnosticsData(authUserId?: string | null): Promise<void> {
+  const tasks: Promise<unknown>[] = []
+  if (!platformLoginRecordsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      listLoginRecords({ limit: 100 })
+        .then((res) => platformLoginRecordsCache.write(res.records, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  if (!platformConnectionsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      getSystemConnections()
+        .then((res) => platformConnectionsCache.write(res.connections, authUserId))
+        .catch(() => undefined),
+    )
   }
   await Promise.all(tasks)
 }

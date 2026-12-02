@@ -2588,6 +2588,40 @@ export class PactaStore {
     }
   }
 
+  async getBootstrapWatermark(actor: PactaActor): Promise<string> {
+    const [recordsRes, assetsRes, batchesRes, profileRes, settingsRes] = await Promise.all([
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        `SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS max_updated FROM folio.records`,
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        `SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS max_updated FROM folio.signing_assets WHERE enabled = true`,
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        `SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS max_updated FROM pacta.dispatch_batches`,
+      ),
+      this.pool.query<QueryResultRow & { updated_at: Date | string | null }>(
+        `SELECT updated_at FROM pacta.user_profiles WHERE auth_user_id = $1`,
+        [actor.authUserId],
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        `SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS max_updated FROM pacta.app_settings`,
+      ),
+    ])
+    const fmt = (row?: { cnt?: number | string; max_updated?: Date | string | null; updated_at?: Date | string | null }) => {
+      if (!row) return '0:'
+      const ts = row.max_updated ?? row.updated_at ?? null
+      const iso = ts instanceof Date ? ts.toISOString() : ts ? String(ts) : ''
+      return `${row.cnt ?? 0}:${iso}`
+    }
+    return [
+      fmt(recordsRes.rows[0]),
+      fmt(assetsRes.rows[0]),
+      fmt(batchesRes.rows[0]),
+      fmt(profileRes.rows[0]),
+      fmt(settingsRes.rows[0]),
+    ].join('|')
+  }
+
   async loadBootstrapData(actor: PactaActor): Promise<{
     catalog: PactaCatalog
     preferences: PactaUserProfileRecord

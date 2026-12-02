@@ -4,6 +4,7 @@ import { formatDateTime } from '@trada/ui/format'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
 import { listTrustedDevices, removeTrustedDevice, requestErrorMessage, type TrustedDevice } from '../api'
+import { platformTrustedDevicesCache } from '../dataCache'
 import { PASSAUTH_TIME_ZONE } from '../routes/passAuthModel'
 
 function formatTime(value: string) {
@@ -11,7 +12,7 @@ function formatTime(value: string) {
 }
 
 export function TrustedDevicesPanel({ onCurrentDeviceRemoved }: { onCurrentDeviceRemoved: () => void }) {
-  const [devices, setDevices] = useState<TrustedDevice[] | null>(null)
+  const [devices, setDevices] = useState<TrustedDevice[] | null>(() => platformTrustedDevicesCache.read())
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [removingId, setRemovingId] = useState<string | null>(null)
@@ -19,9 +20,14 @@ export function TrustedDevicesPanel({ onCurrentDeviceRemoved }: { onCurrentDevic
   useEffect(() => {
     const controller = new AbortController()
     void listTrustedDevices(controller.signal).then(({ devices: result }) => {
-      if (!controller.signal.aborted) setDevices(result)
+      if (!controller.signal.aborted) {
+        platformTrustedDevicesCache.write(result)
+        setDevices(result)
+      }
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(requestErrorMessage(cause, '无法加载信任设备'))
+      if (!controller.signal.aborted && !platformTrustedDevicesCache.read()) {
+        setError(requestErrorMessage(cause, '无法加载信任设备'))
+      }
     })
     return () => controller.abort()
   }, [reload])
@@ -34,7 +40,11 @@ export function TrustedDevicesPanel({ onCurrentDeviceRemoved }: { onCurrentDevic
       if (result.current) {
         onCurrentDeviceRemoved()
       } else {
-        setDevices((previous) => previous?.filter((entry) => entry.id !== device.id) ?? null)
+        setDevices((previous) => {
+          const next = previous?.filter((entry) => entry.id !== device.id) ?? null
+          if (next) platformTrustedDevicesCache.write(next)
+          return next
+        })
       }
     } catch (cause) {
       setError(requestErrorMessage(cause, '无法移除信任设备'))

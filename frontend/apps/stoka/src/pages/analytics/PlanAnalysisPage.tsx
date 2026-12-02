@@ -4,6 +4,12 @@ import { ArrowDown, ArrowUp, CalendarDays, Download, Filter, FolderTree, Grid2X2
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { requestErrorStatus, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT, type StokaDataChangedEventDetail } from '../../api/client'
+import {
+  invalidateStokaEndpointCaches,
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
 import { Button, ChoiceSelectControl, ChoiceSelectField, DataTable, Field, Modal, ModalActions, Page, PageActions, SearchField, SegmentedControl, Stack, TableControlSummary, TableFilterNumber, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { hasStokaPermission } from '../../navigation'
 import { isNumberFilterActive } from '../../tableColumnFilters'
@@ -83,9 +89,24 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
   useEffect(() => {
     if (validation) return
     const controller = new AbortController()
-    setLoading(true); setError(null)
+    const cacheKey = `/api/plan-analysis?${queryKey}`
+    const cached = readCachedStokaEndpoint<PlanAnalysisResponse>(readActiveStokaAuthUserId(), cacheKey)
+    if (cached && cached.data.fromMonth === state.fromMonth && cached.data.toMonth === state.toMonth) {
+      setResponse({ key: queryKey, data: cached.data, readAt: new Date(cached.savedAt) })
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+    setError(null)
     void requestJson<PlanAnalysisPayload>(`/api/plan-analysis?${queryKey}`, { signal: controller.signal })
-      .then((payload) => { if (!controller.signal.aborted) { const normalized = normalizeResponse(payload); if (normalized.fromMonth !== state.fromMonth || normalized.toMonth !== state.toMonth) throw new Error('Mismatched plan analysis range'); setResponse({ key: queryKey, data: normalized, readAt: new Date() }) } })
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          const normalized = normalizeResponse(payload)
+          if (normalized.fromMonth !== state.fromMonth || normalized.toMonth !== state.toMonth) throw new Error('Mismatched plan analysis range')
+          writeCachedStokaEndpoint(readActiveStokaAuthUserId(), cacheKey, normalized)
+          setResponse({ key: queryKey, data: normalized, readAt: new Date() })
+        }
+      })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
         const status = requestErrorStatus(cause)
@@ -97,7 +118,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
   }, [queryKey, state.fromMonth, state.toMonth, nonce, validation])
   useEffect(() => {
     const changed = (event: Event) => { const reason = (event as CustomEvent<StokaDataChangedEventDetail>).detail?.reason; if (!reason || reason === 'feishu-sync' || reason === 'planning-products' || reason === 'planning-customers') reload() }
-    const revoked = () => { setResponse(null); setDetail(null) }
+    const revoked = () => { invalidateStokaEndpointCaches(); setResponse(null); setDetail(null) }
     window.addEventListener(STOKA_DATA_CHANGED_EVENT, changed); window.addEventListener(SESSION_EXPIRED_EVENT, revoked)
     return () => { window.removeEventListener(STOKA_DATA_CHANGED_EVENT, changed); window.removeEventListener(SESSION_EXPIRED_EVENT, revoked) }
   }, [reload])

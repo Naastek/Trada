@@ -1425,6 +1425,7 @@
             "SessionSwrCache",
             "clearAllSwrCaches",
             "createSessionSwrCache",
+            "isSwrCacheDisabled",
             "readActiveShellAuthUserId",
             "readRevokedAtMs"
           ]

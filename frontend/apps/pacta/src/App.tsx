@@ -554,6 +554,15 @@ export default function App() {
       const base = { key, ...PACTA_VIEW_PRELOAD_CONFIG[key] }
       if (!authUserId) return base
       switch (key) {
+        case 'contract-entry':
+          return {
+            ...base,
+            dataKey: 'contract-entry-bootstrap',
+            prefetchData: () =>
+              import('../../../integrations/contractEntry/api').then((m) =>
+                m.prefetchContractEditorBootstrap(TRADA_API_BASE_PATHS.pacta, SESSION_EXPIRED_EVENT),
+              ),
+          }
         case 'orders':
           return { ...base, dataKey: 'pacta-contracts', prefetchData: prefetchContracts }
         case 'contracts':

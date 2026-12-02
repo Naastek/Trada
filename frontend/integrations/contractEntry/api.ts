@@ -1,4 +1,5 @@
 import { createBrowserTransport } from '@trada/shared/browserTransport'
+import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDataCache'
 
 export type ContractKind = 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
 export type DocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
@@ -299,6 +300,93 @@ export function createContractEditorApi(apiBasePath: string, sessionExpiredEvent
       transport.requestJson<void>(`/contract-editor/drafts/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       }),
+  }
+}
+
+const bootstrapCachesByRoot = new Map<string, SessionSwrCache<ContractEditorBootstrap>>()
+const draftsCachesByRoot = new Map<string, SessionSwrCache<ContractEditorDraft[]>>()
+const contractCachesByKey = new Map<string, SessionSwrCache<ContractEditorContract>>()
+
+function normalizeApiRoot(apiBasePath: string): string {
+  return apiBasePath.replace(/\/+$/, '') || 'default'
+}
+
+function getBootstrapCache(apiBasePath: string): SessionSwrCache<ContractEditorBootstrap> {
+  const root = normalizeApiRoot(apiBasePath)
+  let cache = bootstrapCachesByRoot.get(root)
+  if (!cache) {
+    cache = createSessionSwrCache<ContractEditorBootstrap>({
+      key: `contract-entry.bootstrap.${root}.v1`,
+    })
+    bootstrapCachesByRoot.set(root, cache)
+  }
+  return cache
+}
+
+function getDraftsCache(apiBasePath: string): SessionSwrCache<ContractEditorDraft[]> {
+  const root = normalizeApiRoot(apiBasePath)
+  let cache = draftsCachesByRoot.get(root)
+  if (!cache) {
+    cache = createSessionSwrCache<ContractEditorDraft[]>({
+      key: `contract-entry.drafts.${root}.v1`,
+    })
+    draftsCachesByRoot.set(root, cache)
+  }
+  return cache
+}
+
+function getContractCache(apiBasePath: string, contractId: string): SessionSwrCache<ContractEditorContract> {
+  const root = normalizeApiRoot(apiBasePath)
+  const key = `${root}:${contractId}`
+  let cache = contractCachesByKey.get(key)
+  if (!cache) {
+    if (contractCachesByKey.size > 40) {
+      const oldest = contractCachesByKey.keys().next().value
+      if (oldest !== undefined) contractCachesByKey.delete(oldest)
+    }
+    cache = createSessionSwrCache<ContractEditorContract>({
+      key: `contract-entry.contract.${key}.v1`,
+    })
+    contractCachesByKey.set(key, cache)
+  }
+  return cache
+}
+
+export function readCachedContractEditorBootstrap(apiBasePath: string): ContractEditorBootstrap | null {
+  return getBootstrapCache(apiBasePath).read()
+}
+
+export function writeCachedContractEditorBootstrap(apiBasePath: string, data: ContractEditorBootstrap): void {
+  getBootstrapCache(apiBasePath).write(data)
+}
+
+export function readCachedContractEditorDrafts(apiBasePath: string): ContractEditorDraft[] | null {
+  return getDraftsCache(apiBasePath).read()
+}
+
+export function writeCachedContractEditorDrafts(apiBasePath: string, drafts: ContractEditorDraft[]): void {
+  getDraftsCache(apiBasePath).write(drafts)
+}
+
+export function readCachedContractEditorContract(apiBasePath: string, contractId: string): ContractEditorContract | null {
+  if (!contractId) return null
+  return getContractCache(apiBasePath, contractId).read()
+}
+
+export function writeCachedContractEditorContract(apiBasePath: string, contractId: string, contract: ContractEditorContract): void {
+  if (!contractId) return
+  getContractCache(apiBasePath, contractId).write(contract)
+}
+
+export async function prefetchContractEditorBootstrap(apiBasePath: string, sessionExpiredEventName?: string): Promise<void> {
+  const cache = getBootstrapCache(apiBasePath)
+  if (cache.isFresh(60_000)) return
+  try {
+    const api = createContractEditorApi(apiBasePath, sessionExpiredEventName)
+    const data = await api.bootstrap()
+    cache.write(data)
+  } catch {
+    // Non-blocking background warm-up.
   }
 }
 

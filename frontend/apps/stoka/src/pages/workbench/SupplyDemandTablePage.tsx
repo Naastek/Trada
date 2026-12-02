@@ -6,6 +6,11 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { apiUrl, requestErrorMessage, requestErrorStatus, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import {
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
+import {
   Button,
   ChoiceSelectField,
   DataTable,
@@ -394,10 +399,22 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     const controller = new AbortController()
     activeRequest.current = controller
     const version = ++requestVersion.current
-    setLoading(true); setReadStatus((previous) => ({ key: displayKey, error: '', at: previous.key === displayKey ? previous.at : null }))
+    const cacheKey = `/api/inspection/supply-demand-table/query:${requestBodyJson}`
+    const cached = readCachedStokaEndpoint<SupplyDemandResponse>(readActiveStokaAuthUserId(), cacheKey)
+    if (cached) {
+      setResponse(cached.data)
+      setLoadedDisplayKey(displayKey)
+      setLoadedMetadataKey(metadataKey)
+      setReadStatus({ key: displayKey, error: '', at: new Date(cached.savedAt) })
+      setLoading(false)
+    } else {
+      setLoading(true)
+      setReadStatus((previous) => ({ key: displayKey, error: '', at: previous.key === displayKey ? previous.at : null }))
+    }
     try {
       const next = await requestJson<SupplyDemandResponse>('/api/inspection/supply-demand-table/query', { method: 'POST', body: requestBodyJson, signal: controller.signal })
       if (version !== requestVersion.current) return
+      writeCachedStokaEndpoint(readActiveStokaAuthUserId(), cacheKey, next)
       if (activeSnapshotId.current !== next.queryId) {
         activeSnapshotId.current = next.queryId
         closeDetail()

@@ -709,6 +709,36 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async listAudit() { return repo_listAudit.call(this) }
 
+  async getBootstrapWatermark(): Promise<string> {
+    await this.ensureReminderSettlementTable()
+    const [portfoliosRes, groupsRes, dealsRes, settlementsRes] = await Promise.all([
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from business_portfolios',
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from customer_groups',
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from trade_deals',
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string; max_settled: Date | string | null }>(
+        'select count(*)::int as cnt, max(settled_at) as max_settled from payment_reminder_settlements',
+      ),
+    ])
+    const fmt = (row?: { cnt?: number | string; max_updated?: Date | string | null; max_settled?: Date | string | null }) => {
+      if (!row) return '0:'
+      const ts = row.max_updated ?? row.max_settled ?? null
+      const iso = ts instanceof Date ? ts.toISOString() : ts ? String(ts) : ''
+      return `${row.cnt ?? 0}:${iso}`
+    }
+    return [
+      fmt(portfoliosRes.rows[0]),
+      fmt(groupsRes.rows[0]),
+      fmt(dealsRes.rows[0]),
+      fmt(settlementsRes.rows[0]),
+    ].join('|')
+  }
+
   async listReminderSettlements(): Promise<PaymentReminderSettlement[]> {
     await this.ensureReminderSettlementTable()
     const rows = (await this.pool.query<QueryResultRow & {

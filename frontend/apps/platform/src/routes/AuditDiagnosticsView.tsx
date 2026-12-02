@@ -11,41 +11,47 @@ import {
   type LoginRecord,
   type ModuleConnectionDiagnostic,
 } from '../api'
+import { platformConnectionsCache, platformLoginRecordsCache } from '../dataCache'
 import { formatFullDateTime, parseUserAgentDevice } from './passAuthModel'
 
 type AuditTab = 'records' | 'connections'
 
 export function AuditDiagnosticsView() {
   const [tab, setTab] = useState<AuditTab>('records')
-  const [records, setRecords] = useState<LoginRecord[]>([])
-  const [recordsLoading, setRecordsLoading] = useState(true)
+  const [records, setRecords] = useState<LoginRecord[]>(() => platformLoginRecordsCache.read() ?? [])
+  const [recordsLoading, setRecordsLoading] = useState(() => platformLoginRecordsCache.read() === null)
   const [recordsError, setRecordsError] = useState('')
 
-  const [connections, setConnections] = useState<ModuleConnectionDiagnostic[]>([])
+  const [connections, setConnections] = useState<ModuleConnectionDiagnostic[]>(() => platformConnectionsCache.read() ?? [])
   const [connLoading, setConnLoading] = useState(false)
   const [connError, setConnError] = useState('')
 
   const loadRecords = useCallback(async (queryText: string) => {
-    setRecordsLoading(true)
+    const trimmed = queryText.trim()
+    const cached = trimmed ? null : platformLoginRecordsCache.read()
+    if (!cached) setRecordsLoading(true)
     setRecordsError('')
     try {
-      const res = await listLoginRecords({ q: queryText.trim() || undefined, limit: 100 })
+      const res = await listLoginRecords({ q: trimmed || undefined, limit: 100 })
+      if (!trimmed) platformLoginRecordsCache.write(res.records)
       setRecords(res.records)
     } catch (err) {
-      setRecordsError(requestErrorMessage(err, '无法加载登录记录'))
+      if (!cached) setRecordsError(requestErrorMessage(err, '无法加载登录记录'))
     } finally {
       setRecordsLoading(false)
     }
   }, [])
 
   const loadConnections = useCallback(async () => {
-    setConnLoading(true)
+    const cached = platformConnectionsCache.read()
+    if (!cached) setConnLoading(true)
     setConnError('')
     try {
       const res = await getSystemConnections()
+      platformConnectionsCache.write(res.connections)
       setConnections(res.connections)
     } catch (err) {
-      setConnError(requestErrorMessage(err, '无法加载模块连接状态'))
+      if (!cached) setConnError(requestErrorMessage(err, '无法加载模块连接状态'))
     } finally {
       setConnLoading(false)
     }

@@ -31,6 +31,11 @@ import { dispatchToast } from '../../components/toastEvents'
 import { notifyDataChanged, postJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import {
+  readActiveStokaAuthUserId,
+  readCachedStokaEndpoint,
+  writeCachedStokaEndpoint,
+} from '../../sessionDataCache'
+import {
   applyClipboardPaste,
   buildVisibleWeeks,
   clearSelectionCells,
@@ -228,11 +233,19 @@ export function InventoryMatrixWorkspace({
 
   const loadMatrix = useCallback(async (preferredProductId?: string) => {
     const seq = ++requestSeq.current
-    setLoading((prev) => (payload ? prev : true))
+    const authUserId = readActiveStokaAuthUserId()
+    const cached = !payload ? readCachedStokaEndpoint<InventoryMatrixPayload>(authUserId, '/api/inventory-matrix') : null
+    if (cached) {
+      applyLoadedPayload(cached.data, preferredProductId ?? selectedProductId)
+      setLoading(false)
+    } else {
+      setLoading((prev) => (payload ? prev : true))
+    }
     setLoadError('')
     try {
       const next = await requestJson<InventoryMatrixPayload>('/api/inventory-matrix')
       if (seq !== requestSeq.current) return
+      writeCachedStokaEndpoint(readActiveStokaAuthUserId(), '/api/inventory-matrix', next)
       applyLoadedPayload(next, preferredProductId ?? selectedProductId)
     } catch (error) {
       if (seq !== requestSeq.current) return

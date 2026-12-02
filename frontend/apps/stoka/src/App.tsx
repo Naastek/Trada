@@ -51,7 +51,14 @@ import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planMo
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { permissionDebugAccountLabel } from './appIdentityLabels'
 import { clearShellSessionSnapshot, isPassAuthDebugInLocation, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
-import { clearStokaSessionCache, readCachedStokaUser, writeCachedStokaUser } from './sessionDataCache'
+import {
+  clearStokaSessionCache,
+  invalidateStokaEndpointCaches,
+  readCachedStokaEndpoint,
+  readCachedStokaUser,
+  writeCachedStokaEndpoint,
+  writeCachedStokaUser,
+} from './sessionDataCache'
 const loadCoverageBoardPage = () => import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage }))
 const loadFullMatrixPage = () => import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage }))
 const loadSupplyDemandTablePage = () => import('./pages/workbench/SupplyDemandTablePage').then((module) => ({ default: module.SupplyDemandTablePage }))
@@ -259,8 +266,9 @@ function StokaWorkspace({
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
-  const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
-  const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady, activeView })
+  const dataEnabled = !loggingOut && !restoreReloginRequired && !sessionExpired
+  const eventsReady = useStokaDataEvents(user.id, dataEnabled)
+  const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: dataEnabled, activeView })
   useEffect(() => {
     if (sessionExpired || restoreReloginRequired) {
       clearShellSessionSnapshot()
@@ -270,7 +278,10 @@ function StokaWorkspace({
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
   const planPublication = usePlanPublication(user.id, eventsReady && !isReadOnlyPreviewActive())
   useEffect(() => {
-    const handleSharedChange = () => setPersonalPlanActive(Boolean(getPlanViewToken()))
+    const handleSharedChange = () => {
+      invalidateStokaEndpointCaches()
+      setPersonalPlanActive(Boolean(getPlanViewToken()))
+    }
     const reset = (event: Event) => {
       setPersonalPlanActive(false)
       dispatchToast((event as CustomEvent<{ message: string }>).detail.message, 'info')
@@ -348,17 +359,39 @@ function StokaWorkspace({
   const stokaPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = []
     const folioViews = new Set(['products', 'warehouses', 'customer_workbench'])
+    const authUserId = user?.authUserId ?? user?.id
+    const prefetchEndpoint = (endpointKey: string, url: string): Promise<unknown> => {
+      if (!authUserId) return Promise.resolve()
+      const cached = readCachedStokaEndpoint(authUserId, endpointKey)
+      if (cached && Date.now() - cached.savedAt <= 60_000) return Promise.resolve()
+      return requestJson(url)
+        .then((res) => writeCachedStokaEndpoint(authUserId, endpointKey, res))
+        .catch(() => undefined)
+    }
     const prefetchFolio = () =>
-      import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(user?.authUserId ?? user?.id))
+      import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(authUserId))
     for (const group of visibleNavGroups) {
       for (const item of group.items) {
         const config = STOKA_VIEW_PRELOAD_CONFIG[item.id]
         if (config) {
+          const dataPrefetch = folioViews.has(item.id)
+            ? { dataKey: 'folio-bootstrap', prefetchData: prefetchFolio }
+            : item.id === 'inventory'
+              ? { dataKey: 'stoka-inventory-matrix', prefetchData: () => prefetchEndpoint('/api/inventory-matrix', '/api/inventory-matrix') }
+              : item.id === 'full_matrix'
+                ? {
+                    dataKey: `stoka-full-matrix:${planModel}`,
+                    prefetchData: () => {
+                      const url = `/api/inspection/full-matrix?planModel=${encodeURIComponent(planModel)}`
+                      return prefetchEndpoint(url, url)
+                    },
+                  }
+                : {}
           items.push({
             key: item.id,
             load: config.load,
             priority: config.priority,
-            ...(folioViews.has(item.id) ? { dataKey: 'folio-bootstrap', prefetchData: prefetchFolio } : {}),
+            ...dataPrefetch,
           })
         }
       }

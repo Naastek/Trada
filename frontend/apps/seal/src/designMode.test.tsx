@@ -89,7 +89,7 @@ describe('Seal Design Mode', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '用印归档' }))
     expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
-    expect(screen.getByText('设计模式归档样例。')).toBeInTheDocument()
+    expect(screen.getAllByText('设计模式归档样例。').find((el) => !el.closest('[hidden]'))).toBeInTheDocument()
     expect(screen.queryByText('设计模式已归档合同')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))

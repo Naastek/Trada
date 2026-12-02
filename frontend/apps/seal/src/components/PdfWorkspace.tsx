@@ -421,7 +421,6 @@ export function PdfWorkspace({
       const previousMaxScrollLeft = Math.max(1, (scrollArea?.scrollWidth ?? 0) - (scrollArea?.clientWidth ?? 0))
       const previousScrollLeftRatio = previousScrollLeft / previousMaxScrollLeft
       const renderAvailableWidth = scrollArea?.clientWidth ?? 0
-      const fragment = document.createDocumentFragment()
 
       try {
         const nextPages: RenderedPage[] = []
@@ -444,13 +443,13 @@ export function PdfWorkspace({
           canvas.style.height = `${Math.floor(viewport.height)}px`
           canvas.dataset.pageIndex = String(index - 1)
           canvases.push(canvas)
-          fragment.appendChild(canvas)
           await page.render({
             canvas,
             canvasContext: context,
             transform: outputScale > 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
             viewport,
           }).promise
+          if (cancelled) return
           let thumbnailUrl = thumbnailUrlsRef.current[index - 1] ?? ''
           if (!thumbnailUrl) {
             try {
@@ -460,7 +459,7 @@ export function PdfWorkspace({
               thumbnailUrl = ''
             }
           }
-          nextPages.push({
+          const pageEntry: RenderedPage = {
             height: Math.floor(viewport.height),
             pageIndex: index - 1,
             thumbnailUrl,
@@ -469,27 +468,40 @@ export function PdfWorkspace({
               widthMm: (baseViewport.width / 72) * 25.4,
               heightMm: (baseViewport.height / 72) * 25.4,
             },
-          })
-          nextSizes.push(nextPages[nextPages.length - 1].sizeMm)
+          }
+          nextPages.push(pageEntry)
+          nextSizes.push(pageEntry.sizeMm)
+
+          if (index === 1) {
+            container.replaceChildren(canvas)
+            committed = true
+            renderedPreviewZoomPercentRef.current = previewZoomPercent
+            const stage = stageRef.current
+            const stageContent = stageContentRef.current
+            const liveTarget = trackpadZoomTargetRef.current
+            if (stage && stageContent && liveTarget !== null && liveTarget !== previewZoomPercent) {
+              const baseSize = measurePreviewStage(stageContent)
+              previewStageSizeRef.current = baseSize
+              applyPreviewStageScale(stage, stageContent, baseSize, liveTarget / previewZoomPercent)
+            } else {
+              previewStageSizeRef.current = null
+              resetPreviewStageScale(stage, stageContent)
+            }
+            setPages([...nextPages])
+            setActivePageIndex((current) => Math.min(current, Math.max(0, nextPages.length - 1)))
+          } else {
+            container.appendChild(canvas)
+            setPages([...nextPages])
+          }
         }
 
         if (!cancelled) {
-          container.replaceChildren(fragment)
-          committed = true
-          renderedPreviewZoomPercentRef.current = previewZoomPercent
-          const stage = stageRef.current
-          const stageContent = stageContentRef.current
-          const liveTarget = trackpadZoomTargetRef.current
-          if (stage && stageContent && liveTarget !== null && liveTarget !== previewZoomPercent) {
-            const baseSize = measurePreviewStage(stageContent)
-            previewStageSizeRef.current = baseSize
-            applyPreviewStageScale(stage, stageContent, baseSize, liveTarget / previewZoomPercent)
-          } else {
-            previewStageSizeRef.current = null
-            resetPreviewStageScale(stage, stageContent)
+          if (!committed) {
+            container.replaceChildren()
+            committed = true
+            setPages(nextPages)
+            setActivePageIndex(0)
           }
-          setPages(nextPages)
-          setActivePageIndex((current) => Math.min(current, Math.max(0, nextPages.length - 1)))
           const nextSizesSignature = pageSizesSignature(nextSizes)
           if (nextSizesSignature !== pageSizesSignatureRef.current) {
             pageSizesSignatureRef.current = nextSizesSignature

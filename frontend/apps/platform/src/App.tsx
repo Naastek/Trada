@@ -46,6 +46,8 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { syncBrowserIdentity } from './browserIdentity'
 import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import {
+  platformCurrentAccountCache,
+  prefetchAuditDiagnosticsData,
   prefetchMemberDirectoryData,
   prefetchOrgReportingData,
   prefetchRoleTemplatesData,
@@ -350,7 +352,12 @@ function PassAuthWorkspace({
           prefetchData: () => prefetchOrgReportingData(account.id),
           priority: 2,
         },
-        { key: 'audit', load: loadAuditDiagnosticsView, priority: 2 },
+        {
+          key: 'audit',
+          load: loadAuditDiagnosticsView,
+          prefetchData: () => prefetchAuditDiagnosticsData(account.id),
+          priority: 2,
+        },
         { key: 'feishu', load: loadFeishuIntegration, priority: 2 },
       )
     }
@@ -784,8 +791,13 @@ function PassAuthWorkspace({
 
 export function App() {
   const previewChrome = usePreviewChrome()
-  const [account, setAccount] = useState<CurrentAccount | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [initialCachedAccount] = useState<CurrentAccount | null>(() => {
+    if (typeof window === 'undefined' || window.location.pathname === TRADA_LOGIN_PATH) return null
+    const cached = platformCurrentAccountCache.read()
+    return cached && !cached.mustChangePassword ? cached : null
+  })
+  const [account, setAccount] = useState<CurrentAccount | null>(() => initialCachedAccount)
+  const [isLoading, setIsLoading] = useState(() => initialCachedAccount === null)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false)
@@ -837,13 +849,14 @@ export function App() {
     }
 
     async function loadSession() {
-      setIsLoading(true)
+      if (!initialCachedAccount) setIsLoading(true)
       setError('')
 
       try {
         const response = await getCurrentAccount()
 
         if (!response.account) {
+          platformCurrentAccountCache.clear()
           if (isOverviewEntry) {
             window.history.replaceState(
               null,
@@ -856,9 +869,12 @@ export function App() {
         }
 
         if (response.account.mustChangePassword) {
+          platformCurrentAccountCache.clear()
           setAccount(response.account)
           return
         }
+
+        platformCurrentAccountCache.write(response.account, response.account.id)
 
         const currentNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
         if (isLoginEntry || currentNextPath) {
