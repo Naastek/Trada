@@ -36,6 +36,7 @@ export interface ContractEditorModalProps {
   onOpenDuplicateContract?: (duplicate: { id: string; code: string; title: string }) => void
   onRequestDelete?: (contract: ContractEditorContract) => void
   onRequestRestore?: (contract: ContractEditorContract) => void
+  onRequestPurge?: (contract: ContractEditorContract) => void
   deletedInfo?: { deletedAt: string; purgeAt: string; deletedBy?: string | null } | null
 }
 
@@ -62,6 +63,7 @@ export function ContractEditorModal({
   onOpenDuplicateContract,
   onRequestDelete,
   onRequestRestore,
+  onRequestPurge,
   deletedInfo = null,
 }: ContractEditorModalProps) {
   const api = useMemo(
@@ -227,6 +229,18 @@ export function ContractEditorModal({
             onClick={() => onRequestDelete(contract)}
           >
             删除合同
+          </Button>
+        ) : null}
+        {activeTab === 'details' && isDeletedContract && contract && canEdit && onRequestPurge ? (
+          <Button
+            type="button"
+            variant="danger"
+            icon={<Trash2 size={15} />}
+            disabled={saving}
+            style={{ marginRight: 'auto' }}
+            onClick={() => onRequestPurge(contract)}
+          >
+            立即彻底删除
           </Button>
         ) : null}
         {contract && extraActions ? extraActions(contract) : null}

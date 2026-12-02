@@ -1083,7 +1083,7 @@ export class PactaBusinessStore {
                 fl.vehicle_group_id, fl.ordered_qty_ton, fl.pickup_qty_ton, fl.received_qty_ton, fl.receipt_status
          FROM pacta.fulfillment_lines fl
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
-         WHERE db.fulfillment_status <> 'cancelled' AND fl.vehicle_group_id IS NOT NULL`,
+         WHERE db.deleted_at IS NULL AND db.fulfillment_status <> 'cancelled' AND fl.vehicle_group_id IS NOT NULL`,
       ),
       this.store.loadCatalog(actor),
     ])
@@ -1272,7 +1272,7 @@ export class PactaBusinessStore {
         `SELECT fl.id, fl.ordered_qty_ton, fl.pickup_qty_ton, fl.received_qty_ton, fl.receipt_status
          FROM pacta.fulfillment_lines fl
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
-         WHERE fl.vehicle_group_id = $1 AND db.fulfillment_status <> 'cancelled'`,
+         WHERE fl.vehicle_group_id = $1 AND db.deleted_at IS NULL AND db.fulfillment_status <> 'cancelled'`,
         [vehicleGroupId],
       )
     ).rows
@@ -1730,7 +1730,8 @@ export class PactaBusinessStore {
          FROM pacta.fulfillment_lines fl
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
          LEFT JOIN pacta.vehicle_groups vg ON vg.id = fl.vehicle_group_id
-         WHERE db.fulfillment_status <> 'cancelled'
+         WHERE db.deleted_at IS NULL
+           AND db.fulfillment_status <> 'cancelled'
            AND fl.variance_box_qty IS NOT NULL
            AND fl.variance_box_qty > 0
          ORDER BY db.actual_received_date DESC NULLS LAST, db.created_at DESC`,

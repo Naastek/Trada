@@ -9,14 +9,16 @@ import {
   FolderPlus,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Settings,
+  Trash2,
   Truck,
   Unlink,
   Users,
 } from 'lucide-react'
 import { stripDuplicateSpecificationSuffix } from '@trada/formdesk-domain/productDisplay'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { Button, CopyButton, SegmentedControl } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
@@ -41,6 +43,7 @@ import type { OrderEntryLaunch } from '../draftLaunch'
 import type {
   PactaActor,
   PactaCatalog,
+  PactaContractDeleteBlocker,
   PactaContractProductProgress,
   PactaContractSummary,
   PactaDealSummary,
@@ -344,6 +347,27 @@ export function ContractsOrdersPage({
       : [],
   )
   const [activeTab, setActiveTab] = useState<string>(() => initialActiveContractId || 'list')
+  const [contractStatusFilter, setContractStatusFilter] = useState<'active' | 'deleted'>('active')
+  const [deletedContracts, setDeletedContracts] = useState<PactaContractSummary[]>([])
+  const [contractDeleteBusy, setContractDeleteBusy] = useState(false)
+  const [blockedDeleteDialog, setBlockedDeleteDialog] = useState<{
+    code: string
+    title: string
+    blockers: PactaContractDeleteBlocker[]
+  } | null>(null)
+
+  const loadDeletedContracts = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await api.listContracts({ kind: kindFilter, status: 'deleted' })
+      setDeletedContracts(data.contracts)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '加载合同回收站失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [kindFilter])
 
   const loadContracts = useCallback(async (options?: { background?: boolean }) => {
     const cache = getContractsCache(kindFilter, 'active')
@@ -387,13 +411,115 @@ export function ContractsOrdersPage({
   }, [])
 
   useEffect(() => {
+    if (contractStatusFilter === 'deleted') {
+      void loadDeletedContracts()
+      return
+    }
     const cached = getContractsCache(kindFilter, 'active').read()
     if (cached) {
       setContracts(cached.contracts)
       setLoading(false)
     }
     void loadContracts({ background: Boolean(cached) })
-  }, [kindFilter, refreshKey, loadContracts])
+  }, [kindFilter, refreshKey, contractStatusFilter, loadContracts, loadDeletedContracts])
+
+  const handleDeleteContract = async (contract: PactaContractSummary) => {
+    if (contractDeleteBusy) return
+    setContractDeleteBusy(true)
+    try {
+      const check = await api.checkDeleteContract(contract.contractId)
+      if (!check.deletable) {
+        setBlockedDeleteDialog({
+          code: contract.code,
+          title: contract.title,
+          blockers: check.blockers,
+        })
+        return
+      }
+      const ok = await confirm({
+        title: '确认删除合同',
+        message: `确定将合同「${contract.code} · ${contract.title}」移入回收站吗？`,
+        impact: ['移入回收站后保留 30 天，期间可随时恢复或手动立即彻底删除。'],
+        confirmLabel: '确认删除',
+        confirmVariant: 'danger',
+      })
+      if (!ok) return
+      await api.deleteContract(contract.contractId, contract.version)
+      toast(`已将合同 ${contract.code} 移入回收站（30 天内可恢复）`)
+      await loadContracts()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '删除合同失败', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  const handleRestoreContract = async (contract: PactaContractSummary) => {
+    if (contractDeleteBusy) return
+    setContractDeleteBusy(true)
+    try {
+      await api.restoreContract(contract.contractId)
+      toast(`已恢复合同 ${contract.code}`)
+      await loadDeletedContracts()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '恢复合同失败', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  const handlePurgeContract = async (contract: PactaContractSummary) => {
+    if (contractDeleteBusy) return
+    const ok = await confirm({
+      title: '确认立即彻底删除合同',
+      message: `确定立即彻底删除合同「${contract.code} · ${contract.title}」吗？`,
+      impact: ['删除后将立即从数据库与附件中物理移除，无法通过回收站恢复。'],
+      confirmLabel: '确认彻底删除',
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
+    setContractDeleteBusy(true)
+    try {
+      await api.purgeContract(contract.contractId)
+      toast(`已彻底删除合同 ${contract.code}`)
+      await loadDeletedContracts()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '彻底删除失败', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  const handleEmptyContractRecycleBin = async () => {
+    if (contractDeleteBusy || !deletedContracts.length) return
+    const preview = deletedContracts.slice(0, 3).map((c) => c.code).join('、')
+    const ok = await confirm({
+      title: '确认清空合同回收站',
+      message: `确定立即彻底清空当前回收站内的 ${deletedContracts.length} 份已删除合同（含 ${preview}${deletedContracts.length > 3 ? ' 等' : ''}）吗？`,
+      impact: ['清空后将立即从数据库与附件中物理移除，无法恢复。'],
+      confirmLabel: `确认清空 ${deletedContracts.length} 份`,
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
+    setContractDeleteBusy(true)
+    try {
+      const res = await api.purgeContractRecycleBin()
+      toast(
+        res.skippedBlocked > 0
+          ? `已彻底清理 ${res.purged} 份合同，另有 ${res.skippedBlocked} 份仍有关联未删除单据已跳过`
+          : `已彻底清空 ${res.purged} 份已删除合同`,
+      )
+      await loadDeletedContracts()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '清空回收站失败', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
 
   useEffect(() => {
     void loadDeals({ background: Boolean(pactaDealsCache.read()) })
@@ -1609,10 +1735,35 @@ export function ContractsOrdersPage({
             <section className="panel pacta-ledger-split__main">
               <TableToolbar
                 label="筛选合同"
-                activeFilters={activeFilters}
-                onReset={activeFilters.length ? resetAllFilters : undefined}
-                summary={`共 ${filteredRows.length} 项合同产品`}
+                activeFilters={contractStatusFilter === 'active' ? activeFilters : []}
+                onReset={contractStatusFilter === 'active' && activeFilters.length ? resetAllFilters : undefined}
+                summary={
+                  contractStatusFilter === 'deleted'
+                    ? `回收站共 ${deletedContracts.length} 份已删除合同（30 天内可恢复）`
+                    : `共 ${filteredRows.length} 项合同产品`
+                }
+                actions={
+                  contractStatusFilter === 'deleted' && deletedContracts.length > 0 && !readOnlyPreview ? (
+                    <Button
+                      variant="danger"
+                      icon={<Trash2 size={14} aria-hidden="true" />}
+                      disabled={contractDeleteBusy}
+                      onClick={() => void handleEmptyContractRecycleBin()}
+                    >
+                      清空回收站
+                    </Button>
+                  ) : undefined
+                }
               >
+                <SegmentedControl
+                  ariaLabel="合同状态范围"
+                  value={contractStatusFilter}
+                  onChange={(v) => setContractStatusFilter(v as 'active' | 'deleted')}
+                  options={[
+                    { value: 'active', label: '生效合同' },
+                    { value: 'deleted', label: '回收站' },
+                  ]}
+                />
                 <SegmentedControl
                   ariaLabel="合同方向"
                   value={kindFilter}
@@ -1626,10 +1777,104 @@ export function ContractsOrdersPage({
               </TableToolbar>
 
               {error ? (
-                <ErrorState message={error} action={<Button onClick={() => void loadContracts()}>重试</Button>} />
+                <ErrorState
+                  message={error}
+                  action={
+                    <Button
+                      onClick={() =>
+                        contractStatusFilter === 'deleted' ? void loadDeletedContracts() : void loadContracts()
+                      }
+                    >
+                      重试
+                    </Button>
+                  }
+                />
               ) : null}
               {loading ? (
-                <LoadingState message="正在加载合同履约台账..." />
+                <LoadingState
+                  message={contractStatusFilter === 'deleted' ? '正在加载合同回收站...' : '正在加载合同履约台账...'}
+                />
+              ) : contractStatusFilter === 'deleted' ? (
+                <DataTable<PactaContractSummary>
+                  tableId="pacta.contracts.deleted"
+                  viewMode="compact"
+                  ariaLabel="合同回收站"
+                  rows={deletedContracts}
+                  rowKey={(c) => c.contractId}
+                  emptyTitle="合同回收站为空"
+                  columns={[
+                    {
+                      key: 'code',
+                      title: '合同编号',
+                      width: 'content',
+                      minWidth: 120,
+                      render: (c) => <CopyButton value={c.code} />,
+                    },
+                    {
+                      key: 'title',
+                      title: '合同名称',
+                      width: 'content',
+                      minWidth: 200,
+                      render: (c) => c.title || c.code,
+                    },
+                    {
+                      key: 'kind',
+                      title: '方向',
+                      width: 'status',
+                      minWidth: 84,
+                      render: (c) => (
+                        <MicroStatus tone="neutral">
+                          {c.contractKind === 'sale' ? '销售' : c.contractKind === 'purchase' ? '采购' : c.contractKind}
+                        </MicroStatus>
+                      ),
+                    },
+                    {
+                      key: 'counterparty',
+                      title: '往来方 / 集团',
+                      width: 'content',
+                      minWidth: 160,
+                      render: (c) => c.counterpartyEntityNames.join('、') || c.customerGroupName || '—',
+                    },
+                    {
+                      key: 'deletedBy',
+                      title: '删除人',
+                      width: 'content',
+                      minWidth: 100,
+                      render: (c) => c.deletedByDisplayName || '—',
+                    },
+                    {
+                      key: 'deletedAt',
+                      title: '删除时间',
+                      width: 'date',
+                      minWidth: 140,
+                      render: (c) => (c.deletedAt ? c.deletedAt.slice(0, 16).replace('T', ' ') : '—'),
+                    },
+                    {
+                      key: 'actions',
+                      title: '操作',
+                      width: 'actions',
+                      minWidth: 150,
+                      render: (c) => (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                          <TextAction
+                            icon={<RotateCcw size={13} aria-hidden="true" />}
+                            disabled={contractDeleteBusy || readOnlyPreview}
+                            onClick={() => void handleRestoreContract(c)}
+                          >
+                            恢复
+                          </TextAction>
+                          <TextAction
+                            danger
+                            disabled={contractDeleteBusy || readOnlyPreview}
+                            onClick={() => void handlePurgeContract(c)}
+                          >
+                            彻底删除
+                          </TextAction>
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
               ) : (
                 <DataTable<ContractProductRow>
                   tableId="pacta.contracts_orders"
@@ -1734,6 +1979,15 @@ export function ContractsOrdersPage({
                               null,
                             )
                           },
+                        })
+                      }
+                      if (!readOnlyPreview) {
+                        items.push({
+                          key: 'delete-contract',
+                          label: '删除合同（移入回收站）',
+                          icon: <Trash2 size={14} aria-hidden="true" />,
+                          variant: 'danger',
+                          onSelect: () => void handleDeleteContract(row.contract),
                         })
                       }
                       return items
@@ -1955,6 +2209,40 @@ export function ContractsOrdersPage({
               emptyLabel="移出归组（设为待归组）"
             />
           </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(blockedDeleteDialog)}
+        onClose={() => setBlockedDeleteDialog(null)}
+        title={`暂无法删除合同 · ${blockedDeleteDialog?.code ?? ''}`}
+      >
+        {blockedDeleteDialog ? (
+          <>
+            <p style={{ marginTop: 0 }}>
+              合同「{blockedDeleteDialog.code} · {blockedDeleteDialog.title}」当前仍关联以下未删除单据：
+            </p>
+            <ul style={{ margin: '8px 0 16px', paddingLeft: 20 }}>
+              {blockedDeleteDialog.blockers.map((b, idx) => (
+                <li key={`${b.category}-${idx}`} style={{ marginBottom: 6 }}>
+                  <strong>{b.label}</strong>：{b.summary}
+                  {b.references.length > 0 ? (
+                    <div className="pacta-cell-secondary">
+                      单号：{b.references.map((r) => r.code).filter(Boolean).join('、')}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <p className="pacta-cell-secondary" style={{ marginTop: 0 }}>
+              将关联的订单移入回收站后，即可立即删除本合同。
+            </p>
+            <ModalActions align="end">
+              <Button variant="primary" onClick={() => setBlockedDeleteDialog(null)}>
+                知道了
+              </Button>
+            </ModalActions>
+          </>
         ) : null}
       </Modal>
 

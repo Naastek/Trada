@@ -302,6 +302,13 @@
       "when": 1796300000000,
       "tag": "0042_payment_reminder_settlements",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0043_order_recycle_bin_soft_hide",
+      "breakpoints": true
     }
   ]
 }

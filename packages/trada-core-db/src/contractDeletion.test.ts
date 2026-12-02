@@ -118,7 +118,7 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
     expect((await softDeleteFolioContract(pool, { id: archivedContract.id, actorAuthUserId: 'user-1' })).outcome).toBe('expired')
   })
 
-  it('blocks deletion on cancelled Pacta allocations, recycled child contracts, and redacts downstream IDs by scope', async () => {
+  it('blocks deletion on active child contracts and active Pacta allocations, releases when recycled/cancelled, and redacts downstream IDs by scope', async () => {
     const pool = createTestPool()
     await seedBaseMasterData(pool)
 
@@ -141,12 +141,15 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
       actorAuthUserId: 'user-1',
     })
 
-    // Soft-delete child: parent MUST still be blocked while child is in recycle bin
+    // Active child blocks parent deletion
+    const parentCheckBefore = await inspectFolioContractReferences(pool, parent.id)
+    expect(parentCheckBefore.deletable).toBe(false)
+    expect(parentCheckBefore.blockers[0]?.category).toBe('child_contracts')
+
+    // Soft-delete child: parent blocker is immediately released
     expect((await softDeleteFolioContract(pool, { id: child.id, actorAuthUserId: 'user-1' })).outcome).toBe('deleted')
-    const parentCheck = await inspectFolioContractReferences(pool, parent.id)
-    expect(parentCheck.deletable).toBe(false)
-    expect(parentCheck.blockers[0]?.category).toBe('child_contracts')
-    expect(parentCheck.blockers[0]?.references[0]?.status).toContain('回收站')
+    const parentCheckAfter = await inspectFolioContractReferences(pool, parent.id)
+    expect(parentCheckAfter.deletable).toBe(true)
 
     // Reject creating or updating a contract with parentContractId pointing to a deleted contract
     await expect(
@@ -175,7 +178,7 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
       }),
     ).rejects.toThrow(/前序合同不存在或已删除/)
 
-    // Add cancelled Pacta allocation AND cancelled dispatch batch
+    // Add one active Pacta allocation + one cancelled Pacta batch
     await pool.query(`
       INSERT INTO pacta.dispatch_batches (id, code, customer_group_id, fulfillment_status, attribution_status)
       VALUES
@@ -187,14 +190,14 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
         ('line-2', 'batch-2', 'prod-1', 50);
       INSERT INTO pacta.contract_allocations (id, fulfillment_line_id, contract_direction, folio_contract_id, product_id, allocated_ordered_box_qty, allocation_status)
       VALUES
-        ('alloc-1', 'line-1', 'purchase', $1, 'prod-1', 100, 'cancelled'),
+        ('alloc-1', 'line-1', 'purchase', $1, 'prod-1', 100, 'confirmed'),
         ('alloc-2', 'line-2', 'purchase', $1, 'prod-1', 50, 'confirmed');
     `, [parent.id])
 
     const inspectWithPacta = await inspectFolioContractReferences(pool, parent.id)
     const pactaBlocker = inspectWithPacta.blockers.find((b) => b.category === 'pacta_allocations')
     expect(pactaBlocker).toBeDefined()
-    expect(pactaBlocker?.count).toBe(2)
+    expect(pactaBlocker?.count).toBe(1)
 
     // Restricted user without Pacta access gets redacted references (no PD-xxxxxx leaked)
     const redactedForRestricted = redactContractReferenceBlockers(inspectWithPacta.blockers, {
@@ -204,9 +207,9 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
     })
     const redactedPacta = redactedForRestricted.find((b) => b.category === 'pacta_allocations')
     expect(redactedPacta?.references).toEqual([])
-    expect(redactedPacta?.redactedCount).toBe(2)
+    expect(redactedPacta?.redactedCount).toBe(1)
 
-    // Platform admin sees full PD-xxxxxx references
+    // Platform admin sees full active PD-xxxxxx reference only (cancelled batch excluded)
     const redactedForAdmin = redactContractReferenceBlockers(inspectWithPacta.blockers, {
       isPlatformAdmin: true,
       pacta: { allowed: true, canReadFulfillment: true, allCustomerGroups: true, customerGroupIds: [] },
@@ -214,7 +217,6 @@ describe('contract deletion, 30-day restore, reference protection, file mutex & 
     })
     expect(redactedForAdmin.find((b) => b.category === 'pacta_allocations')?.references.map((r) => r.code)).toEqual([
       'PD-000901',
-      'PD-000902',
     ])
   })
 

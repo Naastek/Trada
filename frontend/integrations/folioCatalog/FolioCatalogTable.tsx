@@ -101,6 +101,7 @@ export type FolioCatalogTableProps = {
   disabled: boolean
   onOpen: (record: FolioRecord) => void
   onRestoreRecord?: (record: FolioRecord) => void
+  onPurgeRecord?: (record: FolioRecord) => void
   rowContextMenu?: DataTableRowContextMenuConfig<FolioRecord>
   openActionLabel?: string
   toolbarActions?: ReactNode
@@ -227,6 +228,7 @@ export function FolioCatalogTable({
   disabled,
   onOpen,
   onRestoreRecord,
+  onPurgeRecord,
   rowContextMenu,
   openActionLabel,
   toolbarActions,
@@ -871,16 +873,30 @@ export function FolioCatalogTable({
         const openDisabled = disabled || Boolean(rowEditor) || Boolean(rangeDraftIds?.includes(record.id))
         if (editing) return rowEditor?.actions
         if (record.availability === 'deleted') {
-          if (onRestoreRecord) {
+          if (onRestoreRecord || onPurgeRecord) {
             return (
-              <TextAction
-                disabled={openDisabled}
-                icon={<RotateCcw aria-hidden="true" size={14} />}
-                title={`恢复${catalog.label} · ${code}`}
-                onClick={() => onRestoreRecord(record)}
-              >
-                恢复
-              </TextAction>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {onRestoreRecord ? (
+                  <TextAction
+                    disabled={openDisabled}
+                    icon={<RotateCcw aria-hidden="true" size={14} />}
+                    title={`恢复${catalog.label} · ${code}`}
+                    onClick={() => onRestoreRecord(record)}
+                  >
+                    恢复
+                  </TextAction>
+                ) : null}
+                {onPurgeRecord ? (
+                  <TextAction
+                    disabled={openDisabled}
+                    danger
+                    title={`立即彻底删除${catalog.label} · ${code}`}
+                    onClick={() => onPurgeRecord(record)}
+                  >
+                    彻底删除
+                  </TextAction>
+                ) : null}
+              </span>
             )
           }
           return (

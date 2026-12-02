@@ -324,10 +324,10 @@ export function hydrateDraftFromBatch(input: {
   let saleContractId = ''
   for (const line of combinedLines) {
     for (const alloc of line.allocations) {
-      if (alloc.contractDirection === 'purchase' && !purchaseContractId) {
+      if (alloc.contractDirection === 'purchase' && !purchaseContractId && alloc.folioContractId) {
         purchaseContractId = alloc.folioContractId
       }
-      if (alloc.contractDirection === 'sale' && !saleContractId) {
+      if (alloc.contractDirection === 'sale' && !saleContractId && alloc.folioContractId) {
         saleContractId = alloc.folioContractId
       }
     }

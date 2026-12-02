@@ -226,10 +226,29 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const kindRaw = typeof request.query.kind === 'string' ? request.query.kind : 'all'
       const contractKind = kindRaw === 'sale' || kindRaw === 'purchase' ? kindRaw : 'all'
       const statusRaw = typeof request.query.status === 'string' ? request.query.status : 'active'
-      const status = statusRaw === 'archived' ? 'archived' : 'active'
+      const status =
+        statusRaw === 'archived'
+          ? 'archived'
+          : statusRaw === 'deleted'
+            ? 'deleted'
+            : 'active'
       const query = typeof request.query.query === 'string' ? request.query.query : undefined
       const contracts = await store.listContracts(actor, { contractKind, status, query })
       sendConditionalJson(request, response, { contracts }, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/recycle-bin/purge', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.write',
+        '没有合同编辑权限',
+      )
+      const result = await store.purgeRecycleBinContracts(actor)
+      response.json(result)
     } catch (error) {
       next(error)
     }
@@ -240,6 +259,89 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const actor = requireActor(request as AuthenticatedRequest)
       const contract = await store.getContractDetail(actor, String(request.params.id))
       sendConditionalJson(request, response, { contract }, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/contracts/:id/delete-check', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.write',
+        '没有合同编辑权限',
+      )
+      const result = await store.checkDeleteContract(actor, String(request.params.id))
+      response.set('Cache-Control', 'no-store').json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/contracts/:id', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.write',
+        '没有合同编辑权限',
+      )
+      const rawVersion = request.body?.expectedVersion
+      const expectedVersion =
+        typeof rawVersion === 'number' && Number.isInteger(rawVersion) ? rawVersion : undefined
+      const result = await store.softDeleteContract(actor, String(request.params.id), expectedVersion)
+      if (result.outcome === 'blocked') {
+        response.status(409).json({
+          message: '合同仍关联未删除的业务单据，无法删除',
+          blockers: result.blockers,
+        })
+        return
+      }
+      response.json({
+        contractId: result.contractId,
+        code: result.code,
+        deletedAt: result.deletedAt,
+        purgeAt: result.purgeAt,
+        alreadyDeleted: result.outcome === 'already_deleted',
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/:id/restore', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.write',
+        '没有合同编辑权限',
+      )
+      const result = await store.restoreContract(actor, String(request.params.id))
+      response.json({
+        contractId: result.contractId,
+        code: result.code,
+        alreadyRestored: result.outcome === 'already_restored',
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/:id/purge', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.write',
+        '没有合同编辑权限',
+      )
+      const result = await store.purgeContract(actor, String(request.params.id))
+      if (result.outcome === 'blocked') {
+        response.status(409).json({
+          message: '合同仍关联未删除的业务单据，无法彻底删除',
+          blockers: result.blockers,
+        })
+        return
+      }
+      response.json({ purged: true, enqueuedFiles: result.enqueuedFiles })
     } catch (error) {
       next(error)
     }
@@ -315,12 +417,107 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  app.get('/api/batches', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const lifecycle = request.query.lifecycle === 'deleted' ? 'deleted' : 'active'
+      const stageRaw = typeof request.query.stage === 'string' ? request.query.stage : 'all'
+      const stage =
+        stageRaw === 'pending_pickup' || stageRaw === 'in_transit' || stageRaw === 'received'
+          ? stageRaw
+          : 'all'
+      const query = typeof request.query.query === 'string' ? request.query.query : undefined
+      const includeCancelled = request.query.includeCancelled === 'true'
+      const batches = await store.listDispatchBatches(actor, { lifecycle, stage, query, includeCancelled })
+      sendConditionalJson(request, response, { batches }, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/batches/recycle-bin/purge', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有履约订单编辑权限',
+      )
+      const result = await store.purgeRecycleBinBatches(actor)
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.post('/api/batches/:id/cancel', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const reason = typeof request.body?.reason === 'string' ? request.body.reason : undefined
       const batch = await store.cancelBatch(actor, String(request.params.id), reason)
       response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/batches/:id', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有履约订单编辑权限',
+      )
+      const result = await store.softDeleteBatch(actor, String(request.params.id))
+      response.json({
+        batchId: result.batchId,
+        batchCode: result.batchCode,
+        deletedAt: result.deletedAt,
+        purgeAt: result.purgeAt,
+        alreadyDeleted: result.outcome === 'already_deleted',
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/batches/:id/restore', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有履约订单编辑权限',
+      )
+      const rawMode = request.body?.mode
+      const mode =
+        rawMode === 'restore_with_contracts' || rawMode === 'restore_as_pending_attribution'
+          ? rawMode
+          : 'default'
+      const result = await store.restoreBatch(actor, String(request.params.id), mode)
+      if (result.outcome === 'contracts_missing') {
+        response.status(409).json({
+          message: '原关联合同已删除或已清理，请选择恢复方式',
+          code: 'contracts_missing',
+          batchId: result.batchId,
+          batchCode: result.batchCode,
+          missingContracts: result.missingContracts,
+        })
+        return
+      }
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/batches/:id/purge', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有履约订单编辑权限',
+      )
+      const result = await store.purgeBatch(actor, String(request.params.id))
+      response.json({ purged: true, enqueuedFiles: result.enqueuedFiles })
     } catch (error) {
       next(error)
     }

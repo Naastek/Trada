@@ -24,8 +24,11 @@ import {
   folioStringArray,
   folioText,
   getContractFulfillmentProgress,
+  getFolioContract,
   getFolioFileById,
   getFolioSigningAssetById,
+  hideRicherDerivedRowsForCancelledBatch,
+  inspectFolioContractReferences,
   isFolioCustomerEntity,
   isFolioGoodsSupplierEntity,
   isFolioOwnEntity,
@@ -37,11 +40,20 @@ import {
   matchContractByRef,
   nextPactaCode,
   normalizeContractNumberForMatch,
+  PACTA_ORDER_RETENTION_DAYS,
   parseDataUrlBytes,
   previewCrossContractSplit,
+  purgeDeletedContractById,
+  purgeDeletedContractsBatch,
+  purgeDeletedDispatchBatchById,
+  purgeDeletedDispatchBatchesBatch,
   recordPactaReceipt,
   replaceFolioSigningAssetImage,
   resolvePrintableContractRef,
+  restoreFolioContract,
+  restorePactaDispatchBatch,
+  softDeleteFolioContract,
+  softDeletePactaDispatchBatch,
   titleContainsContractToken,
   toDateOnly,
   updateFolioSigningAsset,
@@ -56,6 +68,7 @@ import {
   type PactaAllocationMode,
   type PactaAllocationStatus,
   type PactaAttributionStatus,
+  type PactaBatchRestoreMode,
   type PactaBusinessType,
   type PactaContractDirection,
   type PactaContractFulfillmentProgress,
@@ -67,6 +80,7 @@ import {
   type PactaSourceKind,
   type PactaVarianceDisposition,
   type Queryable,
+  type RawContractReferenceBlocker,
   type RecordPactaReceiptInput,
   type SigningDefaultLayers,
   type SigningDocumentSide,
@@ -177,12 +191,16 @@ export interface PactaContractSummaryView extends PactaContractFulfillmentProgre
   dealId: string | null
   dealCode: string | null
   dealName: string | null
+  version?: number
+  deletedAt?: string | null
+  deletedByDisplayName?: string | null
+  purgeAt?: string | null
 }
 
 export interface PactaDispatchLineAllocationView {
   allocationId: string
   contractDirection: PactaContractDirection
-  folioContractId: string
+  folioContractId: string | null
   contractCode: string
   contractTitle: string | null
   allocationMode: PactaAllocationMode
@@ -292,6 +310,9 @@ export interface PactaDispatchBatchView {
   rawUpstreamContractNumber: string | null
   rawDownstreamContractNumber: string | null
   notes: string | null
+  deletedAt?: string | null
+  deletedByDisplayName?: string | null
+  purgeAt?: string | null
   createdAt: string
   updatedAt: string
   vehicles: PactaDispatchVehicleView[]
@@ -882,19 +903,23 @@ export class PactaStore {
           dealId: deal?.dealId ?? null,
           dealCode: deal?.dealCode ?? null,
           dealName: deal?.dealName ?? null,
+          version: meta?.version,
+          deletedAt: meta?.deletedAt ?? null,
+          deletedByDisplayName: meta?.deletedByDisplayName ?? null,
+          purgeAt: meta?.purgeAt ?? null,
         }
       })
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.code.localeCompare(a.code))
   }
 
   async getContractDetail(actor: PactaActor, contractId: string): Promise<PactaContractSummaryView> {
-    const progress = await getContractFulfillmentProgress(this.pool, contractId)
+    const progress = await getContractFulfillmentProgress(this.pool, contractId, { includeDeleted: true })
     if (!progress) throw new HttpError(404, '合同不存在')
     if (!this.canAccessCustomerGroup(actor, progress.customerGroupId)) {
       throw new HttpError(403, '无权访问该客户集团的合同')
     }
     const [contracts, catalog, dealByContractId] = await Promise.all([
-      listPriceFreeFolioContracts(this.pool, { id: contractId }),
+      listPriceFreeFolioContracts(this.pool, { id: contractId, includeDeleted: true }),
       this.loadCatalog(actor),
       this.loadContractDealMap([contractId]),
     ])
@@ -912,6 +937,10 @@ export class PactaStore {
       dealId: deal?.dealId ?? null,
       dealCode: deal?.dealCode ?? null,
       dealName: deal?.dealName ?? null,
+      version: meta?.version,
+      deletedAt: meta?.deletedAt ?? null,
+      deletedByDisplayName: meta?.deletedByDisplayName ?? null,
+      purgeAt: meta?.purgeAt ?? null,
     }
   }
 
@@ -1469,6 +1498,7 @@ export class PactaStore {
          WHERE fulfillment_line_id IN (SELECT id FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1)`,
         [batchId],
       )
+      await hideRicherDerivedRowsForCancelledBatch(client, batchId)
       await this.writeAudit(client, actor.authUserId, 'cancel_batch', 'dispatch_batch', batchId, {
         batchCode: existing.code,
         reason: reason?.trim() || null,
@@ -1505,15 +1535,18 @@ export class PactaStore {
     ])
 
     const lineIds = linesRes.rows.map((l) => String(l.id))
+    const hasDeletedBatch = batchRows.some((b) => Boolean(b.deleted_at))
     const [allocRows, receiptFilesByLine] = await Promise.all([
       lineIds.length
         ? this.pool
             .query<QueryResultRow & Record<string, unknown>>(
-              `SELECT ca.*, fc.code AS contract_code, fc.title AS contract_title
+              `SELECT ca.*,
+                      COALESCE(fc.code, ca.contract_code_snapshot, '已清理合同') AS contract_code,
+                      COALESCE(fc.title, ca.contract_title_snapshot) AS contract_title
                FROM pacta.contract_allocations ca
-               JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
+               LEFT JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
                WHERE ca.fulfillment_line_id IN (${lineIds.map((_, i) => `$${i + 1}`).join(', ')})
-                 AND ca.allocation_status <> 'cancelled'
+                 ${hasDeletedBatch ? '' : "AND ca.allocation_status <> 'cancelled'"}
                ORDER BY ca.contract_direction ASC, ca.split_sequence ASC, ca.id ASC`,
               lineIds,
             )
@@ -1555,8 +1588,8 @@ export class PactaStore {
       list.push({
         allocationId: String(row.id),
         contractDirection: row.contract_direction as PactaContractDirection,
-        folioContractId: String(row.folio_contract_id),
-        contractCode: String(row.contract_code),
+        folioContractId: (row.folio_contract_id as string | null) ?? null,
+        contractCode: String(row.contract_code ?? ''),
         contractTitle: (row.contract_title as string | null) ?? null,
         allocationMode: row.allocation_mode as PactaAllocationMode,
         splitSequence: Number(row.split_sequence),
@@ -1679,6 +1712,11 @@ export class PactaStore {
           rawUpstreamContractNumber: (row.raw_upstream_contract_number as string | null) ?? null,
           rawDownstreamContractNumber: (row.raw_downstream_contract_number as string | null) ?? null,
           notes: (row.notes as string | null) ?? null,
+          deletedAt: row.deleted_at ? toIso(row.deleted_at) : null,
+          deletedByDisplayName: (row.deleted_by_display_name as string | null) ?? null,
+          purgeAt: row.deleted_at
+            ? new Date(new Date(toIso(row.deleted_at)).getTime() + PACTA_ORDER_RETENTION_DAYS * 86_400_000).toISOString()
+            : null,
           createdAt: toIso(row.created_at),
           updatedAt: toIso(row.updated_at),
           vehicles: vehiclesByBatch.get(id) ?? [],
@@ -1695,14 +1733,22 @@ export class PactaStore {
       attributionStatus?: PactaAttributionStatus
       query?: string
       includeCancelled?: boolean
+      lifecycle?: 'active' | 'deleted'
     } = {},
   ): Promise<PactaDispatchBatchView[]> {
+    const lifecycle = filters.lifecycle === 'deleted' ? 'deleted' : 'active'
     const conditions: string[] = []
     const params: unknown[] = []
     let idx = 1
 
-    if (!filters.includeCancelled) {
-      conditions.push(`fulfillment_status <> 'cancelled'`)
+    if (lifecycle === 'deleted') {
+      conditions.push(`deleted_at IS NOT NULL`)
+      conditions.push(`deleted_at > now() - interval '30 days'`)
+    } else {
+      conditions.push(`deleted_at IS NULL`)
+      if (!filters.includeCancelled) {
+        conditions.push(`fulfillment_status <> 'cancelled'`)
+      }
     }
     if (filters.attributionStatus) {
       conditions.push(`attribution_status = $${idx++}`)
@@ -1717,10 +1763,14 @@ export class PactaStore {
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+    const orderBy =
+      lifecycle === 'deleted'
+        ? `ORDER BY deleted_at DESC, created_at DESC`
+        : `ORDER BY COALESCE(pickup_date, shipping_date, order_date, arrival_date) DESC NULLS LAST, created_at DESC`
     const rows = (
       await this.pool.query<QueryResultRow & Record<string, unknown>>(
         `SELECT * FROM pacta.dispatch_batches ${whereClause}
-         ORDER BY COALESCE(pickup_date, shipping_date, order_date, arrival_date) DESC NULLS LAST, created_at DESC`,
+         ${orderBy}`,
         params,
       )
     ).rows
@@ -1755,10 +1805,16 @@ export class PactaStore {
     return hydrated
   }
 
-  async getDispatchBatch(actor: PactaActor, batchId: string): Promise<PactaDispatchBatchView> {
+  async getDispatchBatch(
+    actor: PactaActor,
+    batchId: string,
+    options: { includeDeleted?: boolean } = {},
+  ): Promise<PactaDispatchBatchView> {
     const rows = (
       await this.pool.query<QueryResultRow & Record<string, unknown>>(
-        `SELECT * FROM pacta.dispatch_batches WHERE id = $1`,
+        options.includeDeleted
+          ? `SELECT * FROM pacta.dispatch_batches WHERE id = $1`
+          : `SELECT * FROM pacta.dispatch_batches WHERE id = $1 AND deleted_at IS NULL`,
         [batchId],
       )
     ).rows
@@ -1766,6 +1822,206 @@ export class PactaStore {
     const hydrated = await this.hydrateDispatchBatches(actor, rows)
     if (!hydrated.length) throw new HttpError(403, '无权访问该履约批次')
     return hydrated[0]!
+  }
+
+  async softDeleteBatch(actor: PactaActor, batchId: string) {
+    await this.getDispatchBatch(actor, batchId, { includeDeleted: true })
+    const result = await softDeletePactaDispatchBatch(this.pool, {
+      id: batchId,
+      actorAuthUserId: actor.authUserId,
+      actorDisplayName: actor.displayName,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '履约批次不存在')
+    if (result.outcome === 'expired') throw new HttpError(410, '该订单删除已满 30 天，已进入自动清理队列')
+    return result
+  }
+
+  async restoreBatch(actor: PactaActor, batchId: string, mode: PactaBatchRestoreMode = 'default') {
+    await this.getDispatchBatch(actor, batchId, { includeDeleted: true })
+    const canRestoreContracts =
+      actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.contracts.write')
+    if (mode === 'restore_with_contracts' && !canRestoreContracts) {
+      throw new HttpError(403, '当前账号没有合同编辑权限，无法一并恢复关联合同')
+    }
+    const result = await restorePactaDispatchBatch(this.pool, {
+      id: batchId,
+      actorAuthUserId: actor.authUserId,
+      actorDisplayName: actor.displayName,
+      mode,
+      canRestoreContracts,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '履约批次不存在或已彻底清理')
+    if (result.outcome === 'expired') throw new HttpError(410, '该订单删除已满 30 天，无法恢复')
+    return result
+  }
+
+  async purgeBatch(actor: PactaActor, batchId: string) {
+    await this.getDispatchBatch(actor, batchId, { includeDeleted: true })
+    const result = await purgeDeletedDispatchBatchById(this.pool, batchId, {
+      bypassRetentionWindow: true,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '履约批次不存在或已彻底清理')
+    if (result.outcome !== 'purged') throw new HttpError(409, '请先将订单移入回收站后再执行彻底删除')
+    return result
+  }
+
+  async purgeRecycleBinBatches(actor: PactaActor) {
+    const rows = (
+      await this.pool.query<QueryResultRow & { id: string; customer_group_id: string | null }>(
+        `SELECT id, customer_group_id
+         FROM pacta.dispatch_batches
+         WHERE deleted_at IS NOT NULL
+         ORDER BY deleted_at ASC
+         LIMIT 200`,
+      )
+    ).rows
+    const scopedIds = rows
+      .filter((r) => this.canAccessCustomerGroup(actor, r.customer_group_id))
+      .map((r) => r.id)
+      .slice(0, 100)
+    return purgeDeletedDispatchBatchesBatch(this.pool, scopedIds)
+  }
+
+  private async ensureAccessibleContract(actor: PactaActor, contractId: string) {
+    const contract = await getFolioContract(this.pool, contractId, {
+      includeDeleted: true,
+      includeExpiredDeleted: true,
+    })
+    if (!contract) throw new HttpError(404, '合同不存在')
+    if (!this.canAccessCustomerGroup(actor, contract.customerGroupId)) {
+      throw new HttpError(403, '无权访问该客户集团的合同')
+    }
+    return contract
+  }
+
+  private redactContractBlockersForPacta(actor: PactaActor, blockers: RawContractReferenceBlocker[]) {
+    return blockers.map((b) => {
+      if (b.category === 'pacta_allocations' || b.category === 'pacta_pending_unique_ref') {
+        const visibleRefs: Array<{ code?: string; title?: string; status?: string }> = []
+        let redactedCount = 0
+        for (const ref of b.references) {
+          if (this.canAccessCustomerGroup(actor, ref.customerGroupId ?? null)) {
+            visibleRefs.push({ code: ref.code, status: ref.status })
+          } else {
+            redactedCount += 1
+          }
+        }
+        return {
+          category: b.category,
+          label: b.label,
+          count: b.count,
+          summary: redactedCount > 0 ? `${b.summary}（其中 ${redactedCount} 笔不在当前权限范围内）` : b.summary,
+          references: visibleRefs,
+          redactedCount,
+        }
+      }
+      return {
+        category: b.category,
+        label: b.label,
+        count: b.count,
+        summary: b.summary,
+        references: b.references.map((ref) => ({ code: ref.code, title: ref.title, status: ref.status })),
+        redactedCount: 0,
+      }
+    })
+  }
+
+  async checkDeleteContract(actor: PactaActor, contractId: string) {
+    const contract = await this.ensureAccessibleContract(actor, contractId)
+    if (contract.status === 'deleted' && contract.purgeAt && new Date(contract.purgeAt).getTime() <= Date.now()) {
+      throw new HttpError(410, '合同删除已满 30 天，已进入自动清理队列')
+    }
+    const inspection = await inspectFolioContractReferences(this.pool, contractId)
+    return {
+      deletable: inspection.deletable,
+      contract: {
+        id: contract.id,
+        code: contract.code,
+        title: contract.title,
+        status: contract.status,
+      },
+      retentionDays: 30,
+      blockers: this.redactContractBlockersForPacta(actor, inspection.blockers),
+    }
+  }
+
+  async softDeleteContract(actor: PactaActor, contractId: string, expectedVersion?: number) {
+    await this.ensureAccessibleContract(actor, contractId)
+    const result = await softDeleteFolioContract(this.pool, {
+      id: contractId,
+      expectedVersion,
+      actorAuthUserId: actor.authUserId,
+      actorDisplayName: actor.displayName,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '合同不存在')
+    if (result.outcome === 'expired') throw new HttpError(410, '合同删除已满 30 天，已进入自动清理队列')
+    if (result.outcome === 'version_conflict') throw new HttpError(409, '合同已被其他人修改，请刷新后重试')
+    if (result.outcome === 'blocked') {
+      return {
+        outcome: 'blocked' as const,
+        blockers: this.redactContractBlockersForPacta(actor, result.blockers),
+      }
+    }
+    return {
+      outcome: result.outcome,
+      contractId: result.contract.id,
+      code: result.contract.code,
+      deletedAt: result.deletedAt,
+      purgeAt: result.purgeAt,
+    }
+  }
+
+  async restoreContract(actor: PactaActor, contractId: string) {
+    await this.ensureAccessibleContract(actor, contractId)
+    const result = await restoreFolioContract(this.pool, {
+      id: contractId,
+      actorAuthUserId: actor.authUserId,
+      actorDisplayName: actor.displayName,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '合同不存在或已彻底清理')
+    if (result.outcome === 'expired') throw new HttpError(410, '合同删除已满 30 天，无法恢复')
+    return {
+      outcome: result.outcome,
+      contractId: result.contract.id,
+      code: result.contract.code,
+    }
+  }
+
+  async purgeContract(actor: PactaActor, contractId: string) {
+    await this.ensureAccessibleContract(actor, contractId)
+    const result = await purgeDeletedContractById(this.pool, contractId, {
+      bypassRetentionWindow: true,
+    })
+    if (result.outcome === 'not_found') throw new HttpError(404, '合同不存在或已彻底清理')
+    if (result.outcome === 'not_deleted') throw new HttpError(409, '请先将合同移入回收站后再执行彻底删除')
+    if (result.outcome === 'blocked') {
+      return {
+        outcome: 'blocked' as const,
+        blockers: this.redactContractBlockersForPacta(actor, result.blockers),
+      }
+    }
+    if (result.outcome !== 'purged') throw new HttpError(409, '请先将合同移入回收站后再执行彻底删除')
+    return {
+      outcome: 'purged' as const,
+      enqueuedFiles: result.enqueuedFiles,
+    }
+  }
+
+  async purgeRecycleBinContracts(actor: PactaActor) {
+    const rows = (
+      await this.pool.query<QueryResultRow & { id: string; customer_group_id: string | null }>(
+        `SELECT id, customer_group_id
+         FROM folio.contracts
+         WHERE status = 'deleted'
+         ORDER BY deleted_at ASC
+         LIMIT 200`,
+      )
+    ).rows
+    const scopedIds = rows
+      .filter((r) => this.canAccessCustomerGroup(actor, r.customer_group_id))
+      .map((r) => r.id)
+      .slice(0, 100)
+    return purgeDeletedContractsBatch(this.pool, scopedIds)
   }
 
   /**
@@ -2290,12 +2546,14 @@ export class PactaStore {
     const sql = restrictedGroups
       ? `SELECT COUNT(*)::int AS cnt
          FROM pacta.dispatch_batches
-         WHERE fulfillment_status <> 'cancelled'
+         WHERE deleted_at IS NULL
+           AND fulfillment_status <> 'cancelled'
            AND attribution_status = 'pending_attribution'
            AND (customer_group_id IS NULL OR customer_group_id = '' OR customer_group_id = ANY($1::text[]))`
       : `SELECT COUNT(*)::int AS cnt
          FROM pacta.dispatch_batches
-         WHERE fulfillment_status <> 'cancelled'
+         WHERE deleted_at IS NULL
+           AND fulfillment_status <> 'cancelled'
            AND attribution_status = 'pending_attribution'`
     const row = (
       await this.pool.query<QueryResultRow & { cnt: number | string }>(

@@ -298,6 +298,7 @@ export function formatPactaCode(kind: PactaSequenceKind, seqValue: number): stri
 
 export async function nextPactaCode(client: Queryable, kind: PactaSequenceKind): Promise<string> {
   const { sequenceName } = PACTA_SEQUENCE_MAP[kind]
+  await acquireAdvisoryXactLock(client, `pacta:seq:${sequenceName}`)
   const row = (await client.query<QueryResultRow & { val: string | number }>(`SELECT nextval('${sequenceName}') AS val`)).rows[0]
   const seqVal = Number(row?.val)
   if (!Number.isSafeInteger(seqVal) || seqVal < 1) {
@@ -306,7 +307,7 @@ export async function nextPactaCode(client: Queryable, kind: PactaSequenceKind):
   return formatPactaCode(kind, seqVal)
 }
 
-export async function syncPactaSequencesToMax(client: Queryable): Promise<Record<PactaSequenceKind, number>> {
+export async function syncPactaSequencesToMax(poolOrClient: Queryable): Promise<Record<PactaSequenceKind, number>> {
   const watermarks = {} as Record<PactaSequenceKind, number>
   const tableByKind: Record<PactaSequenceKind, string> = {
     batches: 'pacta.dispatch_batches',
@@ -315,20 +316,36 @@ export async function syncPactaSequencesToMax(client: Queryable): Promise<Record
 
   for (const kind of Object.keys(PACTA_SEQUENCE_MAP) as PactaSequenceKind[]) {
     const { prefix, sequenceName } = PACTA_SEQUENCE_MAP[kind]
-    let maxVal = 0
-    const rows = (
-      await client
-        .query<QueryResultRow & { code: string | null }>(`SELECT code FROM ${tableByKind[kind]} WHERE code IS NOT NULL`)
-        .catch(() => ({ rows: [] as Array<{ code: string | null }> }))
-    ).rows
-    for (const row of rows) {
-      const n = extractSequenceNumber(prefix, row.code)
-      if (n !== null && n > maxVal) maxVal = n
+    const runOne = async (client: Queryable): Promise<number> => {
+      await acquireAdvisoryXactLock(client, `pacta:seq:${sequenceName}`)
+      let maxVal = 0
+      const rows = (
+        await client
+          .query<QueryResultRow & { code: string | null }>(`SELECT code FROM ${tableByKind[kind]} WHERE code IS NOT NULL`)
+          .catch(() => ({ rows: [] as Array<{ code: string | null }> }))
+      ).rows
+      for (const row of rows) {
+        const n = extractSequenceNumber(prefix, row.code)
+        if (n !== null && n > maxVal) maxVal = n
+      }
+      return advanceSequenceMonotonically(client, sequenceName, maxVal)
     }
-    if (maxVal > 0) {
-      await client.query(`SELECT setval('${sequenceName}', $1, true)`, [maxVal])
+
+    if (isPoolLike(poolOrClient)) {
+      const txClient = await poolOrClient.connect()
+      try {
+        await txClient.query('BEGIN')
+        watermarks[kind] = await runOne(txClient)
+        await txClient.query('COMMIT')
+      } catch (error) {
+        await txClient.query('ROLLBACK').catch(() => {})
+        throw error
+      } finally {
+        txClient.release()
+      }
+    } else {
+      watermarks[kind] = await runOne(poolOrClient)
     }
-    watermarks[kind] = maxVal
   }
   return watermarks
 }
@@ -551,6 +568,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
     .catch(() => false)
   if (ready) {
     await ensurePactaReceiptFilesTable(client)
+    await ensureOrderDeletionSchema(client)
     return
   }
 
@@ -565,6 +583,9 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
       attribution_status text NOT NULL DEFAULT 'matched' CHECK (attribution_status IN ('matched', 'pending_attribution', 'uncontracted_confirmed', 'cancelled')),
       attribution_reason text,
       fulfillment_status text NOT NULL DEFAULT 'ordered' CHECK (fulfillment_status IN ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'cancelled')),
+      deleted_at timestamptz,
+      deleted_by_auth_user_id text,
+      deleted_by_display_name text,
       customer_group_id text REFERENCES folio.records(id),
       customer_entity_id text REFERENCES folio.records(id),
       receiving_company_name text,
@@ -598,8 +619,10 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
     )
   `)
   await client.query(
-    `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_dispatch_batches_source_export_key ON pacta.dispatch_batches (source_export_key) WHERE source_export_key IS NOT NULL`,
-  )
+    `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_deleted_at ON pacta.dispatch_batches (deleted_at)`,
+  ).catch(() => {})
+  // Partial unique index on (source_export_key) WHERE deleted_at IS NULL is created in ensureOrderDeletionSchema on real PostgreSQL
+  // (pg-mem has a query-planner bug with partial indexes containing `IS NULL` predicates).
   await client.query(
     `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_status ON pacta.dispatch_batches (fulfillment_status, attribution_status)`,
   )
@@ -664,7 +687,9 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
       id text PRIMARY KEY,
       fulfillment_line_id text NOT NULL REFERENCES pacta.fulfillment_lines(id) ON DELETE CASCADE,
       contract_direction text NOT NULL CHECK (contract_direction IN ('purchase', 'sale')),
-      folio_contract_id text NOT NULL REFERENCES folio.contracts(id),
+      folio_contract_id text REFERENCES folio.contracts(id) ON DELETE SET NULL,
+      contract_code_snapshot text,
+      contract_title_snapshot text,
       product_id text NOT NULL REFERENCES folio.records(id),
       allocation_mode text NOT NULL DEFAULT 'single' CHECK (allocation_mode IN ('single', 'cross_contract_split')),
       split_sequence integer NOT NULL DEFAULT 0,
@@ -707,6 +732,142 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_documents_batch ON pacta.dispatch_documents (dispatch_batch_id, side, document_revision)`,
   )
   await ensurePactaReceiptFilesTable(client)
+  await ensureOrderDeletionSchema(client)
+}
+
+/**
+ * Strictly additive, idempotent migration for order recycle-bin soft deletion,
+ * contract allocation snapshot decoupling, and Richer derived-row soft hiding.
+ * Compatible with both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensureOrderDeletionSchema(client: Queryable): Promise<void> {
+  const hasColumn = async (table: string, col: string) =>
+    client
+      .query(`SELECT ${col} FROM ${table} LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+
+  const addColIfMissing = async (table: string, col: string, ddl: string) => {
+    if (!(await hasColumn(table, col))) {
+      await client.query(ddl).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+    }
+  }
+
+  // 1. pacta.dispatch_batches soft-delete columns & partial indexes
+  await addColIfMissing('pacta.dispatch_batches', 'deleted_at', `ALTER TABLE pacta.dispatch_batches ADD COLUMN deleted_at timestamptz`)
+  await addColIfMissing(
+    'pacta.dispatch_batches',
+    'deleted_by_auth_user_id',
+    `ALTER TABLE pacta.dispatch_batches ADD COLUMN deleted_by_auth_user_id text`,
+  )
+  await addColIfMissing(
+    'pacta.dispatch_batches',
+    'deleted_by_display_name',
+    `ALTER TABLE pacta.dispatch_batches ADD COLUMN deleted_by_display_name text`,
+  )
+  await client
+    .query(
+      `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_deleted_at ON pacta.dispatch_batches (deleted_at)`,
+    )
+    .catch(() => {})
+
+  // Create or upgrade source_export_key partial unique index on real PostgreSQL
+  // (excludes soft-deleted batches so FormDesk re-export creates a clean batch; skipped on pg-mem).
+  try {
+    const idxRow = (
+      await client.query<QueryResultRow & { indexdef: string }>(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = 'pacta' AND indexname = 'uq_pacta_dispatch_batches_source_export_key'`,
+      )
+    ).rows[0]
+    if (!idxRow) {
+      await client.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_dispatch_batches_source_export_key ON pacta.dispatch_batches (source_export_key) WHERE source_export_key IS NOT NULL AND deleted_at IS NULL`,
+      )
+    } else if (!idxRow.indexdef.includes('deleted_at')) {
+      await client.query(`DROP INDEX IF EXISTS pacta.uq_pacta_dispatch_batches_source_export_key`)
+      await client.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_dispatch_batches_source_export_key ON pacta.dispatch_batches (source_export_key) WHERE source_export_key IS NOT NULL AND deleted_at IS NULL`,
+      )
+    }
+  } catch {
+    // pg-mem does not support pg_indexes inspection
+  }
+
+  // 2. pacta.contract_allocations snapshot columns + nullable FK ON DELETE SET NULL
+  await addColIfMissing(
+    'pacta.contract_allocations',
+    'contract_code_snapshot',
+    `ALTER TABLE pacta.contract_allocations ADD COLUMN contract_code_snapshot text`,
+  )
+  await addColIfMissing(
+    'pacta.contract_allocations',
+    'contract_title_snapshot',
+    `ALTER TABLE pacta.contract_allocations ADD COLUMN contract_title_snapshot text`,
+  )
+
+  // Backfill missing snapshots from folio.contracts
+  await client
+    .query(
+      `UPDATE pacta.contract_allocations ca
+       SET contract_code_snapshot = COALESCE(ca.contract_code_snapshot, fc.code),
+           contract_title_snapshot = COALESCE(ca.contract_title_snapshot, fc.title)
+       FROM folio.contracts fc
+       WHERE ca.folio_contract_id = fc.id
+         AND (ca.contract_code_snapshot IS NULL OR ca.contract_title_snapshot IS NULL)`,
+    )
+    .catch(() => {})
+
+  // Allow NULL on folio_contract_id and switch FK to ON DELETE SET NULL
+  await client
+    .query(`ALTER TABLE pacta.contract_allocations ALTER COLUMN folio_contract_id DROP NOT NULL`)
+    .catch(() => {})
+
+  try {
+    const fkRows = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'pacta' AND r.relname = 'contract_allocations' AND c.contype = 'f'`,
+      )
+    ).rows
+    let hasSetNullFk = false
+    for (const row of fkRows) {
+      if (row.condef.includes('folio_contract_id') && row.condef.includes('folio.contracts')) {
+        if (row.condef.toUpperCase().includes('ON DELETE SET NULL')) {
+          hasSetNullFk = true
+        } else {
+          await client.query(
+            `ALTER TABLE pacta.contract_allocations DROP CONSTRAINT IF EXISTS "${row.conname.replace(/"/g, '""')}"`,
+          )
+        }
+      }
+    }
+    if (!hasSetNullFk) {
+      await client.query(
+        `ALTER TABLE pacta.contract_allocations
+         ADD CONSTRAINT pacta_contract_allocations_folio_contract_id_fkey
+         FOREIGN KEY (folio_contract_id) REFERENCES folio.contracts(id) ON DELETE SET NULL`,
+      )
+    }
+  } catch {
+    // pg-mem does not support pg_constraint inspection
+  }
+
+  // 3. Richer derived tables soft-hide columns (if present in Core PG)
+  for (const table of ['public.executions', 'public.freight_orders', 'public.contract_amount_items']) {
+    const tableExists = await client
+      .query(`SELECT 1 FROM ${table} LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!tableExists) continue
+    await addColIfMissing(table, 'deleted_at', `ALTER TABLE ${table} ADD COLUMN deleted_at timestamptz`)
+    await addColIfMissing(table, 'deleted_reason', `ALTER TABLE ${table} ADD COLUMN deleted_reason text`)
+  }
 }
 
 async function ensurePactaReceiptFilesTable(client: Queryable): Promise<void> {
@@ -895,6 +1056,7 @@ export async function ensureContractDeletionSchema(client: Queryable): Promise<v
         storage_key text NOT NULL UNIQUE,
         base_name text NOT NULL,
         sha256 text NOT NULL,
+        artifact_kind text NOT NULL DEFAULT 'folio_shared',
         folio_cleaned boolean NOT NULL DEFAULT false,
         pacta_cleaned boolean NOT NULL DEFAULT false,
         richer_cleaned boolean NOT NULL DEFAULT false,
@@ -907,6 +1069,16 @@ export async function ensureContractDeletionSchema(client: Queryable): Promise<v
     await client.query(
       `CREATE INDEX IF NOT EXISTS idx_folio_file_cleanup_jobs_sha256 ON folio.file_cleanup_jobs (sha256)`,
     )
+  } else {
+    const hasArtifactKind = await client
+      .query(`SELECT artifact_kind FROM folio.file_cleanup_jobs LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasArtifactKind) {
+      await client
+        .query(`ALTER TABLE folio.file_cleanup_jobs ADD COLUMN artifact_kind text NOT NULL DEFAULT 'folio_shared'`)
+        .catch(() => {})
+    }
   }
 }
 

@@ -8,7 +8,11 @@ import {
   parsePlatformAuthVerifyUrl,
 } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl, localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
-import { consumeAppFileCleanupJobs, createRicherContractRecognitionClient } from '@trada/core-db'
+import {
+  consumeAppFileCleanupJobs,
+  createRicherContractRecognitionClient,
+  purgeExpiredPactaDispatchBatches,
+} from '@trada/core-db'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
 import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'
@@ -89,9 +93,12 @@ async function runPactaFileCleanupCycle() {
   if (cleanupRunning) return
   cleanupRunning = true
   try {
+    const purgedBatches = await purgeExpiredPactaDispatchBatches(pool)
     const cleaned = await consumeAppFileCleanupJobs(pool, { app: 'pacta', storageDir })
-    if (cleaned.deletedFiles > 0 || cleaned.failed > 0) {
-      console.log(`[pacta-file-cleanup] deletedFiles=${cleaned.deletedFiles} failed=${cleaned.failed}`)
+    if (purgedBatches.purged > 0 || cleaned.deletedFiles > 0 || cleaned.failed > 0) {
+      console.log(
+        `[pacta-cleanup] purgedBatches=${purgedBatches.purged} deletedFiles=${cleaned.deletedFiles} failed=${cleaned.failed}`,
+      )
     }
   } catch (error) {
     console.error('[pacta-file-cleanup] cycle failed:', error instanceof Error ? error.message : String(error))

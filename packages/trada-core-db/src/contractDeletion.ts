@@ -118,6 +118,21 @@ export interface PurgeExpiredContractsResult {
   enqueuedFiles: number
 }
 
+export type PurgeSingleContractResult =
+  | { outcome: 'not_found' }
+  | { outcome: 'not_deleted' }
+  | { outcome: 'not_expired' }
+  | { outcome: 'blocked'; blockers: RawContractReferenceBlocker[] }
+  | { outcome: 'purged'; enqueuedFiles: number }
+
+export interface PurgeDeletedContractsBatchResult {
+  requested: number
+  purged: number
+  skippedBlocked: number
+  skippedChanged: number
+  enqueuedFiles: number
+}
+
 function isPoolLike(client: Queryable): client is Pool {
   return typeof (client as Pool).connect === 'function'
 }
@@ -283,31 +298,35 @@ export async function saveAndUpsertFolioFile(
   })
 }
 
-async function enqueueFileCleanupJob(
+export async function enqueueFileCleanupJob(
   client: Queryable,
   storageKey: string,
   sha256: string,
+  artifactKind: 'folio_shared' | 'pacta_export_pdf' = 'folio_shared',
 ): Promise<void> {
   const trimmedKey = storageKey.trim()
   if (!trimmedKey) return
   const baseName = path.basename(trimmedKey)
   const jobId = randomUUID()
+  const folioCleaned = artifactKind === 'pacta_export_pdf'
+  const richerCleaned = artifactKind === 'pacta_export_pdf'
   await client.query(
     `INSERT INTO folio.file_cleanup_jobs (
-       job_id, storage_key, base_name, sha256,
+       job_id, storage_key, base_name, sha256, artifact_kind,
        folio_cleaned, pacta_cleaned, richer_cleaned, attempts, last_error, created_at, updated_at
-     ) VALUES ($1, $2, $3, $4, false, false, false, 0, '', now(), now())
+     ) VALUES ($1, $2, $3, $4, $5, $6, false, $7, 0, '', now(), now())
      ON CONFLICT (storage_key) DO UPDATE
        SET job_id = EXCLUDED.job_id,
            base_name = EXCLUDED.base_name,
            sha256 = EXCLUDED.sha256,
-           folio_cleaned = false,
+           artifact_kind = EXCLUDED.artifact_kind,
+           folio_cleaned = EXCLUDED.folio_cleaned,
            pacta_cleaned = false,
-           richer_cleaned = false,
+           richer_cleaned = EXCLUDED.richer_cleaned,
            attempts = 0,
            last_error = '',
            updated_at = now()`,
-    [jobId, trimmedKey, baseName, sha256.trim()],
+    [jobId, trimmedKey, baseName, sha256.trim(), artifactKind, folioCleaned, richerCleaned],
   )
 }
 
@@ -316,7 +335,21 @@ async function countLiveFileReferencesForCleanup(
   storageKey: string,
   baseName: string,
   sha256: string,
+  artifactKind: 'folio_shared' | 'pacta_export_pdf' = 'folio_shared',
 ): Promise<number> {
+  if (artifactKind === 'pacta_export_pdf') {
+    if (await hasTable(client, 'pacta', 'dispatch_documents')) {
+      const docRows = await client.query<QueryResultRow & { cnt: string | number }>(
+        `SELECT count(*) AS cnt
+         FROM pacta.dispatch_documents
+         WHERE storage_key = $1`,
+        [storageKey],
+      )
+      return Number(docRows.rows[0]?.cnt ?? 0)
+    }
+    return 0
+  }
+
   let total = 0
 
   const folioFileRows = await client.query<QueryResultRow & { cnt: string | number }>(
@@ -419,6 +452,7 @@ export async function consumeAppFileCleanupJobs(
               storage_key: string
               base_name: string
               sha256: string
+              artifact_kind?: string | null
               folio_cleaned: boolean
               pacta_cleaned: boolean
               richer_cleaned: boolean
@@ -433,11 +467,14 @@ export async function consumeAppFileCleanupJobs(
           return 'already_cleaned' as const
         }
 
+        const artifactKind =
+          locked.artifact_kind === 'pacta_export_pdf' ? ('pacta_export_pdf' as const) : ('folio_shared' as const)
         const liveRefs = await countLiveFileReferencesForCleanup(
           client,
           locked.storage_key,
           locked.base_name,
           locked.sha256,
+          artifactKind,
         )
         if (liveRefs > 0) {
           await client.query(`DELETE FROM folio.file_cleanup_jobs WHERE job_id = $1`, [locked.job_id])
@@ -445,12 +482,22 @@ export async function consumeAppFileCleanupJobs(
         }
 
         let removed = false
-        if (safeUnlinkFile(options.storageDir, locked.storage_key)) {
-          removed = true
-        }
-        if (locked.base_name && locked.base_name !== locked.storage_key) {
-          if (safeUnlinkFile(options.storageDir, locked.base_name)) {
+        if (artifactKind === 'pacta_export_pdf') {
+          const exportsRoot = path.resolve(options.storageDir, 'exports')
+          const resolved = resolveSafeFilePath(options.storageDir, locked.storage_key)
+          if (resolved && (resolved === exportsRoot || resolved.startsWith(`${exportsRoot}${path.sep}`))) {
+            if (safeUnlinkFile(options.storageDir, locked.storage_key)) {
+              removed = true
+            }
+          }
+        } else {
+          if (safeUnlinkFile(options.storageDir, locked.storage_key)) {
             removed = true
+          }
+          if (locked.base_name && locked.base_name !== locked.storage_key) {
+            if (safeUnlinkFile(options.storageDir, locked.base_name)) {
+              removed = true
+            }
           }
         }
 
@@ -509,7 +556,9 @@ function formatChildStatusLabel(status: string, isExpired: boolean): string {
 }
 
 /**
- * Authoritative cross-app reference check for a Folio contract.
+ * Authoritative cross-app reference check for a Folio contract (minimal mode: no finance blocks).
+ * Only blocks deletion when active (non-deleted) child contracts or active (non-deleted, non-cancelled)
+ * Pacta dispatch batches still reference this contract.
  * Never queries or exposes prices, unit prices, contract amounts, costs, or profit.
  */
 export async function inspectFolioContractReferences(
@@ -518,7 +567,7 @@ export async function inspectFolioContractReferences(
 ): Promise<ContractReferenceInspection> {
   const blockers: RawContractReferenceBlocker[] = []
 
-  // 1. child_contracts (ALL statuses, including deleted in recycle bin)
+  // 1. child_contracts (only active/archived children; recycled child contracts no longer block)
   const childRows = (
     await client.query<
       QueryResultRow & {
@@ -533,21 +582,17 @@ export async function inspectFolioContractReferences(
               (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
        FROM folio.contracts
        WHERE parent_contract_id = $1
+         AND status <> 'deleted'
        ORDER BY code ASC`,
       [contractId],
     )
   ).rows
   if (childRows.length > 0) {
-    const deletedChildren = childRows.filter((r) => r.status === 'deleted').length
-    const summary =
-      deletedChildren === childRows.length
-        ? `被 ${childRows.length} 份回收站内的合同选作前序合同，可先恢复子合同解除前序关联后再删除`
-        : `被 ${childRows.length} 份合同选作前序合同`
     blockers.push({
       category: 'child_contracts',
       label: '前序合同关联',
       count: childRows.length,
-      summary,
+      summary: `被 ${childRows.length} 份生效/归档合同选作前序合同，请先删除或修改子合同的前序关联`,
       references: childRows.map((row) => ({
         code: row.code,
         title: row.title,
@@ -556,7 +601,7 @@ export async function inspectFolioContractReferences(
     })
   }
 
-  // 2. pacta_allocations (ALL allocation_status and ALL fulfillment_status, including cancelled)
+  // 2. pacta_allocations (only active, non-deleted, non-cancelled batches)
   const allocatedBatchIds = new Set<string>()
   if (await hasTable(client, 'pacta', 'contract_allocations')) {
     const allocRows = (
@@ -578,50 +623,40 @@ export async function inspectFolioContractReferences(
          JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
          WHERE ca.folio_contract_id = $1
+           AND db.deleted_at IS NULL
+           AND db.fulfillment_status <> 'cancelled'
+           AND ca.allocation_status <> 'cancelled'
          ORDER BY db.code ASC`,
         [contractId],
       )
     ).rows
 
     if (allocRows.length > 0) {
-      const batchMap = new Map<
-        string,
-        { code: string; customerGroupId: string | null; isActive: boolean }
-      >()
+      const batchMap = new Map<string, { code: string; customerGroupId: string | null }>()
       for (const row of allocRows) {
         allocatedBatchIds.add(row.batch_id)
-        const activeRow = row.allocation_status !== 'cancelled' && row.fulfillment_status !== 'cancelled'
-        const prev = batchMap.get(row.batch_id)
-        if (!prev) {
+        if (!batchMap.has(row.batch_id)) {
           batchMap.set(row.batch_id, {
             code: row.batch_code,
             customerGroupId: row.customer_group_id ?? null,
-            isActive: activeRow,
           })
-        } else if (activeRow) {
-          prev.isActive = true
         }
       }
       const batches = [...batchMap.values()]
-      const activeCount = batches.filter((b) => b.isActive).length
-      const cancelledCount = batches.length - activeCount
-      const detailParts: string[] = []
-      if (activeCount > 0) detailParts.push(`有效 ${activeCount} 笔`)
-      if (cancelledCount > 0) detailParts.push(`已取消历史 ${cancelledCount} 笔`)
       blockers.push({
         category: 'pacta_allocations',
-        label: 'Pacta 订单与制单履约',
+        label: 'Pacta 活跃订单',
         count: batches.length,
-        summary: `已关联 ${batches.length} 笔发运/制单批次（${detailParts.join('、')}）`,
+        summary: `当前关联 ${batches.length} 笔未删除订单，请先在订单管理将关联订单移入回收站后再删除本合同`,
         references: batches.slice(0, 20).map((b) => ({
           code: b.code,
-          status: b.isActive ? '有效' : '已取消',
+          status: '有效',
           customerGroupId: b.customerGroupId,
         })),
       })
     }
 
-    // 3. pacta_pending_unique_ref (dispatch_batches whose raw contract number uniquely matches this contract)
+    // 3. pacta_pending_unique_ref (only active, non-deleted, non-cancelled batches)
     const allRawBatchRows = (
       await client.query<
         QueryResultRow & {
@@ -642,8 +677,10 @@ export async function inspectFolioContractReferences(
                 db.raw_upstream_contract_number,
                 db.raw_downstream_contract_number
          FROM pacta.dispatch_batches db
-         WHERE db.raw_upstream_contract_number IS NOT NULL
-            OR db.raw_downstream_contract_number IS NOT NULL
+         WHERE db.deleted_at IS NULL
+           AND db.fulfillment_status <> 'cancelled'
+           AND (db.raw_upstream_contract_number IS NOT NULL
+             OR db.raw_downstream_contract_number IS NOT NULL)
          ORDER BY db.code ASC`,
       )
     ).rows
@@ -711,7 +748,7 @@ export async function inspectFolioContractReferences(
           uniqueMatches.push({
             code: batch.code,
             customerGroupId: batch.customer_group_id ?? null,
-            status: batch.fulfillment_status === 'cancelled' ? '已取消' : '待归属/制单',
+            status: '待归属/制单',
           })
         }
       }
@@ -721,242 +758,8 @@ export async function inspectFolioContractReferences(
           category: 'pacta_pending_unique_ref',
           label: '制单批次合同号引用',
           count: uniqueMatches.length,
-          summary: `被 ${uniqueMatches.length} 笔待归属或历史制单批次填写为唯一匹配合同号`,
+          summary: `被 ${uniqueMatches.length} 笔待归属或制单批次填写为唯一匹配合同号，请先删除相关批次`,
           references: uniqueMatches.slice(0, 20),
-        })
-      }
-    }
-  }
-
-  // 4-10. Richer public.* business references
-  if (await hasTable(client, 'public', 'legal_contracts')) {
-    const lcRows = (
-      await client.query<
-        QueryResultRow & {
-          id: string
-          deal_id: string | null
-          status: string
-          current_revision: number
-          owner_auth_user_id: string | null
-        }
-      >(
-        `SELECT id, deal_id, status, current_revision, owner_auth_user_id
-         FROM public.legal_contracts
-         WHERE folio_contract_id = $1`,
-        [contractId],
-      )
-    ).rows
-
-    if (lcRows.length > 0) {
-      const lcIds = lcRows.map((r) => r.id)
-      const lcPlaceholders = lcIds.map((_, i) => `$${i + 1}`).join(', ')
-      const defaultOwnerId = lcRows[0]?.owner_auth_user_id ?? null
-
-      // 4. deal_grouped
-      const dealIds = [...new Set(lcRows.map((r) => r.deal_id).filter((v): v is string => Boolean(v)))]
-      if (dealIds.length > 0 && (await hasTable(client, 'public', 'trade_deals'))) {
-        const dealPlaceholders = dealIds.map((_, i) => `$${i + 1}`).join(', ')
-        const deals = (
-          await client.query<
-            QueryResultRow & {
-              id: string
-              code: string
-              name: string | null
-              owner_auth_user_id: string | null
-            }
-          >(
-            `SELECT id, code, name, owner_auth_user_id
-             FROM public.trade_deals
-             WHERE id IN (${dealPlaceholders})
-             ORDER BY code ASC`,
-            dealIds,
-          )
-        ).rows
-
-        if (deals.length > 0) {
-          const first = deals[0]!
-          const summary =
-            deals.length === 1
-              ? `已划入合同归组「${first.name || first.code}」（${first.code}），请先移出归组`
-              : `已划入 ${deals.length} 个合同归组，请先移出归组`
-          blockers.push({
-            category: 'deal_grouped',
-            label: 'Richer 合同归组',
-            count: deals.length,
-            summary,
-            references: deals.map((d) => ({
-              code: d.code,
-              title: d.name ?? undefined,
-              ownerAuthUserId: d.owner_auth_user_id ?? defaultOwnerId,
-            })),
-          })
-        }
-      }
-
-      // 5. contract_links
-      let linkIds: string[] = []
-      if (await hasTable(client, 'public', 'contract_links')) {
-        const linkRows = (
-          await client.query<QueryResultRow & { id: string }>(
-            `SELECT id FROM public.contract_links
-             WHERE purchase_contract_id IN (${lcPlaceholders}) OR sale_contract_id IN (${lcPlaceholders})`,
-            lcIds,
-          )
-        ).rows
-        linkIds = linkRows.map((r) => r.id)
-        if (linkIds.length > 0) {
-          blockers.push({
-            category: 'contract_links',
-            label: 'Richer 采销配对',
-            count: linkIds.length,
-            summary: `已在管理会计建立 ${linkIds.length} 组采销背靠背配对关系`,
-            references: [],
-          })
-        }
-      }
-
-      // 6. executions
-      if (await hasTable(client, 'public', 'executions')) {
-        const execCount = Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.executions
-               WHERE purchase_contract_id IN (${lcPlaceholders}) OR sale_contract_id IN (${lcPlaceholders})`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-        if (execCount > 0) {
-          blockers.push({
-            category: 'executions',
-            label: 'Richer 订单核算',
-            count: execCount,
-            summary: `已产生 ${execCount} 笔管理会计订单核算记录`,
-            references: [],
-          })
-        }
-      }
-
-      // 7. settlements
-      if (await hasTable(client, 'public', 'settlement_periods')) {
-        const settlementCount = Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.settlement_periods
-               WHERE legal_contract_id IN (${lcPlaceholders})`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-        if (settlementCount > 0) {
-          blockers.push({
-            category: 'settlements',
-            label: 'Richer 对账结算',
-            count: settlementCount,
-            summary: `已关联 ${settlementCount} 个对账结算期间`,
-            references: [],
-          })
-        }
-      }
-
-      // 8. other_costs
-      if (await hasTable(client, 'public', 'other_cost_items')) {
-        let costCount = Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.other_cost_items
-               WHERE contract_id IN (${lcPlaceholders})`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-        if (linkIds.length > 0) {
-          const linkPlaceholders = linkIds.map((_, i) => `$${i + 1}`).join(', ')
-          const linkCostCount = Number(
-            (
-              await client.query<QueryResultRow & { cnt: string | number }>(
-                `SELECT count(*) AS cnt FROM public.other_cost_items
-                 WHERE contract_link_id IN (${linkPlaceholders}) AND (contract_id IS NULL OR contract_id NOT IN (${lcIds.map((_, i) => `$${linkIds.length + i + 1}`).join(', ')}))`,
-                [...linkIds, ...lcIds],
-              )
-            ).rows[0]?.cnt ?? 0,
-          )
-          costCount += linkCostCount
-        }
-        if (costCount > 0) {
-          blockers.push({
-            category: 'other_costs',
-            label: 'Richer 业务杂费/其他成本',
-            count: costCount,
-            summary: `已登记 ${costCount} 笔合同业务杂费/其他成本`,
-            references: [],
-          })
-        }
-      }
-
-      // 9. legal_events_or_amounts
-      let legalEventCount = lcRows.filter((r) => r.status === 'terminated').length
-      if (await hasTable(client, 'public', 'contract_legal_events')) {
-        legalEventCount += Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.contract_legal_events WHERE contract_id IN (${lcPlaceholders})`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-      }
-      if (await hasTable(client, 'public', 'contract_amount_items')) {
-        legalEventCount += Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.contract_amount_items WHERE contract_id IN (${lcPlaceholders})`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-      }
-      if (legalEventCount > 0) {
-        blockers.push({
-          category: 'legal_events_or_amounts',
-          label: 'Richer 法律事件与附加金额',
-          count: legalEventCount,
-          summary: '已登记合同终止/解约事件或附加金额，属法律历史不可删除',
-          references: [],
-        })
-      }
-
-      // 10. revisions_or_price_history
-      let revEvidenceCount = lcRows.filter((r) => Number(r.current_revision) > 1).length
-      if (await hasTable(client, 'public', 'execution_bases')) {
-        revEvidenceCount += Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.execution_bases
-               WHERE contract_id IN (${lcPlaceholders}) AND entry_status IN ('completed', 'applied')`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-      }
-      if (await hasTable(client, 'public', 'contract_lines')) {
-        revEvidenceCount += Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM public.contract_lines
-               WHERE contract_id IN (${lcPlaceholders}) AND (valid_from IS NOT NULL OR valid_to IS NOT NULL)`,
-              lcIds,
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-      }
-      if (revEvidenceCount > 0) {
-        blockers.push({
-          category: 'revisions_or_price_history',
-          label: 'Richer 正式修订与调价历史',
-          count: revEvidenceCount,
-          summary: '已产生正式修订或多期调价历史记录，请改用「归档」保留历史',
-          references: [],
         })
       }
     }
@@ -1344,10 +1147,137 @@ async function purgeRicherEmptyMirrorTree(
   const hasIdempotency = await hasTable(client, 'public', 'idempotency_requests')
   const hasAuditEvents = await hasTable(client, 'public', 'audit_events')
   const hasLegalEvents = await hasTable(client, 'public', 'contract_legal_events')
+  const hasOtherCostItems = await hasTable(client, 'public', 'other_cost_items')
   const hasOtherCostEntries = await hasTable(client, 'public', 'other_cost_entries')
+  const hasContractLinks = await hasTable(client, 'public', 'contract_links')
   const hasContractAmountItems = await hasTable(client, 'public', 'contract_amount_items')
+  const hasExecutions = await hasTable(client, 'public', 'executions')
+  const hasProfitSnapshots = await hasTable(client, 'public', 'profit_snapshots')
+  const hasFreightAllocations = await hasTable(client, 'public', 'freight_allocations')
+  const hasSettlementPeriods = await hasTable(client, 'public', 'settlement_periods')
+  const hasSettlementRevisions = await hasTable(client, 'public', 'settlement_revisions')
+  const hasSettlementLines = await hasTable(client, 'public', 'settlement_lines')
+  const hasAdjustments = await hasTable(client, 'public', 'adjustments')
 
   for (const { id: lcId } of lcRows) {
+    // 0. Clean Richer operational & business child rows in strict FK topological order
+    const execIds = hasExecutions
+      ? (
+          await client.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM public.executions WHERE purchase_contract_id = $1 OR sale_contract_id = $1`,
+            [lcId],
+          )
+        ).rows.map((r) => r.id)
+      : []
+
+    const periodIds = hasSettlementPeriods
+      ? (
+          await client.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM public.settlement_periods WHERE legal_contract_id = $1`,
+            [lcId],
+          )
+        ).rows.map((r) => r.id)
+      : []
+
+    if (hasSettlementLines) {
+      if (execIds.length > 0) {
+        const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`DELETE FROM public.settlement_lines WHERE execution_id IN (${ph})`, execIds)
+      }
+      if (periodIds.length > 0 && hasSettlementRevisions) {
+        const ph = periodIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(
+          `DELETE FROM public.settlement_lines WHERE revision_id IN (SELECT id FROM public.settlement_revisions WHERE period_id IN (${ph}))`,
+          periodIds,
+        )
+      }
+    }
+    if (hasAdjustments) {
+      if (execIds.length > 0) {
+        const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`DELETE FROM public.adjustments WHERE execution_id IN (${ph})`, execIds)
+      }
+      if (periodIds.length > 0) {
+        const ph = periodIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`DELETE FROM public.adjustments WHERE period_id IN (${ph})`, periodIds)
+      }
+    }
+    if (hasContractAmountItems) {
+      await client.query(`DELETE FROM public.contract_amount_items WHERE contract_id = $1`, [lcId])
+      if (execIds.length > 0) {
+        const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`DELETE FROM public.contract_amount_items WHERE execution_id IN (${ph})`, execIds)
+      }
+      if (periodIds.length > 0) {
+        const ph = periodIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`DELETE FROM public.contract_amount_items WHERE settlement_period_id IN (${ph})`, periodIds)
+      }
+    }
+    if (hasSettlementRevisions && periodIds.length > 0) {
+      const ph = periodIds.map((_, i) => `$${i + 1}`).join(', ')
+      await client.query(`DELETE FROM public.settlement_revisions WHERE period_id IN (${ph})`, periodIds)
+    }
+    if (hasSettlementPeriods && periodIds.length > 0) {
+      const ph = periodIds.map((_, i) => `$${i + 1}`).join(', ')
+      await client.query(`DELETE FROM public.settlement_periods WHERE id IN (${ph})`, periodIds)
+    }
+    if (execIds.length > 0) {
+      const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+      if (hasProfitSnapshots) {
+        await client.query(`DELETE FROM public.profit_snapshots WHERE execution_id IN (${ph})`, execIds)
+      }
+      if (hasFreightAllocations) {
+        await client.query(`DELETE FROM public.freight_allocations WHERE execution_id IN (${ph})`, execIds)
+      }
+      await client.query(`DELETE FROM public.executions WHERE id IN (${ph})`, execIds)
+    }
+    if (hasOtherCostItems) {
+      const linkIds = hasContractLinks
+        ? (
+            await client.query<QueryResultRow & { id: string }>(
+              `SELECT id FROM public.contract_links WHERE purchase_contract_id = $1 OR sale_contract_id = $1`,
+              [lcId],
+            )
+          ).rows.map((r) => r.id)
+        : []
+      const costItemIds = new Set<string>()
+      for (const row of (
+        await client.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM public.other_cost_items WHERE contract_id = $1`,
+          [lcId],
+        )
+      ).rows) {
+        costItemIds.add(row.id)
+      }
+      if (linkIds.length > 0) {
+        const lPh = linkIds.map((_, i) => `$${i + 1}`).join(', ')
+        for (const row of (
+          await client.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM public.other_cost_items WHERE contract_link_id IN (${lPh})`,
+            linkIds,
+          )
+        ).rows) {
+          costItemIds.add(row.id)
+        }
+      }
+      if (costItemIds.size > 0) {
+        const ids = [...costItemIds]
+        const cPh = ids.map((_, i) => `$${i + 1}`).join(', ')
+        if (hasOtherCostEntries) {
+          await client.query(`DELETE FROM public.other_cost_entries WHERE cost_item_id IN (${cPh})`, ids)
+        }
+        await client.query(`DELETE FROM public.other_cost_items WHERE id IN (${cPh})`, ids)
+      }
+    }
+    if (hasContractLinks) {
+      await client.query(
+        `DELETE FROM public.contract_links WHERE purchase_contract_id = $1 OR sale_contract_id = $1`,
+        [lcId],
+      )
+    }
+    if (hasLegalEvents) {
+      await client.query(`DELETE FROM public.contract_legal_events WHERE contract_id = $1`, [lcId])
+    }
     const revIds = hasRevisions
       ? (
           await client.query<QueryResultRow & { id: string }>(
@@ -1571,10 +1501,261 @@ async function purgeRicherEmptyMirrorTree(
 }
 
 /**
+ * Physically purges a single soft-deleted Folio contract.
+ * - When `bypassRetentionWindow` is false (background auto-purge), requires `deleted_at <= now() - 30d`.
+ * - When `bypassRetentionWindow` is true (manual immediate purge / empty recycle bin), any `status = 'deleted'` contract can be purged immediately.
+ * - Decouples any recycled/cancelled `pacta.contract_allocations` by backfilling snapshot columns and nullifying `folio_contract_id`.
+ */
+export async function purgeDeletedContractById(
+  poolOrClient: Queryable,
+  contractId: string,
+  options: {
+    bypassRetentionWindow?: boolean
+    skipLocked?: boolean
+    onWarning?: (message: string) => void
+  } = {},
+): Promise<PurgeSingleContractResult> {
+  const bypassRetention = Boolean(options.bypassRetentionWindow)
+
+  return withOptionalTransaction(poolOrClient, async (client) => {
+    await acquireAdvisoryXactLock(client, `folio:expired-contract-purge:${contractId}`)
+
+    type LockedContractRow = QueryResultRow & {
+      id: string
+      code: string
+      title: string
+      status: string
+      is_expired: boolean | null
+    }
+    let lockedRow: LockedContractRow | undefined
+    if (options.skipLocked) {
+      try {
+        lockedRow = (
+          await client.query<LockedContractRow>(
+            `SELECT id, code, title, status, (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
+             FROM folio.contracts
+             WHERE id = $1
+             FOR UPDATE SKIP LOCKED`,
+            [contractId],
+          )
+        ).rows[0]
+      } catch {
+        lockedRow = (
+          await client.query<LockedContractRow>(
+            `SELECT id, code, title, status, (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
+             FROM folio.contracts
+             WHERE id = $1
+             FOR UPDATE`,
+            [contractId],
+          )
+        ).rows[0]
+      }
+    } else {
+      lockedRow = (
+        await client.query<LockedContractRow>(
+          `SELECT id, code, title, status, (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
+           FROM folio.contracts
+           WHERE id = $1
+           FOR UPDATE`,
+          [contractId],
+        )
+      ).rows[0]
+    }
+
+    if (!lockedRow) {
+      return { outcome: 'not_found' }
+    }
+    if (lockedRow.status !== 'deleted') {
+      return { outcome: 'not_deleted' }
+    }
+    if (!bypassRetention && !lockedRow.is_expired) {
+      return { outcome: 'not_expired' }
+    }
+
+    const inspection = await inspectFolioContractReferences(client, contractId)
+    if (!inspection.deletable) {
+      options.onWarning?.(
+        `[folio-contract-purge] skipped contract due to active references (categories=${inspection.blockers.map((b) => b.category).join(',')})`,
+      )
+      return { outcome: 'blocked', blockers: inspection.blockers }
+    }
+
+    // 0. Decouple recycled/cancelled pacta.contract_allocations (preserve snapshot, clear FK) & recycled child contracts
+    if (await hasTable(client, 'pacta', 'contract_allocations')) {
+      await client
+        .query(
+          `UPDATE pacta.contract_allocations
+           SET contract_code_snapshot = COALESCE(contract_code_snapshot, $2),
+               contract_title_snapshot = COALESCE(contract_title_snapshot, $3),
+               folio_contract_id = NULL,
+               updated_at = now()
+           WHERE folio_contract_id = $1`,
+          [contractId, lockedRow.code, lockedRow.title],
+        )
+        .catch(() => {})
+    }
+    await client.query(
+      `UPDATE folio.contracts
+       SET parent_contract_id = NULL
+       WHERE parent_contract_id = $1 AND status = 'deleted'`,
+      [contractId],
+    )
+
+    // 1. Clean Richer contract tree (if present)
+    const richerOrphanFiles = await purgeRicherEmptyMirrorTree(client, contractId)
+
+    // 2. Collect attached folio.files before deleting link rows
+    const attachedFiles = (
+      await client.query<QueryResultRow & { id: string; sha256: string; storage_key: string }>(
+        `SELECT f.id, f.sha256, f.storage_key
+         FROM folio.contract_files cf
+         JOIN folio.files f ON f.id = cf.file_id
+         WHERE cf.contract_id = $1`,
+        [contractId],
+      )
+    ).rows
+
+    // 3. Delete Folio child tables, completed drafts, change/audit history, and contract row
+    await client.query(`DELETE FROM folio.contract_files WHERE contract_id = $1`, [contractId])
+    await client.query(`DELETE FROM folio.contract_parties WHERE contract_id = $1`, [contractId])
+    await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [contractId])
+    if (await hasTable(client, 'folio', 'contract_drafts')) {
+      await client.query(`DELETE FROM folio.contract_drafts WHERE completed_contract_id = $1`, [contractId])
+    }
+    await client.query(`DELETE FROM folio.record_changes WHERE kind = 'contracts' AND record_id = $1`, [contractId])
+    await client.query(`DELETE FROM folio.record_revisions WHERE record_id = $1`, [contractId])
+    await client.query(`DELETE FROM folio.audit_logs WHERE target_type = 'contracts' AND target_id = $1`, [contractId])
+    await client.query(`DELETE FROM folio.contracts WHERE id = $1`, [contractId])
+
+    // 4. Check 5 reference sources under file advisory lock and enqueue zero-ref files
+    const hasPactaReceipts = await hasTable(client, 'pacta', 'fulfillment_line_receipt_files')
+    const hasFolioDrafts = await hasTable(client, 'folio', 'contract_drafts')
+    const hasPublicDocs = await hasTable(client, 'public', 'documents')
+    const hasPublicDraftAtts = await hasTable(client, 'public', 'input_draft_attachments')
+
+    let enqueued = 0
+    for (const file of attachedFiles) {
+      await acquireFileStorageLocks(client, file.storage_key, file.sha256)
+
+      let refCount = Number(
+        (
+          await client.query<QueryResultRow & { cnt: string | number }>(
+            `SELECT count(*) AS cnt FROM folio.contract_files WHERE file_id = $1`,
+            [file.id],
+          )
+        ).rows[0]?.cnt ?? 0,
+      )
+      if (refCount === 0 && hasPactaReceipts) {
+        refCount += Number(
+          (
+            await client.query<QueryResultRow & { cnt: string | number }>(
+              `SELECT count(*) AS cnt FROM pacta.fulfillment_line_receipt_files WHERE file_id = $1`,
+              [file.id],
+            )
+          ).rows[0]?.cnt ?? 0,
+        )
+      }
+      if (refCount === 0 && hasFolioDrafts) {
+        refCount += Number(
+          (
+            await client.query<QueryResultRow & { cnt: string | number }>(
+              `SELECT count(*) AS cnt
+               FROM folio.contract_drafts
+               WHERE status = 'editing' AND payload::text LIKE '%' || $1 || '%'`,
+              [file.id],
+            )
+          ).rows[0]?.cnt ?? 0,
+        )
+      }
+      if (refCount === 0 && hasPublicDocs) {
+        refCount += Number(
+          (
+            await client.query<QueryResultRow & { cnt: string | number }>(
+              `SELECT count(*) AS cnt
+               FROM public.documents
+               WHERE storage_key = $1 OR sha256 = $2`,
+              [file.storage_key, file.sha256],
+            )
+          ).rows[0]?.cnt ?? 0,
+        )
+      }
+      if (refCount === 0 && hasPublicDraftAtts) {
+        refCount += Number(
+          (
+            await client.query<QueryResultRow & { cnt: string | number }>(
+              `SELECT count(*) AS cnt
+               FROM public.input_draft_attachments
+               WHERE storage_key = $1`,
+              [file.storage_key],
+            )
+          ).rows[0]?.cnt ?? 0,
+        )
+      }
+
+      if (refCount === 0) {
+        await client.query(`DELETE FROM folio.files WHERE id = $1`, [file.id])
+        await enqueueFileCleanupJob(client, file.storage_key, file.sha256)
+        enqueued += 1
+      }
+    }
+
+    // Also enqueue any Richer-only orphan files that have zero remaining references
+    for (const orphan of richerOrphanFiles) {
+      if (!orphan.storageKey) continue
+      await acquireFileStorageLocks(client, orphan.storageKey, orphan.sha256)
+      const liveRefs = await countLiveFileReferencesForCleanup(
+        client,
+        orphan.storageKey,
+        path.basename(orphan.storageKey),
+        orphan.sha256,
+      )
+      if (liveRefs === 0) {
+        await enqueueFileCleanupJob(client, orphan.storageKey, orphan.sha256)
+        enqueued += 1
+      }
+    }
+
+    return { outcome: 'purged', enqueuedFiles: enqueued }
+  })
+}
+
+/**
+ * Batch immediate physical purge for a caller-scoped list of soft-deleted contract IDs (empty recycle bin).
+ */
+export async function purgeDeletedContractsBatch(
+  poolOrClient: Queryable,
+  contractIds: string[],
+  options: {
+    onWarning?: (message: string) => void
+  } = {},
+): Promise<PurgeDeletedContractsBatchResult> {
+  const uniqueIds = [...new Set(contractIds.filter(Boolean))].slice(0, 100)
+  const result: PurgeDeletedContractsBatchResult = {
+    requested: uniqueIds.length,
+    purged: 0,
+    skippedBlocked: 0,
+    skippedChanged: 0,
+    enqueuedFiles: 0,
+  }
+  for (const id of uniqueIds) {
+    const outcome = await purgeDeletedContractById(poolOrClient, id, {
+      bypassRetentionWindow: true,
+      onWarning: options.onWarning,
+    })
+    if (outcome.outcome === 'purged') {
+      result.purged += 1
+      result.enqueuedFiles += outcome.enqueuedFiles
+    } else if (outcome.outcome === 'blocked') {
+      result.skippedBlocked += 1
+    } else {
+      result.skippedChanged += 1
+    }
+  }
+  return result
+}
+
+/**
  * Physically purges soft-deleted contracts that have passed the 30-day retention window.
- * Each contract runs in its own isolated transaction with advisory + row locks,
- * secondary reference verification, Richer empty-mirror cleanup, audit erasure, and
- * locked enqueueing of zero-reference attachment cleanup jobs.
  */
 export async function purgeExpiredDeletedContracts(
   poolOrClient: Queryable,
@@ -1607,167 +1788,15 @@ export async function purgeExpiredDeletedContracts(
   result.scanned = candidates.length
 
   for (const { id: contractId } of candidates) {
-    const outcome = await withOptionalTransaction(poolOrClient, async (client) => {
-      await acquireAdvisoryXactLock(client, `folio:expired-contract-purge:${contractId}`)
-
-      let lockedRow:
-        | (QueryResultRow & { id: string; status: string; is_expired: boolean | null })
-        | undefined
-      try {
-        lockedRow = (
-          await client.query<QueryResultRow & { id: string; status: string; is_expired: boolean | null }>(
-            `SELECT id, status, (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
-             FROM folio.contracts
-             WHERE id = $1
-             FOR UPDATE SKIP LOCKED`,
-            [contractId],
-          )
-        ).rows[0]
-      } catch {
-        lockedRow = (
-          await client.query<QueryResultRow & { id: string; status: string; is_expired: boolean | null }>(
-            `SELECT id, status, (deleted_at IS NOT NULL AND deleted_at <= now() - interval '30 days') AS is_expired
-             FROM folio.contracts
-             WHERE id = $1
-             FOR UPDATE`,
-            [contractId],
-          )
-        ).rows[0]
-      }
-
-      if (!lockedRow || lockedRow.status !== 'deleted' || !lockedRow.is_expired) {
-        return { status: 'changed' as const, enqueued: 0 }
-      }
-
-      const inspection = await inspectFolioContractReferences(client, contractId)
-      if (!inspection.deletable) {
-        options.onWarning?.(
-          `[folio-contract-purge] skipped contract due to active references (categories=${inspection.blockers.map((b) => b.category).join(',')})`,
-        )
-        return { status: 'blocked' as const, enqueued: 0 }
-      }
-
-      // 1. Clean Richer 1:1 empty mirror tree (if present)
-      const richerOrphanFiles = await purgeRicherEmptyMirrorTree(client, contractId)
-
-      // 2. Collect attached folio.files before deleting link rows
-      const attachedFiles = (
-        await client.query<QueryResultRow & { id: string; sha256: string; storage_key: string }>(
-          `SELECT f.id, f.sha256, f.storage_key
-           FROM folio.contract_files cf
-           JOIN folio.files f ON f.id = cf.file_id
-           WHERE cf.contract_id = $1`,
-          [contractId],
-        )
-      ).rows
-
-      // 3. Delete Folio child tables, completed drafts, change/audit history, and contract row
-      await client.query(`DELETE FROM folio.contract_files WHERE contract_id = $1`, [contractId])
-      await client.query(`DELETE FROM folio.contract_parties WHERE contract_id = $1`, [contractId])
-      await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [contractId])
-      if (await hasTable(client, 'folio', 'contract_drafts')) {
-        await client.query(`DELETE FROM folio.contract_drafts WHERE completed_contract_id = $1`, [contractId])
-      }
-      await client.query(`DELETE FROM folio.record_changes WHERE kind = 'contracts' AND record_id = $1`, [contractId])
-      await client.query(`DELETE FROM folio.record_revisions WHERE record_id = $1`, [contractId])
-      await client.query(`DELETE FROM folio.audit_logs WHERE target_type = 'contracts' AND target_id = $1`, [contractId])
-      await client.query(`DELETE FROM folio.contracts WHERE id = $1`, [contractId])
-
-      // 4. Check 5 reference sources under file advisory lock and enqueue zero-ref files
-      const hasPactaReceipts = await hasTable(client, 'pacta', 'fulfillment_line_receipt_files')
-      const hasFolioDrafts = await hasTable(client, 'folio', 'contract_drafts')
-      const hasPublicDocs = await hasTable(client, 'public', 'documents')
-      const hasPublicDraftAtts = await hasTable(client, 'public', 'input_draft_attachments')
-
-      let enqueued = 0
-      for (const file of attachedFiles) {
-        await acquireFileStorageLocks(client, file.storage_key, file.sha256)
-
-        let refCount = Number(
-          (
-            await client.query<QueryResultRow & { cnt: string | number }>(
-              `SELECT count(*) AS cnt FROM folio.contract_files WHERE file_id = $1`,
-              [file.id],
-            )
-          ).rows[0]?.cnt ?? 0,
-        )
-        if (refCount === 0 && hasPactaReceipts) {
-          refCount += Number(
-            (
-              await client.query<QueryResultRow & { cnt: string | number }>(
-                `SELECT count(*) AS cnt FROM pacta.fulfillment_line_receipt_files WHERE file_id = $1`,
-                [file.id],
-              )
-            ).rows[0]?.cnt ?? 0,
-          )
-        }
-        if (refCount === 0 && hasFolioDrafts) {
-          refCount += Number(
-            (
-              await client.query<QueryResultRow & { cnt: string | number }>(
-                `SELECT count(*) AS cnt
-                 FROM folio.contract_drafts
-                 WHERE status = 'editing' AND payload::text LIKE '%' || $1 || '%'`,
-                [file.id],
-              )
-            ).rows[0]?.cnt ?? 0,
-          )
-        }
-        if (refCount === 0 && hasPublicDocs) {
-          refCount += Number(
-            (
-              await client.query<QueryResultRow & { cnt: string | number }>(
-                `SELECT count(*) AS cnt
-                 FROM public.documents
-                 WHERE storage_key = $1 OR sha256 = $2`,
-                [file.storage_key, file.sha256],
-              )
-            ).rows[0]?.cnt ?? 0,
-          )
-        }
-        if (refCount === 0 && hasPublicDraftAtts) {
-          refCount += Number(
-            (
-              await client.query<QueryResultRow & { cnt: string | number }>(
-                `SELECT count(*) AS cnt
-                 FROM public.input_draft_attachments
-                 WHERE storage_key = $1`,
-                [file.storage_key],
-              )
-            ).rows[0]?.cnt ?? 0,
-          )
-        }
-
-        if (refCount === 0) {
-          await client.query(`DELETE FROM folio.files WHERE id = $1`, [file.id])
-          await enqueueFileCleanupJob(client, file.storage_key, file.sha256)
-          enqueued += 1
-        }
-      }
-
-      // Also enqueue any Richer-only orphan files that have zero remaining references
-      for (const orphan of richerOrphanFiles) {
-        if (!orphan.storageKey) continue
-        await acquireFileStorageLocks(client, orphan.storageKey, orphan.sha256)
-        const liveRefs = await countLiveFileReferencesForCleanup(
-          client,
-          orphan.storageKey,
-          path.basename(orphan.storageKey),
-          orphan.sha256,
-        )
-        if (liveRefs === 0) {
-          await enqueueFileCleanupJob(client, orphan.storageKey, orphan.sha256)
-          enqueued += 1
-        }
-      }
-
-      return { status: 'purged' as const, enqueued }
+    const outcome = await purgeDeletedContractById(poolOrClient, contractId, {
+      bypassRetentionWindow: false,
+      skipLocked: true,
+      onWarning: options.onWarning,
     })
-
-    if (outcome.status === 'purged') {
+    if (outcome.outcome === 'purged') {
       result.purged += 1
-      result.enqueuedFiles += outcome.enqueued
-    } else if (outcome.status === 'blocked') {
+      result.enqueuedFiles += outcome.enqueuedFiles
+    } else if (outcome.outcome === 'blocked') {
       result.skippedBlocked += 1
     } else {
       result.skippedChanged += 1

@@ -772,6 +772,7 @@ async function computeContractFulfillmentProgressBatch(
            WHERE ca.folio_contract_id IN (${inPlaceholders})
              AND ca.allocation_status <> 'cancelled'
              AND db.fulfillment_status <> 'cancelled'
+             AND db.deleted_at IS NULL
            ORDER BY COALESCE(db.pickup_date, db.shipping_date, db.order_date, db.arrival_date) DESC NULLS LAST,
                     db.created_at DESC, fl.line_no ASC, ca.split_sequence ASC`,
           contractIds,
@@ -1044,8 +1045,12 @@ async function computeContractFulfillmentProgressBatch(
 export async function getContractFulfillmentProgress(
   client: Queryable,
   folioContractId: string,
+  options: { includeDeleted?: boolean } = {},
 ): Promise<PactaContractFulfillmentProgress | null> {
-  const contracts = await listPriceFreeFolioContracts(client, { id: folioContractId })
+  const contracts = await listPriceFreeFolioContracts(client, {
+    id: folioContractId,
+    includeDeleted: options.includeDeleted,
+  })
   if (!contracts.length) return null
   const results = await computeContractFulfillmentProgressBatch(client, contracts)
   return results[0] ?? null
@@ -1357,7 +1362,7 @@ export async function assignPactaDispatchAndPickup(
   await ensurePactaCoreSchema(client)
   const batch = (
     await client.query<QueryResultRow & { id: string; fulfillment_status: PactaFulfillmentStatus }>(
-      `SELECT id, fulfillment_status FROM pacta.dispatch_batches WHERE id = $1`,
+      `SELECT id, fulfillment_status FROM pacta.dispatch_batches WHERE id = $1 AND deleted_at IS NULL`,
       [dispatchBatchId],
     )
   ).rows[0]
@@ -1703,7 +1708,7 @@ export async function syncFormDeskExportToPacta(
       }
     >(
       `SELECT id, code, export_revision, fulfillment_status
-       FROM pacta.dispatch_batches WHERE source_export_key = $1 LIMIT 1`,
+       FROM pacta.dispatch_batches WHERE source_export_key = $1 AND deleted_at IS NULL LIMIT 1`,
       [sourceExportKey],
     )
   ).rows[0]
@@ -2080,6 +2085,7 @@ export async function listStokaCustomerOrdersProjection(
     `db.business_type = 'normal_trade'`,
     `db.ship_from_warehouse_kind = 'xsy_port_warehouse'`,
     `db.fulfillment_status <> 'cancelled'`,
+    `db.deleted_at IS NULL`,
     `fl.pickup_status <> 'cancelled'`,
   ]
   const params: unknown[] = []
@@ -2202,6 +2208,7 @@ export async function listStokaCustomerOrdersProjection(
        WHERE ca.fulfillment_line_id IN (${linePlaceholders})
          AND ca.contract_direction = 'sale'
          AND ca.allocation_status <> 'cancelled'
+         AND fc.status <> 'deleted'
        ORDER BY ca.split_sequence ASC, ca.id ASC`,
       lineIds,
     )
@@ -2302,7 +2309,7 @@ export async function listRicherFulfillmentFeed(
     .catch(() => false)
   if (!hasPacta) return []
 
-  const conditions = [`db.fulfillment_status <> 'cancelled'`, `fl.pickup_status <> 'cancelled'`]
+  const conditions = [`db.fulfillment_status <> 'cancelled'`, `db.deleted_at IS NULL`, `fl.pickup_status <> 'cancelled'`]
   const params: unknown[] = []
   let idx = 1
 
@@ -2415,7 +2422,7 @@ export async function listRicherFulfillmentFeed(
       `SELECT id, fulfillment_line_id, contract_direction, folio_contract_id,
               allocated_ordered_box_qty, allocated_pickup_box_qty, allocated_received_box_qty, allocation_status
        FROM pacta.contract_allocations
-       WHERE fulfillment_line_id IN (${placeholders}) AND allocation_status = 'confirmed'
+       WHERE fulfillment_line_id IN (${placeholders}) AND allocation_status = 'confirmed' AND folio_contract_id IS NOT NULL
        ORDER BY split_sequence ASC, id ASC`,
       lineIds,
     )

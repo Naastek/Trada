@@ -59,7 +59,10 @@ export const pactaPreferencesCache: SessionSwrCache<{
   key: 'pacta.preferences.v2',
 })
 
-export function getContractsCache(kind: 'all' | 'sale' | 'purchase', status: 'active' | 'archived' = 'active') {
+export function getContractsCache(
+  kind: 'all' | 'sale' | 'purchase',
+  status: 'active' | 'archived' | 'deleted' = 'active',
+) {
   const cacheKey = `${kind}:${status}`
   let cache = contractsCacheByKey.get(cacheKey)
   if (!cache) {

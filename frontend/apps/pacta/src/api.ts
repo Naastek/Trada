@@ -58,10 +58,12 @@ export function toast(message: string, tone: 'success' | 'error' | 'info' = 'suc
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
+  readonly body?: unknown
+  constructor(message: string, status: number, body?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.body = body
   }
 }
 
@@ -76,7 +78,7 @@ const transport = createBrowserTransport({
   ignoreErrorBodyOn5xx: true,
   defaultErrorMessage: '请求失败，请稍后重试',
   onSessionExpired: expire,
-  onErrorResponse: ({ response, message }) => new ApiError(message || '请求失败', response.status),
+  onErrorResponse: ({ response, message, body }) => new ApiError(message || '请求失败', response.status, body),
 })
 
 function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -131,19 +133,72 @@ export const api = {
       }),
     ),
 
-  listContracts: (params: { kind?: 'all' | 'sale' | 'purchase'; status?: 'active' | 'archived'; query?: string } = {}) => {
+  listContracts: (params: { kind?: 'all' | 'sale' | 'purchase'; status?: 'active' | 'archived' | 'deleted'; query?: string } = {}) => {
     const search = new URLSearchParams()
     if (params.kind) search.set('kind', params.kind)
     if (params.status) search.set('status', params.status)
     if (params.query?.trim()) search.set('query', params.query.trim())
     const suffix = search.toString() ? `?${search.toString()}` : ''
-    if (!params.query?.trim()) {
+    if (!params.query?.trim() && params.status !== 'deleted') {
       const cache = getContractsCache(params.kind ?? 'all', params.status ?? 'active')
       return dedupedRead(`contracts:${suffix}`, () =>
         conditionalGet<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`, cache),
       )
     }
     return requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`)
+  },
+
+  checkDeleteContract: (contractId: string) =>
+    requestJson<import('./types').PactaContractDeleteCheckResult>(
+      `/contracts/${encodeURIComponent(contractId)}/delete-check`,
+    ),
+
+  deleteContract: async (contractId: string, expectedVersion?: number) => {
+    const res = await requestJson<{
+      contractId: string
+      code: string
+      deletedAt: string
+      purgeAt: string
+      alreadyDeleted: boolean
+    }>(`/contracts/${encodeURIComponent(contractId)}`, {
+      method: 'DELETE',
+      body: JSON.stringify(expectedVersion != null ? { expectedVersion } : {}),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
+  restoreContract: async (contractId: string) => {
+    const res = await requestJson<{ contractId: string; code: string; alreadyRestored: boolean }>(
+      `/contracts/${encodeURIComponent(contractId)}/restore`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    clearPactaListCaches()
+    return res
+  },
+
+  purgeContract: async (contractId: string) => {
+    const res = await requestJson<{ purged: boolean; enqueuedFiles: number }>(
+      `/contracts/${encodeURIComponent(contractId)}/purge`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    clearPactaListCaches()
+    return res
+  },
+
+  purgeContractRecycleBin: async () => {
+    const res = await requestJson<{
+      requested: number
+      purged: number
+      skippedBlocked: number
+      skippedChanged: number
+      enqueuedFiles: number
+    }>('/contracts/recycle-bin/purge', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    clearPactaListCaches()
+    return res
   },
 
   previewSplit: (input: { primaryContractId: string; productId: string; requestedBoxQty: number; unitWeightKg?: number | null }) =>
@@ -192,10 +247,75 @@ export const api = {
     return res
   },
 
+  listBatches: (params: { lifecycle?: 'active' | 'deleted'; stage?: string; query?: string } = {}) => {
+    const search = new URLSearchParams()
+    if (params.lifecycle) search.set('lifecycle', params.lifecycle)
+    if (params.stage) search.set('stage', params.stage)
+    if (params.query?.trim()) search.set('query', params.query.trim())
+    const suffix = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<{ batches: PactaDispatchBatch[] }>(`/batches${suffix}`)
+  },
+
   cancelBatch: async (batchId: string, reason?: string) => {
     const res = await requestJson<{ batch: PactaDispatchBatch }>(`/batches/${encodeURIComponent(batchId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
+  deleteBatch: async (batchId: string) => {
+    const res = await requestJson<{
+      batchId: string
+      batchCode: string
+      deletedAt: string
+      purgeAt: string
+      alreadyDeleted: boolean
+    }>(`/batches/${encodeURIComponent(batchId)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
+  restoreBatch: async (
+    batchId: string,
+    mode: 'default' | 'restore_with_contracts' | 'restore_as_pending_attribution' = 'default',
+  ) => {
+    const res = await requestJson<{
+      outcome: string
+      batchId: string
+      batchCode: string
+      restoredContractIds?: string[]
+      detachedToPendingAttribution?: boolean
+    }>(`/batches/${encodeURIComponent(batchId)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
+  purgeBatch: async (batchId: string) => {
+    const res = await requestJson<{ purged: boolean; enqueuedFiles: number }>(
+      `/batches/${encodeURIComponent(batchId)}/purge`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    clearPactaListCaches()
+    return res
+  },
+
+  purgeBatchRecycleBin: async () => {
+    const res = await requestJson<{
+      requested: number
+      purged: number
+      skippedChanged: number
+      enqueuedFiles: number
+    }>('/batches/recycle-bin/purge', {
+      method: 'POST',
+      body: JSON.stringify({}),
     })
     clearPactaListCaches()
     return res

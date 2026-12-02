@@ -1169,6 +1169,63 @@ export default function App() {
     }
   }
 
+  async function requestContractPurge(target: { id: string; code: string; title: string }) {
+    if (!canEditContracts || contractDeleteBusy) return
+    const ok = await confirm({
+      title: '确认立即彻底删除合同',
+      message: `确定立即彻底删除合同「${target.code} · ${target.title}」吗？`,
+      impact: ['删除后将立即从数据库与附件中物理移除，无法通过回收站恢复。'],
+      confirmLabel: '确认彻底删除',
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
+    setContractDeleteBusy(true)
+    try {
+      await folioApi.purgeContract(target.id)
+      if (contractEditorModal.open && contractEditorModal.contractId === target.id) {
+        setContractEditorModal({ open: false, contractId: null })
+      }
+      toast(`已彻底删除合同 ${target.code}`, 'success')
+      void load()
+      void loadTaskCounts()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '彻底删除合同失败，请稍后重试', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
+  async function requestEmptyContractRecycleBin() {
+    if (!canEditContracts || contractDeleteBusy) return
+    const deletedRows = visibleRecords.filter((r) => r.availability === 'deleted')
+    if (deletedRows.length === 0) return
+    const previewCodes = deletedRows.slice(0, 3).map((r) => r.code ?? r.id).join('、')
+    const ok = await confirm({
+      title: '确认清空合同回收站',
+      message: `确定立即彻底清空回收站内的 ${deletedRows.length} 份已删除合同（含 ${previewCodes}${deletedRows.length > 3 ? ' 等' : ''}）吗？`,
+      impact: ['清空后将立即从数据库与附件中物理移除，无法恢复。'],
+      confirmLabel: `确认清空 ${deletedRows.length} 份`,
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
+    setContractDeleteBusy(true)
+    try {
+      const res = await folioApi.purgeContractRecycleBin()
+      toast(
+        res.skippedBlocked > 0
+          ? `已彻底清理 ${res.purged} 份合同，另有 ${res.skippedBlocked} 份仍有关联未删除单据已跳过`
+          : `已彻底清空 ${res.purged} 份已删除合同`,
+        'success',
+      )
+      void load()
+      void loadTaskCounts()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '清空回收站失败，请稍后重试', 'error')
+    } finally {
+      setContractDeleteBusy(false)
+    }
+  }
+
   const tableProps = catalog && ({
     catalog, query, sort, statusScope,
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
@@ -1178,6 +1235,15 @@ export default function App() {
     onRestoreRecord: catalog.key === 'contracts' && canEditContracts
       ? (record: FolioRecord) => {
           void requestContractRestore({
+            id: record.id,
+            code: record.code ?? record.id,
+            title: String(record.fields['合同名称'] ?? record.code ?? ''),
+          })
+        }
+      : undefined,
+    onPurgeRecord: catalog.key === 'contracts' && canEditContracts
+      ? (record: FolioRecord) => {
+          void requestContractPurge({
             id: record.id,
             code: record.code ?? record.id,
             title: String(record.fields['合同名称'] ?? record.code ?? ''),
@@ -1198,12 +1264,21 @@ export default function App() {
                   onSelect: () => openRecord(record),
                 },
                 ...(canEditContracts
-                  ? [{
-                      key: 'restore',
-                      label: '恢复合同',
-                      icon: <RotateCcw size={14} aria-hidden="true" />,
-                      onSelect: () => { void requestContractRestore({ id: record.id, code, title }) },
-                    }]
+                  ? [
+                      {
+                        key: 'restore',
+                        label: '恢复合同',
+                        icon: <RotateCcw size={14} aria-hidden="true" />,
+                        onSelect: () => { void requestContractRestore({ id: record.id, code, title }) },
+                      },
+                      {
+                        key: 'purge',
+                        label: '立即彻底删除',
+                        variant: 'danger' as const,
+                        icon: <Trash2 size={14} aria-hidden="true" />,
+                        onSelect: () => { void requestContractPurge({ id: record.id, code, title }) },
+                      },
+                    ]
                   : []),
               ]
             }
@@ -1282,9 +1357,31 @@ export default function App() {
       value: warehouseTabs.find(tab => tab.value === activeWarehouseGroup)?.label ?? '',
       onRemove: () => void chooseWarehouseGroup(''),
     }] : undefined,
-    toolbarActions: canCreateMasterData || previewCanCreate ? <Button icon={<Plus size={16} />} variant="primary"
-      disabled={previewCanCreate || editingRow || saving || uploading} title={previewCanCreate ? previewEntryTitle : undefined}
-      onClick={createRecord}>新建{catalog.label}</Button> : null,
+    toolbarActions: (
+      <>
+        {catalog.key === 'contracts' && statusScope === 'deleted' && canEditContracts && visibleRecords.some((r) => r.availability === 'deleted') ? (
+          <Button
+            icon={<Trash2 size={15} />}
+            variant="danger"
+            disabled={saving || uploading || contractDeleteBusy}
+            onClick={() => void requestEmptyContractRecycleBin()}
+          >
+            清空回收站
+          </Button>
+        ) : null}
+        {canCreateMasterData || previewCanCreate ? (
+          <Button
+            icon={<Plus size={16} />}
+            variant="primary"
+            disabled={previewCanCreate || editingRow || saving || uploading}
+            title={previewCanCreate ? previewEntryTitle : undefined}
+            onClick={createRecord}
+          >
+            新建{catalog.label}
+          </Button>
+        ) : null}
+      </>
+    ),
     renderCell: (record, columnKey) => (columnKey === FOLIO_ROLE_FIELD || columnKey === FOLIO_SUPPLIER_SUBTYPE_FIELD) && Array.isArray(record.fields[columnKey]) && (record.fields[columnKey] as unknown[]).length > 0
       ? <ChipList>{(record.fields[columnKey] as unknown[]).map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
       : <FolioCellText value={catalogCell(record, columnKey)} wrap={folioCellWraps(catalog, columnKey)} />,
@@ -1584,6 +1681,16 @@ export default function App() {
         canEditContracts
           ? (item) =>
               void requestContractRestore({
+                id: item.id,
+                code: item.code,
+                title: item.title,
+              })
+          : undefined
+      }
+      onRequestPurge={
+        canEditContracts
+          ? (item) =>
+              void requestContractPurge({
                 id: item.id,
                 code: item.code,
                 title: item.title,

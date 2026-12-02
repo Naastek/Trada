@@ -357,6 +357,28 @@ export const folioApi = {
     folioHistoryDefaultCache.clear()
     return res
   },
+  purgeContract: async (id: string) => {
+    const res = await request<{ purged: boolean; enqueuedFiles: number }>(
+      `/contracts/${encodeURIComponent(id)}/purge`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    folioHistoryDefaultCache.clear()
+    return res
+  },
+  purgeContractRecycleBin: async () => {
+    const res = await request<{
+      requested: number
+      purged: number
+      skippedBlocked: number
+      skippedChanged: number
+      enqueuedFiles: number
+    }>(`/contracts/recycle-bin/purge`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    folioHistoryDefaultCache.clear()
+    return res
+  },
   impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string | null; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
   sync: () => request<SyncState>('/sync'),
   projection: () => request<ProjectionStatus>('/projection'),

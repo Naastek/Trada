@@ -13,6 +13,8 @@ import {
   inspectFolioContractReferences,
   isFolioOwnEntity,
   isFolioRecordActive,
+  purgeDeletedContractById,
+  purgeDeletedContractsBatch,
   redactContractReferenceBlockers,
   restoreFolioContract,
   softDeleteFolioContract,
@@ -584,6 +586,62 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
       response.json({
         record: contractToFolioRecord(result.contract),
         alreadyRestored: result.outcome === 'already_restored',
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/recycle-bin/purge', async (request, response, next) => {
+    try {
+      requireEditor(request as AuthenticatedRequest)
+      const rows = (
+        await repository.pool.query<{ id: string }>(
+          `SELECT id FROM folio.contracts WHERE status = 'deleted' ORDER BY deleted_at ASC LIMIT 100`,
+        )
+      ).rows
+      const result = await purgeDeletedContractsBatch(
+        repository.pool,
+        rows.map((r) => r.id),
+      )
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/:id/purge', async (request, response, next) => {
+    try {
+      const authReq = request as AuthenticatedRequest
+      const actor = requireEditor(authReq)
+      const id = String(request.params.id)
+      const result = await purgeDeletedContractById(repository.pool, id, {
+        bypassRetentionWindow: true,
+      })
+
+      if (result.outcome === 'not_found') {
+        throw new HttpError(404, '合同不存在或已彻底清理')
+      }
+      if (result.outcome === 'not_deleted') {
+        throw new HttpError(409, '请先将合同移入回收站后再执行彻底删除')
+      }
+      if (result.outcome === 'blocked') {
+        const scope = await resolveViewerDownstreamScope(authReq, actor)
+        const blockers = redactContractReferenceBlockers(result.blockers, scope)
+        response.status(409).json({
+          message: '合同仍关联未删除的业务单据，无法彻底删除',
+          blockers,
+        })
+        return
+      }
+
+      if (result.outcome !== 'purged') {
+        throw new HttpError(409, '请先将合同移入回收站后再执行彻底删除')
+      }
+
+      response.json({
+        purged: true,
+        enqueuedFiles: result.enqueuedFiles,
       })
     } catch (error) {
       next(error)

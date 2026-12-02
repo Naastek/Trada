@@ -198,7 +198,11 @@ export interface PactaContractSummary {
   title: string
   contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
   documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
-  status: 'active' | 'archived'
+  status: 'active' | 'archived' | 'deleted'
+  version?: number
+  deletedAt?: string | null
+  deletedByDisplayName?: string | null
+  purgeAt?: string | null
   customerGroupId: string | null
   customerGroupName: string | null
   parentContractId: string | null
@@ -243,7 +247,7 @@ export interface CrossContractSplitPreview {
 export interface PactaDispatchLineAllocation {
   allocationId: string
   contractDirection: PactaContractDirection
-  folioContractId: string
+  folioContractId: string | null
   contractCode: string
   contractTitle: string | null
   allocationMode: PactaAllocationMode
@@ -353,11 +357,38 @@ export interface PactaDispatchBatch {
   rawUpstreamContractNumber: string | null
   rawDownstreamContractNumber: string | null
   notes: string | null
+  deletedAt?: string | null
+  deletedByDisplayName?: string | null
+  purgeAt?: string | null
   createdAt: string
   updatedAt: string
   vehicles: PactaDispatchVehicle[]
   lines: PactaDispatchLine[]
   documents: PactaDispatchDocument[]
+}
+
+export interface PactaContractDeleteBlocker {
+  category: string
+  label: string
+  count: number
+  summary: string
+  references: Array<{ code?: string; title?: string; status?: string }>
+  redactedCount: number
+}
+
+export interface PactaContractDeleteCheckResult {
+  deletable: boolean
+  contract: { id: string; code: string; title: string; status: string }
+  retentionDays: number
+  blockers: PactaContractDeleteBlocker[]
+}
+
+export interface PactaMissingOrderContract {
+  contractId: string | null
+  code: string
+  title: string | null
+  state: 'in_recycle_bin' | 'purged_or_expired'
+  canRestore: boolean
 }
 
 export interface PactaRecommendedContract {

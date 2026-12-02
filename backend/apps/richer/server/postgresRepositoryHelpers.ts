@@ -534,13 +534,15 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
   const basisIds = basisRows.map(row => row.id)
   const intervalRows = basisIds.length ? (await queryable.query<PriceIntervalRow>('select * from price_intervals where basis_id=any($1::text[]) or origin_draft_basis_id=any($1::text[]) order by created_at,id', [basisIds])).rows : []
   const legalEventRows = (await queryable.query<ContractLegalEventRow>('select * from contract_legal_events where contract_id=any($1::text[]) order by created_at,id', [contractIds])).rows
-  const amountRows = (await queryable.query<ContractAmountItemRow>('select * from contract_amount_items where contract_id=any($1::text[]) order by occurred_on,created_at,id', [contractIds])).rows
+  const hasAmountDeletedAt = await hasDeletedAtColumn(queryable, 'contract_amount_items')
+  const hasExecDeletedAt = await hasDeletedAtColumn(queryable, 'executions')
+  const amountRows = (await queryable.query<ContractAmountItemRow>(`select * from contract_amount_items where contract_id=any($1::text[])${hasAmountDeletedAt ? ' and deleted_at is null' : ''} order by occurred_on,created_at,id`, [contractIds])).rows
   const mainDocumentContractIds = new Set((await queryable.query<{ contract_id: string }>('select contract_id from contract_document_heads where contract_id=any($1::text[])', [contractIds])).rows.map(row => row.contract_id))
   const consumedRows = basisIds.length ? (await queryable.query<{ basis_id: string; consumed_quantity: string }>(`
     select basis_id,sum(quantity)::text consumed_quantity from (
-      select purchase_execution_basis_id basis_id,quantity from executions where purchase_execution_basis_id=any($1::text[])
+      select purchase_execution_basis_id basis_id,quantity from executions where purchase_execution_basis_id=any($1::text[])${hasExecDeletedAt ? ' and deleted_at is null' : ''}
       union all
-      select sale_execution_basis_id basis_id,quantity from executions where sale_execution_basis_id=any($1::text[])
+      select sale_execution_basis_id basis_id,quantity from executions where sale_execution_basis_id=any($1::text[])${hasExecDeletedAt ? ' and deleted_at is null' : ''}
     ) consumed group by basis_id`, [basisIds])).rows : []
   const consumedByBasis = new Map(consumedRows.map(row => [row.basis_id, row.consumed_quantity]))
   const commercial = (value: ContractCommercialRow, revisionId?: string) => ({
@@ -857,6 +859,7 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and coalesce(td.owner_auth_user_id, plc.owner_auth_user_id, slc.owner_auth_user_id, e.created_by_auth_user_id)=any($${params.length}::text[])`
   }
+  const hasExecDeletedAt = await hasDeletedAtColumn(queryable, 'executions')
   const rows = (
     await queryable.query<ExecutionRow>(
       `select e.*, dtv.version terms_version
@@ -865,7 +868,7 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
     left join legal_contracts plc on plc.id=e.purchase_contract_id
     left join legal_contracts slc on slc.id=e.sale_contract_id
     left join deal_terms_versions dtv on dtv.id=e.terms_version_id
-    ${where} order by e.execution_date desc,e.created_at desc`,
+    ${where}${hasExecDeletedAt ? ' and e.deleted_at is null' : ''} order by e.execution_date desc,e.created_at desc`,
       params
     )
   ).rows
@@ -972,6 +975,18 @@ export async function insertSnapshot(client: Queryable, snapshot: ProfitSnapshot
   )
 }
 
+
+export async function hasDeletedAtColumn(queryable: Queryable, tableName: string): Promise<boolean> {
+  try {
+    const res = await queryable.query<{ exists: number }>(
+      `select 1 as exists from information_schema.columns where table_schema='public' and table_name=$1 and column_name='deleted_at' limit 1`,
+      [tableName],
+    )
+    return Boolean(res.rowCount)
+  } catch {
+    return false
+  }
+}
 
 export async function withTransaction<T>(pool: Pool | PoolClient, operation: (client: PoolClient) => Promise<T>) {
   if ('release' in pool) return operation(pool)
