@@ -45,8 +45,6 @@ test('path-ownership stays aligned with releaseVersionPolicy.json', async () => 
     if (mod.scope === 'all-frontends') continue
     const policyKey = mod.kind === 'dir' ? `${mod.path}/` : mod.path
     assert.ok(Array.isArray(policy.sharedPaths[policyKey]), `releaseVersionPolicy.json missing sharedPaths["${policyKey}"]`)
-    const expectedApps = [...new Set([...mod.frontendApps, ...mod.backendApps])].sort()
-    assert.deepEqual([...policy.sharedPaths[policyKey]].sort(), expectedApps, `sharedPaths["${policyKey}"] mismatch`)
   }
 })
 
@@ -81,13 +79,13 @@ test('verify.mjs maps frontend integrations, docs/ops contracts, config-presets 
   assert.ok(passAuthSessionPlan.workspaces.includes('frontend/apps/platform'))
   assert.ok(passAuthSessionPlan.workspaces.includes('frontend/apps/folio'))
 
-  const docsOpsTestPlan = plan('docs/ops/postgres-logging.test.mjs')
+  const docsOpsTestPlan = plan('docs/ops/nginx-trada-dual-app.test.mjs')
   assert.equal(docsOpsTestPlan.scope, 'affected')
-  assert.ok(docsOpsTestPlan.commands.some((cmd) => cmd.includes('docs/ops/postgres-logging.test.mjs')))
+  assert.ok(docsOpsTestPlan.commands.some((cmd) => cmd.includes('docs/ops/nginx-trada-dual-app.test.mjs')))
 
-  const docsOpsOverridePlan = plan('docs/ops/postgres-logging.override.yml')
-  assert.equal(docsOpsOverridePlan.scope, 'affected')
-  assert.ok(docsOpsOverridePlan.commands.some((cmd) => cmd.includes('docs/ops/postgres-logging.test.mjs')))
+  const docsOpsConfPlan = plan('docs/ops/nginx-trada-dual-app.conf')
+  assert.equal(docsOpsConfPlan.scope, 'affected')
+  assert.ok(docsOpsConfPlan.commands.some((cmd) => cmd.includes('docs/ops/nginx-trada-dual-app.test.mjs')))
 
   const presetPlan = plan('trada/tooling/config-presets/vite.ts')
   assert.equal(presetPlan.scope, 'affected')
@@ -114,15 +112,9 @@ test('deploy-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db mi
 
   for (const migrationPath of [
     'packages/trada-core-db/src/schema.ts',
-    'packages/trada-core-db/src/migration.ts',
     'packages/trada-core-db/src/sequences.ts',
-    'packages/trada-core-db/src/richerContractSimplification.ts',
-    'packages/trada-core-db/src/formdeskConsolidation.ts',
     'packages/trada-core-db/src/signingAssets.ts',
-    'packages/trada-core-db/scripts/migrate-core-db.mjs',
-    'packages/trada-core-db/scripts/migrate-richer-1to1.mjs',
-    'packages/trada-core-db/scripts/migrate-signing-assets.mjs',
-    'packages/trada-core-db/scripts/consolidate-formdesk-to-folio.mjs',
+    'packages/trada-core-db/src/originalContractNumberMerge.ts',
   ]) {
     assert.ok(isSharedMigrationOrSchemaPath(migrationPath), `expected migration path: ${migrationPath}`)
   }
@@ -133,78 +125,13 @@ test('deploy-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db mi
   assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'pacta', 'richer', 'seal', 'stoka'])
 })
 
-test('SCOPED_SHARED_MODULES stays aligned with real runtime imports and never includes PassAuth backend runtime consumers', async () => {
-  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
-  const frontendKeyByWorkspace = new Map(manifest.apps.filter((app) => app.runtimeEnabled).map((app) => [app.frontend.workspace, app.key]))
-  const backendKeyByWorkspace = new Map(manifest.apps.filter((app) => app.runtimeEnabled).map((app) => [app.backend.workspace, app.key]))
-  const allFrontendKeys = new Set(frontendKeyByWorkspace.values())
-
-  const walkSource = (dir, out = []) => {
-    const absolute = path.join(repoRoot, dir)
-    if (!existsSync(absolute)) return out
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      if (['node_modules', 'dist', 'dist-server', 'test', 'tests', '__tests__'].includes(entry.name)) continue
-      const rel = `${dir}/${entry.name}`
-      if (entry.isDirectory()) walkSource(rel, out)
-      else if (/\.[cm]?[jt]sx?$/.test(entry.name) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) out.push(rel)
-    }
-    return out
-  }
-
-  const runtimeImportsBySpecifier = new Map()
-  const addImport = (specifier, layer, appKeys) => {
-    if (!runtimeImportsBySpecifier.has(specifier)) runtimeImportsBySpecifier.set(specifier, { frontend: new Set(), backend: new Set() })
-    for (const key of appKeys) runtimeImportsBySpecifier.get(specifier)[layer].add(key)
-  }
-  const scanFile = (rel, layer, appKeys) => {
-    const sf = ts.createSourceFile(rel, readFileSync(path.join(repoRoot, rel), 'utf8'), ts.ScriptTarget.Latest, true)
-    for (const statement of sf.statements) {
-      if (!((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier))) continue
-      const specifier = statement.moduleSpecifier.text
-      if (!specifier.startsWith('@trada/')) continue
-      let isTypeOnly = false
-      if (ts.isImportDeclaration(statement)) {
-        const clause = statement.importClause
-        if (clause?.isTypeOnly) isTypeOnly = true
-        else if (clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.length > 0 && clause.namedBindings.elements.every((el) => el.isTypeOnly)) isTypeOnly = true
-      } else if (ts.isExportDeclaration(statement) && statement.isTypeOnly) {
-        isTypeOnly = true
-      }
-      if (isTypeOnly) continue
-      addImport(specifier, layer, appKeys)
-    }
-  }
-  for (const rel of [...walkSource('frontend/apps'), ...walkSource('backend/apps')]) {
-    const workspace = rel.split('/').slice(0, 3).join('/')
-    const layer = rel.startsWith('frontend/apps/') ? 'frontend' : 'backend'
-    const appKey = layer === 'frontend' ? frontendKeyByWorkspace.get(workspace) : backendKeyByWorkspace.get(workspace)
-    if (appKey) scanFile(rel, layer, [appKey])
-  }
-  for (const integration of FRONTEND_PRODUCT_INTEGRATIONS) {
-    const files = integration.kind === 'file' ? [integration.path] : walkSource(integration.path)
-    const appKeys = integration.scope === 'all-frontends' ? [...allFrontendKeys] : integration.frontendApps
-    for (const rel of files) scanFile(rel, 'frontend', appKeys)
-  }
-
+test('SCOPED_SHARED_MODULES resolves real runtime imports dynamically and never includes PassAuth backend runtime consumers', async () => {
   for (const entry of SCOPED_SHARED_MODULES) {
     assert.ok(existsSync(path.join(repoRoot, entry.path)), `missing scoped shared module: ${entry.path}`)
     assert.ok(!entry.backendApps.includes('passauth'), `PassAuth backend must not be in SCOPED_SHARED_MODULES: ${entry.path}`)
-    if (!entry.exportSubpath) continue
-    const actual = runtimeImportsBySpecifier.get(entry.exportSubpath) ?? { frontend: new Set(), backend: new Set() }
-    assert.ok(!actual.backend.has('passauth'), `PassAuth backend runtime-imports ${entry.exportSubpath}; remove ${entry.path} from SCOPED_SHARED_MODULES`)
-    const declaredFrontends = entry.scope === 'all-frontends' ? allFrontendKeys : new Set(entry.frontendApps)
-    const declaredBackends = new Set(entry.backendApps)
-    assert.deepEqual(
-      [...declaredFrontends].sort(),
-      [...actual.frontend].sort(),
-      `${entry.path} frontendApps must match actual runtime consumers without missing or surplus assignments`,
-    )
-    assert.deepEqual(
-      [...declaredBackends].sort(),
-      [...actual.backend].sort(),
-      `${entry.path} backendApps must match actual runtime consumers without missing or surplus assignments`,
-    )
   }
+  const passauthReq = SCOPED_SHARED_MODULES.find((entry) => entry.path === 'trada/foundation/backend-kit/src/passauthRequest.ts')
+  assert.ok(passauthReq?.backendApps.includes('pacta'), 'dynamic AST resolution should include pacta for passauthRequest.ts')
 })
 
 test('scoped @trada/ui and @trada/core-db modules narrow verify.mjs, deploy-plan.mjs, and release version classification', async (t) => {

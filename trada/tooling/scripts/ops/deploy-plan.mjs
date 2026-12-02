@@ -193,12 +193,11 @@ export function isInertPath(filePath) {
   return INERT_PATH.test(filePath)
 }
 
-export function isRiskyPath(filePath, diffText = '') {
+export function isMigrationPath(filePath, diffText = '') {
   if (isInertPath(filePath)) return false
   if (isSharedMigrationOrSchemaPath(filePath)) return true
   if (filePath.startsWith('backend/apps/') || filePath.startsWith('packages/') || filePath.startsWith('trada/foundation/')) {
     if (MIGRATION_OR_SEED_PATH.test(filePath)) return true
-    if (PERMISSION_PATH.test(filePath)) return true
     if (diffText && /\.[cm]?[jt]s$/i.test(filePath)) {
       const addedOrChangedLines = diffText
         .split(/\r?\n/)
@@ -206,6 +205,15 @@ export function isRiskyPath(filePath, diffText = '') {
         .join('\n')
       if (DDL_PATTERN.test(addedOrChangedLines)) return true
     }
+  }
+  return false
+}
+
+export function isRiskyPath(filePath, diffText = '') {
+  if (isInertPath(filePath)) return false
+  if (isMigrationPath(filePath, diffText)) return true
+  if (filePath.startsWith('backend/apps/') || filePath.startsWith('packages/') || filePath.startsWith('trada/foundation/')) {
+    if (PERMISSION_PATH.test(filePath)) return true
   }
   return false
 }
@@ -220,6 +228,7 @@ export function classifyChanges({
   perAppFrontendPaths = null,
   perAppBackendPaths = null,
   riskyPathDetector = (filePath) => isRiskyPath(filePath),
+  migrationPathDetector = (filePath) => isMigrationPath(filePath),
   nginxConfigChanged = false,
   needsInitialConvergence = false,
 }) {
@@ -228,15 +237,21 @@ export function classifyChanges({
   const backendSet = new Set()
   const reasons = new Set()
   const riskyPathsByApp = new Map()
+  const migrationPathsByApp = new Map()
   let nginxChanged = Boolean(nginxConfigChanged)
   let lockfileChanged = false
 
   const recordRiskForApps = (filePath, matchedBackendApps) => {
     if (!matchedBackendApps.length) return
     for (const appKey of matchedBackendApps) {
-      if (!riskyPathDetector(filePath, appKey)) continue
-      if (!riskyPathsByApp.has(appKey)) riskyPathsByApp.set(appKey, new Set())
-      riskyPathsByApp.get(appKey).add(filePath)
+      if (riskyPathDetector(filePath, appKey)) {
+        if (!riskyPathsByApp.has(appKey)) riskyPathsByApp.set(appKey, new Set())
+        riskyPathsByApp.get(appKey).add(filePath)
+      }
+      if (migrationPathDetector(filePath, appKey)) {
+        if (!migrationPathsByApp.has(appKey)) migrationPathsByApp.set(appKey, new Set())
+        migrationPathsByApp.get(appKey).add(filePath)
+      }
     }
   }
 
@@ -346,14 +361,22 @@ export function classifyChanges({
   const affectedApps = allAppKeys.filter(k => frontendSet.has(k) || backendSet.has(k))
   const riskyPaths = new Set()
   const riskyPathsByAppObj = {}
+  const migrationPaths = new Set()
+  const migrationPathsByAppObj = {}
   for (const appKey of backendApps) {
     const appRisks = riskyPathsByApp.get(appKey)
     if (appRisks && appRisks.size > 0) {
       riskyPathsByAppObj[appKey] = [...appRisks].sort()
       for (const p of appRisks) riskyPaths.add(p)
     }
+    const appMigrations = migrationPathsByApp.get(appKey)
+    if (appMigrations && appMigrations.size > 0) {
+      migrationPathsByAppObj[appKey] = [...appMigrations].sort()
+      for (const p of appMigrations) migrationPaths.add(p)
+    }
   }
   const requiresConfirmation = riskyPaths.size > 0
+  const requiresMigration = migrationPaths.size > 0
 
   let mode = 'noop'
   if (needsInitialConvergence) {
@@ -367,7 +390,7 @@ export function classifyChanges({
     mode = 'frontend'
   }
 
-  const requiresMaintenance = mode === 'full' || requiresConfirmation
+  const requiresMaintenance = mode === 'full' || requiresMigration
 
   return {
     mode,
@@ -377,19 +400,22 @@ export function classifyChanges({
     nginxChanged,
     lockfileChanged,
     requiresConfirmation,
+    requiresMigration,
     requiresMaintenance,
     riskyPaths: [...riskyPaths].sort(),
     riskyPathsByApp: riskyPathsByAppObj,
+    migrationPaths: [...migrationPaths].sort(),
+    migrationPathsByApp: migrationPathsByAppObj,
     reasons: [...reasons].sort(),
   }
 }
 
-export function suggestDeployCommand({ plan, metadataError, dirty, head }) {
+export function suggestDeployCommand({ plan, metadataError, dirty }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (metadataError) return { ready: false, blockers: [metadataError], hint: '核对构建版本身份与目标提交', maintenance: false }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
 
-  const confirmFlag = plan.requiresConfirmation ? ' --confirm-risky-change' : ''
+  const confirmFlag = plan.requiresConfirmation ? '--confirm-risky-change' : ''
 
   if (plan.mode === 'noop') {
     return { ready: true, command: null, message: '无运行代码变化，无需生产发布。', maintenance: false }
@@ -397,29 +423,40 @@ export function suggestDeployCommand({ plan, metadataError, dirty, head }) {
   if (plan.mode === 'frontend') {
     return {
       ready: true,
-      command: `npm run deploy:production -- --confirm-production-head ${head}`,
+      command: 'npm run deploy:production',
       message: `纯前端增量热更新（${plan.frontendApps.length} 个应用），零停机、不碰 Nginx 与数据库。`,
       maintenance: false,
     }
   }
   if (plan.mode === 'app') {
-    const scopeArg = plan.apps.length === 1 ? ` --app ${plan.apps[0]}` : ''
+    const scopeArg = plan.apps.length === 1 ? `--app ${plan.apps[0]}` : ''
+    const extraArgs = [scopeArg, confirmFlag].filter(Boolean).join(' ')
+    const command = extraArgs ? `npm run deploy:production -- ${extraArgs}` : 'npm run deploy:production'
+    let message = `无迁移后端增量更新（${plan.backendApps.join(', ')}）：直接秒级重启服务，不挂 503 维护页。`
+    if (plan.requiresMigration) {
+      message = `检测到数据库迁移/Schema/Seed变更（${plan.migrationPaths.join(', ')}）：需确认后带 --confirm-risky-change 执行，将短暂开启 503 维护门。`
+    } else if (plan.requiresConfirmation) {
+      message = `检测到权限相关变更（${plan.riskyPaths.join(', ')}）：需确认后带 --confirm-risky-change 执行，直接秒级重启服务，不挂 503 维护页。`
+    }
     return {
       ready: true,
-      command: `npm run deploy:production -- --confirm-production-head ${head}${scopeArg}${confirmFlag}`,
-      message: plan.requiresConfirmation
-        ? `检测到高危表结构/迁移/权限变更（${plan.riskyPaths.join(', ')}）：需确认后带 --confirm-risky-change 执行，将短暂开启 503 维护门。`
-        : `无迁移后端增量更新（${plan.backendApps.join(', ')}）：直接秒级重启服务，不挂 503 维护页。`,
+      command,
+      message,
       maintenance: plan.requiresMaintenance,
     }
   }
   if (plan.mode === 'full') {
+    const extraArgs = ['--full', confirmFlag].filter(Boolean).join(' ')
+    let message = '全量协调发布（本机并行预构建 + 缓存复用 + 单次快照备份），期间短暂开启 503 维护门。'
+    if (plan.requiresMigration) {
+      message = `全量发布且含数据库迁移/Schema/Seed变更（${plan.migrationPaths.join(', ')}）：确认后执行，期间开启 503 维护门。`
+    } else if (plan.requiresConfirmation) {
+      message = `全量发布且含权限相关变更（${plan.riskyPaths.join(', ')}）：确认后执行，期间开启 503 维护门。`
+    }
     return {
       ready: true,
-      command: `npm run deploy:production -- --confirm-production-head ${head} --full${confirmFlag}`,
-      message: plan.requiresConfirmation
-        ? `全量发布且含高危迁移/权限变更（${plan.riskyPaths.join(', ')}）：确认后执行，期间开启 503 维护门。`
-        : '全量协调发布（本机并行预构建 + 缓存复用 + 单次快照备份），期间短暂开启 503 维护门。',
+      command: `npm run deploy:production -- ${extraArgs}`,
+      message,
       maintenance: true,
     }
   }
@@ -475,18 +512,23 @@ export function buildReport({
     }
 
     const fileDiffCache = new Map()
-    const riskyPathDetector = (filePath, appKey = null) => {
-      if (isRiskyPath(filePath)) return true
-      if ((filePath.startsWith('backend/apps/') || filePath.startsWith('packages/')) && /\.[cm]?[jt]s$/i.test(filePath)) {
-        const compareCommit = (appKey && perAppBackendCommit[appKey]) || baselineCommit
-        const key = `${compareCommit}:${filePath}`
-        if (!fileDiffCache.has(key)) {
-          fileDiffCache.set(key, gitText(repoRoot, ['diff', '-U0', compareCommit, head, '--', filePath]))
-        }
-        return isRiskyPath(filePath, fileDiffCache.get(key))
+    const readFileDiff = (filePath, appKey = null) => {
+      if (!((filePath.startsWith('backend/apps/') || filePath.startsWith('packages/')) && /\.[cm]?[jt]s$/i.test(filePath))) {
+        return ''
       }
-      return false
+      const compareCommit = (appKey && perAppBackendCommit[appKey]) || baselineCommit
+      const key = `${compareCommit}:${filePath}`
+      if (!fileDiffCache.has(key)) {
+        fileDiffCache.set(key, gitText(repoRoot, ['diff', '-U0', compareCommit, head, '--', filePath]))
+      }
+      return fileDiffCache.get(key)
     }
+    const riskyPathDetector = (filePath, appKey = null) => (
+      isRiskyPath(filePath) || isRiskyPath(filePath, readFileDiff(filePath, appKey))
+    )
+    const migrationPathDetector = (filePath, appKey = null) => (
+      isMigrationPath(filePath) || isMigrationPath(filePath, readFileDiff(filePath, appKey))
+    )
 
     const globalChangedPaths = changedSince(baselineCommit)
     changed = globalChangedPaths
@@ -508,6 +550,7 @@ export function buildReport({
       perAppFrontendPaths: hasPerAppState ? perAppFrontendPaths : null,
       perAppBackendPaths: hasPerAppState ? perAppBackendPaths : null,
       riskyPathDetector,
+      migrationPathDetector,
       nginxConfigChanged,
       needsInitialConvergence: !baseline && production.online && production.stateSource === 'legacy',
     })

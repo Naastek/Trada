@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with eleven runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend ap
 | Folio | `frontend/apps/folio` | `backend/apps/folio` | Core PostgreSQL (`folio.*` schema) and app-local attachments; shared master data, entities, products, contacts, and audit history |
 | Buttercheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Session memory for delivery evidence and reconciliation; separate SQLite for permission overrides/audit only, no persistent evidence archive |
 | Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
+| Pacta | `frontend/apps/pacta` | `backend/apps/pacta` | Core PostgreSQL (`pacta.*` schema + `folio.*` reads/writes); contract performance, deliveries, collections, invoices, and reconciliation |
 
 
 Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run check:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.

@@ -23,65 +23,6 @@ services:
       timeout: 5s
       retries: 12
 
-  app:
-    image: ${RICHER_APP_IMAGE:-trada-richer-app:latest}
-    build:
-      context: ../../..
-      dockerfile: backend/apps/richer/Dockerfile
-      args:
-        VITE_API_BASE_PATH: /trada/richer/api
-        TRADA_RELEASE_COMMIT: ${TRADA_RELEASE_COMMIT:-}
-    environment:
-      NODE_ENV: production
-      HOST: 0.0.0.0
-      PORT: 8795
-      RICHER_DATABASE_URL: postgresql://${RICHER_DATABASE_USER:-richer_app}:${RICHER_POSTGRES_PASSWORD:?RICHER_POSTGRES_PASSWORD is required}@postgres:5432/${RICHER_DATABASE_NAME:-richer}
-      RICHER_DATABASE_NAME: ${RICHER_DATABASE_NAME:-richer}
-      RICHER_DATABASE_USER: ${RICHER_DATABASE_USER:-richer_app}
-      TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
-      FOLIO_SERVICE_TOKEN: ${FOLIO_SERVICE_TOKEN:-}
-      FOLIO_API_BASE_URL: ${FOLIO_API_BASE_URL:-}
-      FOLIO_MANAGED_SOURCES_PATH: ${FOLIO_MANAGED_SOURCES_PATH:+/app/config/folio-managed-sources.json}
-      PLATFORM_AUTH_MODE: required
-      PLATFORM_AUTH_VERIFY_URL: http://host.docker.internal/internal/passauth/module-access
-      PLATFORM_SESSION_COOKIE_NAME: passauth_session
-      RICHER_STORAGE_DIR: /app/storage
-      FOLIO_STORAGE_DIR: /app/folio-files
-      RICHER_BACKUP_DIR: /app/backups
-      RICHER_API_SETTINGS_ENCRYPTION_KEY: ${RICHER_API_SETTINGS_ENCRYPTION_KEY:?RICHER_API_SETTINGS_ENCRYPTION_KEY is required}
-      QWEN_API_KEY: ${QWEN_API_KEY:-}
-      QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
-      QWEN_MODEL: ${QWEN_MODEL:-qwen3.8-max}
-      QWEN_TIMEOUT_MS: ${QWEN_TIMEOUT_MS:-45000}
-    ports:
-      - "127.0.0.1:${RICHER_PORT:-8795}:8795"
-    volumes:
-      - ${RICHER_STORAGE_DIR:?RICHER_STORAGE_DIR is required}:/app/storage
-      - type: bind
-        source: ${FOLIO_STORAGE_DIR:-/var/lib/folio/files}
-        target: /app/folio-files
-        bind:
-          create_host_path: false
-      - ${RICHER_BACKUP_DIR:?RICHER_BACKUP_DIR is required}:/app/backups
-      - type: bind
-        source: ${FOLIO_MANAGED_SOURCES_PATH:-/dev/null}
-        target: /app/config/folio-managed-sources.json
-        read_only: true
-        bind:
-          create_host_path: false
-    depends_on:
-      postgres:
-        condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8795/api/health').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))\""]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-
 volumes:
   richer-postgres-data:
     name: ${RICHER_POSTGRES_VOLUME:-richer-postgres-data}

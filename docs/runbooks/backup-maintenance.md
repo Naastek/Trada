@@ -90,11 +90,13 @@ marker 是首次初始化的不可重建意图证据；marker 存在而数据库
 
 本轮 Stoka 源码清理与算法优化仍是独立的本地变更，历史记录从 git 历史追溯。
 
-## 覆盖门禁本地验收
+## Richer 生产恢复命令
 
 ```bash
-node trada/tooling/scripts/ops/verify-release-coverage.mjs "$PWD"
-node --test trada/tooling/scripts/ops/verify-release-coverage.test.mjs trada/tooling/scripts/ops/create-app-maintenance-nginx.test.mjs
+sudo env RICHER_RESTORE_CONFIRM='RESTORE_RICHER:<backup-id>' \
+  bash backend/apps/richer/scripts/restore-production.sh \
+  <richer-env-file> \
+  <richer-backup-root>/<backup-id>
 ```
 
-本轮飞书身份库 v4 覆盖声明绑定本地维护工具候选的实际字节哈希；本地 `verify-release-coverage` 只证明声明与候选版本已配对。正式发布的远端 `--installed` 必须重新读取主机三个工具的实际字节及所有者、权限并匹配哈希；随后还需真实每日任务完成、清单核验与隔离恢复验收，才能证明新增范围已受保护。测试使用隔离文件和命令替身，不连接业务数据库，不启动业务服务；临时文件由测试清理。
+恢复脚本会校验备份制品并创建 `pre-restore-*` 保护备份，随后停止 `trada-richer.service`、使用 `--single-transaction` 还原 Core PG 并校验附件目录，全部成功后重启宿主机服务；若后续校验失败则保持服务停止并打印 `pre-restore-*` 路径。

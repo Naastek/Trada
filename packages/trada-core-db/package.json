@@ -33,14 +33,6 @@
       "types": "./dist/folioFields.d.ts",
       "default": "./dist/folioFields.js"
     },
-    "./migration": {
-      "types": "./dist/migration.d.ts",
-      "default": "./dist/migration.js"
-    },
-    "./formdeskConsolidation": {
-      "types": "./dist/formdeskConsolidation.d.ts",
-      "default": "./dist/formdeskConsolidation.js"
-    },
     "./pacta": {
       "types": "./dist/pacta.d.ts",
       "default": "./dist/pacta.js"

@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   classifyChanges,
+  isMigrationPath,
   isRiskyPath,
   parseRemoteState,
   readRuntimeApps,
@@ -76,27 +77,44 @@ test('classifyChanges routes ordinary single-app backend CRUD to maintenance-fre
   assert.equal(plan.requiresConfirmation, false)
   assert.equal(plan.requiresMaintenance, false)
 
-  const suggestion = suggestDeployCommand({ plan, metadataError: null, dirty: false, head: HEAD })
+  const suggestion = suggestDeployCommand({ plan, metadataError: null, dirty: false })
   assert.equal(suggestion.ready, true)
   assert.equal(suggestion.maintenance, false)
-  assert.equal(suggestion.command, `npm run deploy:production -- --confirm-production-head ${HEAD} --app pacta`)
+  assert.equal(suggestion.command, 'npm run deploy:production -- --app pacta')
 })
 
-test('classifyChanges intercepts real DDL, migrations, seeds, and permissions with --confirm-risky-change and maintenance', () => {
+test('classifyChanges intercepts real DDL/migrations/seeds with 503 maintenance while keeping permission changes maintenance-free', () => {
   const migPlan = classifyChanges({
     apps: APPS,
     globalChangedPaths: ['backend/apps/stoka/drizzle/0015_add_column.sql'],
   })
   assert.equal(migPlan.mode, 'app')
   assert.equal(migPlan.requiresConfirmation, true)
+  assert.equal(migPlan.requiresMigration, true)
   assert.equal(migPlan.requiresMaintenance, true)
   assert.deepEqual(migPlan.riskyPaths, ['backend/apps/stoka/drizzle/0015_add_column.sql'])
+  assert.deepEqual(migPlan.migrationPaths, ['backend/apps/stoka/drizzle/0015_add_column.sql'])
 
-  const suggestion = suggestDeployCommand({ plan: migPlan, metadataError: null, dirty: false, head: HEAD })
-  assert.equal(suggestion.maintenance, true)
-  assert.match(suggestion.command, /--confirm-risky-change/)
+  const migSuggestion = suggestDeployCommand({ plan: migPlan, metadataError: null, dirty: false })
+  assert.equal(migSuggestion.maintenance, true)
+  assert.match(migSuggestion.command, /--confirm-risky-change/)
 
-  assert.equal(isRiskyPath('backend/apps/expenses/server/db/init.ts', '+ALTER TABLE expenses ADD COLUMN note TEXT;'), true)
+  const permPlan = classifyChanges({
+    apps: APPS,
+    globalChangedPaths: ['backend/apps/pacta/server/permissions/policy.ts'],
+  })
+  assert.equal(permPlan.mode, 'app')
+  assert.equal(permPlan.requiresConfirmation, true)
+  assert.equal(permPlan.requiresMigration, false)
+  assert.equal(permPlan.requiresMaintenance, false)
+  assert.deepEqual(permPlan.migrationPaths, [])
+
+  const permSuggestion = suggestDeployCommand({ plan: permPlan, metadataError: null, dirty: false })
+  assert.equal(permSuggestion.maintenance, false)
+  assert.equal(permSuggestion.command, 'npm run deploy:production -- --app pacta --confirm-risky-change')
+
+  assert.equal(isMigrationPath('backend/apps/expenses/server/db/init.ts', '+ALTER TABLE expenses ADD COLUMN note TEXT;'), true)
+  assert.equal(isMigrationPath('backend/apps/passauth/server/permissions/policy.ts'), false)
   assert.equal(isRiskyPath('backend/apps/passauth/server/permissions/policy.ts'), true)
   assert.equal(isRiskyPath('backend/apps/pacta/server/routes/orders.ts', '+const x = 1;'), false)
 })

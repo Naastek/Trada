@@ -165,7 +165,7 @@ test('Stoka psql failures redact SQL, variable values, snapshots, and process ou
       return true
     },
   )
-  assert.equal(capturedArgs.includes(sensitiveSql), true, 'test must inject the secret SQL into psql args')
+  assert.equal(capturedArgs.some((arg) => arg.includes(sensitiveSql)), true, 'test must inject the secret SQL into psql args')
 })
 
 test('Stoka users FK contract is derived from the current Drizzle source schema', () => {

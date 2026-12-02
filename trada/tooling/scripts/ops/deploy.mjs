@@ -323,8 +323,8 @@ export async function runDeploy(opts) {
   if (report.dirty.length > 0) {
     throw new Error(`Refusing to deploy dirty working tree (${report.dirty.length} modified/untracked paths). Commit cleanly first.`)
   }
-  if (!opts.confirmHead || opts.confirmHead !== report.head) {
-    throw new Error(`--confirm-production-head ${report.head} is required (got: ${opts.confirmHead || 'none'})`)
+  if (opts.confirmHead && opts.confirmHead !== report.head) {
+    throw new Error(`--confirm-production-head mismatch: expected ${report.head}, got ${opts.confirmHead}`)
   }
   if (report.metadataError) {
     throw new Error(`Release metadata error: ${report.metadataError}`)
@@ -363,20 +363,26 @@ export async function runDeploy(opts) {
     return { ok: true, mode: 'noop', timings }
   }
 
-  // Evaluate risky paths strictly for the actual target backendApps being deployed
+  // Evaluate risky paths and real DB migrations strictly for the actual target backendApps being deployed
   const scopedRiskySet = new Set()
   const byApp = plan.riskyPathsByApp || {}
   for (const appKey of backendApps) {
     for (const p of byApp[appKey] || []) scopedRiskySet.add(p)
   }
   const scopedRiskyPaths = [...scopedRiskySet].sort()
-  const requiresMigration = scopedRiskyPaths.length > 0
-  if (requiresMigration && !opts.confirmRiskyChange) {
+  if (scopedRiskyPaths.length > 0 && !opts.confirmRiskyChange) {
     throw new Error(
       `Blocked: risky schema/migration/seed/permission changes detected for target scope (${scopedRiskyPaths.join(', ')}). ` +
       'Verify impact and re-run with --confirm-risky-change.',
     )
   }
+
+  const scopedMigrationSet = new Set()
+  const migrationsByApp = plan.migrationPathsByApp || {}
+  for (const appKey of backendApps) {
+    for (const p of migrationsByApp[appKey] || []) scopedMigrationSet.add(p)
+  }
+  const requiresMigration = scopedMigrationSet.size > 0
 
   const workspaceRelPaths = listWorkspaceRelPaths(REPO_ROOT)
   const lockHash = computeLockHash(REPO_ROOT, workspaceRelPaths)

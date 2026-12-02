@@ -11,7 +11,7 @@
 - 线上发布脚本只按已声明范围停止、备份和恢复目标 App，不扩展到其他 App。
 - 后台调度器归属启动它的 App，停止时同步停止或取消该 App 的工作。
 
-涉及生命周期改动时，同步更新目标 App 的 `createApp.test.ts` 及 `trada/tooling/scripts/ops/app-release-runtime.test.mjs`。
+涉及生命周期改动时，同步更新目标 App 的 `createApp.test.ts`。
 
 ### 当前运行入口的资源归属
 

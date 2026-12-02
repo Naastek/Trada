@@ -77,6 +77,8 @@ node "$script_dir/backup-manifest.mjs" verify-storage \
 node "$script_dir/backup-manifest.mjs" harden-storage \
   --storage "$stage" >/dev/null
 
+RICHER_SYSTEMD_SERVICE="${RICHER_SYSTEMD_SERVICE:-trada-richer.service}"
+
 database_restored=0
 attachments_swapped=0
 restore_complete=0
@@ -93,7 +95,7 @@ handle_exit() {
       fi
     fi
     rm -rf -- "$stage"
-    "${compose[@]}" stop app >/dev/null 2>&1 || true
+    systemctl stop "$RICHER_SYSTEMD_SERVICE" >/dev/null 2>&1 || true
     if [[ "$database_restored" == 1 ]]; then
       echo "Restore did not finish. Richer remains stopped; verified pre-restore backup: $pre_restore" >&2
     fi
@@ -102,7 +104,7 @@ handle_exit() {
 }
 trap handle_exit EXIT
 
-"${compose[@]}" stop app
+systemctl stop "$RICHER_SYSTEMD_SERVICE"
 "${compose[@]}" exec -T postgres pg_restore \
   --clean \
   --if-exists \
@@ -116,7 +118,7 @@ database_restored=1
 mv -- "$storage_dir" "$old_storage"
 attachments_swapped=1
 mv -- "$stage" "$storage_dir"
-"${compose[@]}" up -d --no-build app
+systemctl start "$RICHER_SYSTEMD_SERVICE"
 
 for attempt in $(seq 1 30); do
   if curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:${RICHER_PORT:-8795}/api/health" >/dev/null; then

@@ -6,7 +6,7 @@
 
 生产身份库固定为 PassAuth SQLite 所在目录下的 `feishu-identity.sqlite`，由 PassAuth 服务账号持有，文件权限必须为 `0600`，只能有一个硬链接。路径不得经过符号链接；直接父目录属于服务账号或 root，且不能由组或其他用户写入。PassAuth 账号库和身份库不能共用文件。
 
-`passauth-production-preflight.mjs` 只读区分三态：`disabled-uninitialized`、`disabled-existing`、`enabled-existing`。关闭消费不删除身份库；已有库仍须备份。启用但缺库时拒绝发布。生产服务使用 SQLite `mode=rw` 打开身份库，不允许创建替代文件，也不自动补齐缺失表或版本记录；异常时从已核实备份恢复，不能以空库替换撤销历史。
+飞书身份库由 `feishu-identity-storage.mjs` 区分三态：`disabled-uninitialized`、`disabled-existing`、`enabled-existing`。关闭消费不删除身份库；已有库仍须备份。启用但缺库时拒绝启动。生产服务使用 SQLite `mode=rw` 打开身份库，不允许创建替代文件，也不自动补齐缺失表或版本记录；异常时从已核实备份恢复，不能以空库替换撤销历史。
 
 首次初始化仅在完整维护窗口、三个消费者开关仍关闭、备份工具覆盖已经安装并读回验证后进行。以 PassAuth 服务账号运行：
 

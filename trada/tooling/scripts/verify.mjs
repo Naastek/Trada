@@ -151,9 +151,6 @@ if (base) {
     }),
     ...docsOps.flatMap(file => {
       if (file.endsWith('.test.mjs')) return existsSync(path.join(root, file)) ? [file] : []
-      if (file === 'docs/ops/postgres-logging.override.yml') {
-        return existsSync(path.join(root, 'docs/ops/postgres-logging.test.mjs')) ? ['docs/ops/postgres-logging.test.mjs'] : []
-      }
       if (file.endsWith('.conf')) {
         const test = file.replace(/\.conf$/, '.test.mjs')
         return existsSync(path.join(root, test)) ? [test] : []

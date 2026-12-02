@@ -5,19 +5,4 @@ Stoka、Richer 的 PostgreSQL 统一使用 `json-file`、`max-size: "10m"`、`ma
 ## 入口覆盖
 
 - 正式发布入口 `npm run deploy:production` 统一通过 `trada/tooling/scripts/ops/deploy-remote-apply.mjs` 与 `deploy-backup.mjs` 操作 Core PG（`richer-postgres-1` 容器保持不变）。
-- Richer正式恢复脚本：Compose数组和恢复前config校验也携带override，恢复后启动App及其依赖不会遗漏策略。原有停服、备份验证与显式恢复确认不变。
-- 纯前端发布不运行Docker Compose，不需要新增数据库操作。备份脚本、运行证明及PassAuth历史切换工具的Compose仅执行读取/exec，不会创建容器。
-- 直接从新版本基础Compose启动也有相同限制；操作人员若绕过正式入口、手动执行旧版本Compose，必须显式追加当前版本override，旧归档本身不会被本次源码修复追溯改写。
-
-## 离线验收
-
-```sh
-node --test docs/ops/postgres-logging.test.mjs
-node --test docs/ops/stoka-compose-topology.test.mjs docs/ops/richer-compose-topology.test.mjs
-```
-
-测试使用临时目录、假环境和真实 `docker compose config --format json`，不访问生产环境、不执行up、不连接Docker daemon。覆盖新基础配置、缺日志设置的旧版本、数据库配置/卷/应用配置不变，以及从真实控制器提取的全量/回滚命令和按应用函数。缺少override必须失败，不能默默采用无限日志。
-
-运行测试需要Docker Compose CLI；Homebrew环境只将Compose可执行文件链接到临时HOME，不读取用户Docker凭据。测试退出自动清理临时目录。本修复不需要启动业务页面或示例数据。
-
-本次只修改源码并离线验证，没有提交、push、生产发布或数据库重启。生产现有10MB×3限制保持不变。可重建保证从包含这些修改的正式提交开始；下一次发布仍须确认相应HEAD，不能把未提交工作树说成已经部署。
+- Richer 正式恢复脚本：`Compose` 数组携带 `docs/ops/postgres-logging.override.yml`，确保 `richer-postgres-1` 保持 `10m × 3` 日志限额；宿主机每小时 `shared-backup-health` 巡检也会通过 `docker inspect` 持续校验线上容器日志配置。

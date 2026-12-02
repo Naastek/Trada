@@ -30,9 +30,9 @@
 |---|---|
 | 判断发布范围与恢复路径 | [发布快速入门](runbooks/release-quickstart.md) |
 | 查服务器资料模板 | [服务器资料模板](runbooks/server-access-template.md)（真实服务器资料位于仓库外 `/Users/junyu/DevProjects/SC Server Info/`） |
-| 运维单个应用 | [PassAuth](runbooks/platform-auth-deployment.md)、[Stoka](runbooks/stoka-deployment.md)、[Richer](runbooks/richer-production-runbook.md) |
+| 运维单个应用 | [PassAuth](runbooks/platform-auth-deployment.md) |
 | 配置飞书共享身份与事件 | [共享身份启用](runbooks/feishu-identity-enablement.md)、[事件入口](../backend/integrations/feishu-ingress/README.md) |
-| 备份、恢复与日志保留 | [备份维护](runbooks/backup-maintenance.md)、[备份内容共享归档](runbooks/backup-content-store.md)、[主机维护工具](../trada/tooling/host-maintenance/README.md)、[PostgreSQL 日志](runbooks/postgres-logging.md) |
+| 备份、恢复与日志保留 | [备份维护](runbooks/backup-maintenance.md)、[主机维护工具](../trada/tooling/host-maintenance/README.md)、[PostgreSQL 日志](runbooks/postgres-logging.md) |
 | 检查生产依赖 | [依赖安全](runbooks/dependency-security.md) |
 
 运行脚本使用的运维配置与夹具仍位于 `docs/ops/`。文档编写与交付遵循[开发规范](development.md)。

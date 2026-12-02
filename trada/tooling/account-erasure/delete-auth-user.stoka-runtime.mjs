@@ -4,9 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { pseudonymizedAuthUserId } from './delete-auth-user.stoka-sql.mjs'
 
 export function stokaComposeHasPostgres(composeDir) {
-  if (!composeDir) return true
+  if (!composeDir) return false
   const composeFile = path.join(composeDir, 'docker-compose.yml')
-  if (!existsSync(composeFile)) return true
+  if (!existsSync(composeFile)) return false
   return /^\s+postgres:\s*$/m.test(readFileSync(composeFile, 'utf8'))
 }
 

@@ -136,7 +136,8 @@
       "calculator",
       "folio",
       "buttercheck",
-      "label"
+      "label",
+      "pacta"
     ],
     "trada/design-system/src/table.tsx": [
       "buttercheck",
