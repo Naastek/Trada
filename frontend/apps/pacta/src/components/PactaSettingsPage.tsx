@@ -191,6 +191,8 @@ export function PactaSettingsPage({
       {!loading && tab === 'roles' ? (
         <Panel title="账号与权限">
           <DataTable<PactaUserProfile>
+            tableId="pacta.settings_users"
+            viewMode="compact"
             ariaLabel="账号与权限设置"
             rows={users}
             rowKey={(user) => user.authUserId}
@@ -202,6 +204,8 @@ export function PactaSettingsPage({
                 title: '账号',
                 width: 'identity',
                 minWidth: 168,
+                required: true,
+                getValue: (user) => `${user.displayName || user.username} ${user.authUserId}`,
                 render: (user) => (
                   <div className="pacta-cell-stack">
                     <span className="pacta-cell-primary">{user.displayName || user.username}</span>
@@ -282,6 +286,8 @@ export function PactaSettingsPage({
             </div>
 
             <DataTable<PactaRulesConfig['warehouseAliases'][number]>
+              tableId="pacta.settings_warehouse_aliases"
+              viewMode="compact"
               ariaLabel="大仓别名规则"
               rows={rules.warehouseAliases}
               rowKey={(rule) => rule.id}
@@ -293,6 +299,8 @@ export function PactaSettingsPage({
                   title: '匹配关键字',
                   width: 'identity',
                   minWidth: 160,
+                  required: true,
+                  getValue: (rule) => rule.alias,
                   render: (rule) => <span className="pacta-cell-primary">{rule.alias}</span>,
                 },
                 {
@@ -400,6 +408,8 @@ export function PactaSettingsPage({
             ) : null}
 
             <DataTable<PactaAuditLog>
+              tableId="pacta.settings_audit_logs"
+              viewMode="compact"
               ariaLabel="同步与审计日志"
               rows={auditLogs}
               rowKey={(log) => log.id}
@@ -411,6 +421,8 @@ export function PactaSettingsPage({
                   title: '时间',
                   width: 'date',
                   minWidth: 156,
+                  required: true,
+                  getValue: (log) => formatPactaDateTime(log.createdAt, { seconds: true }),
                   render: (log) => (
                     <span className="pacta-cell-secondary">
                       {formatPactaDateTime(log.createdAt, { seconds: true })}

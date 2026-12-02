@@ -685,13 +685,43 @@ export function FolioCatalogTable({
       })) : []
       const isFrozen = sticky.offsets[column.key] !== undefined
 
+      const isCodeColumn = column.key === 'code'
+      const isSyncColumn = column.key === '同步状态' || (catalog.key === 'skus' && column.key === 'sync')
+      const resolvedFieldName = columnField?.name ?? column.key
+      const inferredFilterType = isStatusColumn || isSyncColumn
+        ? ('enum' as const)
+        : columnField?.type === 'number'
+          ? ('number' as const)
+          : columnField?.type === 'date'
+            ? ('date' as const)
+            : columnField?.type === 'select' || columnField?.type === 'multiSelect'
+              ? ('enum' as const)
+              : ('text' as const)
+
       return {
         key: column.key,
         title: headerLabel(column.key),
         width: column.width,
         minWidth: column.key === 'code' ? 112 : column.minWidth,
+        required: isCodeColumn || column.key === catalog.nameField || (catalog.key === 'skus' && column.key === 'name'),
+        filterType: inferredFilterType,
+        groupable: !isCodeColumn,
         sortField: column.key,
         allowOverflow: Boolean(rowEditor),
+        getValue: (record) => {
+          if (isCodeColumn) return record.code
+          if (isStatusColumn) return folioRecordStatus(record)
+          if (isSyncColumn) return record.syncStatus
+          const raw = record.fields[resolvedFieldName]
+          if (Array.isArray(raw)) {
+            if (columnField?.type === 'link' && linkedLabel && columnField.target) {
+              return raw.map((id) => linkedLabel(columnField.target!, String(id))).join('、')
+            }
+            return raw.join('、')
+          }
+          if (raw === null || raw === undefined) return ''
+          return typeof raw === 'number' ? raw : String(raw)
+        },
         filterActive: isStatusColumn ? statusScope !== 'active' : selectedDimensionValues.length > 0,
         filterAriaLabel: isStatusColumn
           ? (statusScope !== 'active' ? '筛选资料状态，已筛选' : '筛选资料状态')
@@ -918,6 +948,9 @@ export function FolioCatalogTable({
       </Modal>
       </div>
       <DataTable<FolioRecord>
+        tableId={`folio.catalog.${catalog.key}`}
+        viewMode="full"
+        viewProtection={{ inlineEditing: Boolean(rowEditor) }}
         ariaLabel={`${catalog.label}列表`}
         beforeRows={beforeRowsContent}
         columns={dataTableColumns}

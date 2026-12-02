@@ -16,10 +16,9 @@ import {
 } from 'lucide-react'
 import { stripDuplicateSpecificationSuffix } from '@trada/formdesk-domain/productDisplay'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, SegmentedControl } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
-import { SearchField, SelectField } from '@trada/ui/form'
+import { SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
@@ -31,10 +30,9 @@ import {
   TableToolbar,
   type DataTableColumn,
   type DataTableRowClickMeta,
-  type DataTableRowGroupSegment,
   type TableActiveFilter,
   type TableDateRangeFilterValue,
-  type TableSortState,
+  type TableViewPresetInput,
 } from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import type { ContractEditorContract } from '../../../../integrations/contractEntry'
@@ -64,37 +62,43 @@ import { NewContractTabPanel } from './NewContractTabPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
-type ContractGroupBy = 'none' | 'deal' | 'ownEntity' | 'group' | 'counterparty' | 'kind' | 'product' | 'quota'
-type ContractSortField =
-  | 'code'
-  | 'title'
-  | 'kind'
-  | 'deal'
-  | 'ownEntity'
-  | 'counterparty'
-  | 'product'
-  | 'createdAt'
-  | 'validity'
-  | 'remaining'
-  | 'inTransit'
 
-const DEFAULT_CONTRACT_SORT: TableSortState = { field: 'createdAt', direction: 'desc' }
-const DESC_FIRST_CONTRACT_SORT_FIELDS = new Set<string>([
-  'createdAt',
-  'validity',
-  'remaining',
-  'inTransit',
-])
-
-const CONTRACT_GROUP_OPTIONS: Array<{ value: ContractGroupBy; label: string }> = [
-  { value: 'none', label: '不分组' },
-  { value: 'deal', label: '按合同归组' },
-  { value: 'ownEntity', label: '按我方主体' },
-  { value: 'group', label: '按往来集团' },
-  { value: 'counterparty', label: '按往来主体' },
-  { value: 'kind', label: '按合同方向' },
-  { value: 'product', label: '按产品' },
-  { value: 'quota', label: '按余量状态' },
+const CONTRACT_PRESET_VIEWS: readonly TableViewPresetInput[] = [
+  {
+    id: 'default',
+    name: '全部台账',
+    config: {
+      sorts: [{ field: 'createdAt', direction: 'desc' }],
+      frozenCols: ['code'],
+    },
+  },
+  {
+    id: 'by_deal',
+    name: '按采销归组',
+    config: {
+      groupBy: 'deal',
+      sorts: [{ field: 'createdAt', direction: 'desc' }],
+      frozenCols: ['code'],
+    },
+  },
+  {
+    id: 'by_counterparty',
+    name: '按往来主体',
+    config: {
+      groupBy: 'counterparty',
+      sorts: [{ field: 'createdAt', direction: 'desc' }],
+      frozenCols: ['code'],
+    },
+  },
+  {
+    id: 'by_kind',
+    name: '按采销方向',
+    config: {
+      groupBy: 'kind',
+      sorts: [{ field: 'createdAt', direction: 'desc' }],
+      frozenCols: ['code'],
+    },
+  },
 ]
 
 const FALLBACK_ACTOR: PactaActor = {
@@ -177,96 +181,6 @@ function computeRemainingByReceived(product: PactaContractProductProgress): {
 
 function resolveProductDisplayName(product: Pick<PactaContractProductProgress, 'productName' | 'productSpec'>): string {
   return stripDuplicateSpecificationSuffix(product.productName, product.productSpec)
-}
-
-function compareContractRowsByField(left: ContractProductRow, right: ContractProductRow, field: ContractSortField): number {
-  switch (field) {
-    case 'code':
-      return left.contract.code.localeCompare(right.contract.code, 'zh-Hans-CN')
-    case 'title':
-      return resolveContractPrimaryTitle(left.contract).localeCompare(
-        resolveContractPrimaryTitle(right.contract),
-        'zh-Hans-CN',
-      )
-    case 'kind':
-      return left.contract.contractKind.localeCompare(right.contract.contractKind)
-    case 'deal': {
-      const a = left.contract.dealName || left.contract.dealCode || ''
-      const b = right.contract.dealName || right.contract.dealCode || ''
-      return a.localeCompare(b, 'zh-Hans-CN')
-    }
-    case 'ownEntity': {
-      const a = left.contract.ownEntityNames.join('、')
-      const b = right.contract.ownEntityNames.join('、')
-      return a.localeCompare(b, 'zh-Hans-CN')
-    }
-    case 'counterparty': {
-      const a = left.contract.counterpartyEntityNames.join('、') || left.contract.customerGroupName || ''
-      const b = right.contract.counterpartyEntityNames.join('、') || right.contract.customerGroupName || ''
-      return a.localeCompare(b, 'zh-Hans-CN')
-    }
-    case 'product': {
-      const a = `${resolveProductDisplayName(left.product)} ${left.product.productSpec}`
-      const b = `${resolveProductDisplayName(right.product)} ${right.product.productSpec}`
-      return a.localeCompare(b, 'zh-Hans-CN')
-    }
-    case 'createdAt': {
-      const a = left.contract.createdAt ?? ''
-      const b = right.contract.createdAt ?? ''
-      return a.localeCompare(b) || left.contract.code.localeCompare(right.contract.code)
-    }
-    case 'validity': {
-      const a = `${left.contract.effectiveDate ?? ''}|${left.contract.expiryDate ?? ''}`
-      const b = `${right.contract.effectiveDate ?? ''}|${right.contract.expiryDate ?? ''}`
-      return a.localeCompare(b)
-    }
-    case 'inTransit':
-      return (
-        left.product.pickedUpInTransitBoxQty - right.product.pickedUpInTransitBoxQty
-        || left.product.pickedUpInTransitTon - right.product.pickedUpInTransitTon
-      )
-    case 'remaining': {
-      const leftRem = computeRemainingByReceived(left.product)
-      const rightRem = computeRemainingByReceived(right.product)
-      const a = leftRem.isUnlimited ? Number.POSITIVE_INFINITY : (leftRem.remainingQty ?? Number.NEGATIVE_INFINITY)
-      const b = rightRem.isUnlimited ? Number.POSITIVE_INFINITY : (rightRem.remainingQty ?? Number.NEGATIVE_INFINITY)
-      return a === b ? 0 : a < b ? -1 : 1
-    }
-  }
-}
-
-function getContractGroupInfo(row: ContractProductRow, groupBy: Exclude<ContractGroupBy, 'none'>): { key: string; label: string } {
-  switch (groupBy) {
-    case 'deal': {
-      const label = row.contract.dealName?.trim() || row.contract.dealCode?.trim() || '待归组合同'
-      return { key: `deal:${row.contract.dealId ?? '__ungrouped__'}`, label }
-    }
-    case 'ownEntity': {
-      const label = row.contract.ownEntityNames.join('、') || '未填我方主体'
-      return { key: `ownEntity:${label}`, label }
-    }
-    case 'group': {
-      const label = row.contract.customerGroupName?.trim() || '未绑定集团'
-      return { key: `group:${row.contract.customerGroupId ?? '__none__'}`, label }
-    }
-    case 'counterparty': {
-      const label = row.contract.counterpartyEntityNames.join('、') || '未填往来主体'
-      return { key: `counterparty:${label}`, label }
-    }
-    case 'kind': {
-      const label = row.contract.contractKind === 'sale' ? '销售合同' : '采购合同'
-      return { key: `kind:${row.contract.contractKind}`, label }
-    }
-    case 'product': {
-      const name = resolveProductDisplayName(row.product)
-      const label = row.product.productSpec ? `${name}（${row.product.productSpec}）` : name
-      return { key: `product:${row.product.productId || '__empty__'}`, label }
-    }
-    case 'quota': {
-      const label = QUOTA_STATUS_LABELS[row.quotaStatus]
-      return { key: `quota:${row.quotaStatus}`, label }
-    }
-  }
 }
 
 interface ContractProductRow {
@@ -407,16 +321,12 @@ export function ContractsOrdersPage({
   const [assignDealId, setAssignDealId] = useState('')
   const [savingAssign, setSavingAssign] = useState(false)
 
-  const [search, setSearch] = useState('')
   const [ownEntityFilter, setOwnEntityFilter] = useState<string[]>([])
   const [groupFilter, setGroupFilter] = useState<string[]>([])
   const [counterpartyFilter, setCounterpartyFilter] = useState<string[]>([])
   const [productFilter, setProductFilter] = useState<string[]>([])
   const [quotaFilter, setQuotaFilter] = useState<string[]>([])
   const [createdDateFilter, setCreatedDateFilter] = useState<TableDateRangeFilterValue | null>(null)
-  const [sort, setSort] = useState<TableSortState>(DEFAULT_CONTRACT_SORT)
-  const [groupBy, setGroupBy] = useState<ContractGroupBy>('none')
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
   const [tabsActionsSlot, setTabsActionsSlot] = useState<HTMLDivElement | null>(null)
   const [contextMenu, setContextMenu] = useState<{
     row: ContractProductRow
@@ -1049,7 +959,6 @@ export function ContractsOrdersPage({
   }, [rows])
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
     const createdFrom = createdDateFilter?.from?.trim() || ''
     const createdTo = createdDateFilter?.to?.trim() || ''
     const createdEmpty = Boolean(createdDateFilter?.empty)
@@ -1085,26 +994,6 @@ export function ContractsOrdersPage({
           if (createdTo && validDate > createdTo) return false
         }
       }
-      if (q) {
-        const hay = [
-          row.contract.code,
-          row.contract.originalContractNumber,
-          row.contract.title,
-          row.contract.dealName,
-          row.contract.dealCode,
-          ...row.contract.ownEntityNames,
-          row.contract.customerGroupName,
-          ...row.contract.counterpartyEntityNames,
-          resolveProductDisplayName(row.product),
-          row.product.productName,
-          row.product.productSpec,
-          row.contract.createdAt ? formatPactaDate(row.contract.createdAt) : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        if (!hay.includes(q)) return false
-      }
       return true
     })
   }, [
@@ -1116,69 +1005,7 @@ export function ContractsOrdersPage({
     productFilter,
     quotaFilter,
     createdDateFilter,
-    search,
   ])
-
-  const sortedRows = useMemo(() => {
-    const list = [...filteredRows]
-    const dir = sort.direction === 'asc' ? 1 : -1
-    const field = sort.field as ContractSortField
-    list.sort((left, right) => {
-      if (groupBy !== 'none') {
-        const leftGroup = getContractGroupInfo(left, groupBy)
-        const rightGroup = getContractGroupInfo(right, groupBy)
-        const groupCmp = leftGroup.label.localeCompare(rightGroup.label, 'zh-Hans-CN')
-        if (groupCmp !== 0) return groupCmp
-      }
-      const primaryCmp = compareContractRowsByField(left, right, field) * dir
-      if (primaryCmp !== 0) return primaryCmp
-      return (right.contract.createdAt ?? '').localeCompare(left.contract.createdAt ?? '')
-        || right.contract.code.localeCompare(left.contract.code)
-        || left.rowKey.localeCompare(right.rowKey)
-    })
-    return list
-  }, [filteredRows, sort, groupBy])
-
-  const groupRowCounts = useMemo(() => {
-    if (groupBy === 'none') return new Map<string, number>()
-    const counts = new Map<string, number>()
-    for (const row of sortedRows) {
-      const info = getContractGroupInfo(row, groupBy)
-      counts.set(info.key, (counts.get(info.key) ?? 0) + 1)
-    }
-    return counts
-  }, [sortedRows, groupBy])
-
-  const contractRowGroupPath = useCallback(
-    (row: ContractProductRow): readonly DataTableRowGroupSegment[] => {
-      if (groupBy === 'none') return []
-      const info = getContractGroupInfo(row, groupBy)
-      const count = groupRowCounts.get(info.key) ?? 0
-      return [{ key: info.key, label: info.label, summary: `${count} 项` }]
-    },
-    [groupBy, groupRowCounts],
-  )
-
-  const handleSort = useCallback((field: string) => {
-    setSort((current) => {
-      if (current.field === field) {
-        return { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
-      }
-      return {
-        field,
-        direction: DESC_FIRST_CONTRACT_SORT_FIELDS.has(field) ? 'desc' : 'asc',
-      }
-    })
-  }, [])
-
-  const toggleGroup = useCallback((groupKey: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(groupKey)) next.delete(groupKey)
-      else next.add(groupKey)
-      return next
-    })
-  }, [])
 
   const hasCreatedDateFilter = Boolean(
     createdDateFilter?.empty || createdDateFilter?.from?.trim() || createdDateFilter?.to?.trim(),
@@ -1314,16 +1141,12 @@ export function ContractsOrdersPage({
 
   const resetAllFilters = () => {
     setSelectedDealFilter('all')
-    setSearch('')
     setOwnEntityFilter([])
     setGroupFilter([])
     setCounterpartyFilter([])
     setProductFilter([])
     setQuotaFilter([])
     setCreatedDateFilter(null)
-    setGroupBy('none')
-    setCollapsedGroups(new Set())
-    setSort(DEFAULT_CONTRACT_SORT)
   }
 
   const closeContextMenu = useCallback((restoreFocus = true) => {
@@ -1359,7 +1182,10 @@ export function ContractsOrdersPage({
         width: 'identity',
         pixelWidth: 140,
         minWidth: 128,
+        required: true,
+        groupable: false,
         sortField: 'code',
+        getValue: (row) => row.contract.code,
         render: (row) => (
           <span className="pacta-code-inline">
             <span className="pacta-row-code pacta-cell-primary">{row.contract.code}</span>
@@ -1377,7 +1203,9 @@ export function ContractsOrdersPage({
         width: 'wide-content',
         pixelWidth: 204,
         minWidth: 176,
+        groupable: false,
         sortField: 'title',
+        getValue: (row) => `${resolveContractPrimaryTitle(row.contract)} ${row.contract.originalContractNumber ?? ''}`.trim(),
         render: (row) => {
           const primaryText = resolveContractPrimaryTitle(row.contract)
           const origNo = row.contract.originalContractNumber?.trim() || ''
@@ -1415,7 +1243,9 @@ export function ContractsOrdersPage({
         width: 'status',
         pixelWidth: 72,
         minWidth: 72,
+        filterType: 'enum',
         sortField: 'kind',
+        getValue: (row) => (row.contract.contractKind === 'sale' ? '销售' : '采购'),
         render: (row) => (
           <span
             className={`pacta-kind-label ${
@@ -1437,7 +1267,9 @@ export function ContractsOrdersPage({
         width: 'content',
         pixelWidth: 168,
         minWidth: 144,
+        filterType: 'enum',
         sortField: 'deal',
+        getValue: (row) => row.contract.dealName || row.contract.dealCode || '待归组',
         render: (row) => {
           if (!row.contract.dealId) {
             return <span className="pacta-cell-secondary">待归组</span>
@@ -1469,7 +1301,9 @@ export function ContractsOrdersPage({
         width: 'content',
         pixelWidth: 168,
         minWidth: 144,
+        filterType: 'enum',
         sortField: 'ownEntity',
+        getValue: (row) => row.contract.ownEntityNames.join('、') || '',
         filterActive: ownEntityFilter.length > 0,
         filterAriaLabel: ownEntityFilter.length > 0 ? '按我方主体筛选，已筛选' : '按我方主体筛选',
         filterTitle: ownEntityFilter.length > 0 ? '我方主体已筛选' : '按我方主体筛选',
@@ -1491,7 +1325,9 @@ export function ContractsOrdersPage({
         width: 'wide-content',
         pixelWidth: 212,
         minWidth: 184,
+        filterType: 'enum',
         sortField: 'counterparty',
+        getValue: (row) => row.contract.counterpartyEntityNames.join('、') || row.contract.customerGroupName || '',
         filterActive: counterpartyFilter.length > 0,
         filterAriaLabel: counterpartyFilter.length > 0 ? '按往来主体（公司）筛选，已筛选' : '按往来主体（公司）筛选',
         filterTitle: counterpartyFilter.length > 0 ? '往来主体（公司）已筛选' : '按往来主体（公司）筛选',
@@ -1541,7 +1377,12 @@ export function ContractsOrdersPage({
         width: 'content',
         pixelWidth: 184,
         minWidth: 164,
+        filterType: 'enum',
         sortField: 'product',
+        getValue: (row) => {
+          const name = resolveProductDisplayName(row.product)
+          return row.product.productSpec ? `${name}（${row.product.productSpec}）` : name
+        },
         filterActive: productFilter.length > 0,
         filterAriaLabel: '产品',
         filterControl: ({ close }) => (
@@ -1569,7 +1410,9 @@ export function ContractsOrdersPage({
         width: 'date',
         pixelWidth: 132,
         minWidth: 124,
+        filterType: 'date',
         sortField: 'createdAt',
+        getValue: (row) => (row.contract.createdAt ? formatPactaDate(row.contract.createdAt) : ''),
         filterActive: hasCreatedDateFilter,
         filterAriaLabel: '添加日期筛选',
         filterControl: () => (
@@ -1594,7 +1437,9 @@ export function ContractsOrdersPage({
         width: 'date',
         pixelWidth: 164,
         minWidth: 148,
+        groupable: false,
         sortField: 'validity',
+        getValue: (row) => `${row.contract.effectiveDate || '—'} ~ ${row.contract.expiryDate || '长期'}`,
         render: (row) => (
           <span className="pacta-cell-secondary">
             {row.contract.effectiveDate || '—'} ~ {row.contract.expiryDate || '长期'}
@@ -1608,7 +1453,13 @@ export function ContractsOrdersPage({
         pixelWidth: 204,
         minWidth: 184,
         numeric: true,
+        filterType: 'number',
+        groupable: false,
         sortField: 'remaining',
+        getValue: (row) => {
+          const rem = computeRemainingByReceived(row.product)
+          return rem.isUnlimited ? null : (rem.remainingQty ?? null)
+        },
         filterActive: quotaFilter.length > 0,
         filterAriaLabel: '余量状态',
         filterControl: ({ close }) => (
@@ -1692,7 +1543,10 @@ export function ContractsOrdersPage({
         pixelWidth: 168,
         minWidth: 152,
         numeric: true,
+        filterType: 'number',
+        groupable: false,
         sortField: 'inTransit',
+        getValue: (row) => row.product.pickedUpInTransitBoxQty,
         render: (row) => {
           const pkgUnit = row.product.packageUnit || '箱'
           const isZero = row.product.pickedUpInTransitBoxQty === 0 && row.product.pickedUpInTransitTon === 0
@@ -1811,8 +1665,8 @@ export function ContractsOrdersPage({
               <TableToolbar
                 label="筛选合同"
                 activeFilters={activeFilters}
-                onReset={activeFilters.length || search || groupBy !== 'none' ? resetAllFilters : undefined}
-                summary={`共 ${sortedRows.length} 项合同产品`}
+                onReset={activeFilters.length ? resetAllFilters : undefined}
+                summary={`共 ${filteredRows.length} 项合同产品`}
               >
                 <SegmentedControl
                   ariaLabel="合同方向"
@@ -1824,26 +1678,6 @@ export function ContractsOrdersPage({
                     { value: 'purchase', label: '采购合同' },
                   ]}
                 />
-                <SearchField
-                  ariaLabel="搜索合同号、FC 编码、产品或主体"
-                  className="pacta-toolbar-search"
-                  placeholder="搜索合同号、FC 码、归组、产品、主体..."
-                  value={search}
-                  onValueChange={setSearch}
-                />
-                <ChoiceSelectControl
-                  ariaLabel="分组方式"
-                  label="分组方式"
-                  options={CONTRACT_GROUP_OPTIONS}
-                  selectedValues={[groupBy]}
-                  showEmptyOption={false}
-                  onSelectedValuesChange={(values) => {
-                    const next = (values[0] as ContractGroupBy) ?? 'none'
-                    setGroupBy(next)
-                    setCollapsedGroups(new Set())
-                  }}
-                  sortOptions={false}
-                />
               </TableToolbar>
 
               {error ? (
@@ -1853,16 +1687,14 @@ export function ContractsOrdersPage({
                 <LoadingState message="正在加载合同履约台账..." />
               ) : (
                 <DataTable<ContractProductRow>
+                  tableId="pacta.contracts_orders"
+                  viewMode="full"
+                  presetViews={CONTRACT_PRESET_VIEWS}
                   ariaLabel="合同履约台账"
                   tableClassName="pacta-centered-header-table"
-                  rows={sortedRows}
+                  rows={filteredRows}
                   rowKey={(row) => row.rowKey}
                   stickyFirstColumn
-                  sort={sort}
-                  onSort={handleSort}
-                  rowGroupPath={groupBy === 'none' ? undefined : contractRowGroupPath}
-                  collapsedGroupKeys={collapsedGroups}
-                  onToggleGroup={toggleGroup}
                   emptyTitle={selectedDeal ? `归组「${selectedDeal.name}」暂无匹配的采销合同` : '暂无匹配的采销合同'}
                   emptyAction={
                     selectedDeal ? (
@@ -1876,7 +1708,7 @@ export function ContractsOrdersPage({
                         </Button>
                         <Button onClick={resetAllFilters}>查看全部合同</Button>
                       </div>
-                    ) : activeFilters.length || search || groupBy !== 'none' ? (
+                    ) : activeFilters.length ? (
                       <Button onClick={resetAllFilters}>清除筛选</Button>
                     ) : undefined
                   }

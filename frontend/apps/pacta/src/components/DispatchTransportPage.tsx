@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, FileText, Layers, Paperclip, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn, type TableViewPresetInput } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { getDispatchesCache } from '../dataCache'
 import { formatContractNumbersForBatch, todayDateString } from '../draftBuilder'
@@ -15,6 +14,19 @@ import type { PactaDispatchBatch, PactaDispatchLine } from '../types'
 import { ReceiptConfirmModal, type ReceiptModalTarget } from './ReceiptConfirmModal'
 
 type StageFilter = 'pending_pickup' | 'in_transit' | 'received' | 'all'
+
+const DISPATCH_PRESET_VIEWS: readonly TableViewPresetInput[] = [
+  {
+    id: 'default',
+    name: '全部批次',
+    config: { frozenCols: ['batch'] },
+  },
+  {
+    id: 'by_warehouse',
+    name: '按发货大仓',
+    config: { groupBy: 'warehouses', frozenCols: ['batch'] },
+  },
+]
 
 export function DispatchTransportPage({
   refreshKey = 0,
@@ -30,7 +42,6 @@ export function DispatchTransportPage({
   onDataChanged: () => void
 }) {
   const [stage, setStage] = useState<StageFilter>('pending_pickup')
-  const [search, setSearch] = useState('')
   const [batches, setBatches] = useState<PactaDispatchBatch[]>(() => getDispatchesCache('pending_pickup').read()?.batches ?? [])
   const [loading, setLoading] = useState(() => !getDispatchesCache('pending_pickup').read())
   const [error, setError] = useState('')
@@ -73,29 +84,7 @@ export function DispatchTransportPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, refreshKey])
 
-  const filteredBatches = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return batches
-    return batches.filter((batch) => {
-      const hay = [
-        batch.code,
-        batch.customerGroupName,
-        batch.customerEntityName,
-        batch.receivingCompanyName,
-        batch.shipFromWarehouseName,
-        batch.shipToLocationName,
-        batch.destinationCity,
-        formatContractNumbersForBatch(batch, 'sale'),
-        formatContractNumbersForBatch(batch, 'purchase'),
-        ...batch.vehicles.map((v) => `${v.vehicleNumber ?? ''} ${v.driverName ?? ''}`),
-        ...batch.lines.map((l) => l.productName),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return hay.includes(q)
-    })
-  }, [batches, search])
+  const filteredBatches = batches
 
   const handleQuickFullReceipt = async (batch: PactaDispatchBatch, line: PactaDispatchLine) => {
     try {
@@ -186,13 +175,6 @@ export function DispatchTransportPage({
               { value: 'all', label: '全部' },
             ]}
           />
-          <SearchField
-            ariaLabel="搜索批次号、合同号、车牌、客户或产品"
-            className="pacta-toolbar-search"
-            placeholder="搜索批次、合同号、车牌、司机、产品..."
-            value={search}
-            onValueChange={setSearch}
-          />
         </TableToolbar>
 
         {error ? (
@@ -202,6 +184,9 @@ export function DispatchTransportPage({
           <LoadingState message="正在加载提货与运输列表..." />
         ) : (
           <DataTable<PactaDispatchBatch>
+            tableId="pacta.dispatch_batches"
+            viewMode="full"
+            presetViews={DISPATCH_PRESET_VIEWS}
             ariaLabel="提货与运输台账"
             rows={filteredBatches}
             rowKey={(batch) => batch.id}
@@ -213,6 +198,9 @@ export function DispatchTransportPage({
                 title: '批次号',
                 width: 'identity',
                 minWidth: 168,
+                required: true,
+                groupable: false,
+                getValue: (batch) => batch.code,
                 render: (batch) => {
                   const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
                   const checked = selectedBatchIds.includes(batch.id)
@@ -262,6 +250,11 @@ export function DispatchTransportPage({
                 title: '关联合同',
                 width: 'content',
                 minWidth: 150,
+                getValue: (batch) => {
+                  const sale = formatContractNumbersForBatch(batch, 'sale')
+                  const purchase = formatContractNumbersForBatch(batch, 'purchase')
+                  return [sale, purchase].filter(Boolean).join(' ')
+                },
                 render: (batch) => {
                   const saleContracts = formatContractNumbersForBatch(batch, 'sale')
                   const purchaseContracts = formatContractNumbersForBatch(batch, 'purchase')
@@ -283,6 +276,8 @@ export function DispatchTransportPage({
                 title: '客户 / 产品',
                 width: 'wide-content',
                 minWidth: 184,
+                getValue: (batch) =>
+                  `${batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || ''} ${batch.lines.map((l) => l.productName).join(' ')}`.trim(),
                 render: (batch) => (
                   <div className="pacta-cell-stack">
                     <span className="pacta-cell-primary">
@@ -300,6 +295,8 @@ export function DispatchTransportPage({
                 width: 'quantity',
                 minWidth: 140,
                 numeric: true,
+                groupable: false,
+                getValue: (batch) => batch.lines.reduce((sum, l) => sum + l.orderedBoxQty, 0),
                 render: (batch) => (
                   <div className="pacta-cell-stack">
                     {batch.lines.map((l) => (
@@ -322,6 +319,8 @@ export function DispatchTransportPage({
                 title: '发货大仓 → 收货仓',
                 width: 'content',
                 minWidth: 156,
+                filterType: 'enum',
+                getValue: (batch) => batch.shipFromWarehouseName || '待定仓库',
                 render: (batch) => (
                   <div className="pacta-cell-stack">
                     <span>{batch.shipFromWarehouseName || '待定仓库'}</span>
@@ -336,6 +335,7 @@ export function DispatchTransportPage({
                 title: '车辆 / 司机',
                 width: 'content',
                 minWidth: 140,
+                getValue: (batch) => batch.vehicles.map((v) => `${v.vehicleNumber || v.code} ${v.driverName || ''}`).join(' '),
                 render: (batch) =>
                   batch.vehicles.length > 0 ? (
                     <div className="pacta-cell-stack">
@@ -362,6 +362,8 @@ export function DispatchTransportPage({
                 title: '日期',
                 width: 'date',
                 minWidth: 128,
+                groupable: false,
+                getValue: (batch) => batch.pickupDate || batch.arrivalDate || '',
                 render: (batch) => (
                   <div className="pacta-cell-secondary">
                     <div>提：{batch.pickupDate || '—'}</div>
@@ -403,6 +405,7 @@ export function DispatchTransportPage({
                 width: 'wide-actions',
                 minWidth: 224,
                 align: 'right',
+                pinnedEnd: true,
                 resizable: false,
                 render: (batch) => {
                   const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'

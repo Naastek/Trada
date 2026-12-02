@@ -120,6 +120,8 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
     {contacts && !contacts.length && !open ? <EmptyState message="暂无联系人" /> : null}
     {!open && Boolean(contacts?.length) ? (
       <DataTable
+        tableId="folio.entity_contacts"
+        viewMode="compact"
         ariaLabel="联系人"
         columns={contactColumns}
         rowClassName={() => 'folio-table__row'}

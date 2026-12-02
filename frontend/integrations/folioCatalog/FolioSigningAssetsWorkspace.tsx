@@ -730,6 +730,8 @@ export function FolioSigningAssetsWorkspace({
 
             {viewMode === 'table' ? (
               <DataTable<FolioSigningAsset>
+                tableId="folio.signing_assets"
+                viewMode="compact"
                 ariaLabel="公共印章绑定总览"
                 columns={[
                   {
@@ -927,6 +929,8 @@ export function FolioSigningAssetsWorkspace({
               <EmptyState title="只读模拟受限" message="私人签名不可在模拟中查看。" />
             ) : viewMode === 'table' ? (
               <DataTable
+                tableId="folio.signing_asset_usage"
+                viewMode="compact"
                 ariaLabel="个人签名绑定总览"
                 columns={[
                   {

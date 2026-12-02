@@ -116,6 +116,8 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
           </div> : null}
           {showSnapshot ? snapshot : change.fieldChanges.length ? (
             <DataTable
+              tableId="folio.change_list"
+              viewMode="compact"
               ariaLabel={isSnapshot ? '快照字段对照' : '字段修改对照'}
               columns={[
                 { key: 'field', title: '字段', width: 'identity', isRowHeader: true, render: (field) => field.label },

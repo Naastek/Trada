@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileText, Paperclip, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, useConfirmDialog } from '@trada/ui/surfaces'
@@ -11,6 +10,7 @@ import {
   TableToolbar,
   type DataTableColumn,
   type TableActiveFilter,
+  type TableViewPresetInput,
 } from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
@@ -41,6 +41,24 @@ const ORDER_STATUS_LABELS: Record<OrderStatusKey, string> = {
   variance: '差异实收',
 }
 
+const ORDER_PRESET_VIEWS: readonly TableViewPresetInput[] = [
+  {
+    id: 'default',
+    name: '全部订单',
+    config: { frozenCols: ['batch'] },
+  },
+  {
+    id: 'by_status',
+    name: '按履约状态',
+    config: { groupBy: 'status', frozenCols: ['batch'] },
+  },
+  {
+    id: 'by_product',
+    name: '按产品分组',
+    config: { groupBy: 'product', frozenCols: ['batch'] },
+  },
+]
+
 function classifyOrderStatus(order: PactaContractOrderItem): OrderStatusKey {
   if (order.receiptStatus === 'received') return 'received'
   if (order.receiptStatus === 'received_with_variance') return 'variance'
@@ -66,7 +84,6 @@ export function OrdersPage({
   const [loading, setLoading] = useState(() => !ordersCache.read())
   const [error, setError] = useState('')
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>('all')
-  const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
   const [batchTabOpen, setBatchTabOpen] = useState(false)
   const [batchTabDirty, setBatchTabDirty] = useState(false)
@@ -137,32 +154,12 @@ export function OrdersPage({
   }, [contracts])
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return rows.filter(({ contract, order, statusKey }) => {
+    return rows.filter(({ contract, statusKey }) => {
       if (kindFilter !== 'all' && contract.contractKind !== kindFilter) return false
       if (statusFilter.length && !statusFilter.includes(statusKey)) return false
-      if (q) {
-        const hay = [
-          order.batchCode,
-          contract.code,
-          contract.originalContractNumber,
-          contract.title,
-          contract.customerGroupName,
-          ...contract.counterpartyEntityNames,
-          order.productName,
-          order.vehicleNumber,
-          order.shipFromWarehouseName,
-          order.shipToLocationName,
-          order.destinationCity,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        if (!hay.includes(q)) return false
-      }
       return true
     })
-  }, [rows, kindFilter, statusFilter, search])
+  }, [rows, kindFilter, statusFilter])
 
   const activeFilters = useMemo<TableActiveFilter[]>(() => {
     const list: TableActiveFilter[] = []
@@ -200,7 +197,6 @@ export function OrdersPage({
   }
 
   const resetAllFilters = () => {
-    setSearch('')
     setStatusFilter([])
   }
 
@@ -279,7 +275,7 @@ export function OrdersPage({
             <TableToolbar
               label="筛选订单"
               activeFilters={activeFilters}
-              onReset={activeFilters.length || search ? resetAllFilters : undefined}
+              onReset={activeFilters.length ? resetAllFilters : undefined}
               summary={`共 ${filteredRows.length} 笔订单`}
             >
               <SegmentedControl
@@ -292,13 +288,6 @@ export function OrdersPage({
                   { value: 'purchase', label: '采购订单' },
                 ]}
               />
-              <SearchField
-                ariaLabel="搜索批次号、合同号、主体、产品或车牌"
-                className="pacta-toolbar-search"
-                placeholder="搜索批次号、合同号、主体、产品、车牌..."
-                value={search}
-                onValueChange={setSearch}
-              />
             </TableToolbar>
 
             {error ? (
@@ -308,13 +297,16 @@ export function OrdersPage({
               <LoadingState message="正在加载订单明细..." />
             ) : (
               <DataTable<OrderRow>
+                tableId="pacta.orders"
+                viewMode="full"
+                presetViews={ORDER_PRESET_VIEWS}
                 ariaLabel="订单台账"
                 rows={filteredRows}
                 rowKey={({ contract, order }) => `${contract.contractId}:${order.allocationId}`}
                 stickyFirstColumn
                 emptyTitle="暂无履约订单"
                 emptyAction={
-                  activeFilters.length || search ? (
+                  activeFilters.length ? (
                     <Button onClick={resetAllFilters}>清除筛选</Button>
                   ) : (
                     <Button
@@ -332,6 +324,9 @@ export function OrdersPage({
                 title: '批次号',
                 width: 'identity',
                 minWidth: 148,
+                required: true,
+                groupable: false,
+                getValue: ({ order }) => order.batchCode,
                 render: ({ order }) => (
                   <div className="pacta-cell-stack">
                     <span className="pacta-code-inline">
@@ -349,6 +344,8 @@ export function OrdersPage({
                 title: '状态',
                 width: 'status',
                 minWidth: 108,
+                filterType: 'enum',
+                getValue: ({ statusKey }) => ORDER_STATUS_LABELS[statusKey],
                 filterActive: statusFilter.length > 0,
                 filterAriaLabel: '状态',
                 filterControl: ({ close }) => (
@@ -391,6 +388,7 @@ export function OrdersPage({
                 title: '关联合同',
                 width: 'identity',
                 minWidth: 168,
+                getValue: ({ contract }) => `${contract.originalContractNumber || contract.title} ${contract.code}`,
                 render: ({ contract }) => (
                   <div className="pacta-cell-stack">
                     <span className="pacta-cell-primary">
@@ -405,6 +403,8 @@ export function OrdersPage({
                 title: '往来主体 / 集团',
                 width: 'wide-content',
                 minWidth: 176,
+                filterType: 'enum',
+                getValue: ({ contract }) => contract.counterpartyEntityNames.join('、') || contract.customerGroupName || '',
                 render: ({ contract }) => (
                   <div className="pacta-cell-stack">
                     <span>{contract.counterpartyEntityNames.join('、') || '—'}</span>
@@ -419,6 +419,8 @@ export function OrdersPage({
                 title: '产品',
                 width: 'content',
                 minWidth: 144,
+                filterType: 'enum',
+                getValue: ({ order }) => order.productName,
                 render: ({ order }) => order.productName,
               },
               {
@@ -426,6 +428,8 @@ export function OrdersPage({
                 title: '下单 / 提货 / 到货',
                 width: 'date',
                 minWidth: 164,
+                groupable: false,
+                getValue: ({ order }) => order.orderDate || order.pickupDate || order.arrivalDate || '',
                 render: ({ order }) => (
                   <span className="pacta-cell-secondary">
                     {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
@@ -437,6 +441,7 @@ export function OrdersPage({
                 title: '发货大仓 → 收货仓',
                 width: 'content',
                 minWidth: 164,
+                getValue: ({ order }) => `${order.shipFromWarehouseName || '待定仓库'} → ${order.shipToLocationName || order.destinationCity || '—'}`,
                 render: ({ order }) =>
                   `${order.shipFromWarehouseName || '待定仓库'} → ${order.shipToLocationName || order.destinationCity || '—'}`,
               },
@@ -445,6 +450,7 @@ export function OrdersPage({
                 title: '车牌',
                 width: 'content',
                 minWidth: 112,
+                getValue: ({ order }) => order.vehicleNumber || '待排车',
                 render: ({ order }) => order.vehicleNumber || '待排车',
               },
               {
@@ -453,6 +459,8 @@ export function OrdersPage({
                 width: 'quantity',
                 minWidth: 104,
                 numeric: true,
+                groupable: false,
+                getValue: ({ order }) => order.allocatedOrderedBoxQty,
                 render: ({ order }) => `${order.allocatedOrderedBoxQty} ${order.packageUnit}`,
               },
               {
@@ -461,6 +469,8 @@ export function OrdersPage({
                 width: 'quantity',
                 minWidth: 104,
                 numeric: true,
+                groupable: false,
+                getValue: ({ order }) => order.allocatedPickupBoxQty ?? null,
                 render: ({ order }) =>
                   order.allocatedPickupBoxQty != null ? `${order.allocatedPickupBoxQty} ${order.packageUnit}` : '—',
               },
@@ -470,6 +480,8 @@ export function OrdersPage({
                 width: 'quantity',
                 minWidth: 104,
                 numeric: true,
+                groupable: false,
+                getValue: ({ order }) => order.allocatedReceivedBoxQty ?? null,
                 render: ({ order }) =>
                   order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—',
               },
@@ -478,6 +490,8 @@ export function OrdersPage({
                 title: '签收单',
                 width: 'status',
                 minWidth: 92,
+                groupable: false,
+                getValue: ({ order }) => order.receiptFileCount ?? order.receiptFiles?.length ?? 0,
                 render: ({ contract, order }) => {
                   const count = order.receiptFileCount ?? order.receiptFiles?.length ?? 0
                   return count > 0 ? (
@@ -498,6 +512,7 @@ export function OrdersPage({
                 width: 'wide-actions',
                 minWidth: 220,
                 align: 'right',
+                pinnedEnd: true,
                 resizable: false,
                 render: ({ contract, order }) => {
                   const isReceived = order.receiptStatus !== 'pending_receipt'

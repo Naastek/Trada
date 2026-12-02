@@ -3,6 +3,7 @@ import { receiveFormDeskEntityDraft } from './formDeskEntityDraft'
 import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { FolioTableViewSyncProvider } from '../../../integrations/folioCatalog/tableViewSync'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -1008,9 +1009,15 @@ export default function App() {
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); clearAllSwrCaches(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   const renderShellHost = (authUserId: string | null, disabled: boolean, children: import('react').ReactNode) => (
     <AccountThemeProvider toastEventName="folio:toast" authUserId={authUserId}>
-      <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
-        {children}
-      </FeishuSettingsProvider>
+      <FolioTableViewSyncProvider
+        authUserId={authUserId}
+        userLabel={boot?.actor.displayName || shellSnapshot?.displayName || undefined}
+        toastEventName={TOAST_EVENT}
+      >
+        <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
+          {children}
+        </FeishuSettingsProvider>
+      </FolioTableViewSyncProvider>
     </AccountThemeProvider>
   )
   if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料正在加载" /></FullscreenState>

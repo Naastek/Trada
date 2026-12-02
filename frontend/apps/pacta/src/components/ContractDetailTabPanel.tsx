@@ -534,6 +534,8 @@ export function ContractDetailTabPanel({
               <EmptyState title="未登记约定产品" message="点击右上角「编辑合同」可补充合同约定产品与数量。" />
             ) : (
               <DataTable<PactaContractProductProgress>
+                tableId="pacta.contract_detail_products"
+                viewMode="compact"
                 ariaLabel="合同约定产品与余量进度"
                 rows={productProgress}
                 rowKey={(item) => item.quotaId || item.productId}
@@ -544,6 +546,8 @@ export function ContractDetailTabPanel({
                     title: '产品与规格',
                     width: 'wide-content',
                     pixelWidth: 220,
+                    required: true,
+                    getValue: (item) => `${stripDuplicateSpecificationSuffix(item.productName, item.productSpec)} ${item.productSpec ?? ''}`.trim(),
                     render: (item) => (
                       <div className="pacta-cell-stack">
                         <span className="pacta-cell-primary">
@@ -714,6 +718,8 @@ export function ContractDetailTabPanel({
             }
           >
             <DataTable<PactaContractOrderItem>
+              tableId="pacta.contract_detail_orders"
+              viewMode="compact"
               ariaLabel="合同履约订单明细"
               rows={filteredOrders}
               rowKey={(order) => order.allocationId}
@@ -725,6 +731,8 @@ export function ContractDetailTabPanel({
                   title: '批次号',
                   width: 'identity',
                   pixelWidth: 168,
+                  required: true,
+                  getValue: (order) => order.batchCode,
                   render: (order) => (
                     <div className="pacta-cell-stack">
                       <span className="pacta-code-inline">

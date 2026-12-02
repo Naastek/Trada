@@ -408,6 +408,8 @@ export function DealDetailTabPanel({
           }
         >
           <DataTable<PactaGroupedContract>
+            tableId="pacta.deal_contracts"
+            viewMode="compact"
             ariaLabel={`${deal.name || deal.code} 组内合同列表`}
             rows={deal.contracts}
             rowKey={(c) => c.legalContractId}
@@ -420,6 +422,8 @@ export function DealDetailTabPanel({
                 title: '合同名称 / 编号',
                 width: 'wide-content',
                 minWidth: 220,
+                required: true,
+                getValue: (c) => `${c.title} ${c.contractNumber}`,
                 render: (c) => {
                   const pill = dealDirectionPill(c)
                   return (
@@ -444,6 +448,7 @@ export function DealDetailTabPanel({
                 title: '往来主体',
                 width: 'content',
                 minWidth: 140,
+                getValue: (c) => c.partyName || '',
                 render: (c) => c.partyName || '—',
               },
               {
@@ -451,6 +456,7 @@ export function DealDetailTabPanel({
                 title: '我方主体',
                 width: 'content',
                 minWidth: 140,
+                getValue: (c) => c.ownEntityName || '',
                 render: (c) => c.ownEntityName || '—',
               },
               {
@@ -458,6 +464,7 @@ export function DealDetailTabPanel({
                 title: '货物执行进度',
                 width: 'content',
                 minWidth: 170,
+                getValue: (c) => summarizeContractFulfillment(c),
                 render: (c) => <span className="pacta-cell-secondary">{summarizeContractFulfillment(c)}</span>,
               },
               {
@@ -466,6 +473,7 @@ export function DealDetailTabPanel({
                 width: 'wide-actions',
                 minWidth: 180,
                 align: 'right',
+                pinnedEnd: true,
                 resizable: false,
                 render: (c) => {
                   const canDispatch =

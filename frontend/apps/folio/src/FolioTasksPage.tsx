@@ -354,6 +354,8 @@ export function FolioTasksPage({
           <dl><div><dt>负责人</dt><dd>{task.assignee?.displayName || '未分配'}</dd></div><div><dt>创建时间</dt><dd>{timeLabel(task.createdAt)}</dd></div>{task.resolvedAt ? <div><dt>解决时间</dt><dd>{timeLabel(task.resolvedAt)}</dd></div> : null}</dl>
           {task.recordId ? <TextAction onClick={() => onOpenRecord(task.recordId!)}>查看关联资料</TextAction> : null}
           {taskComparison ? <section className="folio-task__comparison"><h2>冲突值对照</h2><DataTable
+            tableId="folio.tasks_comparison"
+            viewMode="compact"
             ariaLabel="冲突值对照"
             columns={[
               { key: 'field', title: '字段', width: 'identity', isRowHeader: true, render: (row: { fieldLabel: string; rows: typeof taskComparison.rows }) => row.fieldLabel },

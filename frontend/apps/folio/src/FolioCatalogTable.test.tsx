@@ -205,4 +205,54 @@ describe('Folio catalog search and row activation', () => {
     expect(onOpen).toHaveBeenNthCalledWith(1, contractRecord)
     expect(onOpen).toHaveBeenNthCalledWith(2, contractRecord)
   })
+
+  it('enables Scheme 03 viewMode="full" with per-catalog tableId and locks view reordering during inlineEditing', () => {
+    const { container, rerender } = render(
+      <FolioCatalogTable
+        catalog={catalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[record]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={vi.fn()}
+        renderCell={() => 'QA 集团'}
+      />,
+    )
+
+    expect(container.querySelector('[data-trada-table-viewbar]')).toBeInTheDocument()
+    expect(container.querySelector('[data-trada-table-ribbon="full"]')).toBeInTheDocument()
+    expect(container.querySelector('th[draggable="true"]')).toBeInTheDocument()
+
+    rerender(
+      <FolioCatalogTable
+        catalog={catalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[record]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={vi.fn()}
+        rowEditor={{
+          record,
+          renderCell: () => <input aria-label="行内编辑集团" defaultValue="QA 集团" />,
+          actions: <button type="button">保存</button>,
+        }}
+        renderCell={() => 'QA 集团'}
+      />,
+    )
+
+    expect(container.querySelector('th[draggable="true"]')).toBeNull()
+    expect(screen.getByRole('button', { name: /分组/ })).toBeDisabled()
+  })
 })

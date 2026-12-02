@@ -40,6 +40,7 @@ import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuar
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { PactaTableViewSyncProvider } from './lib/tableViewSync'
 import {
   FeishuSettingsMobileAction,
   FeishuSettingsProvider,
@@ -598,9 +599,15 @@ export default function App() {
 
   const renderShellHost = (authUserId: string | null, disabled: boolean, children: import('react').ReactNode) => (
     <AccountThemeProvider toastEventName={TOAST_EVENT} authUserId={authUserId}>
-      <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
-        {children}
-      </FeishuSettingsProvider>
+      <PactaTableViewSyncProvider
+        authUserId={authUserId}
+        userLabel={bootstrap?.actor.displayName || bootstrap?.actor.username || shellSnapshot?.displayName || undefined}
+        toastEventName={TOAST_EVENT}
+      >
+        <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
+          {children}
+        </FeishuSettingsProvider>
+      </PactaTableViewSyncProvider>
     </AccountThemeProvider>
   )
 

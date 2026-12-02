@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
+import { PactaTableViewSyncProvider } from './lib/tableViewSync'
 import { api } from './api'
 import { clearAllPactaCaches } from './dataCache'
 import type { PactaActor, PactaCatalog, PactaContractSummary, PactaDealSummary, PactaDealsPayload } from './types'
@@ -379,9 +380,8 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(getBodyRowTexts()[0]).toContain('FC-000001')
     expect(getBodyRowTexts()[1]).toContain('FC-000099')
 
-    // Group by customer group via toolbar ChoiceSelectControl
-    await user.click(screen.getByRole('combobox', { name: '分组方式' }))
-    await user.click(screen.getByRole('option', { name: '按往来集团' }))
+    // Group by counterparty via Scheme 03 preset view tab
+    await user.click(screen.getByRole('tab', { name: '按往来主体' }))
     expect(container.querySelectorAll('tr.trada-data-table__group-row').length).toBe(2)
   })
 
@@ -592,5 +592,74 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     const dealTab = await screen.findByRole('tab', { name: '归组 · 塔斯汀起酥油归组' })
     expect(dealTab).toHaveAttribute('aria-selected', 'true')
     expect(onClearInitialDealId).toHaveBeenCalledTimes(1)
+  })
+
+  it('hydrates and saves personal cloud table views via PactaTableViewSyncProvider', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/auth/preferences/table-views/pacta.contracts_orders')) {
+        if (init?.method === 'PUT') {
+          return new Response(
+            JSON.stringify({
+              tableId: 'pacta.contracts_orders',
+              schemaVersion: 1,
+              state: JSON.parse(String(init.body)).state,
+              revision: 2,
+              updatedAt: '2026-12-01T10:05:00.000Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return new Response(
+          JSON.stringify({
+            tableId: 'pacta.contracts_orders',
+            schemaVersion: 1,
+            state: {
+              schemaVersion: 1,
+              activeViewId: 'cloud-custom',
+              views: [
+                {
+                  id: 'cloud-custom',
+                  name: '我的云端合同视图',
+                  config: {
+                    groupBy: ['kind'],
+                  },
+                },
+              ],
+            },
+            revision: 1,
+            updatedAt: '2026-12-01T10:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+
+    render(
+      <PactaTableViewSyncProvider authUserId="actor-cloud-1" userLabel="张三">
+        <ContractsOrdersPage
+          kindFilter="all"
+          onKindFilterChange={() => {}}
+          onOpenDispatchBatch={() => {}}
+          onLaunchOrderEntry={() => {}}
+          onDataChanged={() => {}}
+        />
+      </PactaTableViewSyncProvider>,
+    )
+
+    expect(await screen.findByRole('tab', { name: '我的云端合同视图' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '按采销归组' }))
+
+    await waitFor(() => {
+      const putCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/auth/preferences/table-views/pacta.contracts_orders') &&
+          init?.method === 'PUT',
+      )
+      expect(putCall).toBeTruthy()
+    })
   })
 })

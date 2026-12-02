@@ -59,6 +59,8 @@ export function FolioVersionSnapshot({ revision: selected, catalog, catalogs, re
       {selected.source === 'system-sync-status' ? <p className="folio-history__evidence">此版本记录同步状态更新。</p> : null}
       <p>记录时间：{formatDateTime(selected.createdAt, { timeZone: 'Asia/Shanghai' })}</p>
       <DataTable
+        tableId="folio.record_versions"
+        viewMode="compact"
         ariaLabel="版本资料快照"
         columns={columns}
         rowKey={(row) => row.key}

@@ -1,12 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Plus, Receipt, RefreshCw, Truck } from 'lucide-react'
 import { CheckboxField } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
-import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
+import { Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { pactaFreightCache, pactaOtherCostsCache, pactaVariancesCache } from '../dataCache'
 import { todayDateString } from '../draftBuilder'
@@ -89,8 +89,6 @@ export function CostsVariancesPage({
   )
   const [loading, setLoading] = useState(() => !hasInitialCache)
   const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const deferredQuery = useDeferredValue(query.trim().toLowerCase())
 
   // Freight state
   const [vehicleGroups, setVehicleGroups] = useState<PactaVehicleFreightItem[]>(() => initialFreight?.vehicleGroups ?? [])
@@ -198,7 +196,6 @@ export function CostsVariancesPage({
   }, [mode])
 
   useEffect(() => {
-    setQuery('')
     const hasCache = Boolean(
       mode === 'freight'
         ? pactaFreightCache.read()
@@ -421,30 +418,9 @@ export function CostsVariancesPage({
     }
   }
 
-  const filteredVehicleGroups = useMemo(() => {
-    if (!deferredQuery) return vehicleGroups
-    return vehicleGroups.filter((vg) =>
-      `${vg.vehicleGroupCode} ${vg.vehicleNumber ?? ''} ${vg.driverName ?? ''} ${vg.batchCodes.join(' ')}`
-        .toLowerCase()
-        .includes(deferredQuery),
-    )
-  }, [vehicleGroups, deferredQuery])
-
-  const filteredOtherCosts = useMemo(() => {
-    if (!deferredQuery) return otherCosts
-    return otherCosts.filter((item) =>
-      `${item.label} ${item.dealName ?? ''} ${item.contractNumber ?? ''} ${OTHER_COST_TYPE_LABELS[item.costType] ?? ''}`
-        .toLowerCase()
-        .includes(deferredQuery),
-    )
-  }, [otherCosts, deferredQuery])
-
-  const filteredAmountItems = useMemo(() => {
-    if (!deferredQuery) return amountItems
-    return amountItems.filter((item) =>
-      `${item.contractNumber} ${item.dealName ?? ''} ${item.reason}`.toLowerCase().includes(deferredQuery),
-    )
-  }, [amountItems, deferredQuery])
+  const filteredVehicleGroups = vehicleGroups
+  const filteredOtherCosts = otherCosts
+  const filteredAmountItems = amountItems
 
   const pageTitle =
     mode === 'freight' ? '整车运费与拼车分摊' : mode === 'other-costs' ? '业务其他杂费' : '货损与差额处理'
@@ -498,20 +474,9 @@ export function CostsVariancesPage({
 
         {!loading && mode === 'freight' ? (
           <Panel title={`车次运费台账（${filteredVehicleGroups.length}）`}>
-            <TableToolbar
-              label="筛选车次运费"
-              summary={`${filteredVehicleGroups.length} 个车次`}
-              onReset={query ? () => setQuery('') : undefined}
-            >
-              <SearchField
-                ariaLabel="搜索车次"
-                placeholder="搜索车次号、车牌、司机或履约批次"
-                value={query}
-                onValueChange={setQuery}
-              />
-            </TableToolbar>
-
             <DataTable<PactaVehicleFreightItem>
+              tableId="pacta.vehicle_freight"
+              viewMode="full"
               ariaLabel="整车运费台账"
               rows={filteredVehicleGroups}
               rowKey={(vg) => vg.vehicleGroupId}
@@ -524,6 +489,8 @@ export function CostsVariancesPage({
                   title: '车次与车辆',
                   width: 'identity',
                   minWidth: 168,
+                  required: true,
+                  getValue: (vg) => `${vg.vehicleGroupCode} ${vg.vehicleNumber ?? ''} ${vg.driverName ?? ''}`.trim(),
                   render: (vg) => (
                     <div className="pacta-cell-stack">
                       <span className="pacta-cell-primary">{vg.vehicleGroupCode}</span>
@@ -623,20 +590,9 @@ export function CostsVariancesPage({
 
         {!loading && mode === 'other-costs' ? (
           <Panel title={`业务其他杂费台账（${filteredOtherCosts.length}）`}>
-            <TableToolbar
-              label="筛选业务杂费"
-              summary={`${filteredOtherCosts.length} 笔杂费`}
-              onReset={query ? () => setQuery('') : undefined}
-            >
-              <SearchField
-                ariaLabel="搜索业务杂费"
-                placeholder="搜索费用名称、类型、合同归组或合同号"
-                value={query}
-                onValueChange={setQuery}
-              />
-            </TableToolbar>
-
             <DataTable<PactaOtherCostItemView>
+              tableId="pacta.other_costs"
+              viewMode="full"
               ariaLabel="业务其他杂费台账"
               rows={filteredOtherCosts}
               rowKey={(item) => item.id}
@@ -649,6 +605,8 @@ export function CostsVariancesPage({
                   title: '费用项目',
                   width: 'identity',
                   minWidth: 180,
+                  required: true,
+                  getValue: (item) => `${item.label} ${OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType}`,
                   render: (item) => (
                     <div className="pacta-cell-stack">
                       <span className="pacta-cell-primary">{item.label}</span>
@@ -747,6 +705,8 @@ export function CostsVariancesPage({
           <>
             <Panel title={`待处理实收短少 / 途损候选（${varianceCandidates.length}）`}>
               <DataTable<PactaVarianceCandidateView>
+                tableId="pacta.variance_candidates"
+                viewMode="compact"
                 ariaLabel="待处理实收短少与途损候选"
                 rows={varianceCandidates}
                 rowKey={(c) => c.fulfillmentLineId}
@@ -759,6 +719,8 @@ export function CostsVariancesPage({
                     title: '履约批次 / 实收日',
                     width: 'identity',
                     minWidth: 164,
+                    required: true,
+                    getValue: (c) => `${c.batchCode} ${c.vehicleGroupCode ?? ''} ${c.actualReceivedDate ?? ''}`.trim(),
                     render: (c) => (
                       <div className="pacta-cell-stack">
                         <span className="pacta-cell-primary">{c.batchCode}</span>
@@ -832,20 +794,9 @@ export function CostsVariancesPage({
             </Panel>
 
             <Panel title={`已登记货损与合同额外金额（${filteredAmountItems.length}）`}>
-              <TableToolbar
-                label="筛选差额记录"
-                summary={`${filteredAmountItems.length} 笔差额`}
-                onReset={query ? () => setQuery('') : undefined}
-              >
-                <SearchField
-                  ariaLabel="搜索差额记录"
-                  placeholder="搜索合同号、归组或原因说明"
-                  value={query}
-                  onValueChange={setQuery}
-                />
-              </TableToolbar>
-
               <DataTable<PactaContractAmountItemView>
+                tableId="pacta.variance_contract_amounts"
+                viewMode="compact"
                 ariaLabel="已登记货损与合同额外金额"
                 rows={filteredAmountItems}
                 rowKey={(item) => item.id}
@@ -857,6 +808,8 @@ export function CostsVariancesPage({
                     title: '关联合同 / 归组',
                     width: 'identity',
                     minWidth: 164,
+                    required: true,
+                    getValue: (item) => `${item.contractNumber} ${item.dealName ?? ''}`.trim(),
                     render: (item) => (
                       <div className="pacta-cell-stack">
                         <span className="pacta-cell-primary">{item.contractNumber}</span>

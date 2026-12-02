@@ -110,6 +110,8 @@ export function ContractFulfillmentPanel({
           <EmptyState title={null} message="尚未维护合同涉及产品与约定数量。" />
         ) : (
           <DataTable<ContractProductProgress>
+            tableId="folio.contract_fulfillment_products"
+            viewMode="compact"
             ariaLabel="分产品约定总量与履约进度"
             columns={[
               {
@@ -225,6 +227,8 @@ export function ContractFulfillmentPanel({
           <EmptyState title={null} message="该合同暂无订单或提货记录，在 Pacta 或制单台发起履约后将自动同步显示。" />
         ) : (
           <DataTable<ContractFulfillmentOrderItem>
+            tableId="folio.contract_fulfillment_orders"
+            viewMode="compact"
             ariaLabel="订单与实际提货明细"
             columns={[
               {
