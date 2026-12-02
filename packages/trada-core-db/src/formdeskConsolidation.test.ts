@@ -243,12 +243,12 @@ describe('consolidateFormdeskToFolio', () => {
     const contractsRes = await pool.query<{
       id: string
       code: string
-      original_contract_number: string | null
+      title: string
       contract_kind: string
       customer_group_id: string | null
-    }>(`SELECT id, code, original_contract_number, contract_kind, customer_group_id FROM folio.contracts ORDER BY code`)
+    }>(`SELECT id, code, title, contract_kind, customer_group_id FROM folio.contracts ORDER BY code`)
     expect(contractsRes.rows).toHaveLength(3)
-    const upCon = contractsRes.rows.find((c) => c.original_contract_number === '2026110502')!
+    const upCon = contractsRes.rows.find((c) => c.title.includes('2026110502'))!
     expect(upCon.code).toBe('FC-000005')
     expect(upCon.contract_kind).toBe('purchase')
     expect(upCon.customer_group_id).toBe('fg-zx')
@@ -256,7 +256,7 @@ describe('consolidateFormdeskToFolio', () => {
     const upParties = await pool.query(`SELECT * FROM folio.contract_parties WHERE contract_id = $1`, [upCon.id])
     expect(upParties.rows).toHaveLength(0)
 
-    const saleCon = contractsRes.rows.find((c) => c.original_contract_number === 'SALE-2026-01')!
+    const saleCon = contractsRes.rows.find((c) => c.title.includes('SALE-2026-01'))!
     expect(saleCon.contract_kind).toBe('sale')
     expect(saleCon.customer_group_id).toBe('fg-zx')
     const saleParties = await pool.query<{ entity_id: string; party_side: string }>(
@@ -364,7 +364,7 @@ describe('consolidateFormdeskToFolio', () => {
 
     // Ungrouped purchase contract preserves customer link in formdesk_contract_customers
     const contractRow = (
-      await pool.query<{ id: string }>(`SELECT id FROM folio.contracts WHERE original_contract_number = 'BW-UP-2026'`)
+      await pool.query<{ id: string }>(`SELECT id FROM folio.contracts WHERE title LIKE '%BW-UP-2026%'`)
     ).rows[0]!
     const checkDb = new DatabaseSync(sqlitePath, { readOnly: true })
     try {

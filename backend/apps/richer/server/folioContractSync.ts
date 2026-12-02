@@ -20,7 +20,6 @@ type FolioSyncCandidateRow = QueryResultRow & {
   fc_id: string
   fc_code: string
   fc_title: string
-  fc_original_contract_number: string | null
   fc_contract_kind: FolioContractKind
   fc_document_nature: FolioDocumentNature
   fc_signed_date: string | Date | null
@@ -143,7 +142,6 @@ async function querySyncCandidates(
       fc.id as fc_id,
       fc.code as fc_code,
       fc.title as fc_title,
-      fc.original_contract_number as fc_original_contract_number,
       fc.contract_kind as fc_contract_kind,
       fc.document_nature as fc_document_nature,
       fc.signed_date as fc_signed_date,
@@ -610,7 +608,7 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
           : hasAnyPricedLine || totalAmount !== null
             ? 'complete'
             : 'framework'
-      const contractNumber = row.fc_original_contract_number?.trim() || row.fc_code
+      const contractNumber = row.fc_title?.trim() || row.fc_code
       const signedDate = toDateOnly(row.fc_signed_date)
       const effectiveDate = toDateOnly(row.fc_effective_date)
       const expiryDate = toDateOnly(row.fc_expiry_date)
@@ -753,8 +751,8 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
         const nextContractNumber =
           canSyncCommercial
             ? contractNumber
-            : row.lc_contract_number === row.lc_folio_code && row.fc_original_contract_number?.trim()
-              ? row.fc_original_contract_number.trim()
+            : row.lc_contract_number === row.lc_folio_code && row.fc_title?.trim()
+              ? row.fc_title.trim()
               : row.lc_contract_number!
         const nextOwnEntityId =
           canSyncCommercial

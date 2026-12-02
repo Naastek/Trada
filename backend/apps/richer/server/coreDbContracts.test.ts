@@ -229,7 +229,6 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
 
       const folioC1 = await getFolioContract(pool, lc1.folioContractId!)
       expect(folioC1?.code).toBe('FC-000001')
-      expect(folioC1?.originalContractNumber).toBeNull()
       expect(folioC1?.customerGroupId).toBe(folioGroupId)
       expect(folioC1?.ownEntityIds).toEqual([folioOwnId])
       expect(folioC1?.counterpartyEntityIds).toEqual([folioSupplierId])
@@ -591,8 +590,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
 
       // Create two Folio contracts directly: one incomplete purchase contract (no ownEntity/counterparty) and one transport contract
       const incompletePurchase = await createFolioContract(pool, {
-        title: '采购合同 2026101203 (2026101203)',
-        originalContractNumber: '2026101203',
+        title: '采购合同 2026101203',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: [],
@@ -630,8 +628,8 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       const syncedTransport = syncedList1.find((c) => c.folioContractId === transportContract.id)!
       expect(syncedPurchase).toMatchObject({
         folioCode: incompletePurchase.code,
-        title: '采购合同 2026101203 (2026101203)',
-        contractNumber: '2026101203',
+        title: '采购合同 2026101203',
+        contractNumber: '采购合同 2026101203',
         direction: 'purchase',
         folioContractKind: 'purchase',
         partyId: null,
@@ -642,7 +640,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       expect(syncedTransport).toMatchObject({
         folioCode: transportContract.code,
         title: '华东冷链运输协议 2026',
-        contractNumber: transportContract.code,
+        contractNumber: '华东冷链运输协议 2026',
         direction: 'other',
         folioContractKind: 'transport',
         partyId: null,
@@ -665,7 +663,6 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       await updateFolioContract(pool, incompletePurchase.id, {
         expectedVersion: incompletePurchase.version,
         title: '采购合同 2026101203（已补标题）',
-        originalContractNumber: '2026101203',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: [],
@@ -727,8 +724,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       `)
 
       const folioContract = await createFolioContract(pool, {
-        title: '爱味客商业条款合同',
-        originalContractNumber: 'CG-TERM-01',
+        title: '爱味客商业条款合同 CG-TERM-01',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: ['fe-own-s'],
@@ -812,8 +808,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       await new Promise((r) => setTimeout(r, 15))
       await updateFolioContract(pool, folioContract.id, {
         expectedVersion: folioContract.version,
-        title: '爱味客商业条款合同（调价后）',
-        originalContractNumber: 'CG-TERM-01',
+        title: '爱味客商业条款合同（调价后） CG-TERM-01',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: ['fe-own-s'],
@@ -841,8 +836,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       await new Promise((r) => setTimeout(r, 15))
       await updateFolioContract(pool, folioContract.id, {
         expectedVersion: latestFolio.version,
-        title: '爱味客商业条款合同（锁账后改价）',
-        originalContractNumber: 'CG-TERM-01',
+        title: '爱味客商业条款合同（锁账后改价） CG-TERM-01',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: ['fe-own-s'],

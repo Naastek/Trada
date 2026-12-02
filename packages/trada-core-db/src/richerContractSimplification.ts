@@ -414,7 +414,6 @@ export async function runRicherContractSimplification(
             direction: primary.direction,
             contractStructure: primary.contract_structure,
             title,
-            originalContractNumber: origNum,
             ownEntityId: ownFolioId,
             counterpartyEntityId: partyFolioId,
             customerGroupId: groupFolioId,

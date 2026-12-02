@@ -930,12 +930,7 @@ export function FolioCatalogWorkspace({
     if (columnKey === 'code') return record.code ?? '待编号'
     if (record.kind === 'contracts') {
       if (columnKey === '合同名称') {
-        const name = recordName(record, catalog)
-        const orig =
-          typeof record.fields['合同原编号'] === 'string' && record.fields['合同原编号'].trim()
-            ? ` (${record.fields['合同原编号'].trim()})`
-            : ''
-        return `${name}${orig}`
+        return recordName(record, catalog)
       }
       if (columnKey === '合同到期日') {
         const eff = typeof record.fields['约定生效日'] === 'string' ? record.fields['约定生效日'] : ''

@@ -1719,7 +1719,6 @@ describe('Folio catalog navigation state', () => {
       id: 'fc-sale-1',
       code: 'FC-000003',
       title: '正新销售框架合同',
-      originalContractNumber: null,
       contractKind: 'sale',
       documentNature: 'framework',
       status: 'active',

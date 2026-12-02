@@ -1,3 +1,4 @@
+import { resolvePrintableContractRef } from '@trada/formdesk-domain/contractRef'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -755,8 +756,14 @@ export function PactaDraftWorkbenchPage({
       customerId: docBootstrap.masterData.customers.map((c) => ({ value: c.id, label: c.shortName || c.name })),
       productId: selectableProductOptions,
       upstreamCompanyName: upstreamCompanyOptions,
-      upstreamContractNumber: purchaseOptions.map((o) => ({ value: purchaseContracts.find((c) => c.contractId === o.value)?.originalContractNumber || o.value, label: o.label })),
-      downstreamContractNumber: saleOptions.map((o) => ({ value: saleContracts.find((c) => c.contractId === o.value)?.originalContractNumber || o.value, label: o.label })),
+      upstreamContractNumber: purchaseOptions.map((o) => {
+        const c = purchaseContracts.find((item) => item.contractId === o.value)
+        return { value: c ? resolvePrintableContractRef(c.title, c.code) : o.value, label: o.label }
+      }),
+      downstreamContractNumber: saleOptions.map((o) => {
+        const c = saleContracts.find((item) => item.contractId === o.value)
+        return { value: c ? resolvePrintableContractRef(c.title, c.code) : o.value, label: o.label }
+      }),
     }),
     [docBootstrap.masterData, selectableProductOptions, upstreamCompanyOptions, purchaseOptions, saleOptions, purchaseContracts, saleContracts],
   )
@@ -821,7 +828,7 @@ export function PactaDraftWorkbenchPage({
     const next = syncDraftFromLineItems(
       {
         ...current,
-        upstreamContractNumber: selected.originalContractNumber || selected.code,
+        upstreamContractNumber: resolvePrintableContractRef(selected.title, selected.code),
         upstreamCompanyName: upstreamName,
         pickupServiceCompanyId: nextPickupSvc,
         serviceCompanyId: current.serviceCompanyId || nextPickupSvc,
@@ -856,7 +863,7 @@ export function PactaDraftWorkbenchPage({
     const next = syncDraftFromLineItems(
       {
         ...current,
-        downstreamContractNumber: selected.originalContractNumber || selected.code,
+        downstreamContractNumber: resolvePrintableContractRef(selected.title, selected.code),
         customerId: nextCustomerId,
         deliveryServiceCompanyId: nextDeliverySvc,
         serviceCompanyId: current.serviceCompanyId || nextDeliverySvc,

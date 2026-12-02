@@ -70,7 +70,6 @@ describe('@trada/core-db', () => {
       direction: 'purchase',
       contractStructure: 'framework',
       title: '恒伟实创-爱味客 2026年度采购框架合同',
-      originalContractNumber: null,
       ownEntityId: 'own-1',
       counterpartyEntityId: 'sup-1',
       productIds: ['prod-1'],
@@ -89,7 +88,6 @@ describe('@trada/core-db', () => {
     })
 
     expect(c1.code).toBe('FC-000001')
-    expect(c1.originalContractNumber).toBeNull()
     expect(c1.productIds).toEqual(['prod-1'])
     expect(c1.files).toHaveLength(1)
 
@@ -215,7 +213,6 @@ describe('@trada/core-db', () => {
       expect(dryReport.richerContractsScanned).toBe(2)
       expect(dryReport.richerContractsMergedIntoFolio).toBe(1)
       expect(dryReport.richerContractsBound).toBe(2)
-      expect(dryReport.contractMergeGroups[0]?.originalContractNumber).toBeNull()
       expect(dryReport.contractMergeGroups[0]?.productIds.sort()).toEqual(['prod-1', 'prod-2'])
 
       // 2. Apply mode commits and is idempotent on second run
@@ -653,8 +650,7 @@ describe('@trada/core-db', () => {
     expect(preview2.nextCode).toBe('FC-000001')
 
     const created = await createFolioContract(pool, {
-      title: '分产品商业条款测试合同',
-      originalContractNumber: 'CG-2026-88',
+      title: '分产品商业条款测试合同 CG-2026-88',
       contractKind: 'purchase',
       documentNature: 'formal',
       ownEntityIds: ['fe-own'],

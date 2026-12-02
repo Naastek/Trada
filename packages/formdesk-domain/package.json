@@ -55,6 +55,10 @@
     "./documentHtml": {
       "types": "./dist/documentHtml.d.ts",
       "default": "./dist/documentHtml.js"
+    },
+    "./contractRef": {
+      "types": "./dist/contractRef.d.ts",
+      "default": "./dist/contractRef.js"
     }
   },
   "files": ["dist"]

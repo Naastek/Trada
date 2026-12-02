@@ -1,5 +1,7 @@
 export * from './schema.js'
 export * from './sequences.js'
+export * from './contractRef.js'
+export * from './originalContractNumberMerge.js'
 export * from './contracts.js'
 export * from './contractEditor.js'
 export * from './folioFields.js'

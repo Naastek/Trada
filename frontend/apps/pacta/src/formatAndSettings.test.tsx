@@ -72,8 +72,7 @@ describe('Pacta formatting, precision, Asia/Shanghai timezone, and audit actor m
     const missingCurrencyContract: ContractEditorContract = {
       id: 'c-missing-ccy',
       code: 'FC-000099',
-      title: '外贸采购合同',
-      originalContractNumber: 'PO-USD-01',
+      title: '外贸采购合同 PO-USD-01',
       contractKind: 'purchase',
       documentNature: 'formal',
       ownEntityIds: [],

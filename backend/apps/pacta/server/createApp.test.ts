@@ -39,8 +39,7 @@ async function createTestFixture() {
   `)
 
   const saleOld = await createFolioContract(pool, {
-    title: '正新旧销售合同',
-    originalContractNumber: 'XS-2026-01',
+    title: '正新旧销售合同 XS-2026-01',
     contractKind: 'sale',
     documentNature: 'formal',
     ownEntityIds: ['own-hw'],
@@ -56,8 +55,7 @@ async function createTestFixture() {
   })
 
   const saleNew = await createFolioContract(pool, {
-    title: '正新续签销售合同',
-    originalContractNumber: 'XS-2026-02',
+    title: '正新续签销售合同 XS-2026-02',
     contractKind: 'sale',
     documentNature: 'formal',
     ownEntityIds: ['own-hw'],
@@ -73,8 +71,7 @@ async function createTestFixture() {
   })
 
   const otherGroupSale = await createFolioContract(pool, {
-    title: '其他集团销售合同',
-    originalContractNumber: 'XS-OTHER-01',
+    title: '其他集团销售合同 XS-OTHER-01',
     contractKind: 'sale',
     documentNature: 'formal',
     ownEntityIds: ['own-hw'],
@@ -89,8 +86,7 @@ async function createTestFixture() {
   })
 
   const purchaseContract = await createFolioContract(pool, {
-    title: '南侨上游采购合同',
-    originalContractNumber: 'CG-2026-01',
+    title: '南侨上游采购合同 CG-2026-01',
     contractKind: 'purchase',
     documentNature: 'formal',
     ownEntityIds: ['own-hw'],
@@ -607,8 +603,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     const createRes = await request(mockedRecognitionApp)
       .post('/api/contract-editor/contracts')
       .send({
-        title: '正新联合录入销售合同',
-        originalContractNumber: 'XS-2026-99',
+        title: '正新联合录入销售合同 XS-2026-99',
         contractKind: 'sale',
         documentNature: 'formal',
         ownEntityIds: ['own-hw'],
@@ -643,8 +638,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .put(`/api/contract-editor/contracts/${createRes.body.contract.id}`)
       .send({
         expectedVersion: createRes.body.contract.version,
-        title: '正新联合录入销售合同（修订）',
-        originalContractNumber: 'XS-2026-99',
+        title: '正新联合录入销售合同（修订） XS-2026-99',
         contractKind: 'sale',
         documentNature: 'formal',
         ownEntityIds: ['own-hw'],

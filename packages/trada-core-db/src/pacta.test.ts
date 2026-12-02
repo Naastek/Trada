@@ -62,8 +62,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     const saleContract = await upsertFolioContractFromRicher(pool, {
       direction: 'sale',
       contractStructure: 'complete',
-      title: '正新起酥油销售合同 2026-05',
-      originalContractNumber: '合同2026051805',
+      title: '正新起酥油销售合同 2026-05 合同2026051805',
       ownEntityId: 'own-hw',
       counterpartyEntityId: 'cust-1',
       customerGroupId: 'grp-zx',
@@ -204,7 +203,6 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
 
     const oldContract = await createFolioContract(pool, {
       title: '旧销售合同',
-      originalContractNumber: 'XS-OLD-01',
       contractKind: 'sale',
       documentNature: 'formal',
       ownEntityIds: ['own-hw'],
@@ -218,7 +216,6 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     })
     const newContract = await createFolioContract(pool, {
       title: '新销售合同',
-      originalContractNumber: 'XS-NEW-02',
       contractKind: 'sale',
       documentNature: 'formal',
       ownEntityIds: ['own-hw'],
@@ -313,8 +310,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     await seedBaseMasterData(pool)
 
     const saleContract = await createFolioContract(pool, {
-      title: 'FormDesk同步测试合同',
-      originalContractNumber: 'HT-2026-088',
+      title: 'FormDesk同步测试合同 HT-2026-088',
       contractKind: 'sale',
       documentNature: 'formal',
       ownEntityIds: ['own-hw'],

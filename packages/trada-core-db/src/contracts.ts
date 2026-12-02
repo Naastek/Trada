@@ -132,7 +132,6 @@ export interface FolioContract {
   id: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
   ownEntityIds: string[]
@@ -179,7 +178,6 @@ export interface CreateFolioContractInput {
   id?: string
   code?: string | null
   title: string
-  originalContractNumber?: string | null
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
   ownEntityIds: string[]
@@ -223,7 +221,6 @@ export interface UpsertRicherContractInput {
   contractStructure: 'complete' | 'framework'
   documentNature?: FolioDocumentNature
   title: string
-  originalContractNumber?: string | null
   ownEntityId: string
   counterpartyEntityId: string
   customerGroupId?: string | null
@@ -855,7 +852,6 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
   const productIds = [...new Set((input.productIds ?? []).filter(Boolean))]
   const fileIds = [...new Set((input.fileIds ?? []).filter(Boolean))]
   const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
-  const originalNumber = input.originalContractNumber?.trim() || null
 
   if (input.parentContractId && input.parentContractId === id) {
     throw new Error('前序合同不能指向自身')
@@ -872,16 +868,15 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
 
   await client.query(
     `INSERT INTO folio.contracts (
-      id, code, title, original_contract_number, contract_kind, document_nature,
+      id, code, title, contract_kind, document_nature,
       customer_group_id, parent_contract_id, signed_date, effective_date, expiry_date,
       currency, total_amount, commercial_terms_scope, tax_basis, trade_term, price_basis, payment_days,
       status, party_roles_summary, notes, version
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,1)`,
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,1)`,
     [
       id,
       code,
       input.title.trim(),
-      originalNumber,
       input.contractKind,
       input.documentNature,
       input.customerGroupId ?? null,
@@ -952,7 +947,6 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
 export interface UpdateFolioContractInput {
   expectedVersion: number
   title: string
-  originalContractNumber?: string | null
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
   ownEntityIds: string[]
@@ -997,7 +991,6 @@ export async function updateFolioContract(
 
   const nextVersion = existing.version + 1
   const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
-  const originalNumber = input.originalContractNumber?.trim() || null
   const commercialTermsScope =
     input.commercialTermsScope !== undefined
       ? normalizeCommercialTermsScope(input.commercialTermsScope)
@@ -1013,31 +1006,29 @@ export async function updateFolioContract(
   await client.query(
     `UPDATE folio.contracts
      SET title = $2,
-         original_contract_number = $3,
-         contract_kind = $4,
-         document_nature = $5,
-         customer_group_id = $6,
-         parent_contract_id = $7,
-         signed_date = $8,
-         effective_date = $9,
-         expiry_date = $10,
-         currency = $11,
-         total_amount = $12,
-         commercial_terms_scope = $13,
-         tax_basis = $14,
-         trade_term = $15,
-         price_basis = $16,
-         payment_days = $17,
-         status = $18,
-         party_roles_summary = $19,
-         notes = $20,
-         version = $21,
+         contract_kind = $3,
+         document_nature = $4,
+         customer_group_id = $5,
+         parent_contract_id = $6,
+         signed_date = $7,
+         effective_date = $8,
+         expiry_date = $9,
+         currency = $10,
+         total_amount = $11,
+         commercial_terms_scope = $12,
+         tax_basis = $13,
+         trade_term = $14,
+         price_basis = $15,
+         payment_days = $16,
+         status = $17,
+         party_roles_summary = $18,
+         notes = $19,
+         version = $20,
          updated_at = now()
      WHERE id = $1`,
     [
       id,
       input.title.trim(),
-      originalNumber,
       input.contractKind,
       input.documentNature,
       input.customerGroupId ?? null,
@@ -1149,7 +1140,6 @@ export async function listFolioContracts(
       id: string
       code: string
       title: string
-      original_contract_number: string | null
       contract_kind: FolioContractKind
       document_nature: FolioDocumentNature
       customer_group_id: string | null
@@ -1301,7 +1291,6 @@ export async function listFolioContracts(
         id: row.id,
         code: row.code,
         title: row.title,
-        originalContractNumber: row.original_contract_number,
         contractKind: row.contract_kind,
         documentNature: row.document_nature,
         ownEntityIds: parties.filter((p) => p.partySide === 'own').map((p) => p.entityId),
@@ -1338,7 +1327,6 @@ export async function listFolioContracts(
       return (
         contract.code.toLowerCase().includes(q) ||
         contract.title.toLowerCase().includes(q) ||
-        (contract.originalContractNumber?.toLowerCase().includes(q) ?? false) ||
         (contract.notes?.toLowerCase().includes(q) ?? false)
       )
     })
@@ -1466,25 +1454,22 @@ export async function upsertFolioContractFromRicher(
         ? (normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(nextTradeTerm))
         : existing.priceBasis
     const nextPaymentDays = input.paymentDays !== undefined ? normalizePaymentDays(input.paymentDays) : existing.paymentDays
-    const nextOriginalNumber =
-      input.originalContractNumber !== undefined ? (input.originalContractNumber?.trim() || null) : existing.originalContractNumber
 
     await client.query(
       `UPDATE folio.contracts
        SET title = $2,
            document_nature = $3,
            customer_group_id = $4,
-           original_contract_number = $5,
-           signed_date = $6,
-           effective_date = $7,
-           expiry_date = $8,
-           currency = $9,
-           total_amount = $10,
-           commercial_terms_scope = $11,
-           tax_basis = $12,
-           trade_term = $13,
-           price_basis = $14,
-           payment_days = $15,
+           signed_date = $5,
+           effective_date = $6,
+           expiry_date = $7,
+           currency = $8,
+           total_amount = $9,
+           commercial_terms_scope = $10,
+           tax_basis = $11,
+           trade_term = $12,
+           price_basis = $13,
+           payment_days = $14,
            updated_at = now()
        WHERE id = $1`,
       [
@@ -1492,7 +1477,6 @@ export async function upsertFolioContractFromRicher(
         nextTitle,
         nextDocumentNature,
         nextGroupId,
-        nextOriginalNumber,
         nextSignedDate ?? null,
         nextEffectiveDate ?? null,
         nextExpiryDate ?? null,
@@ -1536,7 +1520,6 @@ export async function upsertFolioContractFromRicher(
 
   return createFolioContract(client, {
     title: input.title,
-    originalContractNumber: input.originalContractNumber ?? null,
     contractKind: input.direction === 'purchase' ? 'purchase' : 'sale',
     documentNature: input.documentNature ?? (input.contractStructure === 'framework' ? 'framework' : 'formal'),
     ownEntityIds: [input.ownEntityId],

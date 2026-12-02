@@ -67,7 +67,6 @@ function recordLabel(kind: RecordKind, fields: CatalogFields): string {
 function contractToFolioRecord(contract: FolioContract): FolioRecord {
   const fields: CatalogFields = {
     合同名称: contract.title,
-    合同原编号: contract.originalContractNumber,
     合同类型: CONTRACT_KIND_TO_LABEL[contract.contractKind] ?? '采购合同',
     合同种类: DOCUMENT_NATURE_TO_LABEL[contract.documentNature] ?? '正式合同',
     我方主体: contract.ownEntityIds,
@@ -406,7 +405,6 @@ export class PostgresFolioRepository {
         const contract = await createFolioContract(client, {
           code: input.code ?? null,
           title: String(normalized['合同名称'] ?? ''),
-          originalContractNumber: typeof normalized['合同原编号'] === 'string' ? normalized['合同原编号'] : null,
           contractKind: LABEL_TO_CONTRACT_KIND[String(normalized['合同类型'] ?? '采购合同')] ?? 'purchase',
           documentNature: LABEL_TO_DOCUMENT_NATURE[String(normalized['合同种类'] ?? '正式合同')] ?? 'formal',
           ownEntityIds,
@@ -513,7 +511,6 @@ export class PostgresFolioRepository {
           const updated = await updateFolioContract(client, input.id, {
             expectedVersion: input.expectedVersion,
             title: String(normalized['合同名称'] ?? ''),
-            originalContractNumber: typeof normalized['合同原编号'] === 'string' ? normalized['合同原编号'] : null,
             contractKind: LABEL_TO_CONTRACT_KIND[String(normalized['合同类型'] ?? '采购合同')] ?? 'purchase',
             documentNature: LABEL_TO_DOCUMENT_NATURE[String(normalized['合同种类'] ?? '正式合同')] ?? 'formal',
             ownEntityIds,

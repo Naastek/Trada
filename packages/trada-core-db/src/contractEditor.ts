@@ -210,7 +210,6 @@ function computeLineAmount(line: FolioContractProductQuotaInput): number | null 
 
 export interface NormalizedContractEditorPayload {
   title: string
-  originalContractNumber: string | null
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
   ownEntityIds: string[]
@@ -269,11 +268,8 @@ export function normalizeContractEditorPayload(
   if (ownEntityIds.length === 0) throw new ContractEditorValidationError('请选择我方签约主体')
   if (counterpartyEntityIds.length === 0) throw new ContractEditorValidationError('请选择签约相对方')
 
-  const originalContractNumber = optionalString(rawBody.originalContractNumber, 160)
   const rawTitle = optionalString(rawBody.title, 200)
-  const fallbackTitle =
-    originalContractNumber ||
-    `${contractKind === 'purchase' ? '采购' : contractKind === 'sale' ? '销售' : contractKind === 'transport' ? '运输' : contractKind === 'tripartite' ? '三方' : '其他'}合同`
+  const fallbackTitle = `${contractKind === 'purchase' ? '采购' : contractKind === 'sale' ? '销售' : contractKind === 'transport' ? '运输' : contractKind === 'tripartite' ? '三方' : '其他'}合同`
   const title = rawTitle ?? fallbackTitle
 
   const signedDate = optionalDate(rawBody.signedDate, '签署日期')
@@ -445,7 +441,6 @@ export function normalizeContractEditorPayload(
 
   return {
     title,
-    originalContractNumber,
     contractKind,
     documentNature,
     ownEntityIds,
@@ -479,7 +474,6 @@ export function toCreateFolioContractInput(
 ): CreateFolioContractInput {
   return {
     title: normalized.title,
-    originalContractNumber: normalized.originalContractNumber,
     contractKind: normalized.contractKind,
     documentNature: normalized.documentNature,
     ownEntityIds: normalized.ownEntityIds,
@@ -515,7 +509,6 @@ export function toUpdateFolioContractInput(
   return {
     expectedVersion: normalized.expectedVersion!,
     title: normalized.title,
-    originalContractNumber: normalized.originalContractNumber,
     contractKind: normalized.contractKind,
     documentNature: normalized.documentNature,
     ownEntityIds: normalized.ownEntityIds,

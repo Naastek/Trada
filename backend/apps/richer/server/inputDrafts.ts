@@ -115,7 +115,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
   },
   legal_contract: {
     ...common, ...commercial, dealId: id(), name: text(200), contractTitle: text(200), documentNature: text(40), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), contractLines, direction: text(20), contractDirection: text(20),
-    contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
+    contractStructure: text(40), contractNumber: text(200), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
     commercialTermsMode: text(40), commercialTermsScope: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,
   },

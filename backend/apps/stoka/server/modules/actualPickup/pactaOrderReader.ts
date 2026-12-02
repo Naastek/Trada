@@ -18,7 +18,7 @@ export type CanonicalSaleContractRef = {
   allocationId: string
   folioContractId: string
   contractCode: string
-  originalContractNumber: string | null
+  contractTitle: string | null
   allocatedOrderedBoxQty: number
   allocatedReceivedBoxQty: number | null
   allocationStatus: string
@@ -85,7 +85,6 @@ export type StokaFolioIdMaps = {
 export type ContractProgressDetail = {
   contractId: string
   contractCode: string
-  originalContractNumber: string | null
   title: string
   documentNature: string
   status: string
@@ -379,7 +378,7 @@ function mapProjectionToCanonicalOrder(
       allocationId: a.allocationId,
       folioContractId: a.folioContractId,
       contractCode: a.contractCode,
-      originalContractNumber: a.originalContractNumber,
+      contractTitle: a.contractTitle,
       allocatedOrderedBoxQty: a.allocatedOrderedBoxQty,
       allocatedReceivedBoxQty: a.allocatedReceivedBoxQty,
       allocationStatus: a.allocationStatus,
@@ -816,7 +815,6 @@ export async function getCustomerOrdersOverview(
       bucket.contracts.push({
         contractId: contract.contractId,
         contractCode: contract.code,
-        originalContractNumber: contract.originalContractNumber,
         title: contract.title,
         documentNature: contract.documentNature,
         status: contract.status,

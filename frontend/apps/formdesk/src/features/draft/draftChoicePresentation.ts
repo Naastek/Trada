@@ -12,9 +12,15 @@ export function formatUpstreamCompanyName(company: UpstreamCompanyRecord | undef
 }
 
 function formatContractLabel(contract: ContractRecord): string {
-  return contract.description.trim()
-    ? `${contract.contractNumber}（${contract.description}）`
-    : contract.contractNumber
+  const desc = contract.description.trim()
+  const num = contract.contractNumber.trim()
+  if (!desc) return contract.contractNumber
+  const normDesc = desc.normalize('NFKC').replace(/[\s()（）]+/g, '').toLowerCase()
+  const normNum = num.normalize('NFKC').replace(/[\s()（）]+/g, '').toLowerCase()
+  if (!normNum || normDesc.includes(normNum)) {
+    return contract.folioCode ? `${desc}（${contract.folioCode}）` : desc
+  }
+  return `${contract.contractNumber}（${contract.description}）`
 }
 
 export function formatContractOptionLabel(contract: ContractRecord): string {

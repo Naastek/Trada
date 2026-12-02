@@ -12,7 +12,6 @@ const contractsCatalog: Catalog = {
   nameField: '合同名称',
   fields: [
     { name: '合同名称', type: 'text', required: true },
-    { name: '合同原编号', type: 'text' },
     { name: '合同类型', type: 'select', required: true, options: ['采购合同', '销售合同', '运输合同', '三方协议', '合作/其他协议'] },
     { name: '合同种类', type: 'select', required: true, options: ['正式合同', '框架合同', '补充协议', '报价单', '其他'] },
     { name: '我方主体', type: 'link', target: 'entities', required: true },
@@ -71,8 +70,7 @@ describe('Folio contracts UI structure', () => {
     const mockProgress: ContractFulfillmentProgress = {
       contractId: 'fc-1',
       code: 'FC-000008',
-      title: '正新起酥油销售合同',
-      originalContractNumber: 'HT-ZX-2026-01',
+      title: '正新起酥油销售合同 HT-ZX-2026-01',
       contractKind: 'sale',
       documentNature: 'formal',
       status: 'active',

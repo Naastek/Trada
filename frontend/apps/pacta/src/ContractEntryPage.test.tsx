@@ -59,8 +59,7 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
         status: 'editing',
         payload: {
           ...createEmptyContractForm('purchase'),
-          title: '历史未完成采购合同',
-          originalContractNumber: 'OLD-2026-01',
+          title: '历史未完成采购合同 OLD-2026-01',
         } as unknown as Record<string, unknown>,
         completedContractId: null,
         version: 1,
@@ -124,7 +123,7 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
     expect(container.querySelector('.workspace-header')).toBeNull()
 
     // Typing title updates first tab label live
-    const firstTitleInput = screen.getByPlaceholderText('请填写合同名称')
+    const firstTitleInput = screen.getByPlaceholderText('请填写合同名称或对方合同号')
     expect(firstTitleInput).toHaveValue('')
     await user.type(firstTitleInput, '华东冻品采购')
     expect(await screen.findByRole('tab', { name: /^华东冻品采购/ })).toHaveAttribute('aria-selected', 'true')
@@ -134,15 +133,14 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
     const secondTab = await screen.findByRole('tab', { name: 'FC-000021 #2' })
     expect(secondTab).toHaveAttribute('aria-selected', 'true')
 
-    const visibleTitleInput2 = screen.getAllByPlaceholderText('请填写合同名称')[1]!
-    const visibleOrigNoInput2 = screen.getAllByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')[1]!
+    const visibleTitleInput2 = screen.getAllByPlaceholderText('请填写合同名称或对方合同号')[1]!
     expect(visibleTitleInput2).toHaveValue('')
-    expect(visibleOrigNoInput2).toHaveValue('')
+    expect(screen.queryByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')).toBeNull()
 
-    // Filling only originalContractNumber updates second tab label; clearing falls back to FC-000021 #2
-    await user.type(visibleOrigNoInput2, 'CG-2026-088')
+    // Clearing title falls back to FC-000021 #2
+    await user.type(visibleTitleInput2, 'CG-2026-088')
     expect(await screen.findByRole('tab', { name: /^CG-2026-088/ })).toHaveAttribute('aria-selected', 'true')
-    await user.clear(visibleOrigNoInput2)
+    await user.clear(visibleTitleInput2)
     expect(await screen.findByRole('tab', { name: 'FC-000021 #2' })).toHaveAttribute('aria-selected', 'true')
 
     // Type a distinct title in tab 2 so both tabs autosave independently without cross-talk
@@ -171,7 +169,7 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
     expect(resumeButtons.length).toBeGreaterThanOrEqual(1)
     await user.click(existingResumeBtn)
 
-    expect(await screen.findByRole('tab', { name: '历史未完成采购合同' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: '历史未完成采购合同 OLD-2026-01' })).toHaveAttribute('aria-selected', 'true')
     // Both previous tabs remain intact
     expect(screen.getByRole('tab', { name: /^华东冻品采购/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /^华南冷链框架/ })).toBeInTheDocument()
@@ -182,12 +180,12 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
     const dialog = await screen.findByRole('dialog')
     const existingRowAgain = within(dialog).getByText('历史未完成采购合同').closest('article')!
     await user.click(existingRowAgain.querySelector('button')!)
-    expect(screen.getAllByRole('tab', { name: '历史未完成采购合同' })).toHaveLength(1)
-    expect(screen.getByRole('tab', { name: '历史未完成采购合同' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('tab', { name: '历史未完成采购合同 OLD-2026-01' })).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: '历史未完成采购合同 OLD-2026-01' })).toHaveAttribute('aria-selected', 'true')
 
     // Closing a clean resumed draft tab closes directly without confirmation; closing dirty tab 2 prompts confirm
-    await user.click(screen.getByRole('button', { name: '关闭 历史未完成采购合同' }))
-    expect(screen.queryByRole('tab', { name: '历史未完成采购合同' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '关闭 历史未完成采购合同 OLD-2026-01' }))
+    expect(screen.queryByRole('tab', { name: '历史未完成采购合同 OLD-2026-01' })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: '关闭 华南冷链框架' }))
     expect(await screen.findByText('关闭未保存的合同录入？')).toBeInTheDocument()

@@ -127,8 +127,7 @@ const mockContracts: PactaContractSummary[] = [
   {
     contractId: 'c-sale-1',
     code: 'FC-000001',
-    title: '正新销售合同',
-    originalContractNumber: 'XS-2026-01',
+    title: '正新销售合同 XS-2026-01',
     contractKind: 'sale',
     documentNature: 'formal',
     status: 'active',

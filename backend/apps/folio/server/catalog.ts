@@ -56,7 +56,6 @@ export const CATALOGS: readonly Catalog[] = [
     nameField: '合同名称',
     fields: [
       text('合同名称', true),
-      text('合同原编号'),
       select('合同类型', CONTRACT_KIND_OPTIONS, true),
       select('合同种类', CONTRACT_NATURE_OPTIONS, true),
       link('我方主体', 'entities', true),

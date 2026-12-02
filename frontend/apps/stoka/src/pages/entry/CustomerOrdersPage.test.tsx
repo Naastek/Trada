@@ -53,8 +53,7 @@ const overviewFixture: CustomerOrdersOverviewResponse = {
         {
           contractId: 'CON-1',
           contractCode: 'FC-000001',
-          originalContractNumber: 'HT-2026-1101',
-          title: '正新销售合同',
+          title: '正新销售合同 HT-2026-1101',
           documentNature: 'contract',
           status: 'active',
           effectiveDate: '2026-11-01',
@@ -117,7 +116,7 @@ const overviewFixture: CustomerOrdersOverviewResponse = {
           allocationId: 'ALLOC-1',
           folioContractId: 'CON-1',
           contractCode: 'FC-000001',
-          originalContractNumber: 'HT-2026-1101',
+          contractTitle: '正新销售合同 HT-2026-1101',
           allocatedOrderedBoxQty: 1000,
           allocatedReceivedBoxQty: null,
           allocationStatus: 'confirmed',
@@ -230,7 +229,7 @@ describe('CustomerOrdersPage read-only view', () => {
     // Expand contract sub-rows
     await user.click(screen.getByRole('button', { name: /展开 正新鸡排 紫维艺起酥油 合同明细/ }))
     const subtable = screen.getByRole('table', { name: '正新鸡排 紫维艺起酥油 关联销售合同明细' })
-    expect(within(subtable).getByText('HT-2026-1101')).toBeInTheDocument()
+    expect(within(subtable).getByText('正新销售合同 HT-2026-1101')).toBeInTheDocument()
     expect(within(subtable).getByText('FC-000001')).toBeInTheDocument()
 
     // Lower detail table shows both orders, contract numbers, statuses, and zero write actions

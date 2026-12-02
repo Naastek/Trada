@@ -468,7 +468,6 @@ async function ensureRicherLegalContractRow(
         id: string
         code: string
         title: string
-        original_contract_number: string | null
         contract_kind: string
         document_nature: string
         signed_date: string | Date | null
@@ -478,7 +477,7 @@ async function ensureRicherLegalContractRow(
         status: string
       }
     >(
-      `SELECT id, code, title, original_contract_number, contract_kind, document_nature,
+      `SELECT id, code, title, contract_kind, document_nature,
               signed_date, effective_date, expiry_date, currency, status
        FROM folio.contracts
        WHERE id = $1`,
@@ -490,7 +489,7 @@ async function ensureRicherLegalContractRow(
   const id = randomUUID()
   const direction = fc.contract_kind === 'purchase' ? 'purchase' : fc.contract_kind === 'sale' ? 'sale' : 'other'
   const structure = fc.document_nature === 'framework' ? 'framework' : 'complete'
-  const contractNumber = fc.original_contract_number?.trim() || fc.code
+  const contractNumber = fc.title?.trim() || fc.code
   const status = fc.status === 'archived' ? 'archived' : 'effective'
 
   await client.query(
@@ -636,7 +635,6 @@ export class PactaBusinessStore {
             id: string
             code: string
             title: string
-            original_contract_number: string | null
             contract_kind: string
             document_nature: string
             status: string
@@ -644,7 +642,7 @@ export class PactaBusinessStore {
             created_at: Date | string | null
           }
         >(
-          `SELECT id, code, title, original_contract_number, contract_kind, document_nature, status, customer_group_id, created_at
+          `SELECT id, code, title, contract_kind, document_nature, status, customer_group_id, created_at
            FROM folio.contracts
            ORDER BY created_at DESC`,
         )
@@ -761,7 +759,7 @@ export class PactaBusinessStore {
         legalContractId: fc.id,
         folioContractId: fc.id,
         folioCode: fc.code,
-        contractNumber: fc.original_contract_number?.trim() || fc.code,
+        contractNumber: fc.title?.trim() || fc.code,
         title: fc.title?.trim() || fc.code,
         direction,
         folioContractKind: fc.contract_kind,

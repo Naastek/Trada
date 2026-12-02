@@ -179,8 +179,7 @@ describe('FormDesk -> Pacta idempotent export sync and ship-from warehouse isola
     const saleContract = await upsertFolioContractFromRicher(corePool, {
       direction: 'sale',
       contractStructure: 'complete',
-      title: '正新 2026-05 销售合同',
-      originalContractNumber: 'XS-2026-001',
+      title: '正新 2026-05 销售合同 XS-2026-001',
       ownEntityId: 'own-hw',
       counterpartyEntityId: 'cust-1',
       customerGroupId: 'grp-zx',

@@ -23,7 +23,6 @@ export interface ContractMergeGroupReport {
   folioContractId: string
   folioCode: string
   title: string
-  originalContractNumber: string | null
   richerContractIds: string[]
   productIds: string[]
   mainFileSha256: string | null
@@ -443,7 +442,6 @@ async function migrateRicherContractsIntoFolio(client: PoolClient, actorAuthUser
 
     const created = await createFolioContract(client, {
       title,
-      originalContractNumber,
       contractKind: primary.direction === 'purchase' ? 'purchase' : 'sale',
       documentNature: primary.contract_structure === 'framework' ? 'framework' : 'formal',
       ownEntityIds: validOwnIds,
@@ -472,7 +470,6 @@ async function migrateRicherContractsIntoFolio(client: PoolClient, actorAuthUser
       folioContractId: created.id,
       folioCode: created.code,
       title: created.title,
-      originalContractNumber: created.originalContractNumber,
       richerContractIds: groupRows.map((r) => r.id),
       productIds: validProductIds,
       mainFileSha256: primary.doc_sha256,

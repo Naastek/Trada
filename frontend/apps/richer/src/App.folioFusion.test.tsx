@@ -63,8 +63,7 @@ const CONTRACT_EDITOR_RECORD_99 = {
   contract: {
     id: 'folio-contract-99',
     code: 'FC-000099',
-    title: '2026 华南原档合同',
-    originalContractNumber: 'PO-001',
+    title: '2026 华南原档合同 PO-001',
     contractKind: 'purchase',
     documentNature: 'formal',
     ownEntityIds: ['own-1'],
@@ -127,7 +126,7 @@ describe('Richer read-only Folio fusion', () => {
     fireEvent.click(within(detailsDialog).getByRole('button', { name: '查看 Folio 合同' }))
 
     const folioDialog = await screen.findByRole('dialog', { name: /查看合同 · FC-000099/ })
-    expect(await within(folioDialog).findByDisplayValue('2026 华南原档合同')).toBeInTheDocument()
+    expect(await within(folioDialog).findByDisplayValue('2026 华南原档合同 PO-001')).toBeInTheDocument()
     expect(within(folioDialog).queryByRole('button', { name: /保存/ })).not.toBeInTheDocument()
   })
 

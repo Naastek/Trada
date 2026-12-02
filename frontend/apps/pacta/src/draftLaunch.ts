@@ -1,4 +1,8 @@
 import {
+  resolvePrintableContractRef,
+  titleContainsContractToken,
+} from '@trada/formdesk-domain/contractRef'
+import {
   createBlankDraftValues,
   createEmptyLineItem,
   syncDraftFromLineItems,
@@ -64,7 +68,7 @@ export function buildDocumentBootstrapFromPacta(
     contracts: contracts.map((c) => ({
       id: c.contractId,
       customerId: c.counterpartyEntityIds[0] ?? '',
-      contractNumber: c.originalContractNumber || c.code,
+      contractNumber: resolvePrintableContractRef(c.title, c.code),
       contractType: c.contractKind === 'purchase' ? 'upstream' : 'downstream',
       addedDate: c.effectiveDate ?? todayDateString(),
       description: c.title,
@@ -164,17 +168,17 @@ export function sortAndFormatPactaContractOptions(
       const bSameGroup = Boolean(anchorGroupId && b.customerGroupId === anchorGroupId)
       if (aSameGroup !== bSameGroup) return aSameGroup ? -1 : 1
 
-      return (a.originalContractNumber || a.code).localeCompare(b.originalContractNumber || b.code)
+      return (a.title || a.code).localeCompare(b.title || b.code)
     })
     .map((c) => {
       const isSameDeal = Boolean(anchorDealId && c.dealId === anchorDealId)
       const prefix = isSameDeal ? '★ 同归组 · ' : ''
-      const numberLabel = c.originalContractNumber || c.code
-      const party = c.counterpartyEntityNames[0] || c.title
+      const numberLabel = c.title || c.code
+      const party = c.counterpartyEntityNames[0] || c.code
       const rem = formatContractRemaining(c, selectedProductId)
       return {
         value: c.contractId,
-        label: `${prefix}${numberLabel} · ${party}（${rem}）`,
+        label: party && party !== numberLabel ? `${prefix}${numberLabel} · ${party}（${rem}）` : `${prefix}${numberLabel}（${rem}）`,
         isSameDeal,
       }
     })
@@ -287,10 +291,10 @@ export function buildPrefilledDraftFromContracts(input: {
       productId: productId || '',
       upstreamCompanyName,
       upstreamContractNumber: purchaseContract
-        ? purchaseContract.originalContractNumber || purchaseContract.code
+        ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code)
         : '',
       downstreamContractNumber: saleContract
-        ? saleContract.originalContractNumber || saleContract.code
+        ? resolvePrintableContractRef(saleContract.title, saleContract.code)
         : '',
       lineItems,
     },
@@ -329,18 +333,20 @@ export function hydrateDraftFromBatch(input: {
     }
   }
   if (!purchaseContractId && batch.rawUpstreamContractNumber) {
+    const rawUp = batch.rawUpstreamContractNumber
     const matched = contracts.find(
       (c) =>
         c.contractKind === 'purchase' &&
-        (c.originalContractNumber === batch.rawUpstreamContractNumber || c.code === batch.rawUpstreamContractNumber),
+        (c.code === rawUp || c.title === rawUp || titleContainsContractToken(c.title, rawUp)),
     )
     if (matched) purchaseContractId = matched.contractId
   }
   if (!saleContractId && batch.rawDownstreamContractNumber) {
+    const rawDown = batch.rawDownstreamContractNumber
     const matched = contracts.find(
       (c) =>
         c.contractKind === 'sale' &&
-        (c.originalContractNumber === batch.rawDownstreamContractNumber || c.code === batch.rawDownstreamContractNumber),
+        (c.code === rawDown || c.title === rawDown || titleContainsContractToken(c.title, rawDown)),
     )
     if (matched) saleContractId = matched.contractId
   }
@@ -407,13 +413,11 @@ export function hydrateDraftFromBatch(input: {
   const pickupServiceCompanyId = batch.pickupServiceEntityId || batch.deliveryServiceEntityId || ''
   const deliveryServiceCompanyId = batch.deliveryServiceEntityId || batch.pickupServiceEntityId || ''
   const upstreamContractNumber =
-    purchaseContract?.originalContractNumber ||
-    purchaseContract?.code ||
+    (purchaseContract ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code) : '') ||
     batch.rawUpstreamContractNumber ||
     ''
   const downstreamContractNumber =
-    saleContract?.originalContractNumber ||
-    saleContract?.code ||
+    (saleContract ? resolvePrintableContractRef(saleContract.title, saleContract.code) : '') ||
     batch.rawDownstreamContractNumber ||
     ''
 

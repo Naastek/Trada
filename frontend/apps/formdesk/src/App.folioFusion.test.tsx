@@ -188,8 +188,7 @@ describe('FormDesk single-sidebar Folio fusion', () => {
             contract: {
               id: 'fc-1',
               code: 'FC-000001',
-              title: '上海客户年度销售合同',
-              originalContractNumber: 'SH-2026-01',
+              title: '上海客户年度销售合同 SH-2026-01',
               contractKind: 'sale',
               documentNature: 'formal',
               ownEntityIds: ['fe-own-1'],

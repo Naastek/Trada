@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { ensureOriginalContractNumberMerged } from './originalContractNumberMerge.js'
 
 export type Queryable = Pick<Pool | PoolClient, 'query'>
 
@@ -60,6 +61,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     await ensureContractCommercialColumns(client)
     await ensureContractDraftsSchema(client)
     await ensurePactaCoreSchema(client)
+    await ensureOriginalContractNumberMerged(client)
     return
   }
 

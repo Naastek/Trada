@@ -388,11 +388,11 @@ export function OrdersPage({
                 title: '关联合同',
                 width: 'identity',
                 minWidth: 168,
-                getValue: ({ contract }) => `${contract.originalContractNumber || contract.title} ${contract.code}`,
+                getValue: ({ contract }) => `${contract.title || contract.code} ${contract.code}`,
                 render: ({ contract }) => (
                   <div className="pacta-cell-stack">
                     <span className="pacta-cell-primary">
-                      {contract.originalContractNumber || contract.title}
+                      {contract.title || contract.code}
                     </span>
                     <span className="pacta-row-code">{contract.code}</span>
                   </div>

@@ -123,7 +123,6 @@ export type ContractFulfillmentProgress = {
   contractId: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: string
   documentNature: string
   status: string

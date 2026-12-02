@@ -1,3 +1,4 @@
+import { findContractRecordByRef } from './contractRef.js'
 import {
   applyCustomerServiceCompanyDefaults,
   calculateArrivalDate,
@@ -65,9 +66,7 @@ function findUpstreamCompany(companies: UpstreamCompanyRecord[], text: string): 
 }
 
 function findContract(contracts: ContractRecord[], contractNumber: string): ContractRecord | null {
-  const source = normalize(contractNumber)
-
-  return contracts.find((contract) => normalize(contract.contractNumber) === source) ?? null
+  return findContractRecordByRef(contracts, contractNumber)
 }
 
 function findProduct(

@@ -62,8 +62,7 @@ const mockContracts: PactaContractSummary[] = [
   {
     contractId: 'c-old',
     code: 'FC-000001',
-    title: '正新销售合同',
-    originalContractNumber: 'XS-2026-01',
+    title: '正新销售合同 XS-2026-01',
     contractKind: 'sale',
     documentNature: 'formal',
     status: 'active',
@@ -116,8 +115,7 @@ const mockContracts: PactaContractSummary[] = [
   {
     contractId: 'c-buy-1',
     code: 'FC-000003',
-    title: '南侨上游采购合同',
-    originalContractNumber: 'CG-2026-01',
+    title: '南侨上游采购合同 CG-2026-01',
     contractKind: 'purchase',
     documentNature: 'formal',
     status: 'active',
@@ -246,7 +244,7 @@ const mockBatches: PactaDispatchBatch[] = [
             contractDirection: 'sale',
             folioContractId: 'c-old',
             contractCode: 'FC-000001',
-            originalContractNumber: 'XS-2026-01',
+            contractTitle: '正新销售合同 XS-2026-01',
             allocationMode: 'single',
             splitSequence: 0,
             allocationStatus: 'confirmed',
@@ -325,13 +323,11 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
       const id = 'c-new-1'
       const code = 'FC-000008'
       const title = String(payload.title ?? '新建测试合同')
-      const originalContractNumber = payload.originalContractNumber ? String(payload.originalContractNumber) : 'CG-2026-NEW'
       const contractKind = (payload.contractKind === 'sale' ? 'sale' : 'purchase') as 'sale' | 'purchase'
       const savedContract = {
         id,
         code,
         title,
-        originalContractNumber,
         contractKind,
         documentNature: 'formal',
         status: 'active',
@@ -363,7 +359,6 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
         contractId: id,
         code,
         title,
-        originalContractNumber,
         contractKind,
         documentNature: 'formal',
         status: 'active',
@@ -400,8 +395,7 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
           contract: {
             id: 'c-old',
             code: 'FC-000001',
-            title: '正新销售合同',
-            originalContractNumber: 'XS-2026-01',
+            title: '正新销售合同 XS-2026-01',
             contractKind: 'sale',
             documentNature: 'formal',
             status: 'active',
@@ -453,8 +447,7 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
           contract: {
             id: 'c-buy-1',
             code: 'FC-000003',
-            title: '南侨上游采购合同',
-            originalContractNumber: 'CG-2026-01',
+            title: '南侨上游采购合同 CG-2026-01',
             contractKind: 'purchase',
             documentNature: 'formal',
             status: 'active',
@@ -522,8 +515,8 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
             primaryAvailableBoxQty: 500,
             needsSplit: true,
             allocations: [
-              { folioContractId: 'c-old', contractCode: 'FC-000001', originalContractNumber: 'XS-2026-01', allocatedBoxQty: 500, allocatedTon: 8, allocationMode: 'cross_contract_split', splitSequence: 0, allocationStatus: 'confirmed' },
-              { folioContractId: 'c-new', contractCode: 'FC-000002', originalContractNumber: 'XS-2026-02', allocatedBoxQty: 200, allocatedTon: 3.2, allocationMode: 'cross_contract_split', splitSequence: 1, allocationStatus: 'confirmed' },
+              { folioContractId: 'c-old', contractCode: 'FC-000001', contractTitle: '正新销售合同 XS-2026-01', allocatedBoxQty: 500, allocatedTon: 8, allocationMode: 'cross_contract_split', splitSequence: 0, allocationStatus: 'confirmed' },
+              { folioContractId: 'c-new', contractCode: 'FC-000002', contractTitle: '正新续签销售合同 XS-2026-02', allocatedBoxQty: 200, allocatedTon: 3.2, allocationMode: 'cross_contract_split', splitSequence: 1, allocationStatus: 'confirmed' },
             ],
             overflowPendingBoxQty: 0,
           },
@@ -569,8 +562,8 @@ describe('Pacta App workspace', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
-    expect(screen.getByText('CG-2026-01')).toBeInTheDocument()
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
+    expect(screen.getByText('南侨上游采购合同 CG-2026-01')).toBeInTheDocument()
     expect(screen.getAllByText('紫维艺起酥油').length).toBeGreaterThan(0)
     expect(screen.getByText(/500 箱/)).toBeInTheDocument()
 
@@ -584,7 +577,7 @@ describe('Pacta App workspace', () => {
 
     // Entry 1: From downstream sale contract via row context menu -> jumps to left-sidebar 制单台 page (no modal)
     // Because deal-1 has exactly 1 active purchase contract (CG-2026-01), both sides auto-fill!
-    const saleRow = screen.getByText('XS-2026-01').closest('tr') as HTMLElement
+    const saleRow = screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement
     fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
     const rowMenu = await screen.findByRole('menu')
     await user.click(within(rowMenu).getByRole('menuitem', { name: '录入订单' }))
@@ -632,7 +625,7 @@ describe('Pacta App workspace', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: '偏好设置' })[0]!)
     expect(await screen.findByRole('tab', { name: '个人签名' })).toBeInTheDocument()
 
@@ -652,15 +645,15 @@ describe('Pacta App workspace', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
 
     // Open inline edit inside contract detail tab via row context menu (no modal)
-    const saleRow = screen.getByText('XS-2026-01').closest('tr') as HTMLElement
+    const saleRow = screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement
     fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
     const rowMenu = await screen.findByRole('menu')
     await user.click(within(rowMenu).getByRole('menuitem', { name: '编辑合同' }))
-    expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
-    expect(await screen.findByDisplayValue('正新销售合同')).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByDisplayValue('正新销售合同 XS-2026-01')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '取消编辑' }))
     expect(await screen.findByText('约定产品与余量进度')).toBeInTheDocument()
@@ -701,26 +694,26 @@ describe('Pacta App workspace', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
     // 合同台账 has its own tab bar with '+' 新录入合同 button (distinct from 制单台's 新建制单草稿)
     expect(screen.getByRole('tablist', { name: '合同台账标签' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新录入合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
 
     // Open two contract detail tabs by clicking rows and switch between them without leaving 合同台账
-    await user.click(screen.getByText('XS-2026-01').closest('tr') as HTMLElement)
-    expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement)
+    expect(await screen.findByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).toContain('contractId=c-old')
 
     await user.click(screen.getByRole('tab', { name: '合同台账' }))
-    await user.click(screen.getByText('CG-2026-01').closest('tr') as HTMLElement)
-    expect(await screen.findByRole('tab', { name: '采 · CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByText('南侨上游采购合同 CG-2026-01').closest('tr') as HTMLElement)
+    expect(await screen.findByRole('tab', { name: '采 · 南侨上游采购合同 CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('contractId=c-buy-1')
 
     // Close second contract tab -> focuses first contract tab, stays in 合同台账
-    await user.click(screen.getByRole('button', { name: '关闭 采 · CG-2026-01' }))
-    expect(screen.getByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('button', { name: '关闭 采 · 南侨上游采购合同 CG-2026-01' }))
+    expect(screen.getByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
 
     // Navigate to 制单台 -> owns independent multi-draft tab bar without fake ledger tab
@@ -744,7 +737,7 @@ describe('Pacta App workspace', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
 
     // Click '+' on 合同台账 DocumentTabsBar -> opens a blank new contract tab showing Folio code once bootstrap loads
     await user.click(screen.getByRole('button', { name: '新录入合同' }))
@@ -753,9 +746,9 @@ describe('Pacta App workspace', () => {
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).not.toContain('contractId=')
 
-    const titleInput = await screen.findByPlaceholderText('请填写合同名称')
+    const titleInput = await screen.findByPlaceholderText('请填写合同名称或对方合同号')
     expect(titleInput).toHaveValue('')
-    expect(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')).toHaveValue('')
+    expect(screen.queryByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')).toBeNull()
     expect(newTab.querySelector('[aria-label="未保存草稿"]')).toBeNull()
 
     // Typing updates the tab label live, marks dirty, and clearing falls back to Folio code
@@ -778,11 +771,10 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByRole('tab', { name: 'FC-000008' })).toHaveAttribute('aria-selected', 'true')
 
-    const freshTitleInput = await screen.findByPlaceholderText('请填写合同名称')
+    const freshTitleInput = await screen.findByPlaceholderText('请填写合同名称或对方合同号')
     expect(freshTitleInput).toHaveValue('')
-    await user.type(freshTitleInput, '新建采购框架合同')
-    expect(await screen.findByRole('tab', { name: /^新建采购框架合同/ })).toHaveAttribute('aria-selected', 'true')
-    await user.type(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号'), 'CG-2026-NEW')
+    await user.type(freshTitleInput, '新建采购框架合同 CG-2026-NEW')
+    expect(await screen.findByRole('tab', { name: /^新建采购框架合同 CG-2026-NEW/ })).toHaveAttribute('aria-selected', 'true')
 
     // Select required own entity & counterparty
     await user.click(screen.getByRole('combobox', { name: /我方主体/ }))
@@ -792,12 +784,11 @@ describe('Pacta App workspace', () => {
 
     // Save -> smoothly converts the new tab into the saved contract detail tab and updates ledger
     await user.click(screen.getByRole('button', { name: '保存合同' }))
-    expect(await screen.findByRole('tab', { name: '采 · CG-2026-NEW' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByRole('tab', { name: /^新建采购框架合同/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '采 · 新建采购框架合同 CG-2026-NEW' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tab', { name: /^新建采购框架合同 CG-2026-NEW/ })).not.toBeInTheDocument()
     expect(window.location.search).toContain('contractId=c-new-1')
 
     await user.click(screen.getByRole('tab', { name: '合同台账' }))
-    expect((await screen.findAllByText('新建采购框架合同')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
-    expect((await screen.findAllByText('CG-2026-NEW')).some((el) => el.classList.contains('pacta-row-code'))).toBe(true)
+    expect((await screen.findAllByText('新建采购框架合同 CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
   })
 })

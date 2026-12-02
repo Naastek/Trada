@@ -47,7 +47,7 @@ export function formatContractNumbersForBatch(
   for (const line of batch.lines) {
     for (const alloc of line.allocations) {
       if (alloc.contractDirection !== direction) continue
-      const label = alloc.originalContractNumber || alloc.contractCode
+      const label = alloc.contractTitle || alloc.contractCode
       if (label && !numbers.includes(label)) numbers.push(label)
     }
   }

@@ -249,10 +249,10 @@ export function ContractDetailTabPanel({
   }
 
   const resolvedTitle =
-    summary?.originalContractNumber ||
-    detailContract?.originalContractNumber ||
     summary?.title ||
     detailContract?.title ||
+    summary?.code ||
+    detailContract?.code ||
     '合同详情'
   const resolvedCode = summary?.code || detailContract?.code || ''
   const resolvedKind = summary?.contractKind || detailContract?.contractKind || 'sale'

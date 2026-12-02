@@ -212,7 +212,6 @@ export type FolioContractOption = {
   id: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
   documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
   ownEntityIds: string[]

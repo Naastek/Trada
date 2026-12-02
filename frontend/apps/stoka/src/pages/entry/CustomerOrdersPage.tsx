@@ -99,7 +99,7 @@ function fulfillmentStateLabel(key: string): string {
 function contractNumbersLabel(order: CustomerOrderOverviewRow): string {
   const confirmed = order.saleContracts.filter((c) => c.allocationStatus !== 'cancelled')
   if (!confirmed.length) return '待归属'
-  return confirmed.map((c) => c.originalContractNumber || c.contractCode).join(' / ')
+  return confirmed.map((c) => c.contractTitle || c.contractCode).join(' / ')
 }
 
 function formatQtyPair(boxes: number, qtyTon: string, unit: string): string {
@@ -319,7 +319,7 @@ export function CustomerOrdersPage({
     return summaryRows.filter((row) => {
       if (summaryProductIds.length > 0 && !summaryProductIds.includes(row.productId)) return false
       if (!keyword) return true
-      const contractText = row.contracts.map((c) => `${c.contractCode} ${c.originalContractNumber ?? ''}`).join(' ')
+      const contractText = row.contracts.map((c) => `${c.contractCode} ${c.title ?? ''}`).join(' ')
       return [row.customerName, row.productName, row.productSpec, contractText]
         .join(' ')
         .toLocaleLowerCase('zh-CN')
@@ -540,13 +540,13 @@ export function CustomerOrdersPage({
   const contractSubColumns: Array<DataTableColumn<Record<string, unknown>>> = [
     {
       key: 'contractCode',
-      title: '合同编号',
+      title: '合同名称',
       width: 'identity',
       render: (raw) => {
         const c = raw as CustomerOrderContractSummaryRow['contracts'][number]
         return (
           <div className="co-cell-stack">
-            <span className="co-mono">{c.originalContractNumber || c.contractCode}</span>
+            <span className="co-mono">{c.title || c.contractCode}</span>
             <small className="muted">{c.contractCode}</small>
           </div>
         )

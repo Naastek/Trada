@@ -459,7 +459,7 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
       const id = randomUUID()
       const revisionId = randomUUID()
       const rawContractNumber = input.contractNumber?.trim() ?? ''
-      if (rawContractNumber.length > 120) throw new HttpError(400, '合同编号长度不能超过 120')
+      if (rawContractNumber.length > 200) throw new HttpError(400, '合同编号长度不能超过 200')
       const customTitle = input.title?.trim() || null
       if (customTitle && customTitle.length > 200) throw new HttpError(400, '合同名称长度不能超过 200')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
@@ -509,7 +509,6 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
             contractStructure,
             documentNature,
             title: folioTitle,
-            originalContractNumber: rawContractNumber || null,
             ownEntityId: resolvedOwnId ?? commercial.ownEntityId!,
             counterpartyEntityId: resolvedPartyId ?? commercial.partyId,
             customerGroupId: validFolioGroup,
@@ -589,7 +588,7 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
       const deal = nextDealId ? (await loadDeals(client, actor, nextDealId))[0] ?? null : null
       if (nextDealId && !deal) throw new HttpError(404, '业务不存在')
       if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
-      const contractNumber = required(input.contractNumber, '合同编号', 120)
+      const contractNumber = required(input.contractNumber, '合同编号', 200)
       const nextTitle = input.title !== undefined ? (input.title?.trim() || null) : (currentContract.title ?? null)
       const nextDocumentNature = input.documentNature ?? currentContract.documentNature ?? (row.contract_structure === 'framework' ? 'framework' : 'formal')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
@@ -651,7 +650,6 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
             contractStructure: nextStructure,
             documentNature: nextDocumentNature,
             title: nextTitle || contractNumber,
-            originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
             ownEntityId: resolvedOwn ?? '',
             counterpartyEntityId: resolvedParty ?? '',
             customerGroupId: resolvedGroup,
@@ -687,7 +685,7 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
       if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
       if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传报价单、补充协议或新版合同主件')
       const reason = required(input.changeReason, '修订原因', 500)
-      const contractNumber = required(input.contractNumber, '合同编号', 120)
+      const contractNumber = required(input.contractNumber, '合同编号', 200)
       const signedDate = input.signedDate === undefined ? currentContract.signedDate : validDate(input.signedDate, '签署日期')
       const effectiveDate = input.effectiveDate === undefined ? currentContract.effectiveDate : validDate(input.effectiveDate, '生效日期')
       const expiryDate = input.expiryDate === undefined ? currentContract.expiryDate : validDate(input.expiryDate, '到期日期')
@@ -778,7 +776,6 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
           direction: row.direction,
           contractStructure: row.contract_structure,
           title: currentContract.title || contractNumber,
-          originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
           ownEntityId: resolvedOwn ?? '',
           counterpartyEntityId: resolvedParty ?? '',
           customerGroupId: resolvedGroup,

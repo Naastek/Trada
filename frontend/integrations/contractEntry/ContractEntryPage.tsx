@@ -204,7 +204,6 @@ export function ContractEntryPage({
 
         const draftTitle =
           currentTab.form.title.trim() ||
-          currentTab.form.originalContractNumber.trim() ||
           currentBootstrap.entities.find((e) => e.id === currentTab.form.counterpartyEntityId)?.name ||
           '未命名合同草稿'
 

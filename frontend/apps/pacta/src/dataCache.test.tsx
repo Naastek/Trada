@@ -62,8 +62,7 @@ const mockBootstrap: PactaBootstrapResponse = {
 const mockContract: PactaContractSummary = {
   contractId: 'c-1',
   code: 'FC-000001',
-  title: '正新起酥油年度销售合同',
-  originalContractNumber: 'XS-2026-001',
+  title: '正新起酥油年度销售合同 XS-2026-001',
   contractKind: 'sale',
   documentNature: 'formal',
   status: 'active',
@@ -124,7 +123,7 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
     expect(contractsSpy).toHaveBeenCalledTimes(1)
 
     resolveBootstrap(mockBootstrap)
-    expect(await screen.findByText('XS-2026-001')).toBeInTheDocument()
+    expect(await screen.findByText('正新起酥油年度销售合同 XS-2026-001')).toBeInTheDocument()
   })
 
   it('renders cached bootstrap and contracts at 0ms while refreshing silently in background', async () => {
@@ -148,7 +147,7 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
 
     expect(screen.queryByText(/正在加载/)).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByText('XS-2026-001')).toBeInTheDocument()
+      expect(screen.getByText('正新起酥油年度销售合同 XS-2026-001')).toBeInTheDocument()
     })
   })
 
@@ -187,7 +186,7 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
 
     const second = await api.listContracts({ kind: 'all', status: 'active' })
     expect(second.contracts).toHaveLength(1)
-    expect(second.contracts[0]!.originalContractNumber).toBe('XS-2026-001')
+    expect(second.contracts[0]!.title).toBe('正新起酥油年度销售合同 XS-2026-001')
     expect(seenIfNoneMatch[1]).toBe('W/"pacta-c1"')
   })
 })

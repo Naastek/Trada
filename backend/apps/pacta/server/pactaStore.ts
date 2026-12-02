@@ -28,12 +28,15 @@ import {
   listFolioSigningAssets,
   listPriceFreeFolioContracts,
   loadPactaReceiptFilesByLineIds,
+  matchContractByRef,
   nextPactaCode,
   normalizeContractNumberForMatch,
   parseDataUrlBytes,
   previewCrossContractSplit,
   recordPactaReceipt,
   replaceFolioSigningAssetImage,
+  resolvePrintableContractRef,
+  titleContainsContractToken,
   toDateOnly,
   updateFolioSigningAsset,
   upsertFolioFile,
@@ -173,7 +176,7 @@ export interface PactaDispatchLineAllocationView {
   contractDirection: PactaContractDirection
   folioContractId: string
   contractCode: string
-  originalContractNumber: string | null
+  contractTitle: string | null
   allocationMode: PactaAllocationMode
   splitSequence: number
   allocationStatus: PactaAllocationStatus
@@ -292,7 +295,6 @@ export interface PactaRecommendedContract {
   contractId: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: FolioContractKind
   customerGroupName: string | null
   counterpartyName: string | null
@@ -1471,7 +1473,7 @@ export class PactaStore {
       lineIds.length
         ? this.pool
             .query<QueryResultRow & Record<string, unknown>>(
-              `SELECT ca.*, fc.code AS contract_code, fc.original_contract_number
+              `SELECT ca.*, fc.code AS contract_code, fc.title AS contract_title
                FROM pacta.contract_allocations ca
                JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
                WHERE ca.fulfillment_line_id IN (${lineIds.map((_, i) => `$${i + 1}`).join(', ')})
@@ -1519,7 +1521,7 @@ export class PactaStore {
         contractDirection: row.contract_direction as PactaContractDirection,
         folioContractId: String(row.folio_contract_id),
         contractCode: String(row.contract_code),
-        originalContractNumber: (row.original_contract_number as string | null) ?? null,
+        contractTitle: (row.contract_title as string | null) ?? null,
         allocationMode: row.allocation_mode as PactaAllocationMode,
         splitSequence: Number(row.split_sequence),
         allocationStatus: row.allocation_status as PactaAllocationStatus,
@@ -1705,7 +1707,7 @@ export class PactaStore {
           ...b.lines.flatMap((l) => [
             l.productName,
             l.productSpec,
-            ...l.allocations.map((a) => `${a.contractCode} ${a.originalContractNumber ?? ''}`),
+            ...l.allocations.map((a) => `${a.contractCode} ${a.contractTitle ?? ''}`),
           ]),
         ]
           .filter(Boolean)
@@ -2275,6 +2277,7 @@ export class PactaStore {
       const rawUpNorm = normalizeContractNumberForMatch(batch.rawUpstreamContractNumber)
 
       const scoreFor = (direction: 'sale' | 'purchase'): PactaRecommendedContract[] => {
+        const rawStr = direction === 'sale' ? batch.rawDownstreamContractNumber : batch.rawUpstreamContractNumber
         const rawNorm = direction === 'sale' ? rawDownNorm : rawUpNorm
         const targetEntityId = direction === 'sale' ? batch.customerEntityId : batch.upstreamEntityId
         return activeContracts
@@ -2284,8 +2287,9 @@ export class PactaStore {
             const reasons: string[] = []
             if (
               rawNorm &&
-              (normalizeContractNumberForMatch(c.originalContractNumber) === rawNorm ||
-                normalizeContractNumberForMatch(c.code) === rawNorm)
+              (normalizeContractNumberForMatch(c.code) === rawNorm ||
+                normalizeContractNumberForMatch(c.title) === rawNorm ||
+                titleContainsContractToken(c.title, rawStr))
             ) {
               score += 100
               reasons.push('合同号精确匹配')
@@ -2310,7 +2314,6 @@ export class PactaStore {
               contractId: c.contractId,
               code: c.code,
               title: c.title,
-              originalContractNumber: c.originalContractNumber,
               contractKind: c.contractKind,
               customerGroupName: c.customerGroupName,
               counterpartyName: c.counterpartyEntityNames[0] ?? null,
@@ -2423,15 +2426,11 @@ export class PactaStore {
     if (input.mode === 'auto_rematch') {
       const activeContracts = await listPriceFreeFolioContracts(this.pool, { status: 'active' })
       const findMatch = (dir: PactaContractDirection, raw: string | null) => {
-        const norm = normalizeContractNumberForMatch(raw)
-        if (!norm) return null
-        const hits = activeContracts.filter(
-          (c) =>
-            c.contractKind === dir &&
-            (normalizeContractNumberForMatch(c.originalContractNumber) === norm ||
-              normalizeContractNumberForMatch(c.code) === norm),
+        const res = matchContractByRef(
+          activeContracts.filter((c) => c.contractKind === dir),
+          raw,
         )
-        return hits.length === 1 ? hits[0]! : null
+        return res.status === 'matched' ? res.match : null
       }
       const saleMatch = findMatch('sale', batch.rawDownstreamContractNumber)
       const purchaseMatch = findMatch('purchase', batch.rawUpstreamContractNumber)
@@ -2716,7 +2715,7 @@ export class PactaStore {
       contracts: contracts.map((c) => ({
         id: c.id,
         customerId: c.counterpartyEntityIds[0] ?? '',
-        contractNumber: c.originalContractNumber || c.code,
+        contractNumber: resolvePrintableContractRef(c.title, c.code),
         contractType: c.contractKind === 'purchase' ? 'upstream' : 'downstream',
         addedDate: c.effectiveDate ?? c.createdAt.slice(0, 10),
         description: c.title,

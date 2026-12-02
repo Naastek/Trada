@@ -70,7 +70,6 @@ export interface ContractEditorContract {
   id: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: ContractKind
   documentNature: DocumentNature
   ownEntityIds: string[]
@@ -179,7 +178,6 @@ export interface ContractEditorDraft {
 
 export interface ContractEditorSavePayload {
   title: string
-  originalContractNumber: string | null
   contractKind: ContractKind
   documentNature: DocumentNature
   ownEntityIds: string[]

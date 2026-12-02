@@ -230,10 +230,10 @@ async function createIntegratedTestPool(): Promise<Queryable> {
   // Seed Folio sale contract with price (must NEVER leak to Stoka!)
   await pool.query(
     `INSERT INTO folio.contracts (
-       id, code, title, original_contract_number, contract_kind, document_nature, status,
+       id, code, title, contract_kind, document_nature, status,
        customer_group_id, effective_date, expiry_date, total_amount, currency
      ) VALUES (
-       'CON-1', 'FC-000001', '正新2026年11月起酥油销售合同', 'HT-2026-1101', 'sale', 'contract', 'active',
+       'CON-1', 'FC-000001', '正新2026年11月起酥油销售合同 HT-2026-1101', 'sale', 'contract', 'active',
        'FG-ZX', '2026-11-01', '2026-11-30', 999999.99, 'CNY'
      );
      INSERT INTO folio.contract_products (

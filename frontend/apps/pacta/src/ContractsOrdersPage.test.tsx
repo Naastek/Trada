@@ -11,7 +11,6 @@ const sampleContract: PactaContractSummary = {
   contractId: 'fc-11',
   code: 'FC-000011',
   title: '采购合同2026041004',
-  originalContractNumber: '2026041004',
   contractKind: 'purchase',
   documentNature: 'framework',
   customerGroupId: null,
@@ -144,8 +143,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
             contract: {
               id: 'fc-11',
               code: 'FC-000011',
-              title: '2026041004',
-              originalContractNumber: '2026041004',
+              title: '采购合同2026041004',
               contractKind: 'purchase',
               documentNature: 'framework',
               status: 'active',
@@ -217,9 +215,9 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(screen.getByText('上海广荟')).toBeTruthy()
     expect(screen.getByText('2026-04-10')).toBeTruthy()
 
-    // Duplicate original contract number embedded inside title is not rendered on a secondary line, while copy button stays available
+    // Contract title renders purely on one line with a copy button
     expect(screen.queryByText('2026041004')).toBeNull()
-    expect(screen.getByRole('button', { name: '复制原合同号 2026041004' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '复制合同名称 采购合同2026041004' })).toBeTruthy()
 
     // Duplicate spec suffix is stripped from the product name line while spec remains on secondary line
     expect(screen.getByText('黄维艺起酥油')).toBeTruthy()
@@ -249,14 +247,14 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
 
     // Clicking 查看合同详情 opens contract detail tab
     await user.click(within(menu).getByRole('menuitem', { name: '查看合同详情' }))
-    const detailTab = await screen.findByRole('tab', { name: '采 · 2026041004' })
+    const detailTab = await screen.findByRole('tab', { name: '采 · 采购合同2026041004' })
     expect(detailTab).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('DB-000011')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
 
     // Close detail tab -> returns to pinned 合同台账 tab
-    await user.click(screen.getByRole('button', { name: '关闭 采 · 2026041004' }))
-    expect(screen.queryByRole('tab', { name: '采 · 2026041004' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '关闭 采 · 采购合同2026041004' }))
+    expect(screen.queryByRole('tab', { name: '采 · 采购合同2026041004' })).toBeNull()
     expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
   })
 
@@ -266,7 +264,6 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       contractId: 'fc-ton',
       code: 'FC-000015',
       title: '采购合同2026112003',
-      originalContractNumber: '2026112003',
       documentNature: 'formal',
       ownEntityIds: ['own-2'],
       ownEntityNames: ['上海星双耀'],
@@ -332,8 +329,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       ...sampleContract,
       contractId: 'fc-old',
       code: 'FC-000001',
-      title: '较早采购合同',
-      originalContractNumber: 'OLD-001',
+      title: '较早采购合同 OLD-001',
       customerGroupId: 'grp-1',
       customerGroupName: '正新集团',
       createdAt: '2026-04-01T01:00:00Z',
@@ -342,8 +338,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       ...sampleContract,
       contractId: 'fc-new',
       code: 'FC-000099',
-      title: '最新采购合同',
-      originalContractNumber: 'NEW-099',
+      title: '最新采购合同 NEW-099',
       customerGroupId: 'grp-2',
       customerGroupName: '塔斯汀集团',
       createdAt: '2026-04-20T01:00:00Z',
@@ -362,7 +357,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('最新采购合同')).toBeTruthy()
+      expect(screen.getByText('最新采购合同 NEW-099')).toBeTruthy()
     })
 
     // Default sort: createdAt desc -> newer contract appears first
@@ -371,9 +366,9 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(getBodyRowTexts()[0]).toContain('FC-000099')
     expect(getBodyRowTexts()[1]).toContain('FC-000001')
 
-    // Secondary line shows original contract number when distinct from title
-    expect(screen.getByText('NEW-099')).toBeTruthy()
-    expect(screen.getByText('OLD-001')).toBeTruthy()
+    // Single-line pure contract title includes merged contract number
+    expect(screen.getByText('最新采购合同 NEW-099')).toBeTruthy()
+    expect(screen.getByText('较早采购合同 OLD-001')).toBeTruthy()
 
     // Click 添加日期 sort header -> toggles to asc -> older contract appears first
     await user.click(screen.getByRole('button', { name: '添加日期，当前降序' }))
@@ -479,8 +474,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       ...sampleContract,
       contractId: 'fc-grouped',
       code: 'FC-000021',
-      title: '正新采购合同',
-      originalContractNumber: 'CG-2026-21',
+      title: '正新采购合同 CG-2026-21',
       dealId: 'deal-alpha',
       dealCode: 'DL-2026-001',
       dealName: '正新薯条年度归组',
@@ -505,7 +499,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('正新采购合同')).toBeTruthy()
+      expect(screen.getByText('正新采购合同 CG-2026-21')).toBeTruthy()
       expect(screen.getByText('采购合同2026041004')).toBeTruthy()
     })
 
@@ -518,12 +512,12 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
 
     // Click 待归组合同 filters right ledger to only ungrouped contract
     await user.click(within(tree).getByRole('treeitem', { name: /待归组合同/ }))
-    expect(screen.queryByText('正新采购合同')).toBeNull()
+    expect(screen.queryByText('正新采购合同 CG-2026-21')).toBeNull()
     expect(screen.getByText('采购合同2026041004')).toBeTruthy()
 
     // Click active deal node filters right ledger AND reveals top-bar 归组设置 button
     await user.click(within(tree).getByRole('treeitem', { name: /正新薯条年度归组/ }))
-    expect(screen.getByText('正新采购合同')).toBeTruthy()
+    expect(screen.getByText('正新采购合同 CG-2026-21')).toBeTruthy()
     expect(screen.queryByText('采购合同2026041004')).toBeNull()
     const topSettingsBtn = screen.getByRole('button', { name: '归组设置' })
     expect(topSettingsBtn).toBeTruthy()

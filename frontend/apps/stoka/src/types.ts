@@ -176,7 +176,7 @@ export type SaleContractRef = {
   allocationId: string
   folioContractId: string
   contractCode: string
-  originalContractNumber: string | null
+  contractTitle: string | null
   allocatedOrderedBoxQty: number
   allocatedReceivedBoxQty: number | null
   allocationStatus: string
@@ -226,7 +226,6 @@ export type ActualPickupRow = {
 export type ContractProgressDetail = {
   contractId: string
   contractCode: string
-  originalContractNumber: string | null
   title: string
   documentNature: string
   status: string

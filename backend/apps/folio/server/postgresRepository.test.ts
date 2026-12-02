@@ -69,7 +69,6 @@ describe('Core PG Folio backend', () => {
         .send({
           fields: {
             合同名称: '恒伟实创-爱味客 2026年度采购框架合同',
-            合同原编号: null,
             合同类型: '采购合同',
             合同种类: '框架合同',
             我方主体: [ownRes.body.record.id],
@@ -161,8 +160,7 @@ describe('Core PG Folio backend', () => {
         .set('Cookie', 'passauth_session=ok')
         .send({
           fields: {
-            合同名称: '正新起酥油销售合同',
-            合同原编号: 'HT-ZX-2026-01',
+            合同名称: '正新起酥油销售合同 HT-ZX-2026-01',
             合同类型: '销售合同',
             合同种类: '正式合同',
             我方主体: [ownRes.body.record.id],
@@ -303,8 +301,7 @@ describe('Core PG Folio backend', () => {
         .post('/api/contract-editor/contracts')
         .set('Cookie', 'passauth_session=ok')
         .send({
-          title: '爱味客采购合同 2026',
-          originalContractNumber: 'CG-AW-2026',
+          title: '爱味客采购合同 2026 CG-AW-2026',
           contractKind: 'purchase',
           documentNature: 'formal',
           ownEntityIds: [ownRes.body.record.id],

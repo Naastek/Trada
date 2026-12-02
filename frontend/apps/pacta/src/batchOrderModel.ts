@@ -1,3 +1,7 @@
+import {
+  resolvePrintableContractRef,
+  titleContainsContractToken,
+} from '@trada/formdesk-domain/contractRef'
 import { todayDateString } from './draftBuilder'
 import type {
   PactaCatalog,
@@ -382,17 +386,19 @@ export function matchSaleContractByText(
   const sales = contracts.filter((c) => c.contractKind === 'sale' && c.status === 'active')
   const exactMatches = sales.filter(
     (c) =>
-      normalizeToken(c.originalContractNumber ?? '') === token ||
       normalizeToken(c.code) === token ||
       normalizeToken(c.title) === token,
   )
   if (exactMatches.length === 1) return exactMatches[0]!
   if (exactMatches.length > 1) return null
 
+  const tokenMatches = sales.filter((c) => titleContainsContractToken(c.title, raw))
+  if (tokenMatches.length === 1) return tokenMatches[0]!
+  if (tokenMatches.length > 1) return null
+
   const fuzzyMatches = sales.filter(
     (c) =>
-      (c.originalContractNumber && normalizeToken(c.originalContractNumber).includes(token)) ||
-      (c.originalContractNumber && token.includes(normalizeToken(c.originalContractNumber))) ||
+      normalizeToken(c.title).includes(token) ||
       normalizeToken(c.code).includes(token),
   )
   return fuzzyMatches.length === 1 ? fuzzyMatches[0]! : null
@@ -1123,9 +1129,9 @@ export function buildBatchOrderPayloads(input: {
       receiverAddress: shipTo?.receiverAddress || shipTo?.address || null,
       orderDate: effectiveOrderDate,
       arrivalDate: row.arrivalDate.trim() || null,
-      rawUpstreamContractNumber: purchaseContract ? purchaseContract.originalContractNumber || purchaseContract.code : null,
+      rawUpstreamContractNumber: purchaseContract ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code) : null,
       rawDownstreamContractNumber: saleContract
-        ? saleContract.originalContractNumber || saleContract.code
+        ? resolvePrintableContractRef(saleContract.title, saleContract.code)
         : row.unmatchedHints.saleContract?.trim() || null,
       notes: row.notes.trim() || null,
       lines: [

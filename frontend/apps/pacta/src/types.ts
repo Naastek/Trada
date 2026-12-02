@@ -195,7 +195,6 @@ export interface PactaContractSummary {
   contractId: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
   documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
   status: 'active' | 'archived'
@@ -230,7 +229,7 @@ export interface CrossContractSplitPreview {
   allocations: Array<{
     folioContractId: string | null
     contractCode: string | null
-    originalContractNumber: string | null
+    contractTitle: string | null
     allocatedBoxQty: number
     allocatedTon: number | null
     allocationMode: PactaAllocationMode
@@ -245,7 +244,7 @@ export interface PactaDispatchLineAllocation {
   contractDirection: PactaContractDirection
   folioContractId: string
   contractCode: string
-  originalContractNumber: string | null
+  contractTitle: string | null
   allocationMode: PactaAllocationMode
   splitSequence: number
   allocationStatus: PactaAllocationStatus
@@ -364,7 +363,6 @@ export interface PactaRecommendedContract {
   contractId: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: string
   customerGroupName: string | null
   counterpartyName: string | null

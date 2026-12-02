@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { matchContractByRef, mergeOriginalContractNumberIntoTitle } from './contractRef.js'
 import {
   CONTRACT_KIND_TO_LABEL,
   createFolioContract,
@@ -114,7 +115,6 @@ interface CoreContractRow {
   id: string
   code: string
   title: string
-  original_contract_number: string | null
   contract_kind: string
   customer_group_id: string | null
   signed_date: string | Date | null
@@ -1195,7 +1195,7 @@ export async function consolidateFormdeskToFolio(
     const coreById = new Map(coreRecords.map((r) => [r.id, r]))
 
     const coreContractsRes = await client.query<QueryResultRow & CoreContractRow>(
-      `SELECT id, code, title, original_contract_number, contract_kind, customer_group_id, signed_date, notes, status, version
+      `SELECT id, code, title, contract_kind, customer_group_id, signed_date, notes, status, version
        FROM folio.contracts ORDER BY code ASC`,
     )
     const coreContracts: CoreContractRow[] = coreContractsRes.rows.map((r) => ({
@@ -2079,28 +2079,11 @@ export async function consolidateFormdeskToFolio(
     }
 
     // 6. Contracts -> folio.contracts (strict identity & direction validation; preserve ungrouped purchase customer link)
-    const contractsByOriginalNumber = new Map<string, CoreContractRow[]>()
-    const contractsByCode = new Map<string, CoreContractRow[]>()
-    const indexContract = (c: CoreContractRow) => {
-      const orig = c.original_contract_number?.trim().toLowerCase()
-      if (orig) {
-        const list = contractsByOriginalNumber.get(orig) ?? []
-        list.push(c)
-        contractsByOriginalNumber.set(orig, list)
-      }
-      const code = c.code?.trim().toLowerCase()
-      if (code) {
-        const list = contractsByCode.get(code) ?? []
-        list.push(c)
-        contractsByCode.set(code, list)
-      }
-    }
-    for (const c of coreContracts) indexContract(c)
+    const indexedContracts: CoreContractRow[] = [...coreContracts]
 
     for (const contract of snapshot.contracts) {
       const contractNumber = contract.contract_number.trim()
       if (!contractNumber) continue
-      const normalizedNumber = contractNumber.toLowerCase()
 
       const custTarget = contract.customer_id ? resolvedCustomers.get(contract.customer_id) : undefined
       const custRecord = custTarget ? coreById.get(custTarget.folioId) : undefined
@@ -2116,12 +2099,10 @@ export async function consolidateFormdeskToFolio(
             : 'other'
       const signedDate = isValidIsoDate(contract.added_date.trim()) ? contract.added_date.trim() : null
 
-      // Match by original_contract_number first, then by Folio code — never silently pick one of multiple matches
-      const origMatches = contractsByOriginalNumber.get(normalizedNumber) ?? []
-      const codeMatches = origMatches.length === 0 ? (contractsByCode.get(normalizedNumber) ?? []) : []
-      const candidates = origMatches.length > 0 ? origMatches : codeMatches
+      // Match by Folio code, exact title, or unique token inside title — never silently pick one of multiple matches
+      const matchRes = matchContractByRef(indexedContracts, contractNumber)
 
-      if (candidates.length > 1) {
+      if (matchRes.status === 'ambiguous') {
         recordItem({
           resource: 'contracts',
           sourceId: contract.id,
@@ -2131,16 +2112,19 @@ export async function consolidateFormdeskToFolio(
           folioCode: null,
           folioKind: 'contracts',
           backfilledFields: {},
-          reason: `Folio 中存在 ${candidates.length} 条同编号合同，无法唯一对齐`,
+          reason: `Folio 中存在 ${matchRes.candidates.length} 条同编号合同，无法唯一对齐`,
         })
         continue
       }
 
-      const existing = candidates[0]
+      const existing = matchRes.match
 
       if (!existing) {
         const code = await allocateCode('contracts')
-        const title = contract.description.trim() || `${CONTRACT_KIND_TO_LABEL[contractKind]} ${contractNumber}`
+        const rawTitle = contract.description.trim()
+          ? mergeOriginalContractNumberIntoTitle(contract.description.trim(), contractNumber, code).mergedTitle
+          : `${CONTRACT_KIND_TO_LABEL[contractKind]} ${contractNumber}`
+        const title = rawTitle
         // Only bind customer entity as counterparty for downstream (sale) contracts;
         // for upstream (purchase) contracts, customer_group_id records the served group,
         // and ungrouped customers are preserved in `formdesk_contract_customers` without mislabeling customer as supplier.
@@ -2152,7 +2136,6 @@ export async function consolidateFormdeskToFolio(
             id: `dryrun:contracts:${code}`,
             code,
             title,
-            original_contract_number: contractNumber,
             contract_kind: contractKind,
             customer_group_id: customerGroupId,
             signed_date: signedDate,
@@ -2160,7 +2143,7 @@ export async function consolidateFormdeskToFolio(
             status: 'active',
             version: 1,
           }
-          indexContract(fakeContract)
+          indexedContracts.push(fakeContract)
           if (contractKind !== 'sale' && !customerGroupId && custRecord?.kind === 'entities') {
             resolvedContractCustomers.set(fakeContract.id, custRecord.id)
           }
@@ -2178,7 +2161,6 @@ export async function consolidateFormdeskToFolio(
           const created = await createFolioContract(client, {
             code,
             title,
-            originalContractNumber: contractNumber,
             contractKind,
             documentNature: 'formal',
             ownEntityIds: [],
@@ -2190,11 +2172,10 @@ export async function consolidateFormdeskToFolio(
             actorDisplayName,
             originApp: 'formdesk',
           })
-          indexContract({
+          indexedContracts.push({
             id: created.id,
             code: created.code,
             title: created.title,
-            original_contract_number: created.originalContractNumber,
             contract_kind: created.contractKind,
             customer_group_id: created.customerGroupId,
             signed_date: created.signedDate,

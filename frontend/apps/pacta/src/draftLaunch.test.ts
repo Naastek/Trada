@@ -62,8 +62,7 @@ function makeContract(overrides: Partial<PactaContractSummary>): PactaContractSu
   return {
     contractId: 'c-1',
     code: 'FC-1',
-    title: '合同',
-    originalContractNumber: 'HT-001',
+    title: '合同 HT-001',
     contractKind: 'sale',
     documentNature: 'formal',
     status: 'active',
@@ -117,11 +116,11 @@ function makeContract(overrides: Partial<PactaContractSummary>): PactaContractSu
 
 describe('draftLaunch', () => {
   it('auto-pairs opposite contract when same deal has exactly one active counterpart', () => {
-    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', originalContractNumber: 'XS-001' })
+    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', title: 'XS-001' })
     const purchase = makeContract({
       contractId: 'pur-1',
       contractKind: 'purchase',
-      originalContractNumber: 'CG-001',
+      title: 'CG-001',
       counterpartyEntityIds: ['sup-1'],
       counterpartyEntityNames: ['益海嘉里'],
     })
@@ -134,10 +133,10 @@ describe('draftLaunch', () => {
   })
 
   it('does not auto-pair when same deal has multiple counterpart contracts, and pins them at top', () => {
-    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', originalContractNumber: 'XS-001' })
-    const pur1 = makeContract({ contractId: 'pur-1', contractKind: 'purchase', originalContractNumber: 'CG-001', dealId: 'deal-1' })
-    const pur2 = makeContract({ contractId: 'pur-2', contractKind: 'purchase', originalContractNumber: 'CG-002', dealId: 'deal-1' })
-    const purOther = makeContract({ contractId: 'pur-3', contractKind: 'purchase', originalContractNumber: 'CG-000', dealId: 'deal-2' })
+    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', title: 'XS-001' })
+    const pur1 = makeContract({ contractId: 'pur-1', contractKind: 'purchase', title: 'CG-001', dealId: 'deal-1' })
+    const pur2 = makeContract({ contractId: 'pur-2', contractKind: 'purchase', title: 'CG-002', dealId: 'deal-1' })
+    const purOther = makeContract({ contractId: 'pur-3', contractKind: 'purchase', title: 'CG-000', dealId: 'deal-2' })
 
     const res = resolveInitialContractPair({ mode: 'from_sale', saleContractId: 'sale-1' }, [sale, pur1, pur2, purOther])
     expect(res.saleContract?.contractId).toBe('sale-1')
@@ -151,11 +150,11 @@ describe('draftLaunch', () => {
   })
 
   it('builds pending order payload without vehicles and deducts final switched contract', () => {
-    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', originalContractNumber: 'XS-001' })
+    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', title: 'XS-001' })
     const switchedPurchase = makeContract({
       contractId: 'pur-new',
       contractKind: 'purchase',
-      originalContractNumber: 'CG-NEW',
+      title: 'CG-NEW',
       counterpartyEntityIds: ['sup-1'],
       counterpartyEntityNames: ['益海嘉里'],
     })

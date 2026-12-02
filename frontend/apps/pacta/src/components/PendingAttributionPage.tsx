@@ -98,7 +98,7 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
         mode: 'assign_contracts',
         lineAllocations,
       })
-      toast(`已将 ${item.batch.code} 归入合同 ${rec.originalContractNumber || rec.code}`)
+      toast(`已将 ${item.batch.code} 归入合同 ${rec.title || rec.code}`)
       await loadQueue()
       onDataChanged()
     } catch (cause) {
@@ -226,7 +226,7 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
                           <div key={rec.contractId} className="pacta-rec-row">
                             <div className="pacta-cell-stack">
                               <span className="pacta-cell-primary">
-                                [销售] {rec.originalContractNumber || rec.code} · {rec.counterpartyName || rec.title}
+                                [销售] {rec.title || rec.code}{rec.counterpartyName ? ` · ${rec.counterpartyName}` : ''}
                               </span>
                               <span className="pacta-cell-secondary">
                                 {rec.matchReason} · 剩余{' '}
@@ -262,7 +262,7 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
                           <div key={rec.contractId} className="pacta-rec-row">
                             <div className="pacta-cell-stack">
                               <span className="pacta-cell-primary">
-                                [采购] {rec.originalContractNumber || rec.code} · {rec.counterpartyName || rec.title}
+                                [采购] {rec.title || rec.code}{rec.counterpartyName ? ` · ${rec.counterpartyName}` : ''}
                               </span>
                               <span className="pacta-cell-secondary">
                                 {rec.matchReason} · 剩余{' '}

@@ -356,6 +356,17 @@ export function ContractEntryForm({
     }
   }
 
+  const mergeTitleWithContractNumber = (currentTitle: string, contractNumber: string): string => {
+    const trimmedTitle = currentTitle.trim()
+    const trimmedNo = contractNumber.trim()
+    if (!trimmedNo) return trimmedTitle
+    if (!trimmedTitle) return trimmedNo
+    const normTitle = trimmedTitle.normalize('NFKC').replace(/[\s()（）]+/g, '').toLowerCase()
+    const normNo = trimmedNo.normalize('NFKC').replace(/[\s()（）]+/g, '').toLowerCase()
+    if (normTitle.includes(normNo)) return trimmedTitle
+    return `${trimmedTitle} ${trimmedNo}`
+  }
+
   const applyRecognizedField = (fieldKey: string, value: string) => {
     setForm((current) => {
       const next = { ...current }
@@ -365,7 +376,7 @@ export function ContractEntryForm({
         next.lines = [{ ...firstLine, ...patch }, ...rest]
       }
       if (fieldKey === 'contractTitle') next.title = value
-      else if (fieldKey === 'contractNumber') next.originalContractNumber = value
+      else if (fieldKey === 'contractNumber') next.title = mergeTitleWithContractNumber(current.title, value)
       else if (fieldKey === 'signedDate') next.signedDate = value
       else if (fieldKey === 'effectiveDate' || fieldKey === 'executionStartDate') next.effectiveDate = value
       else if (fieldKey === 'expiryDate' || fieldKey === 'executionEndDate') next.expiryDate = value
@@ -392,8 +403,19 @@ export function ContractEntryForm({
       const firstLine = { ...(current.lines[0] ?? createEmptyLine()) }
       let lineTouched = false
 
-      if (fields.contractTitle.value) { next.title = fields.contractTitle.value; applied.add('contractTitle') }
-      if (fields.contractNumber.value) { next.originalContractNumber = fields.contractNumber.value; applied.add('contractNumber') }
+      const recognizedTitle = fields.contractTitle.value?.trim() ?? ''
+      const recognizedNumber = fields.contractNumber.value?.trim() ?? ''
+      if (recognizedTitle && recognizedNumber) {
+        next.title = mergeTitleWithContractNumber(recognizedTitle, recognizedNumber)
+        applied.add('contractTitle')
+        applied.add('contractNumber')
+      } else if (recognizedTitle) {
+        next.title = recognizedTitle
+        applied.add('contractTitle')
+      } else if (recognizedNumber) {
+        next.title = recognizedNumber
+        applied.add('contractNumber')
+      }
       if (recognition.matches.ownEntityId) { next.ownEntityId = recognition.matches.ownEntityId; applied.add('ownEntityName') }
       if (recognition.matches.counterpartyEntityId) { next.counterpartyEntityId = recognition.matches.counterpartyEntityId; applied.add('counterpartyName') }
       if (recognition.matches.customerGroupId && !next.customerGroupId) next.customerGroupId = recognition.matches.customerGroupId
@@ -690,7 +712,7 @@ export function ContractEntryForm({
               <DisplayField label="Folio 编号" value={displayFolioCode} />
               <Field
                 label="合同名称"
-                placeholder="请填写合同名称"
+                placeholder="请填写合同名称或对方合同号"
                 value={form.title}
                 disabled={!canSubmit || saving}
                 onChange={(v) => updateField('title', v)}
@@ -1017,13 +1039,6 @@ export function ContractEntryForm({
         <fieldset className="trada-contract-entry__section">
           <legend>补充信息（选填）</legend>
           <div className="trada-contract-entry__supplemental-grid">
-            <Field
-              label="合同原编号"
-              placeholder="纸质或对方编号，留空沿用 Folio 编号"
-              value={form.originalContractNumber}
-              disabled={!canSubmit || saving}
-              onChange={(v) => updateField('originalContractNumber', v)}
-            />
             <SelectField
               label="往来集团"
               emptyLabel="选填，选择相对方自动带出"

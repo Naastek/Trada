@@ -16,6 +16,7 @@ import {
   isFolioRecordActive,
   isFolioSupplierEntity,
   isFolioSupplierOnlyGroup,
+  resolvePrintableContractRef,
 } from '@trada/core-db'
 import type {
   AssignableUserAccount,
@@ -246,7 +247,6 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
     id: string
     code: string
     title: string
-    original_contract_number: string | null
     contract_kind: string
     customer_group_id: string | null
     signed_date: string | Date | null
@@ -257,7 +257,6 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
        c.id,
        c.code,
        c.title,
-       c.original_contract_number,
        c.contract_kind,
        c.customer_group_id,
        c.signed_date,
@@ -280,7 +279,7 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
     return {
       id: row.id,
       customerId: row.counterparty_entity_id ?? '',
-      contractNumber: str(row.original_contract_number) || row.code,
+      contractNumber: resolvePrintableContractRef(row.title, row.code),
       contractType,
       addedDate,
       description: row.title,

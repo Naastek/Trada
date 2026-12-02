@@ -123,14 +123,8 @@ const FALLBACK_CATALOG: PactaCatalog = {
   receivingWarehouses: [],
 }
 
-function resolveContractPrimaryTitle(contract: Pick<PactaContractSummary, 'title' | 'originalContractNumber' | 'code'>): string {
-  return contract.title.trim() || contract.originalContractNumber?.trim() || contract.code
-}
-
-function isDuplicateReference(primary: string, ref: string): boolean {
-  const normPrimary = primary.replace(/\s+/g, '').toLowerCase()
-  const normRef = ref.replace(/\s+/g, '').toLowerCase()
-  return Boolean(normRef && normPrimary.includes(normRef))
+function resolveContractPrimaryTitle(contract: Pick<PactaContractSummary, 'title' | 'code'>): string {
+  return contract.title.trim() || contract.code
 }
 
 function isTonUnit(unit: string | null | undefined): boolean {
@@ -247,11 +241,11 @@ function contractDirectionShort(kind: string | undefined): string {
 }
 
 function formatContractTabLabel(
-  contract: Pick<PactaContractSummary, 'contractKind' | 'originalContractNumber' | 'code' | 'title'> | null,
+  contract: Pick<PactaContractSummary, 'contractKind' | 'code' | 'title'> | null,
   fallbackId: string,
 ): string {
   if (!contract) return `合同 · ${fallbackId.slice(0, 8)}`
-  const ref = contract.originalContractNumber || contract.code || contract.title || fallbackId.slice(0, 8)
+  const ref = contract.title.trim() || contract.code || fallbackId.slice(0, 8)
   return `${contractDirectionShort(contract.contractKind)} · ${ref}`
 }
 
@@ -1205,35 +1199,18 @@ export function ContractsOrdersPage({
         minWidth: 176,
         groupable: false,
         sortField: 'title',
-        getValue: (row) => `${resolveContractPrimaryTitle(row.contract)} ${row.contract.originalContractNumber ?? ''}`.trim(),
+        getValue: (row) => resolveContractPrimaryTitle(row.contract),
         render: (row) => {
           const primaryText = resolveContractPrimaryTitle(row.contract)
-          const origNo = row.contract.originalContractNumber?.trim() || ''
-          const duplicateOrig = Boolean(origNo && isDuplicateReference(primaryText, origNo))
-          const showOrigSecondary = Boolean(origNo && !duplicateOrig)
           return (
-            <div className="pacta-cell-stack">
-              <span className="pacta-code-inline">
-                <span className="pacta-cell-primary">{primaryText}</span>
-                {duplicateOrig ? (
-                  <CopyButton
-                    iconOnly
-                    label={`复制原合同号 ${origNo}`}
-                    value={origNo}
-                  />
-                ) : null}
-              </span>
-              {showOrigSecondary ? (
-                <span className="pacta-code-inline">
-                  <span className="pacta-row-code">{origNo}</span>
-                  <CopyButton
-                    iconOnly
-                    label={`复制原合同号 ${origNo}`}
-                    value={origNo}
-                  />
-                </span>
-              ) : null}
-            </div>
+            <span className="pacta-code-inline">
+              <span className="pacta-cell-primary">{primaryText}</span>
+              <CopyButton
+                iconOnly
+                label={`复制合同名称 ${primaryText}`}
+                value={primaryText}
+              />
+            </span>
           )
         },
       },

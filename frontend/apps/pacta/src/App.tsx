@@ -450,7 +450,7 @@ export default function App() {
       !draftTabs[0]!.dirty &&
       draftTabs[0]!.launch === null
     const seq = canReuseSoleCleanDefault ? 1 : (draftSeqRef.current += 1)
-    const readableRef = cachedContract?.originalContractNumber || cachedContract?.code || (contractRefId ? contractRefId.slice(0, 8) : `#${seq}`)
+    const readableRef = cachedContract?.title || cachedContract?.code || (contractRefId ? contractRefId.slice(0, 8) : `#${seq}`)
     const label =
       target.mode === 'from_sale' || target.mode === 'from_purchase'
         ? `${target.primaryAction === 'order' ? '订单' : '排车'} · ${readableRef}`

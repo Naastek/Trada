@@ -76,7 +76,7 @@ export const RECOGNITION_CONFIDENCE_LABELS: Record<'high' | 'medium' | 'low', st
 
 export const RECOGNITION_FIELD_LABELS: Record<keyof ContractRecognitionResponse['recognition']['fields'], string> = {
   contractTitle: '合同名称',
-  contractNumber: '合同原编号',
+  contractNumber: '合同编号',
   orderReference: '订单参考号',
   ownEntityName: '我方主体',
   ownEntityTaxId: '我方税号',
@@ -118,7 +118,7 @@ export function paymentTermsLabel(kind: ContractKind): string {
 }
 
 export function formatContractEntryTabLabel(
-  form: Pick<ContractFormState, 'title' | 'originalContractNumber'>,
+  form: Pick<ContractFormState, 'title'>,
   options: {
     nextCode?: string | null
     sequence?: number
@@ -127,8 +127,6 @@ export function formatContractEntryTabLabel(
 ): string {
   const title = form.title.trim()
   if (title) return title
-  const originalNo = form.originalContractNumber.trim()
-  if (originalNo) return originalNo
   const nextCode = options.nextCode?.trim()
   const seq = options.sequence ?? 1
   if (nextCode) {
@@ -156,7 +154,6 @@ export interface ContractLineDraft {
 
 export interface ContractFormState {
   title: string
-  originalContractNumber: string
   contractKind: ContractKind
   documentNature: DocumentNature
   ownEntityId: string
@@ -200,7 +197,6 @@ export function createEmptyLine(defaults?: Partial<ContractLineDraft>): Contract
 export function createEmptyContractForm(initialKind: ContractKind = 'purchase'): ContractFormState {
   return {
     title: '',
-    originalContractNumber: '',
     contractKind: initialKind,
     documentNature: 'formal',
     ownEntityId: '',
@@ -244,7 +240,6 @@ export function formStateFromContract(contract: ContractEditorContract): Contrac
 
   return {
     title: contract.title ?? '',
-    originalContractNumber: contract.originalContractNumber ?? '',
     contractKind: contract.contractKind,
     documentNature: contract.documentNature,
     ownEntityId: contract.ownEntityIds[0] ?? '',
@@ -303,10 +298,16 @@ export function formStateFromDraftPayload(payload: Record<string, unknown>): Con
       )
     : []
 
+  const legacyOrig = str('originalContractNumber').trim()
+  const rawDraftTitle = str('title').trim()
+  const mergedDraftTitle =
+    legacyOrig && rawDraftTitle && !rawDraftTitle.toLowerCase().includes(legacyOrig.toLowerCase())
+      ? `${rawDraftTitle} ${legacyOrig}`
+      : rawDraftTitle || legacyOrig
+
   return {
     ...base,
-    title: str('title'),
-    originalContractNumber: str('originalContractNumber'),
+    title: mergedDraftTitle,
     documentNature: (['formal', 'framework', 'addendum', 'quotation', 'other'].includes(str('documentNature'))
       ? str('documentNature')
       : 'formal') as DocumentNature,
@@ -331,7 +332,6 @@ export function formStateFromDraftPayload(payload: Record<string, unknown>): Con
 export function isContractFormMeaningful(form: ContractFormState): boolean {
   if (
     form.title.trim() ||
-    form.originalContractNumber.trim() ||
     form.ownEntityId ||
     form.counterpartyEntityId ||
     form.signedDate ||
@@ -530,7 +530,6 @@ export function buildSavePayload(
 
   return {
     title: form.title.trim(),
-    originalContractNumber: form.originalContractNumber.trim() || null,
     contractKind: form.contractKind,
     documentNature: form.documentNature,
     ownEntityIds: form.ownEntityId ? [form.ownEntityId] : [],

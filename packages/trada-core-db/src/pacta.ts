@@ -12,6 +12,7 @@ import {
   type PriceFreeFolioContract,
   type QuotaDeductionBasis,
 } from './contracts.js'
+import { matchContractByRef } from './contractRef.js'
 import {
   extractFolioProductSpecification,
   folioEntityShortName,
@@ -142,7 +143,6 @@ export interface PactaContractFulfillmentProgress {
   contractId: string
   code: string
   title: string
-  originalContractNumber: string | null
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
   status: FolioContractStatus
@@ -289,7 +289,7 @@ export interface CrossContractSplitPreview {
   allocations: Array<{
     folioContractId: string | null
     contractCode: string | null
-    originalContractNumber: string | null
+    contractTitle: string | null
     allocatedBoxQty: number
     allocatedTon: number | null
     allocationMode: PactaAllocationMode
@@ -404,7 +404,7 @@ export interface StokaCustomerOrderProjection {
     allocationId: string
     folioContractId: string
     contractCode: string
-    originalContractNumber: string | null
+    contractTitle: string | null
     allocatedOrderedBoxQty: number
     allocatedReceivedBoxQty: number | null
     allocationStatus: PactaAllocationStatus
@@ -1019,7 +1019,6 @@ async function computeContractFulfillmentProgressBatch(
       contractId: contract.id,
       code: contract.code,
       title: contract.title,
-      originalContractNumber: contract.originalContractNumber,
       contractKind: contract.contractKind,
       documentNature: contract.documentNature,
       status: contract.status,
@@ -1099,7 +1098,7 @@ export async function previewCrossContractSplit(
         {
           folioContractId: primary.id,
           contractCode: primary.code,
-          originalContractNumber: primary.originalContractNumber,
+          contractTitle: primary.title,
           allocatedBoxQty: input.requestedBoxQty,
           allocatedTon: boxesToTon(input.requestedBoxQty, unitWeightKg),
           allocationMode: 'single',
@@ -1128,7 +1127,7 @@ export async function previewCrossContractSplit(
         {
           folioContractId: primary.id,
           contractCode: primary.code,
-          originalContractNumber: primary.originalContractNumber,
+          contractTitle: primary.title,
           allocatedBoxQty: input.requestedBoxQty,
           allocatedTon: boxesToTon(input.requestedBoxQty, unitWeightKg),
           allocationMode: 'single',
@@ -1148,7 +1147,7 @@ export async function previewCrossContractSplit(
     allocations.push({
       folioContractId: primary.id,
       contractCode: primary.code,
-      originalContractNumber: primary.originalContractNumber,
+      contractTitle: primary.title,
       allocatedBoxQty: availableBoxes,
       allocatedTon: boxesToTon(availableBoxes, unitWeightKg),
       allocationMode: 'cross_contract_split',
@@ -1190,7 +1189,7 @@ export async function previewCrossContractSplit(
       allocations.push({
         folioContractId: cand.id,
         contractCode: cand.code,
-        originalContractNumber: cand.originalContractNumber,
+        contractTitle: cand.title,
         allocatedBoxQty: take,
         allocatedTon: boxesToTon(take, unitWeightKg),
         allocationMode: 'cross_contract_split',
@@ -1725,22 +1724,25 @@ export async function syncFormDeskExportToPacta(
     preservedManualReceipt = Boolean(receiptCheck.rowCount || splitCheck.rowCount)
   }
 
-  // Match upstream purchase contract & downstream sale contract by normalized contract number / Folio code
+  // Match upstream purchase contract & downstream sale contract by Folio code, exact title, or unique token inside title
   const allActiveContracts = await listPriceFreeFolioContracts(client, { status: 'active' })
   const matchContract = (
     direction: PactaContractDirection,
     rawNumber: string | null | undefined,
   ): { contract: PriceFreeFolioContract | null; reason: string | null } => {
-    const norm = normalizeContractNumberForMatch(rawNumber)
-    if (!norm) return { contract: null, reason: `${direction === 'purchase' ? '上游' : '下游'}未填合同号` }
-    const candidates = allActiveContracts.filter(
-      (c) =>
-        c.contractKind === direction &&
-        (normalizeContractNumberForMatch(c.originalContractNumber) === norm ||
-          normalizeContractNumberForMatch(c.code) === norm),
+    const result = matchContractByRef(
+      allActiveContracts.filter((c) => c.contractKind === direction),
+      rawNumber,
     )
-    if (candidates.length === 1) return { contract: candidates[0]!, reason: null }
-    if (candidates.length > 1) return { contract: null, reason: `命中多份${direction === 'purchase' ? '采购' : '销售'}合同候选` }
+    if (result.status === 'empty') {
+      return { contract: null, reason: `${direction === 'purchase' ? '上游' : '下游'}未填合同号` }
+    }
+    if (result.status === 'matched' && result.match) {
+      return { contract: result.match, reason: null }
+    }
+    if (result.status === 'ambiguous') {
+      return { contract: null, reason: `命中多份${direction === 'purchase' ? '采购' : '销售'}合同候选` }
+    }
     return { contract: null, reason: `合同号 ${rawNumber?.trim()} 尚未在 Folio 建档` }
   }
 
@@ -2180,7 +2182,7 @@ export async function listStokaCustomerOrdersProjection(
         fulfillment_line_id: string
         folio_contract_id: string
         contract_code: string
-        original_contract_number: string | null
+        contract_title: string | null
         allocated_ordered_box_qty: number
         allocated_received_box_qty: number | null
         allocation_status: PactaAllocationStatus
@@ -2191,7 +2193,7 @@ export async function listStokaCustomerOrdersProjection(
          ca.fulfillment_line_id,
          ca.folio_contract_id,
          fc.code AS contract_code,
-         fc.original_contract_number,
+         fc.title AS contract_title,
          ca.allocated_ordered_box_qty,
          ca.allocated_received_box_qty,
          ca.allocation_status
@@ -2212,7 +2214,7 @@ export async function listStokaCustomerOrdersProjection(
       allocationId: row.id,
       folioContractId: row.folio_contract_id,
       contractCode: row.contract_code,
-      originalContractNumber: row.original_contract_number,
+      contractTitle: row.contract_title,
       allocatedOrderedBoxQty: Number(row.allocated_ordered_box_qty),
       allocatedReceivedBoxQty: row.allocated_received_box_qty == null ? null : Number(row.allocated_received_box_qty),
       allocationStatus: row.allocation_status,

@@ -91,7 +91,7 @@ export function BatchOrderEntryPanel({
   const saleContractOptions = useMemo(
     () =>
       activeSaleContracts.map((c) => {
-        const ref = c.originalContractNumber || c.code
+        const ref = c.title || c.code
         const party = c.counterpartyEntityNames[0] || c.title
         const rem = formatContractRemaining(c, '')
         return {
