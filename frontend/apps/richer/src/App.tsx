@@ -1,4 +1,5 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { RicherTableViewProvider } from './tableViewBridge'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
@@ -519,12 +520,14 @@ export default function App() {
       setLoggingOut(false);
     }
   };
-  const renderShellHost = (authUserId: string | null, disabled: boolean, children: import("react").ReactNode) => (
+  const renderShellHost = (authUserId: string | null, disabled: boolean, children: import("react").ReactNode, userLabel?: string) => (
     <AccountThemeProvider toastEventName="richer:toast" authUserId={authUserId}>
       <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : authUserId}>
-        <FeishuSettingsProvider key={authUserId ?? "anonymous"} disabled={disabled}>
-          {children}
-        </FeishuSettingsProvider>
+        <RicherTableViewProvider authUserId={authUserId} userLabel={userLabel}>
+          <FeishuSettingsProvider key={authUserId ?? "anonymous"} disabled={disabled}>
+            {children}
+          </FeishuSettingsProvider>
+        </RicherTableViewProvider>
       </SummaryPreferencesProvider>
     </AccountThemeProvider>
   );

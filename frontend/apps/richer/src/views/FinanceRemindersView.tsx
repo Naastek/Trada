@@ -760,12 +760,16 @@ export function FinanceRemindersView({
         {tab === "payable" ? (
           <DataTable
             ariaLabel="应付打款提醒表"
+            tableId="richer.reminders.payables"
+            viewMode="full"
             columns={[
               {
                 key: "dueDate",
                 title: "预计付款日",
                 width: "date",
                 minWidth: "9.5rem",
+                filterType: "date",
+                getValue: (item) => item.dueDate,
                 render: (item) => {
                   const isSettled = settledByKey.has(item.id)
                   const badge = isSettled ? { label: "已付结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
@@ -782,6 +786,7 @@ export function FinanceRemindersView({
                 title: "款项来源",
                 width: "status",
                 minWidth: "7rem",
+                getValue: (item) => item.kind === "other_cost" ? "其他费用" : item.kind === "freight_order" ? "整车运费" : item.kind === "execution_payable" ? "履约应付" : item.kind === "contract_amount" ? "特殊单" : "采购合同",
                 render: (item) => (
                   <Status tone={item.kind === "other_cost" || item.kind === "freight_order" ? "neutral" : "warning"}>
                     {item.kind === "other_cost"
@@ -870,12 +875,16 @@ export function FinanceRemindersView({
         {tab === "receivable" ? (
           <DataTable
             ariaLabel="应收回款提醒表"
+            tableId="richer.reminders.receivables"
+            viewMode="full"
             columns={[
               {
                 key: "dueDate",
                 title: "预计回款日",
                 width: "date",
                 minWidth: "9.5rem",
+                filterType: "date",
+                getValue: (item) => item.dueDate,
                 render: (item) => {
                   const isSettled = settledByKey.has(item.id)
                   const badge = isSettled ? { label: "已收结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
@@ -964,12 +973,15 @@ export function FinanceRemindersView({
           ) : (
             <DataTable
               ariaLabel="待补账期与日期提醒表"
+              tableId="richer.reminders.missing_dates"
+              viewMode="full"
               columns={[
                 {
                   key: "title",
                   title: "项目 / 合同编号",
                   width: "identity",
                   minWidth: "11rem",
+                  getValue: (item) => [item.title, item.deal ? dealProjectName(item.deal) : ""].filter(Boolean).join(" "),
                   render: (item) => (
                     <>
                       <strong>{item.title}</strong>

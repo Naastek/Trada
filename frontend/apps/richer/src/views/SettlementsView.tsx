@@ -44,24 +44,28 @@ export function SettlementsView({
           return extraItems.length ? (
             <DataTable
               ariaLabel="合同额外金额对账明细"
+              tableId="richer.settlements.extra_amounts"
+              viewMode="compact"
               columns={[
-                { key: "contract", title: "合同", width: "identity", render: ({ contract }) => contract.contractNumber },
-                { key: "date", title: "发生日期", width: "date", render: ({ item }) => formatBusinessDate(item.occurredOn) },
-                { key: "reason", title: "类型 / 原因", width: "wide-content", render: ({ item }) => <TruncatedCell>{item.reason}</TruncatedCell> },
+                { key: "contract", title: "合同", width: "identity", getValue: ({ contract }) => contract.contractNumber, render: ({ contract }) => contract.contractNumber },
+                { key: "date", title: "发生日期", width: "date", filterType: "date", getValue: ({ item }) => item.occurredOn, render: ({ item }) => formatBusinessDate(item.occurredOn) },
+                { key: "reason", title: "类型 / 原因", width: "wide-content", getValue: ({ item }) => item.reason, render: ({ item }) => <TruncatedCell>{item.reason}</TruncatedCell> },
                 {
                   key: "effect",
                   title: "应收应付影响",
                   width: "status",
                   minWidth: "7.5rem",
+                  getValue: ({ item }) => item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付",
                   render: ({ item }) => item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付",
                 },
-                { key: "amount", title: "金额", width: "amount", numeric: true, render: ({ item }) => formatAmount(item.amount, item.currency) },
-                { key: "status", title: "状态", width: "status", render: ({ item }) => item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款" },
+                { key: "amount", title: "金额", width: "amount", numeric: true, filterType: "number", getValue: ({ item }) => item.amount, render: ({ item }) => formatAmount(item.amount, item.currency) },
+                { key: "status", title: "状态", width: "status", getValue: ({ item }) => item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款", render: ({ item }) => item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款" },
                 {
                   key: "link",
                   title: "关联",
                   width: "content",
                   minWidth: "10rem",
+                  getValue: ({ item }) => item.settlementPeriodId ? `对账期 ${labelOfSettlementPeriod(boot.settlementPeriods, item.settlementPeriodId)}` : item.executionId ? `订单 ${labelOfExecution(boot.executions, item.executionId, boot.deals)}` : "待关联",
                   render: ({ item }) => item.settlementPeriodId ? `对账期 ${labelOfSettlementPeriod(boot.settlementPeriods, item.settlementPeriodId)}` : item.executionId ? `订单 ${labelOfExecution(boot.executions, item.executionId, boot.deals)}` : "待关联",
                 },
               ] satisfies DataTableColumn<(typeof extraItems)[number]>[]}
@@ -79,11 +83,17 @@ export function SettlementsView({
         <div className="richer-filters"><SearchField ariaLabel="搜索对账" placeholder="搜索业务路径或期间" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
         <DataTable
           ariaLabel="结算周期"
+          tableId="richer.settlements.periods"
+          viewMode="full"
           columns={[
             {
               key: "deal",
               title: "业务",
               width: "wide-content",
+              getValue: (row) => {
+                const deal = boot.deals.find((item) => item.id === row.dealId);
+                return deal ? dealBusinessPath(boot, deal) : labelOfDeal(boot.deals, row.dealId);
+              },
               render: (row) => {
                 const deal = boot.deals.find((item) => item.id === row.dealId);
                 return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "settlements")}>进入业务</TextAction><br /><span className="richer-cell-muted">{row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></> : labelOfDeal(boot.deals, row.dealId);
@@ -94,6 +104,7 @@ export function SettlementsView({
               title: "方向",
               width: "content",
               minWidth: "9.5rem",
+              getValue: (row) => row.direction === "receivable" ? "销售对账（应收）" : "采购对账（应付）",
               render: (row) => row.direction === "receivable" ? "销售对账（应收）" : "采购对账（应付）",
             },
             {
@@ -101,12 +112,15 @@ export function SettlementsView({
               title: "期间",
               width: "date",
               minWidth: "12rem",
+              filterType: "date",
+              getValue: (row) => row.periodStart,
               render: (row) => `${row.periodStart} 至 ${row.periodEnd}`,
             },
             {
               key: "status",
               title: "状态",
               width: "status",
+              getValue: (row) => SETTLEMENT_STATUS_LABELS[row.status],
               render: (row) => (
                 <Status tone={row.status === "confirmed" ? "positive" : "warning"}>
                   {SETTLEMENT_STATUS_LABELS[row.status]}

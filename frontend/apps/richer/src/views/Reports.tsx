@@ -470,11 +470,14 @@ export function Reports({
                 {visibleDeals.length ? (
                   <DataTable
                     ariaLabel="合同归组利润与资金占用表"
+                    tableId="richer.reports.deal_profit_funding"
+                    viewMode="full"
                     columns={[
                       {
                         key: "deal",
                         title: "合同归组 / 客户与贸易类型",
                         width: "wide-content",
+                        getValue: (row) => `${row.name?.trim() || row.code} ${row.customerGroupName ?? ""} ${row.tradeType ?? ""} ${row.code}`,
                         render: (row) => (
                           <>
                             <strong>{row.name?.trim() || row.code}</strong>
@@ -486,12 +489,13 @@ export function Reports({
                           </>
                         ),
                       },
-                      ...(reporting.scope === "global" ? [{ key: "owner", title: "负责人", width: "status" as const, minWidth: "6.5rem", render: (row: (typeof visibleDeals)[number]) => labelOfOwner(boot, row.ownerAuthUserId) }] : []),
+                      ...(reporting.scope === "global" ? [{ key: "owner", title: "负责人", width: "status" as const, minWidth: "6.5rem", getValue: (row: (typeof visibleDeals)[number]) => labelOfOwner(boot, row.ownerAuthUserId), render: (row: (typeof visibleDeals)[number]) => labelOfOwner(boot, row.ownerAuthUserId) }] : []),
                       {
                         key: "contracts",
                         title: "采销合同与数量",
                         width: "content",
                         minWidth: "11rem",
+                        getValue: (row) => `采 ${row.purchaseContractCount} / 销 ${row.saleContractCount}`,
                         render: (row) => (
                           <>
                             <div>采 {row.purchaseContractCount} 份 / 销 {row.saleContractCount} 份</div>
@@ -503,13 +507,15 @@ export function Reports({
                           </>
                         ),
                       },
-                      { key: "revenue", title: "预计销售额", width: "amount", numeric: true, render: (row) => formatAmount(row.revenueAmount, row.currency) },
+                      { key: "revenue", title: "预计销售额", width: "amount", numeric: true, filterType: "number", getValue: (row) => row.revenueAmount, render: (row) => formatAmount(row.revenueAmount, row.currency) },
                       {
                         key: "cost",
                         title: "采购成本 / 其他费用",
                         width: "amount",
                         minWidth: "10.5rem",
                         numeric: true,
+                        filterType: "number",
+                        getValue: (row) => row.purchaseCostAmount,
                         render: (row) => (
                           <>
                             <div>{formatAmount(row.purchaseCostAmount, row.currency)}</div>
@@ -522,6 +528,8 @@ export function Reports({
                         title: "整体毛利 / 毛利率",
                         width: "amount",
                         minWidth: "10.5rem",
+                        filterType: "number",
+                        getValue: (row) => row.contributionMarginAmount,
                         render: (row) => (
                           <>
                             <div>
@@ -539,6 +547,8 @@ export function Reports({
                         title: "所需资金（峰值）",
                         width: "amount",
                         minWidth: "10.5rem",
+                        filterType: "number",
+                        getValue: (row) => row.peakCashOccupationAmount,
                         render: (row) => (
                           <>
                             <div>
@@ -588,11 +598,14 @@ export function Reports({
                 <h3 className="richer-section-heading">逐份合同明细</h3>
                 <DataTable
                   ariaLabel="逐份合同资金与条款明细表"
+                  tableId="richer.reports.contract_funding_details"
+                  viewMode="full"
                   columns={[
                     {
                       key: "contract",
                       title: "合同编号 / 方向",
                       width: "wide-content",
+                      getValue: (row) => `${row.contractNumber} ${row.direction === "purchase" ? "采购" : "销售"}`,
                       render: (row) => (
                         <>
                           {onOpen ? (
@@ -701,11 +714,14 @@ export function Reports({
             visibleCustomers.length ? (
               <DataTable
                 ariaLabel="按客户资金需求与利润对比表"
+                tableId="richer.reports.customer_comparison"
+                viewMode="full"
                 columns={[
                   {
                     key: "customer",
                     title: "往来集团 / 币种",
                     width: "identity",
+                    getValue: (row) => `${row.customerGroupName} ${row.currency}`,
                     render: (row) => (
                       <>
                         <strong>{row.customerGroupName}</strong>
@@ -790,11 +806,14 @@ export function Reports({
             visibleTradeTypes.length ? (
               <DataTable
                 ariaLabel="按贸易类型利润与资金对比表"
+                tableId="richer.reports.trade_type_comparison"
+                viewMode="full"
                 columns={[
                   {
                     key: "tradeType",
                     title: "贸易类型 / 币种",
                     width: "identity",
+                    getValue: (row) => `${row.tradeType} ${row.currency}`,
                     render: (row) => (
                       <>
                         <strong>{row.tradeType}</strong>
@@ -882,11 +901,14 @@ export function Reports({
               {visibleMonths.length ? (
                 <DataTable
                   ariaLabel="按月份资金需求与利润表"
+                  tableId="richer.reports.monthly_funding"
+                  viewMode="full"
                   columns={[
                     {
                       key: "month",
                       title: "月份 / 币种",
                       width: "identity",
+                      getValue: (row) => `${row.month} ${row.currency}`,
                       render: (row) => (
                         <>
                           <strong>{row.month}</strong>
@@ -943,8 +965,10 @@ export function Reports({
                     <summary>查看 {bucket.currency} 逐日资金事件明细（{bucket.cash.events.length} 笔）</summary>
                     <DataTable
                       ariaLabel={`${bucket.currency} 合同资金事件明细`}
+                      tableId="richer.reports.monthly_cash_events"
+                      viewMode="compact"
                       columns={[
-                        { key: "date", title: "预计收付日", width: "date", render: (event) => formatBusinessDate(event.date) },
+                        { key: "date", title: "预计收付日", width: "date", filterType: "date", getValue: (event) => event.date, render: (event) => formatBusinessDate(event.date) },
                         {
                           key: "contract",
                           title: "合同编号",
@@ -984,11 +1008,14 @@ export function Reports({
                   <p className="richer-cell-muted">以下合同（含框架合同）因缺少数量、价格、履行/生效日期或账期，未计入上方时间线与峰值资金占用，请如实补全后再测算：</p>
                   <DataTable
                     ariaLabel="未排期合同缺口清单"
+                    tableId="richer.reports.unscheduled_gaps"
+                    viewMode="compact"
                     columns={[
                       {
                         key: "contract",
                         title: "合同编号",
                         width: "identity",
+                        getValue: (row) => row.contractNumber,
                         render: (row) => onOpen ? (
                           <TextAction onClick={() => openContract(row.contractId)}>{row.contractNumber}</TextAction>
                         ) : row.contractNumber,

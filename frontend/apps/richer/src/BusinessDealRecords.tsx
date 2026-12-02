@@ -138,11 +138,14 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
     <Panel title="订单记录" actions={boot.capabilities.recordExecutions && editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "execution", deal })}>登记订单</Button> : undefined}>
       <DataTable
         ariaLabel="当前业务订单"
+        tableId="richer.deal_records.orders"
+        viewMode="compact"
         columns={[
           {
             key: "order",
             title: "订单 / 来源",
             width: "wide-content",
+            getValue: (row) => executionLabel(row, deal.code, executions),
             render: (row) => (
               <>
                 <strong>{executionLabel(row, deal.code, executions)}</strong><br />
@@ -187,11 +190,14 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
         return expenseRows.length ? (
           <DataTable
             ariaLabel="当前业务费用"
+            tableId="richer.deal_records.costs"
+            viewMode="compact"
             columns={[
               {
                 key: "item",
                 title: "费用 / 来源",
                 width: "wide-content",
+                getValue: (entry) => entry.kind === "freight" ? `运费 ${entry.freight.reference}` : `${entry.cost.label} ${otherCostLabels[entry.cost.costType]}`,
                 render: (entry) => entry.kind === "freight" ? (
                   <><strong>运费，{entry.freight.reference}</strong><br /><span className="richer-cell-muted">物流单分摊，{freightBorneLabels[entry.freight.borneBy]}</span></>
                 ) : (
@@ -285,11 +291,14 @@ export function BusinessDealSettlements({ boot, deal, onOpen, onReload }: DealRe
       {failure ? <ErrorState message={failure.message} action={<Button disabled={submittingId !== null} icon={<RefreshCw size={15} />} onClick={() => void submitReview(failure.row)} loading={submittingId === failure.row.id}>重试提交核对</Button>} /> : null}
       <DataTable
         ariaLabel="当前业务对账期"
+        tableId="richer.deal_records.settlements"
+        viewMode="compact"
         columns={[
           {
             key: "direction",
             title: "方向 / 合同",
             width: "wide-content",
+            getValue: (period) => `${period.direction === "receivable" ? "下游应收" : "上游应付"} ${period.contractId ? contracts.get(period.contractId)?.contractNumber ?? "" : ""}`,
             render: (period) => (
               <>
                 <strong>{period.direction === "receivable" ? "下游应收" : "上游应付"}</strong><br />
@@ -377,11 +386,14 @@ export function BusinessDealDocuments({ boot, deal, onOpen }: DealRecordsProps) 
       {failure?.action === "download" ? <ErrorState message={failure.message} action={<Button icon={<RefreshCw size={15} />} onClick={() => void download(failure.document)}>重试下载</Button>} /> : null}
       {related.length ? <DataTable
         ariaLabel="当前业务关联资料"
+        tableId="richer.deal_records.related"
+        viewMode="compact"
         columns={[
           {
             key: "file",
             title: "文件",
             width: "wide-content",
+            getValue: ({ document }) => document.fileName,
             render: ({ document }) => (
               <>
                 <strong>{document.fileName}</strong><br />

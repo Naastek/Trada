@@ -47,9 +47,10 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
       title: "物流商",
       width: "content",
       minWidth: "10rem",
+      getValue: (row) => folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
       render: (row) => folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
     },
-    { key: "borneBy", title: "承担方", width: "status", minWidth: "7.5rem", render: (row) => BORNE_LABELS[row.borneBy] },
+    { key: "borneBy", title: "承担方", width: "status", minWidth: "7.5rem", getValue: (row) => BORNE_LABELS[row.borneBy], render: (row) => BORNE_LABELS[row.borneBy] },
     {
       key: "amount",
       title: "金额",
@@ -86,7 +87,7 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
     },
   ];
   return boot.freightOrders.length ? (
-    <DataTable ariaLabel="运费单" columns={columns} rowKey={(row) => row.id} rows={boot.freightOrders} stickyFirstColumn tableClassName="richer-table" viewportClassName="richer-table-scroll" />
+    <DataTable ariaLabel="运费单" columns={columns} rowKey={(row) => row.id} rows={boot.freightOrders} stickyFirstColumn tableClassName="richer-table" tableId="richer.operations.freight_orders" viewMode="full" viewportClassName="richer-table-scroll" />
   ) : (
     <EmptyState
       title="暂无运费单"
@@ -138,11 +139,15 @@ function ExecutionTable({
   };
 
   const columns: DataTableColumn<Execution>[] = [
-    { key: "date", title: "执行日期", width: "date", render: (row) => formatBusinessDate(row.executionDate) },
+    { key: "date", title: "执行日期", width: "date", filterType: "date", getValue: (row) => row.executionDate, render: (row) => formatBusinessDate(row.executionDate) },
     {
       key: "deal",
       title: "业务",
       width: "wide-content",
+      getValue: (row) => {
+        const deal = row.dealId ? deals.find((item) => item.id === row.dealId) : undefined;
+        return deal && boot ? dealBusinessPath(boot, deal) : row.dealId ? labelOfDeal(deals, row.dealId) : "未归组履约";
+      },
       render: (row) => {
         const deal = row.dealId ? deals.find((item) => item.id === row.dealId) : undefined;
         return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : row.dealId ? labelOfDeal(deals, row.dealId) : "未归组履约";
@@ -152,22 +157,25 @@ function ExecutionTable({
       key: "basis",
       title: "执行依据",
       width: "wide-content",
+      getValue: (row) => contractRevisionLabel(row),
       render: (row) => onOpen && (row.purchaseContractId || row.saleContractId) ? <OrderContractLinks row={row} contracts={legalContracts} onOpen={onOpen} /> : contractRevisionLabel(row),
     },
-    { key: "quantity", title: "数量", width: "quantity", numeric: true, render: (row) => formatQuantity(row.quantity) },
+    { key: "quantity", title: "数量", width: "quantity", numeric: true, filterType: "number", getValue: (row) => row.quantity, render: (row) => formatQuantity(row.quantity) },
     {
       key: "margin",
       title: "快照预估毛利",
       width: "amount",
       minWidth: "9.5rem",
       numeric: true,
+      filterType: "number",
+      getValue: (row) => row.profitSnapshot.contributionMarginAmount,
       render: (row) => formatAmount(row.profitSnapshot.contributionMarginAmount, executionCurrency(row)),
     },
-    { key: "revision", title: "快照版本", width: "status", render: (row) => `v${row.profitSnapshot.revision}` },
+    { key: "revision", title: "快照版本", width: "status", getValue: (row) => `v${row.profitSnapshot.revision}`, render: (row) => `v${row.profitSnapshot.revision}` },
   ];
 
   return rows.length ? (
-    <DataTable ariaLabel="订单记录" columns={columns} rowKey={(row) => row.id} rows={rows} stickyFirstColumn tableClassName="richer-table" viewportClassName="richer-table-scroll" />
+    <DataTable ariaLabel="订单记录" columns={columns} rowKey={(row) => row.id} rows={rows} stickyFirstColumn tableClassName="richer-table" tableId="richer.operations.orders" viewMode="full" viewportClassName="richer-table-scroll" />
   ) : (
     <EmptyState
       title="暂无订单记录"

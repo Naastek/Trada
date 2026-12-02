@@ -94,7 +94,7 @@ describe('Richer read-only contract management and contract group drill-down', (
     openBusinessLedger()
     const dealTable = await screen.findByRole('table', { name: '合同归组列表' })
     expect(dealTable).toHaveClass('trada-data-table')
-    expect(dealTable).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(dealTable.querySelector('thead th[data-frozen="true"]')).not.toBeNull()
     expect(within(dealTable).getByRole('link', { name: /去 Pacta 维护/ })).toHaveAttribute('href', `/trada/pacta/?view=groups&dealId=${deal.id}`)
 
     fireEvent.click(await screen.findByRole('button', { name: '树状视图' }))

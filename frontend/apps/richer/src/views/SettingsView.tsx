@@ -97,11 +97,13 @@ export function SettingsView({
       {boot.categories.length ? (
         <DataTable
           ariaLabel="品类"
+          tableId="richer.settings.categories"
+          viewMode="compact"
           columns={[
             { key: "name", title: "品类名称", width: "identity", render: (row) => <strong>{row.name}</strong> },
-            { key: "products", title: "产品数量", width: "quantity", numeric: true, render: (row) => boot.products.filter((product) => product.categoryId === row.id).length },
-            { key: "deals", title: "业务数量", width: "quantity", numeric: true, render: (row) => boot.deals.filter((deal) => deal.category === row.name).length },
-            { key: "status", title: "状态", width: "status", render: (row) => <Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status> },
+            { key: "products", title: "产品数量", width: "quantity", numeric: true, filterType: "number", getValue: (row) => boot.products.filter((product) => product.categoryId === row.id).length, render: (row) => boot.products.filter((product) => product.categoryId === row.id).length },
+            { key: "deals", title: "业务数量", width: "quantity", numeric: true, filterType: "number", getValue: (row) => boot.deals.filter((deal) => deal.category === row.name).length, render: (row) => boot.deals.filter((deal) => deal.category === row.name).length },
+            { key: "status", title: "状态", width: "status", getValue: (row) => row.status === "active" ? "启用" : "停用", render: (row) => <Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status> },
             { key: "actions", title: "操作", width: "actions", resizable: false, render: (row) => <TextAction onClick={() => onOpen({ kind: "categoryEdit", category: row })}>编辑</TextAction> },
           ] satisfies DataTableColumn<Bootstrap["categories"][number]>[]}
           rowKey={(row) => row.id}

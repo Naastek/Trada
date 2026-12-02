@@ -461,11 +461,14 @@ export function FulfillmentCostingView({
         {subTab === "feed" ? (
           <DataTable
             ariaLabel="履约核算台账表"
+            tableId="richer.fulfillment.costing_ledger"
+            viewMode="full"
             columns={[
               {
                 key: "batch",
                 title: "批次 / 车次",
                 width: "identity",
+                getValue: (item) => [item.batchCode, item.vehicleGroupCode, item.vehicleNumber].filter(Boolean).join(" "),
                 render: (item) => (
                   <>
                     <strong>{item.batchCode}</strong>
@@ -479,6 +482,7 @@ export function FulfillmentCostingView({
                 key: "product",
                 title: "产品与数量（下单 / 提货 / 实收）",
                 width: "wide-content",
+                getValue: (item) => item.productName,
                 render: (item) => (
                   <>
                     <strong>{item.productName}</strong>
@@ -495,6 +499,7 @@ export function FulfillmentCostingView({
                 key: "contracts",
                 title: "采销合同",
                 width: "wide-content",
+                getValue: (item) => [item.purchaseContractNumber, item.saleContractNumber].filter(Boolean).join(" "),
                 render: (item) => (
                   <>
                     <div>
@@ -526,6 +531,7 @@ export function FulfillmentCostingView({
                 key: "stage",
                 title: "阶段与同步状态",
                 width: "content",
+                getValue: (item) => `${STAGE_LABEL[item.stage].label} ${SYNC_STATUS_LABEL[item.syncStatus].label}`,
                 render: (item) => {
                   const stageMeta = STAGE_LABEL[item.stage]
                   const statusMeta = SYNC_STATUS_LABEL[item.syncStatus]
@@ -594,11 +600,14 @@ export function FulfillmentCostingView({
         {subTab === "vehicles" ? (
           <DataTable
             ariaLabel="同车运费分摊表"
+            tableId="richer.fulfillment.freight_allocations"
+            viewMode="compact"
             columns={[
               {
                 key: "vehicle",
                 title: "车次与车辆信息",
                 width: "identity",
+                getValue: (vg) => [vg.vehicleGroupCode, vg.vehicleNumber, vg.driverName].filter(Boolean).join(" "),
                 render: (vg) => (
                   <>
                     <strong>{vg.vehicleGroupCode}</strong>
@@ -699,11 +708,14 @@ export function FulfillmentCostingView({
           ) : (
             <DataTable
               ariaLabel="待补报价履约表"
+              tableId="richer.fulfillment.pending_quotes"
+              viewMode="compact"
               columns={[
                 {
                   key: "batch",
                   title: "批次 / 提货日",
                   width: "identity",
+                  getValue: (item) => item.batchCode,
                   render: (item) => (
                     <>
                       <strong>{item.batchCode}</strong>
@@ -768,11 +780,14 @@ export function FulfillmentCostingView({
           ) : (
             <DataTable
               ariaLabel="途损特殊单候选表"
+              tableId="richer.fulfillment.transit_loss_candidates"
+              viewMode="compact"
               columns={[
                 {
                   key: "batch",
                   title: "批次 / 实收日",
                   width: "identity",
+                  getValue: (item) => [item.batchCode, item.vehicleGroupCode].filter(Boolean).join(" "),
                   render: (item) => (
                     <>
                       <strong>{item.batchCode}</strong>

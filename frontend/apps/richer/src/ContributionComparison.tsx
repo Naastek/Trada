@@ -77,26 +77,31 @@ export function ContributionComparison({ items, currency, onSelect }: {
     <p className="richer-contribution-note">两条分别表示各自总额的构成；相同颜色对应同一对象。</p>
     <DataTable
       ariaLabel="贡献金额明细"
+      tableId="richer.contribution.comparison"
+      viewMode="compact"
       columns={[
         {
           key: 'subject',
           title: '对比对象',
           width: 'identity',
           minWidth: '10.5rem',
+          getValue: (row) => row.label,
           render: (row) => <TextAction onClick={() => choose(row)}>{row.label}{row.members.length > 1 ? `（${row.members.length} 项）` : ''}</TextAction>,
         },
-        { key: 'sales', title: '销售额', width: 'amount', numeric: true, render: (row) => amount(row.sales, currency) },
-        { key: 'salesRatio', title: '销售占比', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => totals.sales > 0n && !hasNegativeSales ? `${contributionRatio(row.sales, totals.sales).toFixed(2)}%` : '不适用' },
+        { key: 'sales', title: '销售额', width: 'amount', numeric: true, filterType: 'number', getValue: (row) => Number(row.sales), render: (row) => amount(row.sales, currency) },
+        { key: 'salesRatio', title: '销售占比', width: 'status', minWidth: '6.5rem', numeric: true, filterType: 'number', getValue: (row) => totals.sales > 0n && !hasNegativeSales ? contributionRatio(row.sales, totals.sales) : null, render: (row) => totals.sales > 0n && !hasNegativeSales ? `${contributionRatio(row.sales, totals.sales).toFixed(2)}%` : '不适用' },
         {
           key: 'profit',
           title: '业务利润',
           width: 'amount',
           numeric: true,
+          filterType: 'number',
+          getValue: (row) => Number(row.profit),
           getCellProps: (row) => row.profit < 0n ? { className: 'richer-contribution-negative' } : undefined,
           render: (row) => amount(row.profit, currency),
         },
-        { key: 'profitRatio', title: '利润占比', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => totals.profit > 0n && !hasNegativeProfit ? `${contributionRatio(row.profit, totals.profit).toFixed(2)}%` : '不适用' },
-        { key: 'profitRate', title: '利润率', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => row.sales > 0n ? `${contributionRatio(row.profit, row.sales).toFixed(2)}%` : '不适用' },
+        { key: 'profitRatio', title: '利润占比', width: 'status', minWidth: '6.5rem', numeric: true, filterType: 'number', getValue: (row) => totals.profit > 0n && !hasNegativeProfit ? contributionRatio(row.profit, totals.profit) : null, render: (row) => totals.profit > 0n && !hasNegativeProfit ? `${contributionRatio(row.profit, totals.profit).toFixed(2)}%` : '不适用' },
+        { key: 'profitRate', title: '利润率', width: 'status', minWidth: '6.5rem', numeric: true, filterType: 'number', getValue: (row) => row.sales > 0n ? contributionRatio(row.profit, row.sales) : null, render: (row) => row.sales > 0n ? `${contributionRatio(row.profit, row.sales).toFixed(2)}%` : '不适用' },
       ] satisfies DataTableColumn<(typeof tableRows)[number]>[]}
       rowClassName={(row) => highlighted === row.id || row.members.includes(highlighted ?? '') ? 'is-highlighted' : undefined}
       rowKey={(row) => row.id}

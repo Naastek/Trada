@@ -383,6 +383,7 @@ export function ContractsView({
       width: "wide-content",
       minWidth: "13rem",
       pinned: true,
+      getValue: ({ contract: row }) => [row.title?.trim(), row.contractNumber, row.folioCode].filter(Boolean).join(" "),
       render: ({ contract: row }) => {
         const displayTitle = row.title?.trim() || row.contractNumber
         const hasDistinctTitle = Boolean(row.title?.trim() && row.title.trim() !== row.contractNumber)
@@ -429,6 +430,7 @@ export function ContractsView({
       title: "所属合同归组",
       width: "content" as const,
       minWidth: "10.5rem",
+      getValue: ({ contract: row }: ContractTableRow) => row.dealId ? labelOfDeal(boot.deals, row.dealId) : "未归组",
       filterActive: projectFilter !== "all",
       filterControl: (
         <TableFilterOptions
@@ -463,6 +465,7 @@ export function ContractsView({
       title: "签约双方",
       width: "wide-content",
       minWidth: "13rem",
+      getValue: ({ contract: row }) => `${contractOwnEntityName(boot, row)} / ${contractPartyName(boot, row)}`,
       render: ({ contract: row }) => {
         const ownName = contractOwnEntityName(boot, row)
         const partyName = contractPartyName(boot, row)
@@ -485,6 +488,7 @@ export function ContractsView({
       title: "合同类型",
       width: "status",
       minWidth: "7.5rem",
+      getValue: ({ contract: row }) => `${contractDirectionLabel(row)} ${contractDocumentNatureLabel(row)}`,
       filterActive: direction !== "all",
       filterControl: (
         <TableFilterOptions
@@ -512,6 +516,7 @@ export function ContractsView({
       title: "产品与报价",
       width: "wide-content",
       minWidth: "12rem",
+      getValue: ({ contract: row }) => labelOfContractProducts(boot.products, row, boot.deals),
       render: ({ contract: row }) => {
         const productSummary = labelOfContractProducts(boot.products, row, boot.deals)
         return (
@@ -549,6 +554,8 @@ export function ContractsView({
       title: "履约进度",
       width: "content",
       minWidth: "10rem",
+      filterType: "number",
+      getValue: ({ contract: row }) => row.fulfillmentProgress?.completionRate ?? null,
       render: ({ contract: row }) => {
         const prog = row.fulfillmentProgress
         if (!prog) return <span className="richer-cell-muted">—</span>
@@ -598,6 +605,8 @@ export function ContractsView({
       title: "履行区间",
       width: "date",
       minWidth: "11rem",
+      filterType: "date",
+      getValue: ({ contract: row }) => row.executionStartDate || row.effectiveDate || row.executionEndDate || row.expiryDate || null,
       render: ({ contract: row }) => {
         const periodStart = row.executionStartDate || row.effectiveDate
         const periodEnd = row.executionEndDate || row.expiryDate
@@ -609,6 +618,7 @@ export function ContractsView({
       title: "合同状态",
       width: "status",
       minWidth: "8rem",
+      getValue: ({ contract: row }) => CONTRACT_STATUS_LABELS[row.status],
       filterActive: status !== "all",
       filterAriaLabel: status !== "all" ? "状态筛选，已筛选" : "状态筛选",
       filterControl: (
@@ -842,6 +852,8 @@ export function ContractsView({
           ariaLabel={deal ? "当前归组合同" : "合同台账"}
           collapsedGroupKeys={collapsedGroups}
           columns={contractColumns}
+          tableId={deal ? "richer.contracts.deal_ledger" : "richer.contracts.ledger"}
+          viewMode={deal ? "compact" : "full"}
           emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同台账」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
           emptyTitle={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
           getRowProps={({ contract: row }) => ({

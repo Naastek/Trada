@@ -203,11 +203,14 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           {progress && progress.productProgress.length > 0 ? (
             <DataTable
               ariaLabel="合同分产品履约进度表"
+              tableId="richer.contract_details.fulfillment_progress"
+              viewMode="compact"
               columns={[
                 {
                   key: "product",
                   title: "产品",
                   width: "identity",
+                  getValue: (item) => `${item.productName} ${item.productSpec ?? ""}`.trim(),
                   render: (item) => (
                     <>
                       <strong>{item.productName}</strong>
@@ -263,13 +266,17 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           {lines.length ? (
             <DataTable
               ariaLabel="合同产品报价行"
+              tableId="richer.contract_details.quote_lines"
+              viewMode="compact"
               columns={[
-                { key: "product", title: "产品", width: "identity", render: (line) => <strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong> },
-                { key: "quantity", title: "数量", width: "quantity", render: (line) => line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—" },
+                { key: "product", title: "产品", width: "identity", getValue: (line) => labelOfProduct(boot.products, line.productId) ?? line.productId, render: (line) => <strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong> },
+                { key: "quantity", title: "数量", width: "quantity", filterType: "number", getValue: (line) => line.quantity, render: (line) => line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—" },
                 {
                   key: "price",
                   title: "单价 / 总价",
                   width: "amount",
+                  filterType: "number",
+                  getValue: (line) => line.pricingMode === "total_amount" ? line.totalAmount : line.unitPrice,
                   render: (line) => line.pricingMode === "total_amount"
                     ? formatAmount(line.totalAmount, contract.currency)
                     : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>,
@@ -325,11 +332,14 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           {contractCosts.length ? (
             <DataTable
               ariaLabel="合同挂接其他费用"
+              tableId="richer.contract_details.other_costs"
+              viewMode="compact"
               columns={[
                 {
                   key: "label",
                   title: "费用类型与名称",
                   width: "wide-content",
+                  getValue: (cost) => `${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
                   render: (cost) => (
                     <>
                       <strong>{cost.label}</strong>

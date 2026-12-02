@@ -149,13 +149,15 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
       <Panel title="审计记录">
         <DataTable
           ariaLabel="审计记录"
+          tableId="richer.access.audit_logs"
+          viewMode="compact"
           columns={[
-            { key: "time", title: "时间", width: "date", render: (row) => row.createdAt },
-            { key: "actor", title: "操作者", width: "identity", render: (row) => labelOfOwner(boot, row.actorAuthUserId) },
-            { key: "action", title: "动作", width: "status", minWidth: "7.5rem", render: (row) => actionLabels[row.action] ?? row.action },
-            { key: "targetType", title: "对象类型", width: "status", minWidth: "7.5rem", render: (row) => targetLabels[row.targetType] ?? row.targetType },
-            { key: "target", title: "对象", width: "content", render: (row) => labelOfAuditTarget(boot, row.targetType, row.targetId) },
-            { key: "reason", title: "原因", width: "wide-content", render: (row) => <TruncatedCell>{reasonLabel(row.reason)}</TruncatedCell> },
+            { key: "time", title: "时间", width: "date", filterType: "date", getValue: (row) => row.createdAt, render: (row) => row.createdAt },
+            { key: "actor", title: "操作者", width: "identity", getValue: (row) => labelOfOwner(boot, row.actorAuthUserId), render: (row) => labelOfOwner(boot, row.actorAuthUserId) },
+            { key: "action", title: "动作", width: "status", minWidth: "7.5rem", getValue: (row) => actionLabels[row.action] ?? row.action, render: (row) => actionLabels[row.action] ?? row.action },
+            { key: "targetType", title: "对象类型", width: "status", minWidth: "7.5rem", getValue: (row) => targetLabels[row.targetType] ?? row.targetType, render: (row) => targetLabels[row.targetType] ?? row.targetType },
+            { key: "target", title: "对象", width: "content", getValue: (row) => labelOfAuditTarget(boot, row.targetType, row.targetId), render: (row) => labelOfAuditTarget(boot, row.targetType, row.targetId) },
+            { key: "reason", title: "原因", width: "wide-content", getValue: (row) => reasonLabel(row.reason), render: (row) => <TruncatedCell>{reasonLabel(row.reason)}</TruncatedCell> },
           ] satisfies DataTableColumn<Bootstrap["audit"][number]>[]}
           emptyMessage="完成业务操作后显示。"
           emptyTitle="暂无审计记录"

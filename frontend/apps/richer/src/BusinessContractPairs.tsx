@@ -309,11 +309,13 @@ function PairExecutions({ boot, link }: { boot: Bootstrap; link: ContractLink })
     <summary>本背靠背关联的订单执行 <span>{executions.length} 条</span></summary>
     {executions.length ? <DataTable
       ariaLabel="背靠背订单执行记录"
+      tableId="richer.business_pairs.executions"
+      viewMode="compact"
       columns={[
-        { key: "reference", title: "订单参考", width: "identity", render: (execution) => execution.reference.trim() || "未填写订单参考号" },
-        { key: "date", title: "执行日期", width: "date", render: (execution) => date(execution.executionDate) },
-        { key: "quantity", title: "数量", width: "quantity", numeric: true, render: (execution) => `${quantity(execution.quantity)} ${executionUnit(boot, execution)}` },
-        { key: "status", title: "订单状态", width: "status", render: () => "已过账" },
+        { key: "reference", title: "订单参考", width: "identity", getValue: (execution) => execution.reference.trim() || "未填写订单参考号", render: (execution) => execution.reference.trim() || "未填写订单参考号" },
+        { key: "date", title: "执行日期", width: "date", filterType: "date", getValue: (execution) => execution.executionDate, render: (execution) => date(execution.executionDate) },
+        { key: "quantity", title: "数量", width: "quantity", numeric: true, filterType: "number", getValue: (execution) => execution.quantity, render: (execution) => `${quantity(execution.quantity)} ${executionUnit(boot, execution)}` },
+        { key: "status", title: "订单状态", width: "status", getValue: () => "已过账", render: () => "已过账" },
       ] satisfies DataTableColumn<Execution>[]}
       rowKey={(execution) => execution.id}
       rows={executions}
@@ -341,11 +343,14 @@ function PairCosts({ boot, link, onOpen }: { boot: Bootstrap; link: ContractLink
     {readOnly ? <p className="richer-contract-pairs__scope-note">当前业务已关闭，成本记录仅供查阅。</p> : null}
     {costs.length ? <DataTable
       ariaLabel="背靠背其他成本"
+      tableId="richer.business_pairs.costs"
+      viewMode="compact"
       columns={[
         {
           key: "item",
           title: "费用项目",
           width: "wide-content",
+          getValue: (cost) => `${cost.label} ${otherCostLabels[cost.costType]}`,
           render: (cost) => (
             <>
               <strong>{cost.label}</strong><br />
@@ -441,17 +446,21 @@ function ContractTable({
 }) {
   return <DataTable
     ariaLabel={label}
+    tableId="richer.business_pairs.contracts"
+    viewMode="compact"
     columns={[
       {
         key: "purchase",
         title: "采购合同，上游",
         width: "wide-content",
+        getValue: (group) => group.purchase?.contractNumber ?? "",
         render: (group) => <ContractCell boot={boot} contract={group.purchase} visible={isVisibleContract(group.purchase, visibleIds)} pairLinkCount={group.purchaseLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} />,
       },
       {
         key: "sale",
         title: "销售合同，下游",
         width: "wide-content",
+        getValue: (group) => group.sale?.contractNumber ?? "",
         render: (group) => <ContractCell boot={boot} contract={group.sale} visible={isVisibleContract(group.sale, visibleIds)} pairLinkCount={group.saleLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} />,
       },
     ] satisfies DataTableColumn<(typeof groups)[number]>[]}

@@ -400,11 +400,14 @@ export function DealsView({
               {dealCosts.length ? (
                 <DataTable
                   ariaLabel="合同归组费用列表"
+                  tableId="richer.deals.detail_costs"
+                  viewMode="compact"
                   columns={[
                     {
                       key: "item",
                       title: "费用项目",
                       width: "wide-content",
+                      getValue: (cost) => `${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
                       render: (cost) => (
                         <>
                           <strong>{cost.label}</strong>
@@ -416,6 +419,7 @@ export function DealsView({
                       key: "source",
                       title: "挂接来源",
                       width: "content",
+                      getValue: (cost) => cost.contractId ? (boot.legalContracts.find((c) => c.id === cost.contractId)?.contractNumber ?? "合同") : "归组级费用",
                       render: (cost) => {
                         const attachedContract = cost.contractId ? boot.legalContracts.find((c) => c.id === cost.contractId) : undefined
                         return attachedContract ? (
@@ -429,6 +433,8 @@ export function DealsView({
                       key: "period",
                       title: "周期 / 预计付款日",
                       width: "date",
+                      filterType: "date",
+                      getValue: (cost) => cost.expectedPaymentDate ?? cost.periodStart,
                       render: (cost) => (
                         <>
                           <div>{formatBusinessDate(cost.periodStart)} 至 {formatBusinessDate(cost.periodEnd)}</div>
@@ -436,13 +442,14 @@ export function DealsView({
                         </>
                       ),
                     },
-                    { key: "estimated", title: "预估", width: "amount", numeric: true, render: (cost) => formatAmount(cost.estimatedAmount, cost.currency) },
-                    { key: "actual", title: "实际", width: "amount", numeric: true, render: (cost) => cost.status === "estimated" ? "—" : formatAmount(cost.actualAmount, cost.currency) },
-                    { key: "effective", title: "当前经营口径", width: "amount", numeric: true, render: (cost) => <strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong> },
+                    { key: "estimated", title: "预估", width: "amount", numeric: true, filterType: "number", getValue: (cost) => cost.estimatedAmount, render: (cost) => formatAmount(cost.estimatedAmount, cost.currency) },
+                    { key: "actual", title: "实际", width: "amount", numeric: true, filterType: "number", getValue: (cost) => cost.status === "estimated" ? null : cost.actualAmount, render: (cost) => cost.status === "estimated" ? "—" : formatAmount(cost.actualAmount, cost.currency) },
+                    { key: "effective", title: "当前经营口径", width: "amount", numeric: true, filterType: "number", getValue: (cost) => cost.effectiveAmount, render: (cost) => <strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong> },
                     {
                       key: "status",
                       title: "状态与操作",
                       width: "status",
+                      getValue: (cost) => cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵",
                       render: (cost) => (
                         <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
                           {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
@@ -580,11 +587,15 @@ export function DealsView({
         ) : (
         <DataTable
           ariaLabel="合同归组列表"
+          tableId="richer.deals.ledger"
+          viewMode="full"
           columns={[
             {
               key: "deal",
               title: "合同归组",
               width: "wide-content",
+              pinned: true,
+              getValue: (deal) => `${dealProjectName(deal)} ${deal.code}`,
               render: (deal) => (
                 <>
                   <TextAction onClick={() => openProject(deal, "overview")}>
@@ -615,6 +626,7 @@ export function DealsView({
               key: "group",
               title: "往来集团",
               width: "content",
+              getValue: (deal) => deal.customerGroupName ?? deal.customerName ?? "未绑定集团",
               filterActive: groupFilter !== "all",
               filterControl: (
                 <TableFilterOptions
@@ -628,11 +640,12 @@ export function DealsView({
               ),
               render: (deal) => deal.customerGroupName ?? deal.customerName ?? "未绑定集团",
             },
-            { key: "owner", title: "负责人", width: "identity", render: (deal) => labelOfOwner(boot, deal.ownerAuthUserId) },
+            { key: "owner", title: "负责人", width: "identity", getValue: (deal) => labelOfOwner(boot, deal.ownerAuthUserId), render: (deal) => labelOfOwner(boot, deal.ownerAuthUserId) },
             {
               key: "contracts",
               title: "采 / 销合同",
               width: "wide-content",
+              getValue: (deal) => boot.legalContracts.filter((c) => c.dealId === deal.id).map((c) => c.title?.trim() || c.contractNumber).join(" "),
               render: (deal) => {
                 const contracts = boot.legalContracts.filter((c) => c.dealId === deal.id)
                 const purchaseCount = contracts.filter((c) => c.direction === "purchase").length
@@ -665,6 +678,8 @@ export function DealsView({
               key: "margin",
               title: "整体预计毛利",
               width: "amount",
+              filterType: "number",
+              getValue: (deal) => ((contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null)?.contributionMarginAmount ?? null,
               render: (deal) => {
                 const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
                 return analysis?.contributionMarginAmount != null ? (
@@ -679,6 +694,8 @@ export function DealsView({
               key: "cash",
               title: "所需资金（峰值）",
               width: "amount",
+              filterType: "number",
+              getValue: (deal) => ((contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null)?.peakCashOccupationAmount ?? null,
               render: (deal) => {
                 const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
                 return analysis?.peakCashOccupationAmount != null ? (
@@ -693,6 +710,7 @@ export function DealsView({
               key: "status",
               title: "状态",
               width: "status",
+              getValue: (deal) => deal.status === "active" ? "进行中" : "已归档",
               filterActive: statusFilter !== "active",
               filterControl: (
                 <TableFilterOptions

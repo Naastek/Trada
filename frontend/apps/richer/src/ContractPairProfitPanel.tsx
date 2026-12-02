@@ -26,12 +26,14 @@ export function ContractPairProfit({ boot, link }: { boot: Bootstrap; link: Cont
     <details><summary>全周期预计</summary>
       {!result.solePair ? <p className="richer-cell-muted">待明确关联口径：本业务含多份合同或多组关系，不能把整份合同金额重复计入本组。</p> : result.fullCycle.length === 0 ? <p className="richer-cell-muted">暂无全周期测算依据，请补齐有效合同及商业条款。</p> : <DataTable
         ariaLabel="本组全周期预计"
+        tableId="richer.business_pairs.full_cycle_profit"
+        viewMode="compact"
         columns={[
-          { key: 'currencyUnit', title: '币种 / 单位', width: 'identity', minWidth: '9.5rem', render: (row) => `${row.currency} / ${row.quantityUnit}` },
-          { key: 'revenue', title: '预计销售收入', width: 'amount', numeric: true, render: (row) => amount(row.revenueAmount, row.currency) },
-          { key: 'cost', title: '预计采购成本', width: 'amount', numeric: true, render: (row) => amount(row.purchaseCostAmount, row.currency) },
-          { key: 'margin', title: '预计经营毛利', width: 'amount', numeric: true, render: (row) => result.hasAdjustments ? '待纳入合同金额事项' : row.contributionMarginAmount !== null ? amount(row.contributionMarginAmount, row.currency) : '待补齐测算依据' },
-          { key: 'notes', title: '依据与缺口', width: 'wide-content', render: (row) => [...row.notes, ...row.warnings].join('；') || '来自当前业务全周期报表' },
+          { key: 'currencyUnit', title: '币种 / 单位', width: 'identity', minWidth: '9.5rem', getValue: (row) => `${row.currency} / ${row.quantityUnit}`, render: (row) => `${row.currency} / ${row.quantityUnit}` },
+          { key: 'revenue', title: '预计销售收入', width: 'amount', numeric: true, filterType: 'number', getValue: (row) => row.revenueAmount, render: (row) => amount(row.revenueAmount, row.currency) },
+          { key: 'cost', title: '预计采购成本', width: 'amount', numeric: true, filterType: 'number', getValue: (row) => row.purchaseCostAmount, render: (row) => amount(row.purchaseCostAmount, row.currency) },
+          { key: 'margin', title: '预计经营毛利', width: 'amount', numeric: true, filterType: 'number', getValue: (row) => result.hasAdjustments ? null : row.contributionMarginAmount, render: (row) => result.hasAdjustments ? '待纳入合同金额事项' : row.contributionMarginAmount !== null ? amount(row.contributionMarginAmount, row.currency) : '待补齐测算依据' },
+          { key: 'notes', title: '依据与缺口', width: 'wide-content', getValue: (row) => [...row.notes, ...row.warnings].join('；') || '来自当前业务全周期报表', render: (row) => [...row.notes, ...row.warnings].join('；') || '来自当前业务全周期报表' },
         ] satisfies DataTableColumn<(typeof result.fullCycle)[number]>[]}
         rowKey={(row, index) => `${row.currency}-${row.quantityUnit}-${index}`}
         rows={result.fullCycle}
