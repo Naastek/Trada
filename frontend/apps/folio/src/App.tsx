@@ -286,6 +286,7 @@ export default function App() {
     })
   }, [readonlyPreview])
   const [conflictRecord, setConflictRecord] = useState<FolioRecord | null>(null)
+  const corePgMode = boot?.masterDataMode === 'core-pg'
   const primaryMode = boot?.masterDataMode === 'primary'
   const readModelMode = boot?.masterDataMode === 'read-model' || boot?.masterDataMode === 'read-model-preview'
   const [legacyContactId, setLegacyContactId] = useState('')
@@ -524,10 +525,11 @@ export default function App() {
       setPreviewTargetCanEdit(data.actor.canEdit)
       setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data)
       writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin === true }, readonlyPreview)
-      setProjection(data.sync.projection ?? null)
+      const isCorePg = data.masterDataMode === 'core-pg'
+      setProjection(isCorePg ? null : (data.sync.projection ?? null))
       if (!background) setView(urlView(data.catalogs))
-      setConflicts(data.sync.conflicts ?? [])
-      if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection()
+      setConflicts(isCorePg ? [] : (data.sync.conflicts ?? []))
+      if (!isCorePg && !readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection()
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearShellSessionSnapshot()
@@ -909,7 +911,7 @@ export default function App() {
             continue
           }
           saved.set(record.id, result.record)
-          syncIncomplete ||= Boolean(result.projection && (result.projection.status !== 'succeeded' || result.projection.conflicts))
+          syncIncomplete ||= !corePgMode && Boolean(result.projection && result.projection.status !== 'unconfigured' && (result.projection.status !== 'succeeded' || result.projection.conflicts))
         } catch (cause) {
           const error = cause instanceof ApiError && [400, 409].includes(cause.status) ? cause.message : '保存未完成，请重试。'
           retained.set(record.id, { ...entry, error })
@@ -978,7 +980,7 @@ export default function App() {
       updateLocation(ACTIVITY_VIEWS.has(view) ? view : catalog.key, editingRow ? null : saved.id)
       void loadTaskCounts()
       if (primaryMode) void folioApi.sync().then(sync => setBoot(current => current ? { ...current, sync } : current)).catch(() => {})
-      const projectionIncomplete = result.projection && (result.projection.status !== 'succeeded' || result.projection.conflicts)
+      const projectionIncomplete = !corePgMode && Boolean(result.projection && result.projection.status !== 'unconfigured' && (result.projection.status !== 'succeeded' || result.projection.conflicts))
       toast(projectionIncomplete ? '资料已保存，应用同步未完成，请查看同步状态。' : '资料已保存', projectionIncomplete ? 'error' : 'success')
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && selected) {
@@ -1220,7 +1222,7 @@ export default function App() {
     {tableProps && (tableProps.catalog.key === 'locations'
       ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
       : <FolioCatalogTable {...tableProps} rows={visibleRecords} rowEditor={rowEditor} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
-    {boot.actor.isPlatformAdmin && (projectionError || (projection?.conflicts?.length ?? 0) > 0) ? <section className="folio-projection" aria-label="应用同步"><div className="folio-projection__heading"><h2>应用同步</h2><TextAction onClick={() => void loadProjection()}>刷新</TextAction></div>{projectionError ? <p className="inline-error">{projectionError}</p> : null}{projection?.conflicts?.length ? <div className="folio-projection__conflicts">{projection.conflicts.map((conflict) => <div className="folio-conflict" key={`${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`}><span><strong>{sourceAppLabel(conflict.sourceSystem)} / {sourceTableLabel(conflict.sourceTable)}</strong>，{sourceFieldLabel(conflict.fieldName)}<br />来源当前：{fieldText(conflict.current)}，原始基线：{fieldText(conflict.expected)}，Folio 当前：{fieldText(conflict.desired)}<br />{conflict.reason}</span>{canEditMasterData ? <span><Button onClick={() => void resolveProjection(conflict, 'folio')}>采用 Folio</Button>{!primaryMode ? <Button onClick={() => void resolveProjection(conflict, 'source')}>采用来源</Button> : null}</span> : null}</div>)}</div> : null}</section> : null}
+    {!corePgMode && boot.actor.isPlatformAdmin && (projectionError || (projection?.conflicts?.length ?? 0) > 0) ? <section className="folio-projection" aria-label="应用同步"><div className="folio-projection__heading"><h2>应用同步</h2><TextAction onClick={() => void loadProjection()}>刷新</TextAction></div>{projectionError ? <p className="inline-error">{projectionError}</p> : null}{projection?.conflicts?.length ? <div className="folio-projection__conflicts">{projection.conflicts.map((conflict) => <div className="folio-conflict" key={`${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`}><span><strong>{sourceAppLabel(conflict.sourceSystem)} / {sourceTableLabel(conflict.sourceTable)}</strong>，{sourceFieldLabel(conflict.fieldName)}<br />来源当前：{fieldText(conflict.current)}，原始基线：{fieldText(conflict.expected)}，Folio 当前：{fieldText(conflict.desired)}<br />{conflict.reason}</span>{canEditMasterData ? <span><Button onClick={() => void resolveProjection(conflict, 'folio')}>采用 Folio</Button>{!primaryMode ? <Button onClick={() => void resolveProjection(conflict, 'source')}>采用来源</Button> : null}</span> : null}</div>)}</div> : null}</section> : null}
     {conflicts.length ? <section className="folio-conflicts" id="folio-conflict-list"><h2>同步冲突</h2>{conflicts.map((conflict) => { const item = boot.records.find((record) => record.id === conflict.recordId); const packagingConflict = item?.kind === 'skus' && SKU_PACKAGING_FIELDS.has(conflict.fieldName); return <div className="folio-conflict" key={conflict.id}><span>{item ? `${item.code ?? '待编号'} ${recordName(item, boot.catalogs.find((entry) => entry.key === item.kind))}` : '资料已不存在'}，{conflict.fieldName}，Folio：{catalogFieldText(item?.kind, conflict.fieldName, conflict.localValue)}，飞书：{catalogFieldText(item?.kind, conflict.fieldName, conflict.externalValue)}{packagingConflict ? '，关联的包装字段会一并处理。' : ''}</span>{canEditMasterData ? <span><Button onClick={() => void resolve(conflict, 'local')}>{packagingConflict ? '保留 Folio 包装' : '保留 Folio'}</Button><Button onClick={() => void resolve(conflict, 'external')}>{packagingConflict ? '采用飞书包装' : '采用飞书'}</Button></span> : null}</div> })}</section> : null}
     {boot.sync.uncertainRecords?.length ? <section className="folio-conflicts"><h2>待核对新增</h2>{boot.sync.uncertainRecords.map((item) => <div className="folio-conflict" key={item.record.id}><span>{item.record.code ?? '待编号'} {recordName(item.record, boot.catalogs.find((entry) => entry.key === item.record.kind))}{item.candidates.length ? '' : '，暂未找到可关联的飞书记录，请稍后同步后核对'}</span>{canEditMasterData && item.candidates.length ? <Button onClick={() => setUncertain(item)}>核对新增结果</Button> : null}</div>)}</section> : null}</>
   const creatingEntity = catalog?.key === 'entities' && !selected
@@ -1313,7 +1315,6 @@ export default function App() {
     </ModalActions>
   </Modal>
   const uncertainModal = canEditMasterData && uncertain ? <Modal mobilePresentation="sheet" open title="核对新增结果" onClose={() => setUncertain(null)}><p>确认所选飞书记录就是这条资料，并采用其当前内容。</p>{uncertain.candidates.map((candidate) => { const targetCatalog = boot.catalogs.find((entry) => entry.key === uncertain.record.kind); const differences = targetCatalog?.fields.filter((field) => JSON.stringify(uncertain.record.fields[field.name]) !== JSON.stringify(candidate.fields[field.name])).map((field) => `${field.name}：${catalogFieldText(uncertain.record.kind, field.name, uncertain.record.fields[field.name])} → ${catalogFieldText(uncertain.record.kind, field.name, candidate.fields[field.name])}`) ?? []; return <section className="folio-uncertain-candidate" key={candidate.externalId}><strong>{candidate.code ?? '待编号'} {String(candidate.fields[targetCatalog?.nameField ?? ''] ?? '未命名资料')}</strong><p>{differences.length ? differences.join('；') : '未发现字段差异。'}</p><Button onClick={() => void resolveUncertain(candidate.externalId)}>确认关联此记录</Button></section> })}</Modal> : null
-  const corePgMode = boot.masterDataMode === 'core-pg'
   const showSyncDock = !corePgMode
   const showPendingTasksAction = Boolean(taskCounts?.pending && view !== 'tasks')
   const showRetryProjectionAction = !readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed'

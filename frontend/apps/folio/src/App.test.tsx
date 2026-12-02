@@ -364,15 +364,49 @@ describe('Folio runtime', () => {
       expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ status: '归档', version: 1, confirmDeactivate: true })
     })
   })
-  it.each(['failed', 'unconfigured'])('reports saved center data and incomplete %s application sync separately', async (status) => {
+  it('reports saved center data and incomplete failed application sync separately in legacy mode', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
-    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status, errors: status === 'failed' ? 1 : 0, conflicts: 0 } }) : json({ record }))
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status: 'failed', errors: 1, conflicts: 0 } }) : json({ record }))
     renderFolio()
     await screen.findByRole('dialog', { name: '编辑往来集团' })
     fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '已保存集团' } })
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
     expect(await screen.findByText('资料已保存，应用同步未完成，请查看同步状态。')).toBeInTheDocument()
     expect(screen.getByLabelText('集团名称')).toHaveValue('已保存集团')
+  })
+  it('shows normal saved toast without sync error when projection is unconfigured or in core-pg mode', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    const coreBoot = { ...boot, masterDataMode: 'core-pg' as const }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/bootstrap')) return json(coreBoot)
+      if (init?.method === 'PUT') return json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status: 'unconfigured', errors: 0, conflicts: 0 } })
+      if (init?.method === 'POST') return json({ record: { ...record, id: 'group-2', code: 'FG-000002', version: 1, fields: { 集团名称: '新建集团', 资料状态: '正常' } } }, 201)
+      return json({ record })
+    })
+    renderFolio()
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '已保存集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByText('资料已保存')).toBeInTheDocument()
+    expect(screen.queryByText('资料已保存，应用同步未完成，请查看同步状态。')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('集团名称')).toHaveValue('已保存集团')
+  })
+  it('shows normal saved toast when creating a record in core-pg mode', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups')
+    const coreBoot = { ...boot, masterDataMode: 'core-pg' as const }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/bootstrap')) return json(coreBoot)
+      if (init?.method === 'POST') return json({ record: { ...record, id: 'group-2', code: 'FG-000002', version: 1, fields: { 集团名称: '新建集团', 资料状态: '正常' } } }, 201)
+      return json({ record })
+    })
+    renderFolio()
+    await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '新建往来集团' }))
+    const input = await screen.findByLabelText('集团名称')
+    fireEvent.change(input, { target: { value: '新建集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('资料已保存')).toBeInTheDocument()
+    expect(screen.queryByText('资料已保存，应用同步未完成，请查看同步状态。')).not.toBeInTheDocument()
   })
   it('filters the current catalog by name, abbreviation, or code', async () => {
     const searchableBoot = { ...boot, records: [{ ...record, fields: { ...record.fields, '简称': '华东' } }] }

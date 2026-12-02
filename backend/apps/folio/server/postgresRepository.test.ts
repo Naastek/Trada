@@ -482,4 +482,34 @@ describe('Core PG Folio backend', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('returns only { record } without deprecated projection payload on PUT /api/records/:kind/:id', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-put-test-'))
+    try {
+      const db = newDb()
+      const { Pool } = db.adapters.createPg()
+      const pool = new Pool()
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+      const app = createCoreFolioApp(repo, { ...authOptions })
+
+      const created = await request(app)
+        .post('/api/records/groups')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 集团名称: '初始集团', 往来角色: ['客户'] } })
+        .expect(201)
+      expect(created.body).not.toHaveProperty('projection')
+
+      const updated = await request(app)
+        .put(`/api/records/groups/${created.body.record.id}`)
+        .set('Cookie', 'passauth_session=ok')
+        .send({ version: created.body.record.version, fields: { 集团名称: '更新后集团', 往来角色: ['客户'], 资料状态: '正常' } })
+        .expect(200)
+      expect(updated.body.record.fields['集团名称']).toBe('更新后集团')
+      expect(updated.body.record.version).toBe(2)
+      expect(updated.body).not.toHaveProperty('projection')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

@@ -502,7 +502,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
         actorAuthUserId: actor.authUserId,
         actorDisplayName: actor.displayName,
       })
-      response.json({ record, projection: { status: 'unconfigured', errors: 0, conflicts: 0 } })
+      response.json({ record })
     } catch (error) {
       next(error)
     }
