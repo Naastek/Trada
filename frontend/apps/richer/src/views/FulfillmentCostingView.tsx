@@ -20,6 +20,7 @@ import {
   type RicherVarianceSpecialLossCandidate,
   type RicherVehicleGroupFreightCandidate,
 } from "../api"
+import { richerFulfillmentOverviewCache } from "../dataCache"
 import { Metric, Status } from "../components/WorkspacePrimitives"
 import { centsToDecimal, decimalToScale, decimalToWorking, divideRounded, scaleToDecimal, workingToCents } from "../amountMath"
 import { pactaContractUrl, pactaFreightUrl, pactaVariancesUrl } from "../pactaLinks"
@@ -81,8 +82,8 @@ export function FulfillmentCostingView({
   notices?: ReactNode
 }) {
   const [subTab, setSubTab] = useState<SubTab>("feed")
-  const [overview, setOverview] = useState<RicherFulfillmentOverview | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [overview, setOverview] = useState<RicherFulfillmentOverview | null>(() => richerFulfillmentOverviewCache.read() ?? null)
+  const [loading, setLoading] = useState(() => !richerFulfillmentOverviewCache.read())
   const [loadError, setLoadError] = useState("")
   const [syncing, setSyncing] = useState(false)
   const [query, setQuery] = useState("")
@@ -126,7 +127,9 @@ export function FulfillmentCostingView({
   )
 
   const loadOverview = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true)
+    if (!richerFulfillmentOverviewCache.read()) {
+      setLoading(true)
+    }
     setLoadError("")
     try {
       const next = await richerApi.fulfillmentOverview(signal)

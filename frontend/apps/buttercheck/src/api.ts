@@ -65,10 +65,38 @@ async function request<T>(path: string, init: RequestInit = {}, generation?: num
   }
 }
 
+const MAX_PROTECTED_BLOB_CACHE_ENTRIES = 60
+const protectedBlobCache = new Map<string, Blob>()
+
+function protectedBlobCacheKey(path: string, generation: number) {
+  return `${generation}:${resolveResourceUrl(path)}`
+}
+
+export function readCachedProtectedBlob(path: string, generation: number): Blob | null {
+  try {
+    return protectedBlobCache.get(protectedBlobCacheKey(path, generation)) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function clearProtectedBlobCache(): void {
+  protectedBlobCache.clear()
+}
+
 export async function protectedBlob(path: string, generation: number) {
   const url = resolveResourceUrl(path)
+  const key = `${generation}:${url}`
+  const cached = protectedBlobCache.get(key)
+  if (cached) return cached
   try {
-    return await transport.requestBlob(url, { headers: generationHeaders(generation) }, '证据加载失败，请重试。')
+    const blob = await transport.requestBlob(url, { headers: generationHeaders(generation) }, '证据加载失败，请重试。')
+    if (protectedBlobCache.size >= MAX_PROTECTED_BLOB_CACHE_ENTRIES) {
+      const oldest = protectedBlobCache.keys().next().value
+      if (oldest !== undefined) protectedBlobCache.delete(oldest)
+    }
+    protectedBlobCache.set(key, blob)
+    return blob
   } catch (error) {
     if (error instanceof ApiError) notifyWorkspaceInvalid(error.status, error.message, generation)
     throw error

@@ -24,13 +24,24 @@ test('shared states render their content and accessibility semantics', () => {
   assert.equal(doc.querySelector('.success-message[aria-live="polite"]').textContent, 'Saved')
 })
 
-test('LoadingState supports page/inline variants and anti-flash delay overrides', () => {
+test('LoadingState supports page skeleton/inline variants and anti-flash delay overrides', () => {
   const pageDoc = render(h(LoadingState, { variant: 'page', message: 'Loading page' }))
-  const pageEl = pageDoc.querySelector('.loading-state.loading-state--page')
+  const pageEl = pageDoc.querySelector('.loading-state.loading-state--page.trada-page-skeleton.loading-state--immediate')
   assert.ok(pageEl)
   assert.equal(pageEl.getAttribute('data-variant'), 'page')
-  assert.equal(pageEl.getAttribute('data-delay'), '200')
+  assert.equal(pageEl.getAttribute('data-delay'), '0')
+  assert.equal(pageEl.getAttribute('data-skeleton'), 'true')
+  assert.ok(pageEl.querySelector('.trada-page-skeleton__toolbar'))
+  assert.ok(pageEl.querySelector('.trada-page-skeleton__summary'))
+  assert.ok(pageEl.querySelector('.trada-page-skeleton__surface'))
   assert.equal(pageEl.textContent, 'Loading page')
+
+  const plainPageDoc = render(h(LoadingState, { variant: 'page', skeleton: false, message: 'Compact page' }))
+  const plainPageEl = plainPageDoc.querySelector('.loading-state.loading-state--page')
+  assert.ok(plainPageEl)
+  assert.equal(plainPageEl.classList.contains('trada-page-skeleton'), false)
+  assert.equal(plainPageEl.getAttribute('data-delay'), '0')
+  assert.equal(plainPageEl.textContent, 'Compact page')
 
   const inlineDoc = render(h(LoadingState, { variant: 'inline', delayMs: 0, message: 'Syncing' }))
   const inlineEl = inlineDoc.querySelector('.loading-state.loading-state--inline.loading-state--immediate')

@@ -1,7 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { LogOut, Tag } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -15,14 +15,10 @@ import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } fro
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, takeLatestLabelEtags, toast } from './api'
-import type { LabelFolioEditorState } from './LabelWorkspaceContent'
+import { LabelWorkspaceContent, type LabelFolioEditorState } from './LabelWorkspaceContent'
 import { contentDateError, labelContents, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearLabelSessionCache, readCachedLabelBootstrap, writeCachedLabelBootstrap } from './sessionDataCache'
-
-const LabelWorkspaceContent = lazy(() =>
-  import('./LabelWorkspaceContent').then((module) => ({ default: module.LabelWorkspaceContent })),
-)
 
 const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/')}`
 const APP_BRAND = appBrandFor('label')
@@ -41,6 +37,7 @@ export default function App() {
   const [version, setVersion] = useState(() => initialCached?.version ?? 0)
   const catalogRequest = useRef({ value: 0 })
   const [catalogBusy, setCatalogBusy] = useState(false)
+  const [catalogLoaded, setCatalogLoaded] = useState(() => Boolean(initialCached?.catalog))
   const [catalog, setCatalog] = useState<Catalog>(() => initialCached?.catalog ?? emptyCatalog)
   const [catalogError, setCatalogError] = useState('')
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(() => initialCached?.actor.isPlatformAdmin === true)
@@ -107,8 +104,8 @@ export default function App() {
     const request = ++sequence.value
     if (!actor) return
     setCatalogBusy(true)
-    void api.catalog().then(next => { if (request === sequence.value) { setCatalog(next); setCatalogError('') } })
-      .catch((error: unknown) => { if (request === sequence.value) setCatalogError((error instanceof ApiError && error.message) || '资料加载失败') })
+    void api.catalog().then(next => { if (request === sequence.value) { setCatalog(next); setCatalogError(''); setCatalogLoaded(true) } })
+      .catch((error: unknown) => { if (request === sequence.value) { setCatalogError((error instanceof ApiError && error.message) || '资料加载失败'); setCatalogLoaded(true) } })
       .finally(() => { if (request === sequence.value) setCatalogBusy(false) })
     return () => { sequence.value++ }
   }, [actor])
@@ -147,7 +144,7 @@ export default function App() {
   const plan = templatePlan(template)
   const dateError = printedContents.map(contentDateError).find(Boolean) ?? ''
   const saveDateError = allContents.some(c => contentDateError(c))
-  const sourceError = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId)) ? '已选资料不再可用或未能加载，请重新选择后打印。' : ''
+  const sourceError = catalogLoaded && !catalogBusy && printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId)) ? '已选资料不再可用或未能加载，请重新选择后打印。' : ''
   const staleSource = printedFields.some(f => f.sourceId && (f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId && r.version !== f.sourceVersion))
   const quantityError = !Number.isInteger(template.layout.copies) || template.layout.copies < 1 || template.layout.copies > 500 ? '打印数量须为 1–500 的整数。' : ''
   const printError = printedContents.some(c => !c.fields.length) ? '每份样品至少需要一个字段。' : quantityError || (template.layout.cropMarks && (template.layout.gap < 3 || template.layout.margin < 3) ? '显示裁切标记时，标签间距和四边留白均须至少 3 mm。' : '') || (!plan.valid ? '当前排版无法放入 A4，请减少行列或间距。' : dateError || sourceError || (staleSource ? '所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。' : '') || (overflow ? '有标签文字超出边框，请在 A4 版式中减少行列、调小文字或精简内容。' : ''))
@@ -230,9 +227,8 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Label…" />
     ) : (
-      <ContentRefreshTransition transitionKey={String(activeIndex)}>
-        <Suspense fallback={<LoadingState variant="page" message="正在加载 Label…" />}>
-          <LabelWorkspaceContent
+      <ContentRefreshTransition preserveScroll={false} transitionKey="editor">
+        <LabelWorkspaceContent
           busy={busy}
           dirty={dirty}
           printing={printing}
@@ -303,7 +299,6 @@ export default function App() {
             })
           }}
         />
-        </Suspense>
       </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>

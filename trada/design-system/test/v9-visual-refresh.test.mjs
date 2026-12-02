@@ -245,11 +245,14 @@ test('WorkspaceTabsPage and ContentRefreshTransition emit directional horizontal
   }
 })
 
-test('ContentRefreshTransition defers entrance animation while LoadingState is mounted and triggers once when ready', async () => {
+test('ContentRefreshTransition cascades top-to-bottom over 1s, animates page skeletons immediately in parallel with loading, and ignores local block loaders', async () => {
   const { createRoot } = await import('react-dom/client')
   const { act } = await import('react')
-  const { ContentRefreshTransition } = await tsImport('../src/motion.tsx', import.meta.url)
+  const { ContentRefreshTransition, TRADA_MOTION_DURATION_MS } = await tsImport('../src/motion.tsx', import.meta.url)
   const { LoadingState } = await tsImport('../src/states.tsx', import.meta.url)
+
+  assert.equal(TRADA_MOTION_DURATION_MS.page, 1000)
+  assert.equal(TRADA_MOTION_DURATION_MS.tab, 1000)
 
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
   globalThis.window = dom.window
@@ -262,24 +265,79 @@ test('ContentRefreshTransition defers entrance animation while LoadingState is m
   const root = createRoot(document.getElementById('root'))
   try {
     await act(async () => root.render(
-      h(ContentRefreshTransition, { transitionKey: 'route-a', transitionDurationMs: 200 }, h('div', null, 'Page A')),
+      h(ContentRefreshTransition, { transitionKey: 'route-a' }, h('section', { className: 'workspace' },
+        h('div', { className: 'workspace-content' },
+          h('section', { className: 'panel' }, 'Panel A1'),
+          h('section', { className: 'panel' }, 'Panel A2'),
+        ),
+      )),
     ))
     const wrapper = document.querySelector('.trada-content-transition')
     assert.ok(wrapper)
     assert.equal(wrapper.classList.contains('trada-content-transition--animating'), false)
 
-    // Switch to route-b while still loading: must NOT animate the loading placeholder.
+    // Switch to route-b showing a page-level skeleton: immediately slides the skeleton bands in from top to bottom.
     await act(async () => root.render(
-      h(ContentRefreshTransition, { transitionKey: 'route-b', transitionDurationMs: 200 }, h(LoadingState, { message: '加载中' })),
+      h(ContentRefreshTransition, { transitionKey: 'route-b' }, h(LoadingState, { variant: 'page', message: '正在加载页面…' })),
     ))
-    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), false)
+    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), true)
+    assert.equal(wrapper.classList.contains('trada-content-transition--cascade'), true)
+    const skeletonTargets = [...wrapper.querySelectorAll('[data-trada-cascade]')]
+    assert.equal(skeletonTargets.length, 3)
+    const skeletonDelays = skeletonTargets.map((el) => Number.parseInt(el.style.getPropertyValue('--trada-cascade-delay'), 10))
+    const skeletonDurations = skeletonTargets.map((el) => Number.parseInt(el.style.getPropertyValue('--trada-cascade-duration'), 10))
+    assert.equal(skeletonDelays[0], 0)
+    assert.ok(skeletonDelays[1] > skeletonDelays[0] && skeletonDelays[2] > skeletonDelays[1])
+    assert.equal(skeletonDelays[2] + skeletonDurations[2], 1000)
 
-    // Real content mounts: MutationObserver detects loading cleared and fires entrance animation once.
+    // Real content arrives in parallel: seamlessly hands off to cascading the real panels from top to bottom.
     await act(async () => {
-      root.render(h(ContentRefreshTransition, { transitionKey: 'route-b', transitionDurationMs: 200 }, h('div', null, 'Page B Ready')))
+      root.render(
+        h(ContentRefreshTransition, { transitionKey: 'route-b' }, h('section', { className: 'workspace' },
+          h('div', { className: 'workspace-content' },
+            h('section', { className: 'panel' }, 'Panel B1'),
+            h('section', { className: 'panel' }, 'Panel B2'),
+            h('section', { className: 'panel' }, 'Panel B3'),
+          ),
+        )),
+      )
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
     assert.equal(wrapper.classList.contains('trada-content-transition--animating'), true)
+    const realTargets = [...wrapper.querySelectorAll('.panel[data-trada-cascade]')]
+    assert.equal(realTargets.length, 3)
+
+    // Switch to route-c containing a local block-level LoadingState inside a panel: does NOT trigger a second page handoff when that local loader finishes.
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'route-c' }, h('section', { className: 'workspace' },
+        h('div', { className: 'workspace-content' },
+          h('section', { className: 'panel' }, 'Account Info'),
+          h('section', { className: 'panel' }, h(LoadingState, { message: '正在加载信任设备' })),
+        ),
+      )),
+    ))
+    const initialToken = wrapper.querySelector('.panel[data-trada-cascade]')?.getAttribute('data-trada-cascade')
+    assert.ok(initialToken)
+    await act(async () => {
+      root.render(
+        h(ContentRefreshTransition, { transitionKey: 'route-c' }, h('section', { className: 'workspace' },
+          h('div', { className: 'workspace-content' },
+            h('section', { className: 'panel' }, 'Account Info'),
+            h('section', { className: 'panel' }, h('div', null, 'Device 1')),
+          ),
+        )),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    assert.equal(wrapper.querySelector('.panel[data-trada-cascade]')?.getAttribute('data-trada-cascade'), initialToken)
+
+    // Reduced-motion mode disables cascade stamping cleanly.
+    dom.window.matchMedia = (query) => ({ matches: query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {} })
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'route-d' }, h('section', { className: 'panel' }, 'Static Page')),
+    ))
+    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), false)
+    assert.equal(wrapper.querySelectorAll('[data-trada-cascade]').length, 0)
   } finally {
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }

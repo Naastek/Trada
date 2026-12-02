@@ -11,6 +11,13 @@ import {
   type RefObject,
 } from 'react'
 import {
+  applyTopDownCascade,
+  clearCascadeTargets,
+  prefersReducedMotion,
+  TRADA_PAGE_CASCADE_DURATION_MS,
+  TRADA_PAGE_SETTLE_DURATION_MS,
+} from './cascade'
+import {
   createCharWave,
   type CharWaveController,
   type CharWaveMode,
@@ -39,15 +46,15 @@ export const TRADA_MOTION_DURATION_MS = {
   micro: 120,
   fast: 160,
   panel: 220,
-  tab: 700,
-  page: 700,
+  tab: TRADA_PAGE_CASCADE_DURATION_MS,
+  page: TRADA_PAGE_CASCADE_DURATION_MS,
 } as const
 
 /** Extra cleanup buffer beyond CSS transition duration so animating classes are never stripped mid-flight. */
 const TRANSITION_CLEANUP_BUFFER_MS = 160
 
-/** Wait threshold (ms) after which deferred async reveal settles in place with fade-only (no horizontal slide). */
-export const LOADING_SETTLE_FADE_THRESHOLD_MS = 180
+/** Wait threshold (ms) after which late-arriving real content replaces a page skeleton with a gentler top-down settle cascade. */
+export const LOADING_SETTLE_FADE_THRESHOLD_MS = 650
 
 export type MotionTransitionDirection = 'forward' | 'backward'
 
@@ -61,9 +68,9 @@ function classNames(values: Array<string | false | null | undefined>) {
 const VIEW_LOADING_PLACEHOLDER_SELECTOR = [
   '.trada-fullscreen-state--loading',
   '.trada-route-loading',
-  '.loading-state:not(.loading-state--inline)',
+  '.loading-state--page',
+  '.trada-page-skeleton',
   '[data-trada-view-loading="true"]',
-  '[aria-busy="true"]:not(button):not([role="button"]):not(input):not(select):not(textarea)',
 ].join(',')
 
 function isNodeInHiddenSubtree(node: Element, boundary: HTMLElement): boolean {
@@ -90,6 +97,16 @@ function isTransitionSubtreeLoading(container: HTMLElement | null): boolean {
   return false
 }
 
+function hasVisibleSubtreeContent(container: HTMLElement | null): boolean {
+  if (!container) return false
+  if (container.childElementCount === 0 && !(container.textContent?.trim())) return false
+  for (let index = 0; index < container.children.length; index += 1) {
+    const child = container.children.item(index)
+    if (child && !isNodeInHiddenSubtree(child, container)) return true
+  }
+  return Boolean(container.textContent?.trim())
+}
+
 export function ContentRefreshTransition({
   children,
   className = '',
@@ -102,10 +119,10 @@ export function ContentRefreshTransition({
 }: {
   children: ReactNode
   className?: string
-  /** Optional explicit horizontal slide direction; defaults to 'forward' (right-to-left entrance). */
+  /** Optional explicit order direction; defaults to 'forward' or derived from transitionIndex. */
   direction?: MotionTransitionDirection
   preserveScroll?: boolean
-  /** Optional explicit readiness signal; when false, defers entrance animation until true. */
+  /** Optional explicit readiness signal; when false, shows skeleton immediately and smoothly cascades real content once ready becomes true. */
   ready?: boolean
   transitionDurationMs?: number
   /** Optional numeric order index; when supplied without explicit direction, derives forward/backward automatically. */
@@ -119,9 +136,12 @@ export function ContentRefreshTransition({
   const pendingRevealRef = useRef(false)
   const loadingWaitStartedAtRef = useRef<number | null>(null)
   const timerRef = useRef<number | null>(null)
+  const pulseRef = useRef<0 | 1>(0)
+  const activeCascadeNodesRef = useRef<HTMLElement[]>([])
   const scrollYRef = useRef(0)
   const scrollXRef = useRef(0)
   const [animating, setAnimating] = useState(false)
+  const [cascadeActive, setCascadeActive] = useState(false)
   const [settledFade, setSettledFade] = useState(false)
   const [activeDirection, setActiveDirection] = useState<MotionTransitionDirection>(direction ?? 'forward')
   const [pulse, setPulse] = useState<0 | 1>(0)
@@ -133,19 +153,70 @@ export function ContentRefreshTransition({
     }
   }
 
-  const triggerEntrance = (fadeOnly = false) => {
-    clearAnimationTimer()
-    setSettledFade(fadeOnly)
-    setAnimating(true)
-    setPulse((current) => (current === 0 ? 1 : 0))
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
-      setAnimating(false)
-      setSettledFade(false)
-    }, transitionDurationMs + TRANSITION_CLEANUP_BUFFER_MS)
+  const resetActiveCascade = () => {
+    clearCascadeTargets(activeCascadeNodesRef.current)
   }
 
-  useEffect(() => () => clearAnimationTimer(), [])
+  const triggerEntrance = ({
+    durationMs = transitionDurationMs,
+    fadeOnly = false,
+  }: {
+    durationMs?: number
+    fadeOnly?: boolean
+  } = {}) => {
+    clearAnimationTimer()
+    if (prefersReducedMotion()) {
+      resetActiveCascade()
+      setAnimating(false)
+      setCascadeActive(false)
+      setSettledFade(false)
+      return
+    }
+    const nextPulse: 0 | 1 = pulseRef.current === 0 ? 1 : 0
+    pulseRef.current = nextPulse
+    const stamped = applyTopDownCascade(transitionRef.current, activeCascadeNodesRef.current, {
+      durationMs,
+      pulse: nextPulse,
+      settled: fadeOnly,
+    })
+    setSettledFade(fadeOnly)
+    setCascadeActive(stamped.length > 0)
+    setAnimating(true)
+    setPulse(nextPulse)
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      resetActiveCascade()
+      setAnimating(false)
+      setCascadeActive(false)
+      setSettledFade(false)
+    }, durationMs + TRANSITION_CLEANUP_BUFFER_MS)
+  }
+
+  const triggerRealContentHandoff = () => {
+    const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
+    pendingRevealRef.current = false
+    loadingWaitStartedAtRef.current = null
+    if (waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS) {
+      triggerEntrance({
+        durationMs: Math.min(transitionDurationMs, TRADA_PAGE_SETTLE_DURATION_MS),
+        fadeOnly: true,
+      })
+      return
+    }
+    const blendedDurationMs = Math.min(
+      transitionDurationMs,
+      Math.max(480, transitionDurationMs - Math.round(waitedMs * 0.45)),
+    )
+    triggerEntrance({
+      durationMs: blendedDurationMs,
+      fadeOnly: false,
+    })
+  }
+
+  useEffect(() => () => {
+    clearAnimationTimer()
+    resetActiveCascade()
+  }, [])
 
   useEffect(() => {
     function rememberScroll() {
@@ -190,6 +261,7 @@ export function ContentRefreshTransition({
     setActiveDirection(resolvedDirection)
 
     clearAnimationTimer()
+    resetActiveCascade()
     if (preserveScroll) {
       window.scrollTo({ top: scrollYRef.current, left: scrollXRef.current, behavior: 'auto' })
     }
@@ -200,15 +272,21 @@ export function ContentRefreshTransition({
     if (!currentlyLoading) {
       pendingRevealRef.current = false
       loadingWaitStartedAtRef.current = null
-      triggerEntrance(false)
+      triggerEntrance({ durationMs: transitionDurationMs, fadeOnly: false })
       return undefined
     }
 
-    // Defer entrance until async chunk / data loading placeholder clears and real content mounts.
+    // Immediately slide in the lightweight page skeleton / frame without waiting,
+    // while observing in parallel for real content arrival to seamlessly cascade it in.
     pendingRevealRef.current = true
     loadingWaitStartedAtRef.current = Date.now()
-    setAnimating(false)
-    setSettledFade(false)
+    if (hasVisibleSubtreeContent(container)) {
+      triggerEntrance({ durationMs: transitionDurationMs, fadeOnly: false })
+    } else {
+      setAnimating(false)
+      setCascadeActive(false)
+      setSettledFade(false)
+    }
 
     if (!container || typeof MutationObserver === 'undefined') return undefined
 
@@ -219,18 +297,15 @@ export function ContentRefreshTransition({
       }
       if (ready === false) return
       if (!isTransitionSubtreeLoading(container)) {
-        const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
-        pendingRevealRef.current = false
-        loadingWaitStartedAtRef.current = null
         observer.disconnect()
-        triggerEntrance(waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS)
+        triggerRealContentHandoff()
       }
     })
     observer.observe(container, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'aria-busy', 'data-trada-view-loading'],
+      attributeFilter: ['class', 'hidden', 'style', 'data-trada-view-loading'],
     })
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,10 +314,7 @@ export function ContentRefreshTransition({
   useLayoutEffect(() => {
     if (!pendingRevealRef.current || ready !== true) return
     if (isTransitionSubtreeLoading(transitionRef.current)) return
-    const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
-    pendingRevealRef.current = false
-    loadingWaitStartedAtRef.current = null
-    triggerEntrance(waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS)
+    triggerRealContentHandoff()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
@@ -254,6 +326,7 @@ export function ContentRefreshTransition({
         'trada-content-transition',
         animating && 'content-refresh-transition--animating',
         animating && 'trada-content-transition--animating',
+        animating && cascadeActive && 'trada-content-transition--cascade',
         animating && settledFade && 'trada-content-transition--settled',
         animating && !settledFade && (activeDirection === 'backward' ? 'trada-content-transition--dir-backward' : 'trada-content-transition--dir-forward'),
         animating && (pulse === 0 ? 'trada-content-transition--pulse-a' : 'trada-content-transition--pulse-b'),

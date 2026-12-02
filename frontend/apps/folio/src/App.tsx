@@ -31,7 +31,7 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { formatDate, formatDateTime } from '@trada/ui/format'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
-import { FolioCellText, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
+import { FolioCatalogTable, FolioCellText, FolioLocationTable, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import {
   applyEntityRoleLinkage,
@@ -47,8 +47,6 @@ import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionS
 import * as taskApi from './taskApi'
 
 const loadCatalogEditorFields = () => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields }))
-const loadFolioCatalogTable = () => import('./FolioCatalogTable').then((m) => ({ default: m.FolioCatalogTable }))
-const loadFolioLocationTable = () => import('./FolioCatalogTable').then((m) => ({ default: m.FolioLocationTable }))
 const loadFolioHistory = () => import('./FolioHistory').then((m) => ({ default: m.FolioHistory }))
 const loadFolioHistoryPage = () => import('./FolioHistoryPage').then((m) => ({ default: m.FolioHistoryPage }))
 const loadFolioTasksPage = () => import('./FolioTasksPage').then((m) => ({ default: m.FolioTasksPage }))
@@ -59,8 +57,6 @@ const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/foli
 const loadEntityContacts = () => import('./EntityContacts').then((m) => ({ default: m.EntityContacts }))
 
 const CatalogEditorFields = lazy(loadCatalogEditorFields)
-const FolioCatalogTable = lazy(loadFolioCatalogTable)
-const FolioLocationTable = lazy(loadFolioLocationTable)
 const FolioHistory = lazy(loadFolioHistory)
 const FolioHistoryPage = lazy(loadFolioHistoryPage)
 const FolioTasksPage = lazy(loadFolioTasksPage)
@@ -294,14 +290,10 @@ export default function App() {
   const [contactBusy, setContactBusy] = useState(false)
   const [view, setView] = useState<View>(() => (initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups'))
   const [visitedViews, setVisitedViews] = useState<Set<View>>(() => new Set([initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups']))
-  useEffect(() => {
-    setVisitedViews((prev) => {
-      if (prev.has(view)) return prev
-      const next = new Set(prev)
-      next.add(view)
-      return next
-    })
-  }, [view])
+  const effectiveVisitedViews = visitedViews.has(view) ? visitedViews : new Set([...visitedViews, view])
+  if (!visitedViews.has(view)) {
+    setVisitedViews(effectiveVisitedViews)
+  }
   const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
@@ -352,12 +344,7 @@ export default function App() {
     item.key === 'locations' ? { ...item, label: '地点' } : item) ?? [], [boot?.catalogs])
   const folioPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
     if (!boot) return []
-    const items: ChunkPreloadItem[] = displayCatalogs.map((item) => ({
-      key: item.key,
-      load: item.key === 'locations' ? loadFolioLocationTable : loadFolioCatalogTable,
-      priority: 0,
-    }))
-    items.push(
+    return [
       { key: 'tasks', load: loadFolioTasksPage, priority: 0 },
       { key: 'history', load: loadFolioHistoryPage, priority: 1 },
       { key: 'signing-assets', load: loadFolioSigningAssetsWorkspace, priority: 2 },
@@ -367,9 +354,8 @@ export default function App() {
       { key: '__folio-history-drawer__', load: loadFolioHistory, priority: 2 },
       { key: '__entity-stamps__', load: loadEntityStampsPanel, priority: 2 },
       { key: '__contract-fulfillment__', load: loadContractFulfillmentPanel, priority: 2 },
-    )
-    return items
-  }, [boot, displayCatalogs])
+    ]
+  }, [boot])
   const { getPreloadProps } = useIdleChunkPreload({
     enabled: Boolean(boot),
     activeKey: view,
@@ -1353,21 +1339,21 @@ export default function App() {
   const activityHeader = activityErrors
   const content = (
     <>
-      {visitedViews.has('signing-assets') ? (
+      {effectiveVisitedViews.has('signing-assets') ? (
         <div hidden={view !== 'signing-assets'} style={view === 'signing-assets' ? undefined : { display: 'none' }}>
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
             <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
           </Suspense>
         </div>
       ) : null}
-      {visitedViews.has('history') ? (
+      {effectiveVisitedViews.has('history') ? (
         <div hidden={view !== 'history'} style={view === 'history' ? undefined : { display: 'none' }}>
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
             <FolioHistoryPage active={view === 'history'} header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} />
           </Suspense>
         </div>
       ) : null}
-      {visitedViews.has('tasks') ? (
+      {effectiveVisitedViews.has('tasks') ? (
         <div hidden={view !== 'tasks'} style={view === 'tasks' ? undefined : { display: 'none' }}>
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
             {readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load({ background: true }); void loadTaskCounts() }} />}
@@ -1401,7 +1387,7 @@ export default function App() {
                   {(catalog.key === 'skus' || isUnifiedProduct(catalog))
                     ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} />
                     : catalog.key === 'entities'
-                      ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} />
+                      ? <Suspense fallback={<LoadingState message="正在加载表单…" />}><CatalogEditorFields catalog={catalog} renderField={renderEditorField} /></Suspense>
                       : catalog.fields.map(renderEditorField)}
                 </FormGrid>
               </Stack>
@@ -1487,7 +1473,8 @@ export default function App() {
       }
     />
   ) : null
-  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={view}>{content}</ContentRefreshTransition>
+  const orderedFolioViews: View[] = [...displayCatalogs.map((item) => item.key), 'signing-assets', 'history', 'tasks']
+  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionIndex={Math.max(0, orderedFolioViews.indexOf(view))} transitionKey={view}>{content}</ContentRefreshTransition>
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell>)

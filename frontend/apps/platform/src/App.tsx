@@ -721,8 +721,12 @@ function PassAuthWorkspace({
           sidebarLabel="PassAuth 侧边栏"
           version={getAppReleaseVersion('passauth')}
         >
-          <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
-            <Suspense fallback={<LoadingState message="正在加载页面…" />}>
+          <ContentRefreshTransition
+            preserveScroll={false}
+            transitionIndex={Math.max(0, ['account', 'feishu-account', 'users', 'roles', 'apps', 'org', 'audit', 'feishu'].indexOf(view))}
+            transitionKey={view}
+          >
+            <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
               {view === 'users' && account.isPlatformAdmin ? (
                 <MemberDirectory
                   currentAccount={account}

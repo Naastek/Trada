@@ -452,7 +452,7 @@ export default function App() {
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
   useLiveBootstrap(bootstrap, setBootstrap, !loading && !loggingOut && !sessionExpired && !needsLogin && !previewSwitchBusy)
   const preloadItems = useMemo(
-    () => (bootstrap ? formDeskPreloadItems(createNavigationItems(bootstrap.currentUser), bootstrap.currentUser.id) : []),
+    () => (bootstrap ? formDeskPreloadItems(createNavigationItems(bootstrap.currentUser), bootstrap.authUserId ?? undefined) : []),
     [bootstrap],
   )
   const { getPreloadProps } = useIdleChunkPreload({
@@ -903,7 +903,11 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+        <ContentRefreshTransition
+          preserveScroll={false}
+          transitionIndex={Math.max(0, createNavigationItems(bootstrap.currentUser).findIndex((item) => item.id === activeView))}
+          transitionKey={activeView}
+        >
           {activeView === 'draft' ? (
             <FormDeskMultiDraftWorkspace
               bootstrap={bootstrap}

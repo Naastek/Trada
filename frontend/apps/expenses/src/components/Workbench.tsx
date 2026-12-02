@@ -48,8 +48,31 @@ function findOldestBatch(batches: BatchSummary[]): BatchSummary | null {
 
 export function Workbench({ categories, authUserId = null, isActive = true, syncNonce = 0, activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; authUserId?: string | null; currentUserName?: string; isActive?: boolean; syncNonce?: number; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
   const submissionStatusId = useId()
-  const batchCacheRef = useRef<Map<string, BatchPayload>>(new Map())
-  const [data, setRawData] = useState<BatchPayload | null>(null)
+  const initialRequestedBatchId = readOnlyApproval?.batchId ?? activeBatchId
+  const [initialBatchesCache] = useState(() =>
+    authUserId ? readCachedExpensesEndpoint<{ batches: BatchSummary[] }>(authUserId, '/api/batches')?.data.batches ?? null : null,
+  )
+  const [initialBatchPayloadCache] = useState(() =>
+    authUserId && initialRequestedBatchId
+      ? readCachedExpensesEndpoint<BatchPayload>(authUserId, `/api/batches/${encodeURIComponent(initialRequestedBatchId)}`)?.data ?? null
+      : null,
+  )
+  const batchCacheRef = useRef<Map<string, BatchPayload>>(
+    new Map(initialBatchPayloadCache ? [[initialBatchPayloadCache.batch.id, initialBatchPayloadCache]] : []),
+  )
+  const readPersistedBatch = useCallback(
+    (batchId: string | null | undefined): BatchPayload | null => {
+      if (!batchId) return null
+      const cachedInMemory = batchCacheRef.current.get(batchId)
+      if (cachedInMemory) return cachedInMemory
+      if (!authUserId) return null
+      const persisted = readCachedExpensesEndpoint<BatchPayload>(authUserId, `/api/batches/${encodeURIComponent(batchId)}`)?.data ?? null
+      if (persisted) batchCacheRef.current.set(batchId, persisted)
+      return persisted
+    },
+    [authUserId],
+  )
+  const [data, setRawData] = useState<BatchPayload | null>(() => initialBatchPayloadCache)
   const setData = useCallback((update: SetStateAction<BatchPayload | null>) => {
     setRawData((current) => {
       const next = typeof update === 'function' ? update(current) : update
@@ -65,11 +88,11 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   const categoryConnectRequestedRef = useRef<Set<string>>(new Set())
   const mountedRef = useRef(true)
   const [categoryConnectRetryNonce, setCategoryConnectRetryNonce] = useState(0)
-  const [batches, setBatches] = useState<BatchSummary[]>([])
-  const [batchesLoading, setBatchesLoading] = useState(true)
+  const [batches, setBatches] = useState<BatchSummary[]>(() => initialBatchesCache ?? [])
+  const [batchesLoading, setBatchesLoading] = useState(() => !initialBatchesCache)
   const [batchesError, setBatchesError] = useState('')
-  const [batchesLoaded, setBatchesLoaded] = useState(false)
-  const batchesLoadedRef = useRef(false)
+  const [batchesLoaded, setBatchesLoaded] = useState(() => Boolean(initialBatchesCache))
+  const batchesLoadedRef = useRef(Boolean(initialBatchesCache))
   const [syncedNonce, setSyncedNonce] = useState(syncNonce)
   const wasActiveRef = useRef(isActive)
   const prevReadOnlyBatchIdRef = useRef<string | null>(readOnlyApproval?.batchId ?? null)
@@ -156,7 +179,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   const requestedBatchId = readOnlyApproval?.batchId ?? activeBatchId
   const activeBatchIdRef = useRef(requestedBatchId)
   const [targetBatchId, setTargetBatchId] = useState(requestedBatchId)
-  const [hasPresentedWorkbench, setHasPresentedWorkbench] = useState(false)
+  const [hasPresentedWorkbench, setHasPresentedWorkbench] = useState(() => Boolean(initialBatchPayloadCache))
   const { confirm, confirmDialog } = useConfirmDialog()
   const targetBatchSummary = useMemo(
     () => (targetBatchId ? batches.find((entry) => entry.id === targetBatchId) : undefined),
@@ -508,11 +531,17 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       setBatchAuthoritative(false)
     }
   }, [data?.batch.id, readOnlyApproval])
+  const hydratedInitialBatchRef = useRef(Boolean(initialBatchPayloadCache))
+  useEffect(() => {
+    if (!hydratedInitialBatchRef.current || !initialRequestedBatchId) return
+    hydratedInitialBatchRef.current = false
+    void refreshBatch(initialRequestedBatchId, { silent: true })
+  }, [initialRequestedBatchId, refreshBatch])
   useEffect(() => {
     if (!batchesLoaded || syncNonce !== syncedNonce) return
     if (!requestedBatchId || activeBatchIdRef.current !== requestedBatchId) return
     const openFromCacheOrFetch = (batchId: string) => {
-      const cached = batchCacheRef.current.get(batchId)
+      const cached = readPersistedBatch(batchId)
       if (cached) {
         setRawData(cached)
         setBatchAuthoritative(true)
@@ -530,7 +559,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       onActiveBatchChange(null); setTargetBatchId(null); setData(null); setBatchAuthoritative(false); return
     }
     if (data?.batch.id !== requestedBatchId) openFromCacheOrFetch(requestedBatchId)
-  }, [batches, batchesError, batchesLoaded, data?.batch.id, onActiveBatchChange, readOnlyApproval, refreshBatch, requestedBatchId, syncNonce, syncedNonce])
+  }, [batches, batchesError, batchesLoaded, data?.batch.id, onActiveBatchChange, readOnlyApproval, readPersistedBatch, refreshBatch, requestedBatchId, syncNonce, syncedNonce])
   function openBatch(batchId: string) {
     if (targetSaving || submissionLocked || movingCurrentBatch || deletingItemId || deletingBatchId || uploading || uploadingItineraries || deletingAttachmentId) return
     discardPendingItinerariesBefore(() => discardDirtyDetailBefore(() => {
@@ -539,7 +568,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       activeBatchIdRef.current = batchId
       setTargetBatchId(batchId)
       refreshSequence.current += 1
-      const cached = batchCacheRef.current.get(batchId)
+      const cached = readPersistedBatch(batchId)
       setSelectedItemId(null)
       setSelectedAttachmentId(null)
       clearBatchSelection()

@@ -2249,6 +2249,10 @@
       "layer": "component",
       "owner": "@trada/ui"
     },
+    "trada/design-system/src/cascade.ts": {
+      "layer": "component",
+      "owner": "@trada/ui"
+    },
     "trada/design-system/src/charWave.ts": {
       "layer": "component",
       "owner": "@trada/ui"

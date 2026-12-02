@@ -8,7 +8,7 @@ import { ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { formatDateTime } from '@trada/ui/format'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
-import { ApiError, folioApi, type Bootstrap, type ContactRevision, type ContactRolePhone, type FolioContact, type FolioRecord } from './api'
+import { ApiError, folioApi, folioContactsCache, type Bootstrap, type ContactRevision, type ContactRolePhone, type FolioContact, type FolioRecord } from './api'
 
 type Draft = Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'> & { rolePhones: ContactRolePhone[] }
 function contactDraft(entityId: string, contact: FolioContact | null): Draft {
@@ -19,7 +19,10 @@ function phoneSummary(contact: FolioContact) {
 }
 
 export function EntityContacts({ entity, initialContactId, actor, onDirtyChange, onBusyChange, onSaved }: { entity: FolioRecord; initialContactId: string; actor: Bootstrap['actor']; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onSaved: () => void }) {
-  const [contacts, setContacts] = useState<FolioContact[] | null>(null)
+  const [contacts, setContacts] = useState<FolioContact[] | null>(() => {
+    const cached = folioContactsCache.read()?.contacts
+    return Array.isArray(cached) ? cached.filter((contact) => contact.entityId === entity.id) : null
+  })
   const [selected, setSelected] = useState<FolioContact | null>(null)
   const canCreate = entity.availability === 'available' && entity.fields['资料状态'] === '正常' && actor.canEdit && (actor.permissionKeys?.includes('contacts.create') ?? true)
   const canEditExisting = actor.canEdit && (actor.permissionKeys?.includes('contacts.edit') ?? true)

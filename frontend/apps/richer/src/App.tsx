@@ -31,18 +31,16 @@ import { notify } from "./toast"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { type Selection } from "./workflowTypes"
 import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
-import { RICHER_VIEW_PRELOAD_CONFIG } from "./views/ViewContent";
+import { RICHER_VIEW_PRELOAD_CONFIG, ViewContent } from "./views/ViewContent";
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from "./shellSessionSnapshot";
 
 const loadContractEditorModal = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal }));
 const loadContractDetails = () => import("./ContractDetails").then((m) => ({ default: m.ContractDetails }));
 const loadInputDraftList = () => import("./InputDraftList").then((m) => ({ default: m.InputDraftList }));
-const loadViewContent = () => import("./views/ViewContent").then((m) => ({ default: m.ViewContent }));
 const loadWorkflowModal = () => import("./workflows/WorkflowModal").then((m) => ({ default: m.WorkflowModal }));
 const ContractEditorModal = lazy(loadContractEditorModal);
 const ContractDetails = lazy(loadContractDetails);
 const InputDraftList = lazy(loadInputDraftList);
-const ViewContent = lazy(loadViewContent);
 const WorkflowModal = lazy(loadWorkflowModal);
 
 type NavigationSubviews = {
@@ -772,6 +770,7 @@ export default function App() {
       <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
         <ContentRefreshTransition
           preserveScroll={false}
+          transitionIndex={Math.max(0, nav.findIndex((item) => item.view === view))}
           transitionKey={view}
         >
           {viewContent}

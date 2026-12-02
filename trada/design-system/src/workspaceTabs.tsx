@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { Pin, Plus, X } from 'lucide-react'
+import { applyTopDownCascade, clearCascadeTargets, prefersReducedMotion, TRADA_PAGE_CASCADE_DURATION_MS } from './cascade'
 import { ScrollArea } from './scrollArea'
 import { Page } from './surfaces'
 
@@ -170,7 +171,7 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   children: ReactNode
 }
 
-const TAB_PANEL_MOTION_DURATION_MS = 860
+const TAB_PANEL_MOTION_DURATION_MS = TRADA_PAGE_CASCADE_DURATION_MS + 160
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
@@ -178,6 +179,7 @@ export function WorkspaceTabsPage<Value extends string>({
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const selectedIndex = options.findIndex((option) => option.value === value)
   useRevealActiveTab(
     listRef,
@@ -187,7 +189,10 @@ export function WorkspaceTabsPage<Value extends string>({
   const prevValueRef = useRef(value)
   const prevIndexRef = useRef(selectedIndex)
   const panelTimerRef = useRef<number | null>(null)
+  const panelPulseRef = useRef<0 | 1>(0)
+  const activeCascadeNodesRef = useRef<HTMLElement[]>([])
   const [panelAnimating, setPanelAnimating] = useState(false)
+  const [panelCascadeActive, setPanelCascadeActive] = useState(false)
   const [panelDirection, setPanelDirection] = useState<'forward' | 'backward'>('forward')
   const [panelPulse, setPanelPulse] = useState<0 | 1>(0)
 
@@ -196,6 +201,7 @@ export function WorkspaceTabsPage<Value extends string>({
       window.clearTimeout(panelTimerRef.current)
       panelTimerRef.current = null
     }
+    clearCascadeTargets(activeCascadeNodesRef.current)
   }, [])
 
   useLayoutEffect(() => {
@@ -212,12 +218,27 @@ export function WorkspaceTabsPage<Value extends string>({
       window.clearTimeout(panelTimerRef.current)
       panelTimerRef.current = null
     }
+    clearCascadeTargets(activeCascadeNodesRef.current)
     setPanelDirection(nextDirection)
+    if (prefersReducedMotion()) {
+      setPanelAnimating(false)
+      setPanelCascadeActive(false)
+      return
+    }
+    const nextPulse: 0 | 1 = panelPulseRef.current === 0 ? 1 : 0
+    panelPulseRef.current = nextPulse
+    const stamped = applyTopDownCascade(panelRef.current, activeCascadeNodesRef.current, {
+      durationMs: TRADA_PAGE_CASCADE_DURATION_MS,
+      pulse: nextPulse,
+    })
+    setPanelCascadeActive(stamped.length > 0)
     setPanelAnimating(true)
-    setPanelPulse((current) => (current === 0 ? 1 : 0))
+    setPanelPulse(nextPulse)
     panelTimerRef.current = window.setTimeout(() => {
       panelTimerRef.current = null
+      clearCascadeTargets(activeCascadeNodesRef.current)
       setPanelAnimating(false)
+      setPanelCascadeActive(false)
     }, TAB_PANEL_MOTION_DURATION_MS)
   }, [value, selectedIndex])
 
@@ -314,9 +335,11 @@ export function WorkspaceTabsPage<Value extends string>({
       )}
       <div
         id={`${id}-panel`}
+        ref={panelRef}
         className={[
           'trada-workspace-tabs__panel',
           panelAnimating ? 'trada-workspace-tabs__panel--animating' : '',
+          panelAnimating && panelCascadeActive ? 'trada-workspace-tabs__panel--cascade' : '',
           panelAnimating ? `trada-workspace-tabs__panel--dir-${panelDirection}` : '',
           panelAnimating ? (panelPulse === 0 ? 'trada-workspace-tabs__panel--pulse-a' : 'trada-workspace-tabs__panel--pulse-b') : '',
         ].filter(Boolean).join(' ')}

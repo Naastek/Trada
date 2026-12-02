@@ -188,6 +188,10 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
+  const effectiveVisitedViews = visitedViews.has(view) ? visitedViews : new Set([...visitedViews, view])
+  if (!visitedViews.has(view)) {
+    setVisitedViews(effectiveVisitedViews)
+  }
   const [lastFolioCatalog, setLastFolioCatalog] = useState<(typeof FOLIO_CATALOG_MAP)[PactaView]>(() => FOLIO_CATALOG_MAP[readViewFromLocation()])
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
   const draftSeqRef = useRef(1)
@@ -223,15 +227,6 @@ export default function App() {
 
   const actor = bootstrap?.actor ?? null
   const isAdmin = Boolean(actor && (actor.isPlatformAdmin || actor.role === 'admin'))
-
-  useEffect(() => {
-    setVisitedViews((prev) => {
-      if (prev.has(view)) return prev
-      const next = new Set(prev)
-      next.add(view)
-      return next
-    })
-  }, [view])
 
   useEffect(() => {
     const clearAll = () => {
@@ -853,6 +848,8 @@ export default function App() {
     setLastFolioCatalog(activeFolioCatalog)
   }
   const mountedFolioCatalog = activeFolioCatalog ?? lastFolioCatalog
+  const orderedNavKeys = [...contractNavItems, ...fulfillmentNavItems, ...costNavItems, ...folioNavItems, ...systemNavItems].map((item) => item.key)
+  const activeTransitionIndex = Math.max(0, orderedNavKeys.indexOf(view))
 
   return renderShellHost(
     bootstrap.actor.authUserId,
@@ -879,8 +876,8 @@ export default function App() {
             />
           }
         >
-          <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
-            {visitedViews.has('contract-entry') ? (
+          <ContentRefreshTransition preserveScroll={false} transitionIndex={activeTransitionIndex} transitionKey={view}>
+            {effectiveVisitedViews.has('contract-entry') ? (
               <div hidden={view !== 'contract-entry'} style={view === 'contract-entry' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <ContractEntryPage
@@ -898,7 +895,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('contracts') ? (
+            {effectiveVisitedViews.has('contracts') ? (
               <div hidden={view !== 'contracts'} style={view === 'contracts' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <ContractsOrdersPage
@@ -925,7 +922,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('draft') ? (
+            {effectiveVisitedViews.has('draft') ? (
               <div hidden={view !== 'draft'} style={view === 'draft' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <DocumentTabsBar
@@ -970,7 +967,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('orders') ? (
+            {effectiveVisitedViews.has('orders') ? (
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <OrdersPage
@@ -987,7 +984,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('dispatch') ? (
+            {effectiveVisitedViews.has('dispatch') ? (
               <div hidden={view !== 'dispatch'} style={view === 'dispatch' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <DispatchTransportPage
@@ -1004,7 +1001,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('pending') ? (
+            {effectiveVisitedViews.has('pending') ? (
               <div hidden={view !== 'pending'} style={view === 'pending' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <PendingAttributionPage onDataChanged={() => void loadBootstrap({ background: true })} />
@@ -1013,7 +1010,7 @@ export default function App() {
             ) : null}
 
             {(['freight', 'other-costs', 'variances'] as const).map((costMode) =>
-              visitedViews.has(costMode) ? (
+              effectiveVisitedViews.has(costMode) ? (
                 <div key={costMode} hidden={view !== costMode} style={view === costMode ? undefined : { display: 'none' }}>
                   <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                     <CostsVariancesPage
@@ -1047,7 +1044,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('folio-signing-assets') ? (
+            {effectiveVisitedViews.has('folio-signing-assets') ? (
               <div hidden={view !== 'folio-signing-assets'} style={view === 'folio-signing-assets' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
                   <FolioSigningAssetsWorkspace

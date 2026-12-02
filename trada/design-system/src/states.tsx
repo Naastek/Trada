@@ -202,28 +202,100 @@ export interface LoadingStateProps {
   variant?: LoadingStateVariant
   motif?: LoadingStateMotif
   delayMs?: number
+  /** Page variant renders a lightweight non-blocking workspace skeleton by default; pass false to show only the compact indicator. */
+  skeleton?: boolean
 }
 
 const DEFAULT_LOADING_DELAY_MS = 200
 
 function loadingMotifSize(variant: LoadingStateVariant, motif: LoadingStateMotif): number {
   if (variant === 'inline') return motif === 'ring' ? 14 : 16
-  if (variant === 'page') return motif === 'sync' ? 28 : 24
+  if (variant === 'page') return motif === 'sync' ? 18 : 16
   return motif === 'ring' ? 18 : 22
 }
+
+const PAGE_SKELETON_ROW_WIDTHS = ['92%', '84%', '96%', '78%', '88%', '72%'] as const
 
 export function LoadingState({
   message = '加载中…',
   className,
   variant = 'block',
   motif = 'ring',
-  delayMs = DEFAULT_LOADING_DELAY_MS,
+  delayMs,
+  skeleton,
 }: LoadingStateProps) {
-  const effectiveDelayMs = Number.isFinite(delayMs) ? Math.max(0, Math.round(delayMs)) : DEFAULT_LOADING_DELAY_MS
+  const showPageSkeleton = variant === 'page' && skeleton !== false
+  const defaultDelayMs = variant === 'page' ? 0 : DEFAULT_LOADING_DELAY_MS
+  const resolvedDelay = delayMs === undefined ? defaultDelayMs : delayMs
+  const effectiveDelayMs = Number.isFinite(resolvedDelay) ? Math.max(0, Math.round(resolvedDelay)) : defaultDelayMs
   const style =
     effectiveDelayMs > 0 && effectiveDelayMs !== DEFAULT_LOADING_DELAY_MS
       ? ({ '--trada-loading-delay': `${effectiveDelayMs}ms` } as CSSProperties)
       : undefined
+
+  if (showPageSkeleton) {
+    return (
+      <div
+        aria-live="polite"
+        className={classNames([
+          'loading-state',
+          'loading-state--page',
+          'trada-page-skeleton',
+          effectiveDelayMs === 0 && 'loading-state--immediate',
+          className,
+        ])}
+        data-delay={String(effectiveDelayMs)}
+        data-motif={motif}
+        data-skeleton="true"
+        data-variant={variant}
+        role="status"
+        style={style}
+      >
+        <div className="trada-page-skeleton__toolbar" data-trada-cascade-unit="true">
+          <div aria-hidden="true" className="trada-page-skeleton__pills">
+            <span className="trada-skeleton-bar trada-skeleton-bar--search" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--pill" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--pill trada-skeleton-bar--pill-short" />
+          </div>
+          <div className="trada-page-skeleton__status">
+            <LoadingMotifGlyph motif={motif} size={loadingMotifSize(variant, motif)} />
+            <span className="loading-state__message">{message}</span>
+          </div>
+        </div>
+
+        <div className="trada-page-skeleton__summary" data-trada-cascade-unit="true">
+          <div aria-hidden="true" className="trada-page-skeleton__metric">
+            <span className="trada-skeleton-bar trada-skeleton-bar--label" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--value" />
+          </div>
+          <div aria-hidden="true" className="trada-page-skeleton__metric">
+            <span className="trada-skeleton-bar trada-skeleton-bar--label" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--value" />
+          </div>
+          <div aria-hidden="true" className="trada-page-skeleton__metric">
+            <span className="trada-skeleton-bar trada-skeleton-bar--label" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--value" />
+          </div>
+        </div>
+
+        <div className="trada-page-skeleton__surface" data-trada-cascade-unit="true">
+          <div aria-hidden="true" className="trada-page-skeleton__table-head">
+            <span className="trada-skeleton-bar trada-skeleton-bar--col-sm" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--col-lg" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--col-md" />
+            <span className="trada-skeleton-bar trada-skeleton-bar--col-sm" />
+          </div>
+          <div aria-hidden="true" className="trada-page-skeleton__rows">
+            {PAGE_SKELETON_ROW_WIDTHS.map((width, index) => (
+              <div key={index} className="trada-page-skeleton__row">
+                <span className="trada-skeleton-bar trada-skeleton-bar--cell" style={{ width }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

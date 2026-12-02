@@ -1,7 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Calculator, FilePlus2, LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -17,12 +17,9 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { ApiError, CALCULATOR_SESSION_EXPIRED_EVENT, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation } from './api'
+import { CalculatorPageContent } from './CalculatorPageContent'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearCalculatorSessionCache, readCachedCalculatorBootstrap, writeCachedCalculatorBootstrap } from './sessionDataCache'
-
-const CalculatorPageContent = lazy(() =>
-  import('./CalculatorPageContent').then((module) => ({ default: module.CalculatorPageContent })),
-)
 
 const APP_BRAND = appBrandFor('calculator')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('calculator')
@@ -57,16 +54,20 @@ const notifyCalculatorToast = createToastDispatcher('calculator:toast')
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const [initialCached] = useState(() => readCachedCalculatorBootstrap(shellSnapshot?.authUserId))
+  const [initialRequestedRecord] = useState(() => {
+    const reqId = requestedCalculationId()
+    return reqId ? initialCached?.calculations.find((record) => record.id === reqId) ?? null : null
+  })
   const [authUserId, setAuthUserId] = useState<string | null>(() => initialCached?.actor.authUserId ?? shellSnapshot?.authUserId ?? null)
-  const [input, setInput] = useState<CalculationInput>(emptyInput)
-  const [customDays, setCustomDays] = useState({ purchase: false, sale: false })
-  const [records, setRecords] = useState<SavedCalculation[]>(() => initialCached?.calculations ?? []); const [selectedId, setSelectedId] = useState<string | null>(null); const [name, setName] = useState('')
+  const [input, setInput] = useState<CalculationInput>(() => (initialRequestedRecord ? normalizeSavedInput(initialRequestedRecord.input) : emptyInput()))
+  const [customDays, setCustomDays] = useState(() => (initialRequestedRecord ? customDayModes(normalizeSavedInput(initialRequestedRecord.input)) : { purchase: false, sale: false }))
+  const [records, setRecords] = useState<SavedCalculation[]>(() => initialCached?.calculations ?? []); const [selectedId, setSelectedId] = useState<string | null>(() => initialRequestedRecord?.id ?? null); const [name, setName] = useState(() => initialRequestedRecord?.name ?? '')
   const [recordQuery, setRecordQuery] = useState('')
   const [dirty, setDirty] = useState(false)
   const [actorName, setActorName] = useState(() => initialCached?.actor.displayName ?? ''); const [admin, setAdmin] = useState(() => initialCached?.actor.isPlatformAdmin === true); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
   const [loading, setLoading] = useState(() => initialCached === null); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [feedbackAction, setFeedbackAction] = useState('save'); const [nameError, setNameError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState('')
-  const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
+  const [result, setResult] = useState<CalculationResult | null>(() => initialRequestedRecord?.result ?? null); const [calculationError, setCalculationError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
   useUnsavedChangesGuard(dirty)
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: !loading && Boolean(actorName) && !loggingOut, passAuthKeepAlive: calculatorApi.refreshPassAuthSession, sessionExpiredEventName: CALCULATOR_SESSION_EXPIRED_EVENT })
@@ -169,28 +170,26 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Calculator…" />
     ) : (
-      <ContentRefreshTransition transitionKey={selectedId ?? 'new'}>
-        <Suspense fallback={<LoadingState variant="page" message="正在加载 Calculator…" />}>
-          <CalculatorPageContent
-            selectedId={selectedId}
-            saving={saving}
-            feedbackAction={feedbackAction}
-            error={error}
-            name={name}
-            nameError={nameError}
-            input={input}
-            customDays={customDays}
-            result={result}
-            calculationError={calculationError}
-            onClearError={() => setError('')}
-            onNameChange={(value) => { setName(value); setDirty(true); if (nameError) setNameError('') }}
-            onUpdate={update}
-            onUpdateCost={updateCost}
-            onCustomDaysChange={setCustomDays}
-            onSave={() => void save()}
-            onRemoveRecord={() => void removeRecord()}
-          />
-        </Suspense>
+      <ContentRefreshTransition preserveScroll={false} transitionKey="calculator">
+        <CalculatorPageContent
+          selectedId={selectedId}
+          saving={saving}
+          feedbackAction={feedbackAction}
+          error={error}
+          name={name}
+          nameError={nameError}
+          input={input}
+          customDays={customDays}
+          result={result}
+          calculationError={calculationError}
+          onClearError={() => setError('')}
+          onNameChange={(value) => { setName(value); setDirty(true); if (nameError) setNameError('') }}
+          onUpdate={update}
+          onUpdateCost={updateCost}
+          onCustomDaysChange={setCustomDays}
+          onSave={() => void save()}
+          onRemoveRecord={() => void removeRecord()}
+        />
       </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>

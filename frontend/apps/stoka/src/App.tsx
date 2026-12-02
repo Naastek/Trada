@@ -349,7 +349,7 @@ function StokaWorkspace({
     const items: ChunkPreloadItem[] = []
     const folioViews = new Set(['products', 'warehouses', 'customer_workbench'])
     const prefetchFolio = () =>
-      import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(user?.id))
+      import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(user?.authUserId ?? user?.id))
     for (const group of visibleNavGroups) {
       for (const item of group.items) {
         const config = STOKA_VIEW_PRELOAD_CONFIG[item.id]
@@ -890,7 +890,12 @@ function StokaWorkspace({
         user={user}
       />
       <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
-      <ContentRefreshTransition preserveScroll={false} ready={!loading} transitionKey={activeView}>
+      <ContentRefreshTransition
+        preserveScroll={false}
+        ready={!loading}
+        transitionIndex={Math.max(0, visibleNavGroups.flatMap((group) => group.items).findIndex((item) => item.id === activeNavView))}
+        transitionKey={activeView}
+      >
         {commonDataError ? (
           <div className="stoka-common-data-notices">
             <ErrorState title="共同资料刷新失败" message={commonDataError} />

@@ -184,9 +184,9 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
   --trada-motion-duration-micro: 120ms;
   --trada-motion-duration-fast: 160ms;
   --trada-motion-duration-panel: 220ms;
-  --trada-motion-duration-tab: 240ms;
-  --trada-motion-duration-page: 280ms;
-  --trada-motion-duration-stage: 300ms;
+  --trada-motion-duration-tab: 1000ms;
+  --trada-motion-duration-page: 1000ms;
+  --trada-motion-duration-stage: 1000ms;
   --trada-motion-duration-spring: 340ms;
   --trada-motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1);
@@ -197,7 +197,8 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 共享组件和类名：
 
-- `ContentRefreshTransition`：页面、模块视图或有序记录切换时使用；主舞台默认执行从右向左的曲线微滑入场（支持 `direction` / `transitionIndex` 推导正反向，并在子树处于加载占位态时延后至真实内容首次就绪再触发一次过场），外层声明 `overflow-x: clip` 防止正向 `translateX` 引起底部横向滚动条闪烁且不创建中间滚动容器（保住 sticky 吸顶）；嵌套的同帧 `ContentRefreshTransition` 自动去重，保留滚动位置可按页面需要关闭。
+- `ContentRefreshTransition`：页面、模块视图或有序记录切换时使用；切换后**立刻切入新页框架**，对页面内可见视觉组件块（工具条、摘要条、面板、区块、表格或轻量骨架块）执行总时长 **`1000ms`（1s）的自上而下依次滑入**（曲线 `--trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1)`）；若新页正处于整页级轻量骨架占位（`LoadingState variant="page"` / `.trada-page-skeleton` / `.trada-route-loading`），骨架立即入场且与真实数据/分包并行加载互不阻塞，真实内容到达后平滑接力落位；局部面板加载（`LoadingState` 默认 `block`）不阻断或重播整页动画；外层声明 `overflow-x: clip` 不创建中间滚动容器（保住 sticky 吸顶）；嵌套同帧自动去重。
+- `LoadingState variant="page"`：默认 `delayMs = 0` 即时呈现轻量新页框架骨架占位（顶栏工具条 + 摘要占位 + 表格/面板行流光骨架 + 语义加载文案），消除 200ms 纯白空洞，与真实内容加载并行不冲突。
 - `MotionSurface`：弹窗、抽屉、浮层、tooltip、toast、提示条的进入动效包装（普通面板 `.trada-motion-surface--panel` 不叠加弹窗入场动画）。
 - `MotionList`：toast 列表、短列表状态进入时使用，最多只做轻微错峰，不用于大表格行逐行动画。
 - `.trada-motion-backdrop`：弹窗和遮罩层淡入。
@@ -207,11 +208,10 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 接入规则：
 
-- 页面切换统一采用**方案 A 左右曲线动效**（曲线 `--trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1)`，零过冲）：
-  - 左侧托盘切页：桌面端从右轻滑 `translateX(12px) -> 0`（`280ms`），窄屏 `translateX(8px) -> 0`（`220ms`）；
-  - 顶部横向标签（`WorkspaceTabsPage`）：按标签左右顺序双向联动微滑（向右切 `+10px -> 0`，向左切 `-10px -> 0`，`240ms`，窄屏 `±8px / 200ms`），与标签左右切换顺序一致；
-  - 跨子应用跳转（`@view-transition`）：桌面端为 `.app-shell > .sidebar` 固定 `view-transition-name: trada-sidebar` 稳住深色侧栏，仅主舞台旧页左退 `-8px`（`180ms`）、新页右入 `+14px -> 0`（`300ms`）；
-  - 右侧抽屉（`Drawer` / `DrillDrawer`）：统一 `translateX(24px) -> 0`（`220ms`）加遮罩，与页面 `12px` 无遮罩微滑保持 2:1 幅度与层级区分。
+- 同软件页面与横向标签切换统一采用**总时长 `1000ms`（1s）的自上而下依次滑入动效**（曲线 `--trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1)`，零过冲）：
+  - 左侧托盘切页与顶部横向标签（`ContentRefreshTransition` / `WorkspaceTabsPage`）：页面内自上而下最多 8 档视觉块依次轻滑入场（桌面端 `translateY(-14px) -> 0`，窄屏 `translateY(-10px) -> 0`），首块 `0ms` 即起滑，末块于 `1000ms` 精准落定；
+  - 跨子应用跳转（`@view-transition`）：桌面端为 `.app-shell > .sidebar` 固定 `view-transition-name: trada-sidebar` 稳住深色侧栏，主舞台平滑切换；
+  - 右侧抽屉（`Drawer` / `DrillDrawer`）：统一 `translateX(24px) -> 0`（`220ms`）加遮罩，与页面纵向依次滑入保持清晰层级区分。
 - 固定定位与吸顶硬护栏：过渡容器常态严禁残留 `transform`、`filter` 或 `will-change: transform`，所有 DOM 位移关键帧一律使用 `animation-fill-mode: backwards` 并在结束后移除激活类，严禁使用 `overflow-x: hidden` 破坏吸顶。
 - 页面懒加载 fallback 使用 `trada-route-loading`，加载条只做 `840ms` 以内的轻量 pulse，不使用独立于页面切换之外的静态过渡屏。
 - 弹窗、确认框和详情抽屉使用 `220ms` 以内的进入动画；遮罩淡入，主体从 `12px` 内上浮进入，关闭动作不阻塞业务状态更新。

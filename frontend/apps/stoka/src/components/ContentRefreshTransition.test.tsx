@@ -114,7 +114,7 @@ describe('ContentRefreshTransition', () => {
     expect(sharedMotionCss).toContain('@keyframes trada-motion-route-loading-pulse')
   })
 
-  it('settles in place with fade-only (no horizontal slide) when async loading exceeds 180ms', () => {
+  it('slides page skeleton immediately when loading and settles real content gently after long wait', () => {
     vi.useFakeTimers()
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     const { container, rerender } = render(
@@ -126,10 +126,11 @@ describe('ContentRefreshTransition', () => {
     const root = container.firstElementChild
     rerender(
       <ContentRefreshTransition ready={false} transitionKey="view-b">
-        <div className="loading-state">加载中…</div>
+        <div className="loading-state loading-state--page trada-page-skeleton">加载中…</div>
       </ContentRefreshTransition>,
     )
-    expect(root).not.toHaveClass('trada-content-transition--animating')
+    expect(root).toHaveClass('trada-content-transition--animating')
+    expect(root).not.toHaveClass('trada-content-transition--settled')
 
     act(() => {
       vi.advanceTimersByTime(LOADING_SETTLE_FADE_THRESHOLD_MS + 40)

@@ -11,7 +11,7 @@ import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
-import { ApiError, buttercheckApi, protectedBlob, type Batch, type Check, type CheckField, type CheckStatus, type DocumentKind, type Evidence, type Material, type Observation, type SupplementalCheck, type Task } from './api'
+import { ApiError, buttercheckApi, protectedBlob, readCachedProtectedBlob, type Batch, type Check, type CheckField, type CheckStatus, type DocumentKind, type Evidence, type Material, type Observation, type SupplementalCheck, type Task } from './api'
 
 const loadAttachmentOverview = () => import('./AttachmentOverview')
 const loadRecognitionProgress = () => import('./RecognitionProgress')
@@ -41,12 +41,26 @@ function evidenceTone(status: CheckStatus): EvidenceTone { return ({ consistent:
 function kindLabel(kind: DocumentKind) { return ({ delivery: '送货单', quarantine: '检验检疫证明', coa: 'COA', customs: '报关单', seals: '铅封照片', driver: '司机信息', other: '待匹配资料' })[kind] }
 
 function EvidenceImage({ evidence, generation, label, tone = 'neutral', onReady, onPreview }: { evidence: Evidence; generation: number; label: string; tone?: EvidenceTone; onReady: (id: string, ready: boolean) => void; onPreview: (evidence: Evidence, label: string, tone?: EvidenceTone) => void }) {
-  const [url, setUrl] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(true); const [attempt, setAttempt] = useState(0)
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(() => !readCachedProtectedBlob(evidence.imageUrl, generation))
+  const [attempt, setAttempt] = useState(0)
   const onReadyRef = useRef(onReady)
   useEffect(() => { onReadyRef.current = onReady }, [onReady])
   useEffect(() => {
     const readyKey = `${evidence.fileId}:${evidence.id}`
-    let active = true; let objectUrl = ''; setLoading(true); setError(''); onReadyRef.current(readyKey, false)
+    let active = true
+    let objectUrl = ''
+    setError('')
+    const cached = readCachedProtectedBlob(evidence.imageUrl, generation)
+    if (cached) {
+      objectUrl = URL.createObjectURL(cached)
+      setUrl(objectUrl)
+      setLoading(false)
+      return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+    }
+    setLoading(true)
+    onReadyRef.current(readyKey, false)
     void protectedBlob(evidence.imageUrl, generation).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }).catch((cause: unknown) => { if (active) { setError(cause instanceof ApiError ? cause.message : '截图加载失败'); onReadyRef.current(readyKey, false) } }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [attempt, evidence.fileId, evidence.id, evidence.imageUrl, generation])

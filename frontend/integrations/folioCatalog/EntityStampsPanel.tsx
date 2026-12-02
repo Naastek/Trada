@@ -11,6 +11,7 @@ import type { FolioRecord } from './api'
 import {
   effectiveStampType,
   folioSigningAssetsApi,
+  folioSigningAssetsPayloadCache,
   inferStampTypeFromName,
   signingAssetImageUrl,
   STAMP_TYPE_OPTIONS,
@@ -52,8 +53,12 @@ export function EntityStampsPanel({
 }) {
   const readonlyPreview = isReadOnlyPreviewActive()
   const { confirm, confirmDialog } = useConfirmDialog()
-  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const readUsablePayload = () => {
+    const cached = folioSigningAssetsPayloadCache.read()
+    return cached && Array.isArray(cached.assets) ? cached : null
+  }
+  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(() => readUsablePayload())
+  const [loading, setLoading] = useState(() => !readUsablePayload())
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -75,13 +80,15 @@ export function EntityStampsPanel({
     entity.id
 
   const load = useCallback(async () => {
-    setLoading(true)
+    const cached = folioSigningAssetsPayloadCache.read()
+    const hasCached = Boolean(cached && Array.isArray(cached.assets))
+    if (!hasCached) setLoading(true)
     setError('')
     try {
       const data = await folioSigningAssetsApi.list()
       setPayload(data)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '主体印章加载失败，请重试。')
+      if (!hasCached) setError(cause instanceof Error ? cause.message : '主体印章加载失败，请重试。')
     } finally {
       setLoading(false)
     }

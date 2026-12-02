@@ -208,6 +208,37 @@ describe('App', () => {
     })
   })
 
+  it('keeps cached bootstrap across apps when shell authUserId differs from local FormDesk user id', async () => {
+    const crossAppBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      authUserId: 'passauth-user-99',
+      currentUser: { ...bootstrap.currentUser, id: 'local-sqlite-user-1' },
+    }
+    window.localStorage.setItem(
+      'trada.shell.session.v1',
+      JSON.stringify({ authUserId: 'passauth-user-99', displayName: '管理员', isPlatformAdmin: true, savedAt: Date.now() }),
+    )
+    window.localStorage.setItem(
+      'formdesk:bootstrap-cache',
+      JSON.stringify({
+        etag: '"bootstrap-cross-app"',
+        currentUserId: 'local-sqlite-user-1',
+        authUserId: 'passauth-user-99',
+        payload: crossAppBootstrap,
+        savedAt: Date.now(),
+      }),
+    )
+    vi.mocked(fetch).mockImplementationOnce(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('If-None-Match')).toBe('"bootstrap-cross-app"')
+      return new Response(null, { status: 304, headers: { ETag: '"bootstrap-cross-app"' } })
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(window.localStorage.getItem('formdesk:bootstrap-cache')).not.toBeNull()
+  })
+
   it('labels software switch choices by what each platform does', async () => {
     const { container } = render(<App />)
 

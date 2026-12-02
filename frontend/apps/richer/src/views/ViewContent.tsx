@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
 import { LoadingState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
@@ -108,14 +108,12 @@ export function ViewContent({
 }) {
   const [visitedKeepAliveViews, setVisitedKeepAliveViews] = useState<Set<View>>(() => new Set([view]))
   const [lastFolioConfig, setLastFolioConfig] = useState<(typeof FOLIO_VIEW_CONFIG)[View]>(() => FOLIO_VIEW_CONFIG[view])
-  useEffect(() => {
-    setVisitedKeepAliveViews((prev) => {
-      if (prev.has(view)) return prev
-      const next = new Set(prev)
-      next.add(view)
-      return next
-    })
-  }, [view])
+  const effectiveKeepAliveViews = visitedKeepAliveViews.has(view)
+    ? visitedKeepAliveViews
+    : new Set([...visitedKeepAliveViews, view])
+  if (!visitedKeepAliveViews.has(view)) {
+    setVisitedKeepAliveViews(effectiveKeepAliveViews)
+  }
 
   const folioConfig = FOLIO_VIEW_CONFIG[view]
   if (folioConfig && folioConfig !== lastFolioConfig) {
@@ -132,26 +130,26 @@ export function ViewContent({
 
   const keepAliveMainViews = (
     <>
-      {visitedKeepAliveViews.has("business") ? (
+      {effectiveKeepAliveViews.has("business") ? (
         <div hidden={view !== "business"} style={view === "business" ? undefined : { display: "none" }}>
           {businessNode}
         </div>
       ) : null}
-      {visitedKeepAliveViews.has("globalLedger") ? (
+      {effectiveKeepAliveViews.has("globalLedger") ? (
         <div hidden={view !== "globalLedger"} style={view === "globalLedger" ? undefined : { display: "none" }}>
           <Suspense fallback={fallback}>
             <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
           </Suspense>
         </div>
       ) : null}
-      {visitedKeepAliveViews.has("fulfillmentCosting") ? (
+      {effectiveKeepAliveViews.has("fulfillmentCosting") ? (
         <div hidden={view !== "fulfillmentCosting"} style={view === "fulfillmentCosting" ? undefined : { display: "none" }}>
           <Suspense fallback={fallback}>
             <FulfillmentCostingView boot={boot} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
           </Suspense>
         </div>
       ) : null}
-      {visitedKeepAliveViews.has("analysis") ? (
+      {effectiveKeepAliveViews.has("analysis") ? (
         <div hidden={view !== "analysis"} style={view === "analysis" ? undefined : { display: "none" }}>
           <Page title="经营驾驶舱" action={pageActions}>
             {pageNotices}
@@ -161,7 +159,7 @@ export function ViewContent({
           </Page>
         </div>
       ) : null}
-      {visitedKeepAliveViews.has("finance") ? (
+      {effectiveKeepAliveViews.has("finance") ? (
         <div hidden={view !== "finance"} style={view === "finance" ? undefined : { display: "none" }}>
           <Page title="财务台账" action={pageActions}>
             {pageNotices}
@@ -171,7 +169,7 @@ export function ViewContent({
           </Page>
         </div>
       ) : null}
-      {visitedKeepAliveViews.has("settings") ? (
+      {effectiveKeepAliveViews.has("settings") ? (
         <div hidden={view !== "settings"} style={view === "settings" ? undefined : { display: "none" }}>
           <Page title="系统设置" action={pageActions}>
             {pageNotices}

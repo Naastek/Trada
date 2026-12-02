@@ -28,6 +28,7 @@ type DocumentSide = 'pickup' | 'delivery'
 interface BootstrapCacheRecord {
   etag: string
   currentUserId: string
+  authUserId?: string | null
   payload: BootstrapPayload
 }
 
@@ -161,6 +162,13 @@ function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord &
   )
 }
 
+function matchesActiveShellUser(record: BootstrapCacheRecord, activeShellUserId: string | null): boolean {
+  if (!activeShellUserId) return true
+  const cachedAuthUserId = record.authUserId ?? record.payload.authUserId ?? null
+  if (cachedAuthUserId) return cachedAuthUserId === activeShellUserId
+  return record.currentUserId === activeShellUserId
+}
+
 function readCachedBootstrap(): BootstrapCacheRecord | null {
   if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) {
     return null
@@ -171,7 +179,7 @@ function readCachedBootstrap(): BootstrapCacheRecord | null {
   if (
     memoryCachedBootstrap &&
     memoryCachedBootstrap.savedAt >= revokedAt &&
-    (!activeShellUserId || memoryCachedBootstrap.record.currentUserId === activeShellUserId)
+    matchesActiveShellUser(memoryCachedBootstrap.record, activeShellUserId)
   ) {
     return memoryCachedBootstrap.record
   }
@@ -186,14 +194,15 @@ function readCachedBootstrap(): BootstrapCacheRecord | null {
     const parsed = JSON.parse(raw) as unknown
     if (!isBootstrapCacheRecord(parsed)) return null
     const savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : Date.now()
-    if (savedAt < revokedAt || (activeShellUserId && parsed.currentUserId !== activeShellUserId)) {
-      window.localStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
-      return null
-    }
     const record: BootstrapCacheRecord = {
       etag: parsed.etag,
       currentUserId: parsed.currentUserId,
+      authUserId: typeof parsed.authUserId === 'string' ? parsed.authUserId : parsed.payload.authUserId ?? null,
       payload: parsed.payload,
+    }
+    if (savedAt < revokedAt || !matchesActiveShellUser(record, activeShellUserId)) {
+      window.localStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+      return null
     }
     memoryCachedBootstrap = { record, savedAt }
     return record
@@ -212,6 +221,7 @@ function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
   const entry: BootstrapCacheRecord = {
     etag: etag ?? '',
     currentUserId: payload.currentUser.id,
+    authUserId: payload.authUserId ?? null,
     payload,
   }
   memoryCachedBootstrap = { record: entry, savedAt: now }

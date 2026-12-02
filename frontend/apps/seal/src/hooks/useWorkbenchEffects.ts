@@ -8,6 +8,7 @@ import { selectPreferredAsset } from '../appPresentation'
 import { caseFormText } from '../casePresentation'
 import { dispatchToast } from '../components/toastEvents'
 import type { PageSizeMillimeters } from '../layerGeometry'
+import { readCachedSealFeishuBatch, writeCachedSealFeishuBatch } from '../sessionDataCache'
 import type { ViewKey } from './useWorkbenchNavigation'
 
 type EffectsOptions = {
@@ -205,12 +206,15 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
 
   useEffect(() => {
     const batchId = activeCase?.source === 'feishu' && activeCase.status !== 'archived' ? activeCase.feishuBatchId : ''
-    setFeishuBatch(null)
     if (!batchId) {
+      setFeishuBatch(null)
       return
     }
+    const cached = readCachedSealFeishuBatch(batchId)
+    setFeishuBatch((current) => (cached ?? (current?.batchId === batchId ? current : null)))
     let cancelled = false
     void fetchFeishuBatch(batchId).then(({ batch }) => {
+      writeCachedSealFeishuBatch(batch.batchId, batch)
       if (!cancelled && batch.batchId === batchId) setFeishuBatch(batch)
     }).catch((loadError) => {
       if (!cancelled) setError(requestErrorMessage(loadError, '飞书附件批次加载失败'))

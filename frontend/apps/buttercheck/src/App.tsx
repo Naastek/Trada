@@ -3,7 +3,7 @@ import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { TableViewSyncProvider } from './TableViewSyncProvider'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LogOut, ScanSearch } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -15,14 +15,10 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
-import { ApiError, BUTTERCHECK_SESSION_EXPIRED_EVENT, BUTTERCHECK_TOAST_EVENT, BUTTERCHECK_WORKSPACE_INVALID_EVENT, buttercheckApi, protectedBlob, type Evidence, type Material, type Task } from './api'
-import type { ButtercheckDialog } from './ButtercheckMainContent'
+import { ApiError, BUTTERCHECK_SESSION_EXPIRED_EVENT, BUTTERCHECK_TOAST_EVENT, BUTTERCHECK_WORKSPACE_INVALID_EVENT, buttercheckApi, clearProtectedBlobCache, protectedBlob, type Evidence, type Material, type Task } from './api'
+import { ButtercheckMainContent, type ButtercheckDialog } from './ButtercheckMainContent'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearButtercheckSessionCache, readCachedButtercheckActor, writeCachedButtercheckActor } from './sessionDataCache'
-
-const ButtercheckMainContent = lazy(() =>
-  import('./ButtercheckMainContent').then((module) => ({ default: module.ButtercheckMainContent })),
-)
 
 const toast = createToastDispatcher(BUTTERCHECK_TOAST_EVENT)
 const APP_BRAND = appBrandFor('buttercheck')
@@ -50,7 +46,7 @@ export default function App() {
   function retainPreviewUrl(url: string) { previewUrls.current.add(url) }
   function releasePreviewUrl(url?: string) { if (url && previewUrls.current.delete(url)) URL.revokeObjectURL(url) }
   function currentBackendGeneration() { const generation = backendGeneration.current; if (!generation) throw new ApiError('当前核对会话已失效，请重新开始。', 409); return generation }
-  function clearCurrentCheck() { sessionGeneration.current += 1; backendGeneration.current = null; setBackendGenerationValue(null); previewUrls.current.forEach((url) => URL.revokeObjectURL(url)); previewUrls.current.clear(); setTask(null); setSelectedId(null); setBatchId(''); setFiles([]); setPastedText(''); setEvidenceReady({}); setDialog(null); setBusy(false); setUrl({ task: null, batch: null, tab: null }) }
+  function clearCurrentCheck() { sessionGeneration.current += 1; backendGeneration.current = null; setBackendGenerationValue(null); clearProtectedBlobCache(); previewUrls.current.forEach((url) => URL.revokeObjectURL(url)); previewUrls.current.clear(); setTask(null); setSelectedId(null); setBatchId(''); setFiles([]); setPastedText(''); setEvidenceReady({}); setDialog(null); setBusy(false); setUrl({ task: null, batch: null, tab: null }) }
   function clearLocalSession() { clearCurrentCheck(); setAuthUserId(null); setActor(''); setIsPlatformAdmin(false) }
   function applyTask(next: Task, generation = sessionGeneration.current) { if (!isSessionCurrent(generation)) return; setTask(next); setSelectedId(next.id); const abnormal = next.batches.find((item) => next.checks.some((check) => check.batchId === item.id && check.status !== 'consistent')); const batch = next.batches.some((item) => item.id === batchId) ? batchId : abnormal?.id ?? next.batches[0]?.id ?? ''; setBatchId(batch); setUrl({ task: next.id, batch, tab: null }) }
   async function refreshTask(id = selectedId) { if (!id) return; const generation = sessionGeneration.current; const next = await buttercheckApi.task(id, currentBackendGeneration()); applyTask(next.task, generation) }
@@ -63,6 +59,7 @@ export default function App() {
         if (!active || !isSessionCurrent(generation)) return
         const { actor: nextActor, tasks: nextTasks, sessionGeneration: nextBackendGeneration } = await buttercheckApi.startSession(bootstrap.sessionGeneration)
         if (!active || !isSessionCurrent(generation)) return
+        clearProtectedBlobCache()
         backendGeneration.current = nextBackendGeneration
         setBackendGenerationValue(nextBackendGeneration)
         sessionChannel.current?.postMessage({ type: 'buttercheck:session-restarted', generation: nextBackendGeneration })
@@ -134,6 +131,7 @@ export default function App() {
     clearLocalSession(); if (backend) void buttercheckApi.clearSession(backend).catch(() => undefined)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionExpired])
+  useEffect(() => () => clearProtectedBlobCache(), [])
   useEffect(() => {
     const onPageHide = () => { const backend = backendGeneration.current; clearLocalSession(); if (backend) void buttercheckApi.clearSession(backend, { keepalive: true }).catch(() => undefined) }
     const onPageShow = (event: PageTransitionEvent) => { if (!event.persisted) return; clearLocalSession(); setLoading(true); setBootstrapEpoch((current) => current + 1) }
@@ -233,37 +231,35 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Buttercheck…" />
     ) : (
-      <ContentRefreshTransition transitionKey={`${task?.id ?? 'empty'}:${batch?.id ?? 'none'}`}>
-        <Suspense fallback={<LoadingState variant="page" message="正在加载 Buttercheck…" />}>
-          <ButtercheckMainContent
-            task={task}
-            batch={batch}
-            checks={checks}
-            hasMaterials={hasMaterials}
-            backendGenerationValue={backendGenerationValue}
-            busy={busy}
-            error={error}
-            dialog={dialog}
-            previewZoom={previewZoom}
-            files={files}
-            pastedText={pastedText}
-            evidenceReady={evidenceReady}
-            currentBackendGeneration={currentBackendGeneration}
-            onClearError={() => setError('')}
-            onSetDialog={setDialog}
-            onSetPreviewZoom={setPreviewZoom}
-            onSetFiles={setFiles}
-            onSetPastedText={setPastedText}
-            onSetBatchId={setBatchId}
-            onEvidenceReady={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))}
-            onOpenOriginal={(material) => void openOriginal(material)}
-            onOpenEvidence={(evidence, imageLabel, tone) => void openEvidence(evidence, imageLabel, tone)}
-            onMutate={(work, message, onSuccess) => void mutate(work, message, onSuccess)}
-            onUploadFiles={(supersedes) => void uploadFiles(supersedes)}
-            onRestartCheck={() => void restartCheck()}
-            onCloseSupplement={closeSupplement}
-          />
-        </Suspense>
+      <ContentRefreshTransition preserveScroll={false} transitionKey="buttercheck">
+        <ButtercheckMainContent
+          task={task}
+          batch={batch}
+          checks={checks}
+          hasMaterials={hasMaterials}
+          backendGenerationValue={backendGenerationValue}
+          busy={busy}
+          error={error}
+          dialog={dialog}
+          previewZoom={previewZoom}
+          files={files}
+          pastedText={pastedText}
+          evidenceReady={evidenceReady}
+          currentBackendGeneration={currentBackendGeneration}
+          onClearError={() => setError('')}
+          onSetDialog={setDialog}
+          onSetPreviewZoom={setPreviewZoom}
+          onSetFiles={setFiles}
+          onSetPastedText={setPastedText}
+          onSetBatchId={setBatchId}
+          onEvidenceReady={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))}
+          onOpenOriginal={(material) => void openOriginal(material)}
+          onOpenEvidence={(evidence, imageLabel, tone) => void openEvidence(evidence, imageLabel, tone)}
+          onMutate={(work, message, onSuccess) => void mutate(work, message, onSuccess)}
+          onUploadFiles={(supersedes) => void uploadFiles(supersedes)}
+          onRestartCheck={() => void restartCheck()}
+          onCloseSupplement={closeSupplement}
+        />
       </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></TableViewSyncProvider></AccountThemeProvider>

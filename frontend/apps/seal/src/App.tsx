@@ -842,7 +842,11 @@ export default function App() {
         </>
       }
     >
-      <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+      <ContentRefreshTransition
+        preserveScroll={false}
+        transitionIndex={Math.max(0, ['workbench', 'drafts', 'archive', 'assets'].indexOf(activeView))}
+        transitionKey={activeView}
+      >
         {visitedAssetsView && canOpenView('assets') ? (
           <div hidden={!(activeView === 'assets' && activeViewAccessible)} style={activeView === 'assets' && activeViewAccessible ? undefined : { display: 'none' }}>
             <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>

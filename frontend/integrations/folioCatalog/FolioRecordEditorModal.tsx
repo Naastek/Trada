@@ -12,6 +12,7 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import {
   ApiError,
   folioApi,
+  folioBootstrapCache,
   type Attachment,
   type Bootstrap,
   type Catalog,
@@ -59,6 +60,10 @@ function recordLabel(record: FolioRecord, catalog?: Catalog) {
   return typeof value === 'string' && value.trim() ? value : '未命名资料'
 }
 
+function isUsableFolioBootstrap(value: Bootstrap | null | undefined): value is Bootstrap {
+  return Boolean(value && Array.isArray(value.catalogs) && Array.isArray(value.records) && value.actor)
+}
+
 export function FolioRecordEditorModal({
   open,
   catalogKey,
@@ -74,10 +79,42 @@ export function FolioRecordEditorModal({
   const readonlyPreview = isReadOnlyPreviewActive()
   const { confirm, confirmDialog } = useConfirmDialog()
 
-  const [boot, setBoot] = useState<Bootstrap | null>(null)
+  const resolveEffectiveBoot = useCallback(
+    (data: Bootstrap): Bootstrap => (readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data),
+    [readonlyPreview],
+  )
+  const buildDraftFromBoot = useCallback(
+    (effective: Bootstrap): { draft: Record<string, unknown>; error: string } => {
+      const cat = effective.catalogs.find((item) => item.key === catalogKey)
+      if (recordId) {
+        const existing = effective.records.find((item) => item.id === recordId && item.kind === catalogKey) ?? null
+        if (existing) {
+          const fields = structuredClone(existing.fields)
+          fields['资料状态'] = folioRecordStatus(existing)
+          return { draft: fields, error: '' }
+        }
+        return { draft: {}, error: '未找到指定的 Folio 资料记录。' }
+      }
+      if (cat) {
+        const fields = Object.fromEntries(cat.fields.map((field) => [field.name, emptyFor(field)]))
+        if (Object.hasOwn(fields, '资料状态')) fields['资料状态'] = '正常'
+        return { draft: { ...fields, ...(initialFields ?? {}) }, error: '' }
+      }
+      return { draft: {}, error: '' }
+    },
+    [catalogKey, initialFields, recordId],
+  )
+
+  const [boot, setBoot] = useState<Bootstrap | null>(() => {
+    const cached = folioBootstrapCache.read()
+    return isUsableFolioBootstrap(cached) ? resolveEffectiveBoot(cached) : null
+  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const [draft, setDraft] = useState<Record<string, unknown>>(() => {
+    const cached = folioBootstrapCache.read()
+    return isUsableFolioBootstrap(cached) ? buildDraftFromBoot(resolveEffectiveBoot(cached)).draft : {}
+  })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [dirty, setDirty] = useState(false)
   const [contactsDirty, setContactsDirty] = useState(false)
@@ -88,36 +125,48 @@ export function FolioRecordEditorModal({
 
   const load = useCallback(async () => {
     if (!open) return
-    setLoading(true)
-    setError('')
+    const cached = folioBootstrapCache.read()
+    let hydratedFromCache = false
+    if (isUsableFolioBootstrap(cached)) {
+      const effectiveCached = resolveEffectiveBoot(cached)
+      const hydrated = buildDraftFromBoot(effectiveCached)
+      if (!hydrated.error) {
+        hydratedFromCache = true
+        setBoot(effectiveCached)
+        setDraft(hydrated.draft)
+        setError('')
+        setFieldErrors({})
+        setDirty(false)
+        setDetailTab(recordId ? initialTab : 'details')
+      }
+    }
+    if (!hydratedFromCache) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await folioApi.bootstrap()
-      const effective = readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data
+      const effective = resolveEffectiveBoot(data)
       setBoot(effective)
-      const cat = effective.catalogs.find((item) => item.key === catalogKey)
-      if (recordId) {
-        const existing = effective.records.find((item) => item.id === recordId && item.kind === catalogKey) ?? null
-        if (existing) {
-          const fields = structuredClone(existing.fields)
-          fields['资料状态'] = folioRecordStatus(existing)
-          setDraft(fields)
-        } else {
-          setError('未找到指定的 Folio 资料记录。')
+      const next = buildDraftFromBoot(effective)
+      if (next.error) {
+        setError(next.error)
+      } else {
+        setDraft((current) => (hydratedFromCache && Object.keys(current).length > 0 ? current : next.draft))
+        if (!hydratedFromCache) {
+          setFieldErrors({})
+          setDirty(false)
+          setDetailTab(recordId ? initialTab : 'details')
         }
-      } else if (cat) {
-        const fields = Object.fromEntries(cat.fields.map((field) => [field.name, emptyFor(field)]))
-        if (Object.hasOwn(fields, '资料状态')) fields['资料状态'] = '正常'
-        setDraft({ ...fields, ...(initialFields ?? {}) })
       }
-      setFieldErrors({})
-      setDirty(false)
-      setDetailTab(recordId ? initialTab : 'details')
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号暂无 Folio 资料访问权限。' : 'Folio 资料加载失败，请重试。')
+      if (!hydratedFromCache) {
+        setError(cause instanceof ApiError && cause.status === 403 ? '当前账号暂无 Folio 资料访问权限。' : 'Folio 资料加载失败，请重试。')
+      }
     } finally {
       setLoading(false)
     }
-  }, [open, catalogKey, recordId, initialFields, initialTab, readonlyPreview])
+  }, [open, recordId, initialTab, resolveEffectiveBoot, buildDraftFromBoot])
 
   useEffect(() => {
     if (open) void load()

@@ -504,7 +504,11 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`} />
     </>}
   >
-    <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
+    <ContentRefreshTransition
+      preserveScroll={false}
+      transitionIndex={Math.max(0, visibleNav.findIndex((item) => item.view === view))}
+      transitionKey={view}
+    >
     <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
       {workbenchMounted ? (
         <div
