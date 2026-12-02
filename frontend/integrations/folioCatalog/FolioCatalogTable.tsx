@@ -162,6 +162,51 @@ export function FolioLocationTable({ rows, sortValue, ...props }: Omit<FolioCata
   return <FolioCatalogTable {...props} rows={visible} filterSource={props.filterSource ?? rows} emptyKind={!rows.length ? 'none' : !visible.length ? 'filtered' : null} />
 }
 
+interface RenderedFillRow {
+  id: string
+  group: number
+}
+
+function readRenderedFillRows(table: HTMLTableElement | null): RenderedFillRow[] {
+  const body = table?.tBodies[0]
+  if (!body) return []
+  const result: RenderedFillRow[] = []
+  let group = 0
+  for (const row of body.rows) {
+    if (row.classList.contains('trada-data-table__group-row')) {
+      group += 1
+      continue
+    }
+    const id = row.dataset.folioFillRow
+    if (id) result.push({ id, group })
+  }
+  return result
+}
+
+function sameRenderedFillRows(left: readonly RenderedFillRow[] | null, right: readonly RenderedFillRow[]) {
+  if (!left || left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index].id !== right[index].id || left[index].group !== right[index].group) return false
+  }
+  return true
+}
+
+function followingRowsInSameGroup(
+  entries: ReadonlyArray<{ record: FolioRecord; group: string | number }>,
+  sourceId: string | undefined,
+): FolioRecord[] {
+  if (!sourceId) return []
+  const sourceIndex = entries.findIndex(entry => entry.record.id === sourceId)
+  if (sourceIndex < 0) return []
+  const sourceGroup = entries[sourceIndex].group
+  const following: FolioRecord[] = []
+  for (let index = sourceIndex + 1; index < entries.length; index += 1) {
+    if (entries[index].group !== sourceGroup) break
+    following.push(entries[index].record)
+  }
+  return following
+}
+
 export function FolioCatalogTable({
   catalog,
   query,
@@ -261,6 +306,8 @@ export function FolioCatalogTable({
   const drag = useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [assignment, setAssignment] = useState({ key: '', value: '' })
+  const [renderedFillRows, setRenderedFillRows] = useState<RenderedFillRow[] | null>(null)
+  const [viewRevision, setViewRevision] = useState(0)
 
   if (activeCatalogKey !== catalog.key) {
     setActiveCatalogKey(catalog.key)
@@ -276,6 +323,7 @@ export function FolioCatalogTable({
     setRangeSummary(null)
     setBatchOpen(false)
     setAssignment({ key: '', value: '' })
+    setRenderedFillRows(null)
   }
 
   const loadingGrouping = hasGrouping && readGroupingDefault && groupingDefault === null
@@ -355,6 +403,30 @@ export function FolioCatalogTable({
   }
   const orderedGroups = [...groups].sort(([, left], [, right]) => compareLocaleStrings(left.label, right.label))
   const displayedRows = groupBy ? orderedGroups.flatMap(([, group]) => group.records) : visibleRows
+  const groupByRecordId = new Map<string, { key: string; label: string; count: number }>()
+  if (groupBy) {
+    for (const [groupKey, group] of orderedGroups) {
+      for (const record of group.records) {
+        groupByRecordId.set(record.id, { key: groupKey, label: group.label, count: group.records.length })
+      }
+    }
+  }
+  const tableRows = detachedEditor ? [edited, ...displayedRows] : displayedRows
+  const tableRecordById = new Map(tableRows.map(record => [record.id, record]))
+  useLayoutEffect(() => {
+    const table = tableRef.current
+    if (!table) return
+    const next = readRenderedFillRows(table)
+    setRenderedFillRows(current => (sameRenderedFillRows(current, next) ? current : next))
+  }, [tableRows, groupBy, viewRevision, edited?.id, rangePickSource])
+  const orderedFillRows = renderedFillRows !== null
+    ? renderedFillRows
+        .map(entry => {
+          const record = tableRecordById.get(entry.id)
+          return record ? { record, group: entry.group } : null
+        })
+        .filter((entry): entry is { record: FolioRecord; group: number } => Boolean(entry))
+    : displayedRows.map(record => ({ record, group: groupBy ? (groupByRecordId.get(record.id)?.key ?? '') : '' }))
   const checkedVisibleRows = displayedRows.filter(record => checkedRows.includes(record.id))
   const bulkEnabled = Boolean(onStageSelect) && !disabled && (!rowEditor || Boolean(edited))
   const singleSelectColumns = columns.filter(({ key }) => {
@@ -364,13 +436,16 @@ export function FolioCatalogTable({
   const sourceColumn = columns.find(({ key }) => catalogColumnField(catalog, key)?.name === rowEditor?.activeField)
   const sourceField = sourceColumn && catalogColumnField(catalog, sourceColumn.key)
   const sourceValue = rowEditor?.activeValue
-  const sourceIndex = displayedRows.findIndex(record => record.id === edited?.id)
-  const fillTargets = sourceColumn && sourceIndex >= 0 ? checkedVisibleRows.filter(record =>
-    displayedRows.indexOf(record) > sourceIndex && editableField(record, sourceColumn.key)) : []
+  const activeSourceId = detachedEditor ? undefined : edited?.id
+  const sameGroupFollowingRows = followingRowsInSameGroup(orderedFillRows, activeSourceId)
+  const sameGroupFollowingIds = new Set(sameGroupFollowingRows.map(record => record.id))
+  const fillTargets = sourceColumn && activeSourceId
+    ? sameGroupFollowingRows.filter(record => checkedRows.includes(record.id) && editableField(record, sourceColumn.key))
+    : []
   const canFill = bulkEnabled && edited && sourceColumn && editableField(edited, sourceColumn.key) && fillTargets.length > 0 && typeof sourceValue === 'string' && sourceField?.type === 'select' && sourceField.options?.includes(sourceValue)
   const rangePending = Boolean(rangeDraftIds?.length)
   const canDrag = Boolean(onStageRange && !disabled && !rangePending && sourceField && sourceColumn &&
-    edited && editableField(edited, sourceColumn.key) && sourceIndex >= 0 && displayedRows.slice(sourceIndex + 1).some(record => editableField(record, sourceColumn.key)))
+    edited && !detachedEditor && editableField(edited, sourceColumn.key) && sameGroupFollowingRows.some(record => editableField(record, sourceColumn.key)))
   const rangeSource = canDrag ? JSON.stringify([edited?.id, sourceField?.name, sourceValue]) : null
   const fillHandleRef = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
@@ -399,10 +474,19 @@ export function FolioCatalogTable({
   }, [canDrag, edited?.id, sourceColumn?.key, sticky.width, actionWidth])
   const rangePick = rangeSource !== null && rangePickSource === rangeSource
   function rangeTargets(endId: string | null) {
-    if (!canDrag || !sourceField || !sourceColumn || !endId) return []
-    const end = displayedRows.findIndex(record => record.id === endId)
-    if (end <= sourceIndex) return []
-    return displayedRows.slice(sourceIndex + 1, end + 1).filter(record =>
+    if (!canDrag || !sourceField || !sourceColumn || !endId || !activeSourceId) return []
+    const liveEntries = tableRef.current?.tBodies[0]
+      ? readRenderedFillRows(tableRef.current)
+          .map(entry => {
+            const record = tableRecordById.get(entry.id)
+            return record ? { record, group: entry.group } : null
+          })
+          .filter((entry): entry is { record: FolioRecord; group: number } => Boolean(entry))
+      : orderedFillRows
+    const following = followingRowsInSameGroup(liveEntries, activeSourceId)
+    const endOffset = following.findIndex(record => record.id === endId)
+    if (endOffset < 0) return []
+    return following.slice(0, endOffset + 1).filter(record =>
       editableField(record, sourceColumn.key))
   }
   function fieldValue(record: FolioRecord, name: string) {
@@ -550,15 +634,6 @@ export function FolioCatalogTable({
     }),
   ]
 
-  const groupByRecordId = new Map<string, { key: string; label: string; count: number }>()
-  if (groupBy) {
-    for (const [groupKey, group] of orderedGroups) {
-      for (const record of group.records) {
-        groupByRecordId.set(record.id, { key: groupKey, label: group.label, count: group.records.length })
-      }
-    }
-  }
-
   function renderRecordCell(record: FolioRecord, columnKey: string) {
     const editing = edited?.id === record.id
     const pending = pendingDraftIds?.includes(record.id)
@@ -569,7 +644,7 @@ export function FolioCatalogTable({
     const columnField = catalogColumnField(catalog, columnKey)
     const field = onEditCell && editableField(record, columnKey)
     const active = Boolean(editing && field && rowEditor?.activeField === field.name)
-    const target = canDrag && rangePick && sourceColumn?.key === columnKey && displayedRows.indexOf(record) > sourceIndex
+    const target = canDrag && rangePick && sourceColumn?.key === columnKey && sameGroupFollowingIds.has(record.id)
     const staged = Boolean(field && rangeDraftIds?.includes(record.id) && parkedFields?.[record.id])
     const displayRecord = staged ? { ...record, fields: { ...record.fields, ...parkedFields?.[record.id] } } : record
     const links = !target && columnField?.type === 'link'
@@ -803,7 +878,6 @@ export function FolioCatalogTable({
       ) : null}
     </>
   )
-  const tableRows = detachedEditor ? [edited, ...displayedRows] : displayedRows
 
   return (
     <>
@@ -971,6 +1045,7 @@ export function FolioCatalogTable({
         onFrozenLayoutChange={setSticky}
         onSort={onSort}
         onTableKeyDown={handleFillShortcut}
+        onViewStateChange={() => setViewRevision(current => current + 1)}
       />
     </>
   )

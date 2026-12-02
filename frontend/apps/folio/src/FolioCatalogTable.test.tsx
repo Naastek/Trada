@@ -307,4 +307,273 @@ describe('Folio catalog search and row activation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '冻结至此列' }))
     expect(container.querySelector('th[data-col-key="税号"]')).toHaveAttribute('data-frozen', 'true')
   })
+
+  it('keeps drag range fill within the active group and hides handle on the last row of a group', () => {
+    const locationsCatalog: Catalog = {
+      key: 'locations',
+      label: '地点',
+      nameField: '地点名称',
+      fields: [
+        { name: '地点名称', type: 'text' },
+        { name: '所属集团', type: 'select', options: ['凝识实创广荟集团', '塔斯汀集团'] },
+        { name: '所在地区', type: 'select', options: ['华东', '华南'] },
+      ],
+    }
+    const mkLoc = (id: string, code: string, name: string, group: string, region: string): FolioRecord => ({
+      ...record,
+      id,
+      kind: 'locations',
+      code,
+      fields: { 地点名称: name, 所属集团: group, 所在地区: region },
+    })
+    const rows = [
+      mkLoc('a1', 'FL-001', 'A1', '凝识实创广荟集团', '华东'),
+      mkLoc('a2', 'FL-002', 'A2', '凝识实创广荟集团', '华南'),
+      mkLoc('a3', 'FL-003', 'A3', '凝识实创广荟集团', '华南'),
+      mkLoc('b1', 'FL-004', 'B1', '塔斯汀集团', '华南'),
+    ]
+    const onStageRange = vi.fn()
+    const origElementFromPoint = document.elementFromPoint
+    const origSetPointerCapture = HTMLElement.prototype.setPointerCapture
+    let hoverRowId = 'a3'
+    document.elementFromPoint = () => document.querySelector(`[data-folio-fill-row="${hoverRowId}"]`)
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    try {
+      const baseProps = {
+        catalog: locationsCatalog,
+        query: '',
+        onQueryChange: vi.fn(),
+        statusScope: 'active' as const,
+        onStatusScopeChange: vi.fn(),
+        onResetFilters: vi.fn(),
+        sort: null,
+        onSort: vi.fn(),
+        rows,
+        emptyKind: null,
+        disabled: false,
+        onOpen: vi.fn(),
+        onEditCell: vi.fn(),
+        onStageRange,
+        renderCell: (rec: FolioRecord, col: string) => String(rec.fields[col] ?? rec.code ?? ''),
+      }
+      const { rerender } = render(<FolioCatalogTable {...baseProps} />)
+
+      // Group by 所属集团 via DataTable view engine quick menu before inline editing locks it
+      fireEvent.click(screen.getByRole('button', { name: '所属集团列快捷菜单' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '按此列分组' }))
+
+      rerender(
+        <FolioCatalogTable
+          {...baseProps}
+          rowEditor={{
+            record: rows[0],
+            activeField: '所在地区',
+            activeValue: '华东',
+            draftFields: rows[0].fields,
+            actions: null,
+            renderCell: () => <span>华东</span>,
+          }}
+        />,
+      )
+
+      const handle = screen.getByRole('button', { name: '向下填充范围' })
+      // Dragging within the same group (a1 -> a3) stages a2 and a3
+      hoverRowId = 'a3'
+      fireEvent.pointerDown(handle, { pointerId: 1, button: 0, isPrimary: true, clientX: 10, clientY: 10 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 10, clientY: 40 })
+      fireEvent.pointerUp(handle, { pointerId: 1, clientX: 10, clientY: 40 })
+      expect(onStageRange).toHaveBeenCalledTimes(1)
+      expect(onStageRange.mock.calls[0][0].map((r: FolioRecord) => r.id)).toEqual(['a2', 'a3'])
+
+      // Dragging across the group boundary (a1 -> b1) must not stage any cross-group rows
+      onStageRange.mockClear()
+      hoverRowId = 'b1'
+      fireEvent.pointerDown(handle, { pointerId: 2, button: 0, isPrimary: true, clientX: 10, clientY: 10 })
+      fireEvent.pointerMove(handle, { pointerId: 2, clientX: 10, clientY: 80 })
+      fireEvent.pointerUp(handle, { pointerId: 2, clientX: 10, clientY: 80 })
+      expect(onStageRange).not.toHaveBeenCalled()
+
+      // Last row of group A (a3) must not expose a downward fill handle into group B
+      rerender(
+        <FolioCatalogTable
+          {...baseProps}
+          rowEditor={{
+            record: rows[2],
+            activeField: '所在地区',
+            activeValue: '华东',
+            draftFields: rows[2].fields,
+            actions: null,
+            renderCell: () => <span>华东</span>,
+          }}
+        />,
+      )
+      expect(screen.queryByRole('button', { name: '向下填充范围' })).not.toBeInTheDocument()
+    } finally {
+      document.elementFromPoint = origElementFromPoint
+      HTMLElement.prototype.setPointerCapture = origSetPointerCapture
+    }
+  })
+
+  it('aligns drag range fill order with DataTable client-side sort in viewMode="full"', () => {
+    const locationsCatalog: Catalog = {
+      key: 'locations',
+      label: '地点',
+      nameField: '地点名称',
+      fields: [
+        { name: '地点名称', type: 'text' },
+        { name: '所在地区', type: 'select', options: ['华东', '华南'] },
+      ],
+    }
+    const mkLoc = (id: string, code: string, name: string, region: string): FolioRecord => ({
+      ...record,
+      id,
+      kind: 'locations',
+      code,
+      fields: { 地点名称: name, 所在地区: region },
+    })
+    const rows = [
+      mkLoc('r1', 'FL-001', '1号', '华南'),
+      mkLoc('r2', 'FL-002', '2号', '华南'),
+      mkLoc('r3', 'FL-003', '3号', '华东'),
+    ]
+    const onStageRange = vi.fn()
+    const origElementFromPoint = document.elementFromPoint
+    const origSetPointerCapture = HTMLElement.prototype.setPointerCapture
+    document.elementFromPoint = () => document.querySelector('[data-folio-fill-row="r1"]')
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    try {
+      const baseProps = {
+        catalog: locationsCatalog,
+        query: '',
+        onQueryChange: vi.fn(),
+        statusScope: 'active' as const,
+        onStatusScopeChange: vi.fn(),
+        onResetFilters: vi.fn(),
+        sort: null,
+        onSort: vi.fn(),
+        rows,
+        emptyKind: null,
+        disabled: false,
+        onOpen: vi.fn(),
+        onEditCell: vi.fn(),
+        onStageRange,
+        renderCell: (rec: FolioRecord, col: string) => String(rec.fields[col] ?? rec.code ?? ''),
+      }
+      const { rerender } = render(
+        <FolioCatalogTable
+          {...baseProps}
+          rowEditor={{
+            record: rows[2],
+            activeField: '所在地区',
+            activeValue: '华东',
+            draftFields: rows[2].fields,
+            actions: null,
+            renderCell: () => <span>华东</span>,
+          }}
+        />,
+      )
+
+      // Before sorting, r3 is at the bottom so no downward fill handle exists
+      expect(screen.queryByRole('button', { name: '向下填充范围' })).not.toBeInTheDocument()
+
+      // Unlock view controls, sort descending by 编号 via DataTable quick menu so order becomes [r3, r2, r1], then re-enter editing
+      rerender(<FolioCatalogTable {...baseProps} />)
+      fireEvent.click(screen.getByRole('button', { name: '编号列快捷菜单' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '按此列降序' }))
+      rerender(
+        <FolioCatalogTable
+          {...baseProps}
+          rowEditor={{
+            record: rows[2],
+            activeField: '所在地区',
+            activeValue: '华东',
+            draftFields: rows[2].fields,
+            actions: null,
+            renderCell: () => <span>华东</span>,
+          }}
+        />,
+      )
+
+      const handle = screen.getByRole('button', { name: '向下填充范围' })
+      fireEvent.pointerDown(handle, { pointerId: 1, button: 0, isPrimary: true, clientX: 10, clientY: 10 })
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 10, clientY: 40 })
+      fireEvent.pointerUp(handle, { pointerId: 1, clientX: 10, clientY: 40 })
+      expect(onStageRange).toHaveBeenCalledTimes(1)
+      expect(onStageRange.mock.calls[0][0].map((r: FolioRecord) => r.id)).toEqual(['r2', 'r1'])
+    } finally {
+      document.elementFromPoint = origElementFromPoint
+      HTMLElement.prototype.setPointerCapture = origSetPointerCapture
+    }
+  })
+
+  it('truncates Ctrl+D fillDown at the current group boundary', () => {
+    const locationsCatalog: Catalog = {
+      key: 'locations',
+      label: '地点',
+      nameField: '地点名称',
+      fields: [
+        { name: '地点名称', type: 'text' },
+        { name: '所属集团', type: 'select', options: ['凝识实创广荟集团', '塔斯汀集团'] },
+        { name: '所在地区', type: 'select', options: ['华东', '华南'] },
+      ],
+    }
+    const mkLoc = (id: string, code: string, name: string, group: string, region: string): FolioRecord => ({
+      ...record,
+      id,
+      kind: 'locations',
+      code,
+      fields: { 地点名称: name, 所属集团: group, 所在地区: region },
+    })
+    const rows = [
+      mkLoc('a1', 'FL-001', 'A1', '凝识实创广荟集团', '华东'),
+      mkLoc('a2', 'FL-002', 'A2', '凝识实创广荟集团', '华南'),
+      mkLoc('b1', 'FL-003', 'B1', '塔斯汀集团', '华南'),
+    ]
+    const onStageSelect = vi.fn()
+    const baseProps = {
+      catalog: locationsCatalog,
+      query: '',
+      onQueryChange: vi.fn(),
+      statusScope: 'active' as const,
+      onStatusScopeChange: vi.fn(),
+      onResetFilters: vi.fn(),
+      sort: null,
+      onSort: vi.fn(),
+      rows,
+      emptyKind: null,
+      disabled: false,
+      onOpen: vi.fn(),
+      onEditCell: vi.fn(),
+      onStageSelect,
+      renderCell: (rec: FolioRecord, col: string) => String(rec.fields[col] ?? rec.code ?? ''),
+    }
+    const { rerender } = render(<FolioCatalogTable {...baseProps} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '所属集团列快捷菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '按此列分组' }))
+
+    rerender(
+      <FolioCatalogTable
+        {...baseProps}
+        rowEditor={{
+          record: rows[0],
+          activeField: '所在地区',
+          activeValue: '华东',
+          draftFields: rows[0].fields,
+          actions: null,
+          renderCell: () => <span>华东</span>,
+        }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '批量修改' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择资料 · FL-002' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择资料 · FL-003' }))
+
+    const table = screen.getByRole('table', { name: '地点列表' })
+    fireEvent.keyDown(table, { key: 'd', ctrlKey: true })
+
+    expect(onStageSelect).toHaveBeenCalledTimes(1)
+    expect(onStageSelect.mock.calls[0][0].map((r: FolioRecord) => r.id)).toEqual(['a2'])
+  })
 })
