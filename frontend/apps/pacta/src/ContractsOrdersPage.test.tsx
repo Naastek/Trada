@@ -483,16 +483,16 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
 
     vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [groupedContract, sampleContract] })
     vi.spyOn(api, 'listDeals').mockResolvedValue(dealsPayload)
-    const onOpenOtherCostsForDeal = vi.fn()
+    const onOpenOtherCostsForContract = vi.fn()
     const user = userEvent.setup()
 
-    render(
+    const { container } = render(
       <ContractsOrdersPage
         actor={actor}
         catalog={catalog}
         kindFilter="all"
         onKindFilterChange={() => {}}
-        onOpenOtherCostsForDeal={onOpenOtherCostsForDeal}
+        onOpenOtherCostsForContract={onOpenOtherCostsForContract}
         onOpenDispatchBatch={() => {}}
         onLaunchOrderEntry={() => {}}
         onDataChanged={() => {}}
@@ -523,15 +523,40 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     const topSettingsBtn = screen.getByRole('button', { name: '归组设置' })
     expect(topSettingsBtn).toBeTruthy()
 
-    // Click top-bar 归组设置 button -> opens standalone 归组设置 top tab
+    // Right-click active deal node shows only deal management actions (no 排车制单 or 业务杂费)
+    const dealTreeItem = within(tree).getByRole('treeitem', { name: /正新薯条年度归组/ })
+    fireEvent.contextMenu(dealTreeItem, { clientX: 120, clientY: 160 })
+    const dealMenu = await screen.findByRole('menu', { name: '合同归组 正新薯条年度归组 操作' })
+    expect(within(dealMenu).getByRole('menuitem', { name: '打开归组设置' })).toBeTruthy()
+    expect(within(dealMenu).getByRole('menuitem', { name: '编辑归组信息' })).toBeTruthy()
+    expect(within(dealMenu).getByRole('menuitem', { name: '归档关闭' })).toBeTruthy()
+    expect(within(dealMenu).queryByRole('menuitem', { name: '排车制单' })).toBeNull()
+    expect(within(dealMenu).queryByRole('menuitem', { name: /业务杂费/ })).toBeNull()
+    await user.keyboard('{Escape}')
+
+    // Click top-bar 归组设置 button -> opens standalone 归组设置 top tab without 排车制单 or 杂费
     await user.click(topSettingsBtn)
     const dealTab = await screen.findByRole('tab', { name: '归组 · 正新薯条年度归组' })
     expect(dealTab).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('DL-2026-001')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '排车制单' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /杂费/ })).toBeNull()
 
-    // Open other costs from deal settings tab
-    await user.click(screen.getByRole('button', { name: '杂费（2）' }))
-    expect(onOpenOtherCostsForDeal).toHaveBeenCalledWith('deal-alpha')
+    // Return to 合同台账 tab: contract row context menu and contract detail tab expose 业务杂费
+    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    const groupedRow = container.querySelector('tbody > tr') as HTMLElement
+    fireEvent.contextMenu(groupedRow, { clientX: 240, clientY: 180 })
+    const contractMenu = await screen.findByRole('menu', { name: '合同 FC-000021 操作' })
+    await user.click(within(contractMenu).getByRole('menuitem', { name: '业务杂费' }))
+    expect(onOpenOtherCostsForContract).toHaveBeenCalledWith('lc-1', 'deal-alpha')
+
+    // Open contract detail tab and click 业务杂费 button
+    await user.click(groupedRow)
+    const detailTab = await screen.findByRole('tab', { name: /正新采购合同/ })
+    expect(detailTab).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('button', { name: '业务杂费' }))
+    expect(onOpenOtherCostsForContract).toHaveBeenCalledTimes(2)
+    expect(onOpenOtherCostsForContract).toHaveBeenLastCalledWith('lc-1', 'deal-alpha')
 
     // Return to 合同台账 tab and open archived deal settings via node settings icon -> read-only locked
     await user.click(screen.getByRole('tab', { name: '合同台账' }))

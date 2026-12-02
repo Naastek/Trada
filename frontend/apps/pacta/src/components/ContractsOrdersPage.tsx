@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Building2,
+  Coins,
   Eye,
   FilePenLine,
   FolderInput,
@@ -55,7 +56,7 @@ import {
 } from '../utils/format'
 import { ContractDetailTabPanel } from './ContractDetailTabPanel'
 import { DealDirectoryTree, type DealTreeFilter } from './DealDirectoryTree'
-import { DealDetailTabPanel, NewDealTabPanel, launchOrderFromDeal } from './DealTabPanels'
+import { DealDetailTabPanel, NewDealTabPanel } from './DealTabPanels'
 import { NewContractTabPanel } from './NewContractTabPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
@@ -272,7 +273,7 @@ export function ContractsOrdersPage({
   onClearInitialDealId,
   onActiveContractIdChange,
   onKindFilterChange,
-  onOpenOtherCostsForDeal,
+  onOpenOtherCostsForContract,
   onOpenDispatchBatch,
   onLaunchOrderEntry,
   onOpenContractEntry,
@@ -290,7 +291,7 @@ export function ContractsOrdersPage({
   onActiveContractIdChange?: (contractId: string | null) => void
   onKindFilterChange: (next: ContractKindFilter) => void
   onOpenDeal?: (dealId: string) => void
-  onOpenOtherCostsForDeal?: (dealId: string) => void
+  onOpenOtherCostsForContract?: (contractId: string, dealId?: string | null) => void
   onOpenDispatchBatch: (batchId: string) => void
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenContractEntry?: () => void
@@ -1600,8 +1601,6 @@ export function ContractsOrdersPage({
               onSelectFilter={setSelectedDealFilter}
               onOpenDealSettings={openDealSettingsTab}
               onOpenNewDeal={() => openNewDealTab()}
-              onLaunchOrderFromDeal={(deal) => launchOrderFromDeal(deal, onLaunchOrderEntry)}
-              onOpenOtherCostsForDeal={onOpenOtherCostsForDeal}
               onArchiveDeal={handleArchiveDeal}
               onDeleteDeal={handleDeleteDeal}
               onDropContractOnDeal={handleDropContractOnDeal}
@@ -1688,6 +1687,20 @@ export function ContractsOrdersPage({
                           onSelect: () => openContractTab(row.contract.contractId, { editMode: true }),
                         },
                       ]
+                      if (onOpenOtherCostsForContract && !dealLocked && row.contract.status === 'active') {
+                        items.push({
+                          key: 'other-costs',
+                          label: '业务杂费',
+                          icon: <Coins size={14} aria-hidden="true" />,
+                          onSelect: () => {
+                            const grouped = groupedContractByFolioId.get(row.contract.contractId)
+                            onOpenOtherCostsForContract(
+                              grouped?.legalContractId ?? row.contract.contractId,
+                              row.contract.dealId ?? grouped?.dealId ?? null,
+                            )
+                          },
+                        })
+                      }
                       if (!readOnlyPreview && !dealLocked) {
                         items.push({
                           key: 'assign-deal',
@@ -1800,8 +1813,6 @@ export function ContractsOrdersPage({
                   )
                 }
                 onOpenContract={(folioContractId) => openContractTab(folioContractId)}
-                onLaunchOrderEntry={onLaunchOrderEntry}
-                onOpenOtherCostsForDeal={(dealId) => onOpenOtherCostsForDeal?.(dealId)}
                 onArchiveDeal={handleArchiveDeal}
                 onDeleteDeal={handleDeleteDeal}
                 onMoveContract={handleMoveGroupedContract}
@@ -1845,13 +1856,16 @@ export function ContractsOrdersPage({
             </div>
           )
         }
+        const detailSummary = contractsById.get(tab.contractId) ?? null
+        const detailDeal = detailSummary?.dealId ? dealsById.get(detailSummary.dealId) ?? null : null
+        const detailDealLocked = Boolean(detailDeal && detailDeal.status !== 'active')
         return (
           <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
             <ContractDetailTabPanel
               active={isCurrent}
               actionsSlot={tabsActionsSlot}
               contractId={tab.contractId}
-              summary={contractsById.get(tab.contractId) ?? null}
+              summary={detailSummary}
               initialEditMode={tab.enterEditMode}
               onConsumeInitialEditMode={() =>
                 setOpenTabs((prev) =>
@@ -1864,6 +1878,17 @@ export function ContractsOrdersPage({
                 setSelectedDealFilter(dealId)
                 openDealSettingsTab(dealId)
               }}
+              onOpenOtherCosts={
+                onOpenOtherCostsForContract && !detailDealLocked
+                  ? () => {
+                      const grouped = groupedContractByFolioId.get(tab.contractId)
+                      onOpenOtherCostsForContract(
+                        grouped?.legalContractId ?? tab.contractId,
+                        detailSummary?.dealId ?? grouped?.dealId ?? null,
+                      )
+                    }
+                  : undefined
+              }
               onOpenDispatchBatch={onOpenDispatchBatch}
               onLaunchOrderEntry={onLaunchOrderEntry}
               onOpenContractTab={(targetId) => openContractTab(targetId)}

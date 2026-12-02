@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Check, ExternalLink, Pencil, Plus, Receipt, Trash2, Truck, Unlink } from 'lucide-react'
+import { Archive, Check, ExternalLink, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -10,7 +10,6 @@ import { EmptyState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
-import type { OrderEntryLaunch } from '../draftLaunch'
 import type {
   PactaActor,
   PactaCatalog,
@@ -52,58 +51,6 @@ function summarizeContractFulfillment(contract: PactaGroupedContract): string {
   return `待提 ${f.orderedPendingPickupBoxQty} · 在途 ${f.pickedUpInTransitBoxQty} · 实收 ${f.receivedBoxQty} 箱`
 }
 
-function launchOrderFromContract(
-  contract: PactaGroupedContract,
-  onLaunchOrderEntry: (launch: OrderEntryLaunch) => void,
-) {
-  if (!contract.folioContractId) return
-  if (contract.direction === 'purchase') {
-    onLaunchOrderEntry({
-      mode: 'from_purchase',
-      purchaseContractId: contract.folioContractId,
-      primaryAction: 'dispatch',
-    })
-  } else if (contract.direction === 'sale') {
-    onLaunchOrderEntry({
-      mode: 'from_sale',
-      saleContractId: contract.folioContractId,
-      primaryAction: 'dispatch',
-    })
-  }
-}
-
-export function launchOrderFromDeal(
-  deal: PactaDealSummary,
-  onLaunchOrderEntry: (launch: OrderEntryLaunch) => void,
-) {
-  const activePurchase = deal.contracts.find(
-    (c) => c.direction === 'purchase' && c.folioContractId && c.status !== 'archived' && c.status !== 'terminated',
-  )
-  const activeSale = deal.contracts.find(
-    (c) => c.direction === 'sale' && c.folioContractId && c.status !== 'archived' && c.status !== 'terminated',
-  )
-  if (activePurchase && activeSale) {
-    onLaunchOrderEntry({
-      mode: 'direct',
-      purchaseContractId: activePurchase.folioContractId!,
-      saleContractId: activeSale.folioContractId!,
-      primaryAction: 'dispatch',
-    })
-  } else if (activePurchase) {
-    onLaunchOrderEntry({
-      mode: 'from_purchase',
-      purchaseContractId: activePurchase.folioContractId!,
-      primaryAction: 'dispatch',
-    })
-  } else if (activeSale) {
-    onLaunchOrderEntry({
-      mode: 'from_sale',
-      saleContractId: activeSale.folioContractId!,
-      primaryAction: 'dispatch',
-    })
-  }
-}
-
 export function DealDetailTabPanel({
   active = true,
   actionsSlot = null,
@@ -120,8 +67,6 @@ export function DealDetailTabPanel({
   movingContractId,
   onDirtyChange,
   onOpenContract,
-  onLaunchOrderEntry,
-  onOpenOtherCostsForDeal,
   onArchiveDeal,
   onDeleteDeal,
   onMoveContract,
@@ -142,8 +87,6 @@ export function DealDetailTabPanel({
   movingContractId: string | null
   onDirtyChange: (dirty: boolean) => void
   onOpenContract: (folioContractId: string) => void
-  onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
-  onOpenOtherCostsForDeal: (dealId: string) => void
   onArchiveDeal: (deal: PactaDealSummary) => Promise<void>
   onDeleteDeal: (deal: PactaDealSummary) => Promise<void>
   onMoveContract: (contract: PactaGroupedContract, targetDealId: string | null) => Promise<void>
@@ -206,15 +149,6 @@ export function DealDetailTabPanel({
   }
 
   const isActive = deal.status === 'active'
-  const canLaunchDispatch =
-    isActive &&
-    deal.contracts.some(
-      (c) =>
-        (c.direction === 'purchase' || c.direction === 'sale') &&
-        c.folioContractId &&
-        c.status !== 'archived' &&
-        c.status !== 'terminated',
-    )
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -248,21 +182,6 @@ export function DealDetailTabPanel({
 
   const headerActions = (
     <PageActions>
-      {canLaunchDispatch ? (
-        <Button
-          variant="primary"
-          icon={<Truck size={14} aria-hidden="true" />}
-          onClick={() => launchOrderFromDeal(deal, onLaunchOrderEntry)}
-        >
-          排车制单
-        </Button>
-      ) : null}
-      <Button
-        icon={<Receipt size={14} aria-hidden="true" />}
-        onClick={() => onOpenOtherCostsForDeal(deal.id)}
-      >
-        杂费{deal.otherCostCount > 0 ? `（${deal.otherCostCount}）` : ''}
-      </Button>
       {isActive && !readOnly && !editing ? (
         <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={() => startEdit(deal)}>
           编辑
@@ -476,12 +395,6 @@ export function DealDetailTabPanel({
                 pinnedEnd: true,
                 resizable: false,
                 render: (c) => {
-                  const canDispatch =
-                    isActive &&
-                    (c.direction === 'purchase' || c.direction === 'sale') &&
-                    Boolean(c.folioContractId) &&
-                    c.status !== 'archived' &&
-                    c.status !== 'terminated'
                   const canUnlink =
                     isActive &&
                     !readOnly &&
@@ -496,14 +409,6 @@ export function DealDetailTabPanel({
                           onClick={() => onOpenContract(c.folioContractId!)}
                         >
                           查看合同
-                        </TextAction>
-                      ) : null}
-                      {canDispatch ? (
-                        <TextAction
-                          icon={<Truck size={13} aria-hidden="true" />}
-                          onClick={() => launchOrderFromContract(c, onLaunchOrderEntry)}
-                        >
-                          排车制单
                         </TextAction>
                       ) : null}
                       {canUnlink ? (

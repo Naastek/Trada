@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  Coins,
   Download,
   Eye,
   FileText,
@@ -84,6 +85,7 @@ export interface ContractDetailTabPanelProps {
   initialEditMode?: boolean
   onConsumeInitialEditMode?: () => void
   onOpenDeal?: (dealId: string) => void
+  onOpenOtherCosts?: () => void
   onOpenDispatchBatch: (batchId: string) => void
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenContractTab: (contractId: string) => void
@@ -101,6 +103,7 @@ export function ContractDetailTabPanel({
   initialEditMode = false,
   onConsumeInitialEditMode,
   onOpenDeal,
+  onOpenOtherCosts,
   onOpenDispatchBatch,
   onLaunchOrderEntry,
   onOpenContractTab,
@@ -323,6 +326,11 @@ export function ContractDetailTabPanel({
           onClick={() => handleLaunch(productProgress[0]?.productId, 'dispatch')}
         >
           提货、送货、制单
+        </Button>
+      ) : null}
+      {onOpenOtherCosts && resolvedStatus === 'active' ? (
+        <Button icon={<Coins size={14} aria-hidden="true" />} onClick={onOpenOtherCosts}>
+          业务杂费
         </Button>
       ) : null}
       {canEdit ? (

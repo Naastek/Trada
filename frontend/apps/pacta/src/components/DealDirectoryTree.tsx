@@ -9,10 +9,8 @@ import {
   PanelLeftOpen,
   Pencil,
   Plus,
-  Receipt,
   Settings,
   Trash2,
-  Truck,
 } from 'lucide-react'
 import { ContextMenu, type ContextMenuItem } from '@trada/ui/contextMenu'
 import type { PactaDealSummary } from '../types'
@@ -31,8 +29,6 @@ interface DealDirectoryTreeProps {
   onSelectFilter: (next: DealTreeFilter) => void
   onOpenDealSettings: (dealId: string, options?: { editMode?: boolean }) => void
   onOpenNewDeal: () => void
-  onLaunchOrderFromDeal: (deal: PactaDealSummary) => void
-  onOpenOtherCostsForDeal?: (dealId: string) => void
   onArchiveDeal: (deal: PactaDealSummary) => Promise<void>
   onDeleteDeal: (deal: PactaDealSummary) => Promise<void>
   onDropContractOnDeal: (contractId: string, targetDealId: string | null) => void
@@ -50,8 +46,6 @@ export function DealDirectoryTree({
   onSelectFilter,
   onOpenDealSettings,
   onOpenNewDeal,
-  onLaunchOrderFromDeal,
-  onOpenOtherCostsForDeal,
   onArchiveDeal,
   onDeleteDeal,
   onDropContractOnDeal,
@@ -103,16 +97,6 @@ export function DealDirectoryTree({
       onDropContractOnDeal(contractId, targetDealId)
     }
   }
-
-  const canLaunchDispatchForDeal = (deal: PactaDealSummary) =>
-    deal.status === 'active' &&
-    deal.contracts.some(
-      (c) =>
-        (c.direction === 'purchase' || c.direction === 'sale') &&
-        Boolean(c.folioContractId) &&
-        c.status !== 'archived' &&
-        c.status !== 'terminated',
-    )
 
   return (
     <aside
@@ -317,22 +301,6 @@ export function DealDirectoryTree({
                       onSelectFilter(targetDeal.id)
                       onOpenDealSettings(targetDeal.id, { editMode: true })
                     },
-                  })
-                }
-                if (canLaunchDispatchForDeal(targetDeal)) {
-                  items.push({
-                    key: 'dispatch',
-                    label: '排车制单',
-                    icon: <Truck size={14} aria-hidden="true" />,
-                    onSelect: () => onLaunchOrderFromDeal(targetDeal),
-                  })
-                }
-                if (onOpenOtherCostsForDeal) {
-                  items.push({
-                    key: 'other-costs',
-                    label: `业务杂费${targetDeal.otherCostCount > 0 ? `（${targetDeal.otherCostCount}）` : ''}`,
-                    icon: <Receipt size={14} aria-hidden="true" />,
-                    onSelect: () => onOpenOtherCostsForDeal(targetDeal.id),
                   })
                 }
                 if (targetDeal.status === 'active' && !readOnly) {

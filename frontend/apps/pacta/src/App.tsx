@@ -865,8 +865,9 @@ export default function App() {
                     onClearInitialDealId={() => setDeepLinkDealId(null)}
                     onActiveContractIdChange={setActiveContractTabId}
                     onKindFilterChange={setKindFilter}
-                    onOpenOtherCostsForDeal={(dealId) => {
-                      setDeepLinkDealId(dealId)
+                    onOpenOtherCostsForContract={(contractId, dealId) => {
+                      setDeepLinkContractId(contractId)
+                      setDeepLinkDealId(dealId ?? null)
                       setView('other-costs')
                     }}
                     onOpenDispatchBatch={openDispatchBatch}
