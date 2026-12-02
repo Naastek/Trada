@@ -251,7 +251,7 @@ export function FullMatrixPage({
     })
     const riskSummaryLabel = statuses.includes('critical')
       ? '断货'
-      : statuses.includes('warning')
+      : statuses.includes('risk')
         ? '预警'
         : statuses.includes('pending') || statuses.includes('missing')
           ? '待确认'

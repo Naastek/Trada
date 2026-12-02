@@ -555,12 +555,12 @@ export function createTableViewPreferenceController(
       const writeOrigin = listeningOrigin ?? Symbol('table-view-write')
       let issuedWrite = false
       try {
-        const writePromise =
+        const writePromise: Promise<TableViewPreferenceSnapshot> =
           request.kind === 'put'
             ? requestTableView(fetchImpl, authUserId, tableId, 'PUT', request.state, confirmedRevision)
             : requestTableView(fetchImpl, authUserId, tableId, 'DELETE', undefined, confirmedRevision)
         issuedWrite = true
-        const saved = await writePromise
+        const saved: TableViewPreferenceSnapshot = await writePromise
         if (!canCommitWrite(requestEpoch)) break
 
         confirmedState = saved.state

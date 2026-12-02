@@ -6,7 +6,6 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import {
   TABLE_VIEW_CACHE_PREFIX,
   createTableViewPreferenceController,
-  tableViewCacheKey,
   type TableViewPreferenceController,
 } from './tableViewPreferenceController'
 import {

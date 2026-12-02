@@ -14,7 +14,7 @@ import {
   type TableViewFilterOperator as PrefFilterOperator,
   type TableViewPersistenceSnapshot,
   type TableViewTableState,
-} from '../tableViewPreference'
+} from '../../../../integrations/tableViewPreference'
 
 function toUiOperator(op: PrefFilterOperator): TableViewFilterOperator {
   switch (op) {
