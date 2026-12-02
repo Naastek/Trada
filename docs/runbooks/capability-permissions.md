@@ -20,7 +20,7 @@ Buttercheck 首次初始化由正式发布入口明确执行；应用正常启�
 
 ## 账号删除兼容
 
-`delete-auth-user.mjs` 的 Folio 与 Buttercheck 路径必须通过 `--folio-sqlite`、`--buttercheck-sqlite` 或对应 `TRADA_FOLIO_SQLITE_PATH`、`TRADA_BUTTERCHECK_SQLITE_PATH` 显式提供绝对路径。工具先冻结目标账号并验证在线备份，再删除该账号权限覆盖；权限审计的操作者与目标按既有 pseudonym 规则匿名化，保留审计事件。只有审计、没有覆盖记录的账号同样处理。不得为验证功能而删除正式账号。
+`trada/tooling/account-erasure/delete-auth-user.mjs` 的 Folio 与 Buttercheck 路径必须通过 `--folio-sqlite`、`--buttercheck-sqlite` 或对应 `TRADA_FOLIO_SQLITE_PATH`、`TRADA_BUTTERCHECK_SQLITE_PATH` 显式提供绝对路径。工具先冻结目标账号并验证在线备份，再删除该账号权限覆盖；权限审计的操作者与目标按既有 pseudonym 规则匿名化，保留审计事件。只有审计、没有覆盖记录的账号同样处理。不得为验证功能而删除正式账号。
 
 ## 管理员自验
 

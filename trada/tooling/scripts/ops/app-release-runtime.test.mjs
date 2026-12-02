@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { assertRuntimeConfig, backendArtifacts, captureBackend, verifyBackendEntries, rewriteBackendUnit } from './app-release-runtime.mjs'
-import { appCleanupPlan, assertAppScope, atomicJson, parseReleaseResult } from './frontend-release-artifacts.mjs'
 
 const commit = 'a'.repeat(40)
 function fixture(t) {
@@ -200,34 +199,6 @@ test('systemd rewrite preserves service policy, updates working directory, and u
   assert.throws(() => rewriteBackendUnit(`${direct}WorkingDirectory=/evil\n`, 'expenses', '/releases/a', '/releases/b'), /Unrecognized/)
   assert.throws(() => rewriteBackendUnit(direct, 'expenses', '/releases/a', '/releases/%n'), /Unsafe/)
   assert.throws(() => rewriteBackendUnit(direct, 'seal', '/releases/a', '/releases/b'), /Unrecognized/)
-})
-
-test('scope upper bound refuses full or multi-App release and result distinguishes front/back', () => {
-  assertAppScope({ mode: 'app', apps: ['expenses'] }, 'expenses')
-  assert.throws(() => assertAppScope({ mode: 'full', apps: [] }, 'expenses'), /refusing/)
-  assert.throws(() => assertAppScope({ mode: 'app', apps: ['expenses', 'stoka'] }, 'expenses'), /refusing/)
-  const line = `TRADA_DEPLOY_RESULT app - expenses ${commit}`
-  assert.deepEqual(parseReleaseResult(line, commit), { mode: 'app', apps: ['expenses'], frontendApps: [], backendApps: ['expenses'] })
-  assert.throws(() => parseReleaseResult(`${line}\n${line}`, commit), /ambiguous/)
-  assert.throws(() => parseReleaseResult(`TRADA_DEPLOY_RESULT app - passauth ${commit}`, commit), /scope/)
-  assert.throws(() => parseReleaseResult(line, 'b'.repeat(40)), /commit/)
-})
-
-test('cleanup retains full anchor and each active/rollback backend; deletes only owned obsolete releases', (t) => {
-  const f = fixture(t)
-  symlinkSync(f.root, path.join(f.deployRoot, 'current'))
-  const releases = path.dirname(f.root)
-  const make = (name, owned) => {
-    const root = path.join(releases, name)
-    mkdirSync(root)
-    if (owned) atomicJson(path.join(root, '.trada-app-release.json'), { schemaVersion: 1, root, rollbackRoot: path.join(f.deployRoot, 'rollbacks', name), apps: ['expenses'] })
-    return root
-  }
-  const active = make('app-c', true), rollback = make('app-b', true), obsolete = make('app-a', true)
-  make('unknown', false)
-  const plan = appCleanupPlan(f.deployRoot, { backends: { expenses: { root: active } }, backendRollbacks: { expenses: { root: rollback, rollbackRoot: path.join(f.deployRoot, 'rollbacks', 'app-c') } } })
-  assert.deepEqual(plan.roots, [obsolete])
-  assert.throws(() => appCleanupPlan(f.deployRoot, { backends: { expenses: { root: f.temporary } } }), /Unsafe/)
 })
 
 test('capability environment is independently bound to runtime identity', (t) => {

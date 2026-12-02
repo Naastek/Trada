@@ -76,7 +76,7 @@ node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 
 ## 提交与生产发布
 
-Trada 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。授权与提交流程见 [AGENTS](../AGENTS.md#git--提交约定)。已通过 `verify:affected` 验证的主线提交上线时不重复跑全套本地测试；发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，操作卡见 [发布 Quickstart](runbooks/release-quickstart.md)，范围分流与故障恢复见 [按范围发布](runbooks/scoped-release.md)。生产发布仍须完成备份、真实表结构/迁移/权限门禁、线上版本与业务验收。
+Trada 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。授权与提交流程见 [AGENTS](../AGENTS.md#git--提交约定)。已通过 `verify:affected` 验证的主线提交上线时不重复跑全套本地测试；发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，操作卡与恢复原则见 [发布 Quickstart](runbooks/release-quickstart.md)。生产发布仍须完成备份、真实表结构/迁移/权限门禁、线上版本与业务验收。
 
 ## Definition of Done
 

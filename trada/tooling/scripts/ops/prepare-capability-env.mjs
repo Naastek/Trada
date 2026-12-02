@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { parseEnvFile } from './deploy-preflight.mjs'
+import { parseEnvFile } from './deploy-plan.mjs'
 import { writePrivateFileAtomic } from './backup-integrity.mjs'
 export function prepareCapabilityEnv(source, destination) {
   const stat = lstatSync(source)

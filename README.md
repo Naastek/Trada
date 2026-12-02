@@ -34,7 +34,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 10 个业务 
 | UI、表单、表格、状态与新 App 接入 | [UI 硬约束速查](DESIGN.md)、[UI 唯一规范](docs/ui/trada-ui-design-system.md)、[UI 包契约](trada/design-system/README.md) |
 | Stoka / Pacta / Richer 业务与操作 | [Stoka 领域规则](docs/domain/stoka-rules.md)、[Pacta 后端说明](backend/apps/pacta/README.md)、[Richer 领域规则](docs/domain/richer-rules.md) |
 | 飞书身份、事件与组织应用统一 | [身份包](packages/feishu-identity/README.md)、[事件入口](backend/integrations/feishu-ingress/README.md) |
-| 提交、推送与生产发布 | [发布 Quickstart](docs/runbooks/release-quickstart.md)、[范围发布与恢复](docs/runbooks/scoped-release.md)、[备份维护](docs/runbooks/backup-maintenance.md) |
+| 提交、推送与生产发布 | [发布 Quickstart](docs/runbooks/release-quickstart.md)、[备份维护](docs/runbooks/backup-maintenance.md) |
 | UI 文档 | [UI 文档索引](docs/ui/README.md) |
 
 ## 本地开发

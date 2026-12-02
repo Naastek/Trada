@@ -28,7 +28,7 @@
 
 | 要做的事 | 入口 |
 |---|---|
-| 判断发布范围与恢复路径 | [发布快速入门](runbooks/release-quickstart.md)、[范围发布与中断恢复](runbooks/scoped-release.md)、[前后端分离部署](runbooks/frontend-backend-split-deploy.md)、[预构建镜像](runbooks/prebuilt-container-release.md) |
+| 判断发布范围与恢复路径 | [发布快速入门](runbooks/release-quickstart.md) |
 | 查服务器资料模板 | [服务器资料模板](runbooks/server-access-template.md)（真实服务器资料位于仓库外 `/Users/junyu/DevProjects/SC Server Info/`） |
 | 运维单个应用 | [PassAuth](runbooks/platform-auth-deployment.md)、[Stoka](runbooks/stoka-deployment.md)、[Richer](runbooks/richer-production-runbook.md) |
 | 配置飞书共享身份与事件 | [共享身份启用](runbooks/feishu-identity-enablement.md)、[事件入口](../backend/integrations/feishu-ingress/README.md) |

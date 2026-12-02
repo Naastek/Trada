@@ -1,6 +1,6 @@
 # Folio 资料中心后端
 
-Folio 是 Trada 的共同资料中心，运行于 Core PostgreSQL（`folio` schema），由 `@trada/core-db` 管理共享数据库契约。产品契约见 [资料中心索引](../../../docs/product/master-data-center/README.md) 与 [FOLIO_PRIMARY_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)，发布与恢复见 [范围发布与中断恢复](../../../docs/runbooks/scoped-release.md)。
+Folio 是 Trada 的共同资料中心，运行于 Core PostgreSQL（`folio` schema），由 `@trada/core-db` 管理共享数据库契约。产品契约见 [资料中心索引](../../../docs/product/master-data-center/README.md) 与 [FOLIO_PRIMARY_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)，发布与恢复见 [发布 Quickstart](../../../docs/runbooks/release-quickstart.md)。
 
 ## 职责与边界
 

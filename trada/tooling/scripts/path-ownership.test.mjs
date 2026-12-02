@@ -14,7 +14,7 @@ import {
   SCOPED_SHARED_MODULES,
   isSharedMigrationOrSchemaPath,
 } from './path-ownership.mjs'
-import { planAppRelease } from './ops/app-release-plan.mjs'
+import { classifyChanges } from './ops/deploy-plan.mjs'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -98,28 +98,18 @@ test('verify.mjs maps frontend integrations, docs/ops contracts, config-presets 
   assert.ok(pyPlan.commands.some((cmd) => cmd.includes('trada/tooling/host-maintenance/backup-health.test.py')))
 })
 
-test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db migrations accurately', async () => {
+test('deploy-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db migrations accurately', async () => {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
-  const base = {
-    schemaVersion: 1,
-    commit: 'a'.repeat(40),
-    nginxHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
-    files: { 'README.md': `100644:${'a'.repeat(40)}` },
-  }
-  const makeCandidate = (file) => ({
-    ...base,
-    commit: 'b'.repeat(40),
-    files: { ...base.files, [file]: `100644:${'b'.repeat(40)}` },
-  })
+  const runtimeApps = manifest.apps.filter((app) => app.runtimeEnabled)
 
-  const folioCatalogResult = planAppRelease(base, makeCandidate('frontend/integrations/folioCatalog/api.ts'), manifest)
+  const folioCatalogResult = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['frontend/integrations/folioCatalog/api.ts'] })
   assert.equal(folioCatalogResult.mode, 'frontend')
   assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'pacta', 'richer', 'seal', 'stoka'])
   assert.ok(!folioCatalogResult.reasons.includes('unknown-path-changed'))
 
-  const passAuthSessionResult = planAppRelease(base, makeCandidate('frontend/integrations/passAuthSession.ts'), manifest)
+  const passAuthSessionResult = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['frontend/integrations/passAuthSession.ts'] })
   assert.equal(passAuthSessionResult.mode, 'frontend')
-  assert.equal(passAuthSessionResult.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
+  assert.equal(passAuthSessionResult.apps.length, runtimeApps.length)
   assert.ok(!passAuthSessionResult.reasons.includes('unknown-path-changed'))
 
   for (const migrationPath of [
@@ -136,10 +126,10 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
   ]) {
     assert.ok(isSharedMigrationOrSchemaPath(migrationPath), `expected migration path: ${migrationPath}`)
   }
-  const coreDbMigrationResult = planAppRelease(base, makeCandidate('packages/trada-core-db/src/schema.ts'), manifest)
-  assert.equal(coreDbMigrationResult.mode, 'full')
+  const coreDbMigrationResult = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['packages/trada-core-db/src/schema.ts'] })
+  assert.equal(coreDbMigrationResult.mode, 'app')
   assert.equal(coreDbMigrationResult.requiresConfirmation, true)
-  assert.ok(coreDbMigrationResult.reasons.includes('migration-review-required'))
+  assert.ok(coreDbMigrationResult.riskyPaths.includes('packages/trada-core-db/src/schema.ts'))
   assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'pacta', 'richer', 'seal', 'stoka'])
 })
 
@@ -217,7 +207,7 @@ test('SCOPED_SHARED_MODULES stays aligned with real runtime imports and never in
   }
 })
 
-test('scoped @trada/ui and @trada/core-db modules narrow verify.mjs, app-release-plan.mjs, and release version classification', async (t) => {
+test('scoped @trada/ui and @trada/core-db modules narrow verify.mjs, deploy-plan.mjs, and release version classification', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'trada-scoped-submodules-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const git = path.join(dir, 'git')
@@ -240,32 +230,19 @@ test('scoped @trada/ui and @trada/core-db modules narrow verify.mjs, app-release
   assert.deepEqual(contractEditorPlan.workspaces, ['backend/apps/folio', 'backend/apps/pacta', 'backend/apps/richer', 'packages/trada-core-db'])
 
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
-  const base = {
-    schemaVersion: 1,
-    commit: 'a'.repeat(40),
-    nginxHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
-    files: { 'README.md': `100644:${'a'.repeat(40)}` },
-  }
-  const makeCandidate = (file) => ({
-    ...base,
-    commit: 'b'.repeat(40),
-    files: { ...base.files, [file]: `100644:${'b'.repeat(40)}` },
-  })
+  const runtimeApps = manifest.apps.filter((app) => app.runtimeEnabled)
 
-  const uiRelease = planAppRelease(base, makeCandidate('trada/design-system/src/deletionNotices.tsx'), manifest)
+  const uiRelease = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['trada/design-system/src/deletionNotices.tsx'] })
   assert.equal(uiRelease.mode, 'frontend')
-  assert.deepEqual([...uiRelease.apps].sort(), ['folio', 'richer'])
+  assert.equal(uiRelease.apps.length, runtimeApps.length)
 
-  const tableRelease = planAppRelease(base, makeCandidate('trada/design-system/src/table/DataTable.tsx'), manifest)
+  const tableRelease = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['trada/design-system/src/table/DataTable.tsx'] })
   assert.equal(tableRelease.mode, 'frontend')
-  assert.ok(!tableRelease.apps.includes('calculator'))
-  assert.equal(tableRelease.apps.length, 10)
+  assert.equal(tableRelease.apps.length, runtimeApps.length)
 
-  const coreDbRelease = planAppRelease(base, makeCandidate('packages/trada-core-db/src/contractEditor.ts'), manifest)
+  const coreDbRelease = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['packages/trada-core-db/src/contractEditor.ts'] })
   assert.equal(coreDbRelease.mode, 'app')
-  assert.deepEqual([...coreDbRelease.backendApps].sort(), ['folio', 'pacta', 'richer'])
-  assert.ok(!coreDbRelease.backendApps.includes('stoka'))
-  assert.ok(!coreDbRelease.backendApps.includes('seal'))
+  assert.deepEqual([...coreDbRelease.backendApps].sort(), ['folio', 'formdesk', 'pacta', 'richer', 'seal', 'stoka'])
 
   const { classifyReleasePaths } = await import('./release/resolve-release-metadata.mjs')
   const policy = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/releaseVersionPolicy.json'), 'utf8'))

@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { execFile, execFileSync } from 'node:child_process'
 import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,7 +8,28 @@ import { promisify } from 'node:util'
 
 import { describe, expect, it } from 'vitest'
 
-import { createInventory, validateInventory } from '../../../trada/tooling/scripts/ops/frontend-release-plan.mjs'
+type ArchiveInventory = { schemaVersion: number; commit: string; nginxHash: string; files: Record<string, string> }
+function createInventory(sourceRoot: string, commit: string, nginxPath: string): ArchiveInventory {
+  const lsTree = execFileSync('git', ['-C', sourceRoot, 'ls-tree', '-r', '-z', commit], { encoding: 'utf8' })
+  const files: Record<string, string> = {}
+  for (const entry of lsTree.split('\0').filter(Boolean)) {
+    const [meta, filePath] = entry.split('\t')
+    const [mode, , hash] = meta.split(' ')
+    files[filePath] = `${mode}:${hash}`
+  }
+  const nginxHash = 'sha256:' + createHash('sha256').update(execFileSync('cat', [nginxPath])).digest('hex')
+  return { schemaVersion: 1, commit, nginxHash, files }
+}
+function validateInventory(inventory: ArchiveInventory): ArchiveInventory {
+  const entries = Object.entries(inventory.files ?? {})
+  if (entries.length === 0) throw new Error('Archive inventory must not be empty')
+  for (const [filePath] of entries) {
+    if (filePath.startsWith('/') || filePath.split('/').includes('..')) {
+      throw new Error(`Archive inventory path must be a safe repository-relative path: ${filePath}`)
+    }
+  }
+  return inventory
+}
 
 const packageName = '@trada/formdesk-domain'
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')

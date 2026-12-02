@@ -10,8 +10,9 @@ import test from 'node:test'
 import { maintenanceApps } from './create-app-maintenance-nginx.mjs'
 import { deploymentBackupCapabilities } from './create-deploy-backups.mjs'
 import { backendApps } from './app-release-runtime.mjs'
-import { frontendBuildApps } from './frontend-release-build.mjs'
-import { frontendApps } from './frontend-release-artifacts.mjs'
+import { ALL_APP_KEYS } from './deploy-remote-apply.mjs'
+const frontendBuildApps = ALL_APP_KEYS
+const frontendApps = ALL_APP_KEYS
 import {
   reviewedFullReleaseApps,
   validateReleaseCoverage,

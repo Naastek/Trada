@@ -1,6 +1,6 @@
 # Folio 资料中心前端
 
-当前方向：Folio 正式维护共同资料，生产已统一运行 Core PostgreSQL。发布与恢复走[范围发布与中断恢复](../../../docs/runbooks/scoped-release.md)，当前契约见 [FOLIO_PRIMARY_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述历史兼容行为。
+当前方向：Folio 正式维护共同资料，生产已统一运行 Core PostgreSQL。发布与恢复走[发布 Quickstart](../../../docs/runbooks/release-quickstart.md)，当前契约见 [FOLIO_PRIMARY_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述历史兼容行为。
 
 Folio 使用共享 AppShell、Page、表格、表单和会话保护。兼容模式下，往来集团、主体、产品、产品规格和仓库资料提供查看、新增、编辑、修改记录、附件、引用影响及同步冲突处理；普通编辑直接保存，无修改申请或审批流程。历史集团主体关系仅保留读取与追溯，不作为日常维护类别。manifest 已开启运行与模块授权，生产发布结果另由部署记录证明。
 

@@ -227,7 +227,7 @@ Cross-App imports at the frontend or backend App layer are forbidden. The strict
 - Frontend env templates contain only public `VITE_*` keys; backend env templates contain server-only placeholders.
 - `.env.production`, databases, backups, uploads, generated exports, and credentials must not be committed.
 - Public production routes live under `/trada/`; root `/api/*` and old site-root App routes are retired.
-- Environment, stage authorization, and delivery endpoints follow [AGENTS](../../AGENTS.md#git--提交约定); release execution, version checks, and recovery follow the [scoped-release procedure](../runbooks/scoped-release.md). Source or manifest registration is not evidence of production activation.
+- Environment, stage authorization, and delivery endpoints follow [AGENTS](../../AGENTS.md#git--提交约定); release execution, version checks, and recovery follow [release-quickstart](../runbooks/release-quickstart.md). Source or manifest registration is not evidence of production activation.
 - Verification runs locally via `npm run verify:affected -- --base <sha>` for the actual affected workspaces and scoped shared-module consumers; deployment pushes directly from the local `main` checkout via `npm run deploy:production`.
 - Server addresses, credentials, occupied shared resources, and production env values live only in the external shared server-information directory referenced by `AGENTS.md`.
 

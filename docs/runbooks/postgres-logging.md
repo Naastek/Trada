@@ -4,9 +4,7 @@ Stoka、Richer 的 PostgreSQL 统一使用 `json-file`、`max-size: "10m"`、`ma
 
 ## 入口覆盖
 
-- 正式 launcher `npm run deploy:production -- --confirm-production-head <完整HEAD>` 归档所确认提交，并调用 `trada/tooling/scripts/ops/deploy-production-remote.sh`。
-- 全量 Stoka/Richer 发布与自动回滚：所有四条 `compose up` 均在选中版本的基础 Compose 后追加**当前控制器 release_root** 的日志 override；三条配置预检也合并同一文件。回滚到没有日志配置的旧 release 仍维持限额。
-- 按应用发布/回滚：`deploy-app-remote.sh` 的 `app_compose` 合并相同当前策略，保留原有 `--no-deps --no-build app` 范围，不因此重建数据库。
+- 正式发布入口 `npm run deploy:production` 统一通过 `trada/tooling/scripts/ops/deploy-remote-apply.mjs` 与 `deploy-backup.mjs` 操作 Core PG（`richer-postgres-1` 容器保持不变）。
 - Richer正式恢复脚本：Compose数组和恢复前config校验也携带override，恢复后启动App及其依赖不会遗漏策略。原有停服、备份验证与显式恢复确认不变。
 - 纯前端发布不运行Docker Compose，不需要新增数据库操作。备份脚本、运行证明及PassAuth历史切换工具的Compose仅执行读取/exec，不会创建容器。
 - 直接从新版本基础Compose启动也有相同限制；操作人员若绕过正式入口、手动执行旧版本Compose，必须显式追加当前版本override，旧归档本身不会被本次源码修复追溯改写。
