@@ -465,7 +465,10 @@ export function TableViewControls<Row>({
     return parts.length > 0 ? parts.join(' · ') : null
   }, [showHint, mode, protection.inlineEditing, protection.lockColumnOrder, enableHeaderDrag, enableHeaderMenu])
 
-  const visibleOrderKeys = useMemo(() => visibleColumns.map((col) => col.key), [visibleColumns])
+  const orderedFrozenColumns = useMemo(
+    () => freezableVisibleColumns.filter((col) => working.frozenCols.includes(col.key)),
+    [freezableVisibleColumns, working.frozenCols],
+  )
 
   return (
     <div className={['trada-table-engine-header', mode === 'compact' ? 'trada-table-engine-header--compact' : undefined].filter(Boolean).join(' ')}>
@@ -1104,7 +1107,7 @@ export function TableViewControls<Row>({
         anchorRef={freezeBtnRef}
         className="trada-table-view-popover trada-table-view-popover--menu"
         exclusiveGroup="trada-table-view-controls"
-        label="快速冻结前 N 列"
+        label="选择冻结列"
         mobileSheet
         open={openPanel === 'freeze'}
         placement="bottom-start"
@@ -1113,35 +1116,33 @@ export function TableViewControls<Row>({
         onClose={() => setOpenPanel(null)}
       >
         <div className="trada-table-view-popover__head">
-          <span>快速冻结前 N 列</span>
+          <span>选择冻结列</span>
+          <span className="trada-table-view-popover__meta">已冻结 {frozenCount} 列</span>
         </div>
-        <div className="trada-table-view-menu">
-          {[0, 1, 2, 3, 4]
-            .filter((n) => n === 0 || n <= freezableVisibleColumns.length)
-            .map((n) => {
-              const targetCol = n > 0 ? freezableVisibleColumns[n - 1] : null
-              const isSelected = frozenCount === n
-              return (
-                <button
-                  className={[
-                    'trada-table-view-menu-item',
-                    isSelected ? 'trada-table-view-menu-item--active' : undefined,
-                  ].filter(Boolean).join(' ')}
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    controller.freezeFirstN(n, visibleOrderKeys)
-                    setOpenPanel(null)
-                  }}
+        <div className="trada-table-fields-list">
+          {freezableVisibleColumns.map((col) => {
+            const isFrozen = working.frozenCols.includes(col.key)
+            return (
+              <div className="trada-table-field-item" key={col.key}>
+                <Checkbox
+                  ariaLabel={isFrozen ? `取消冻结${col.title}` : `冻结${col.title}`}
+                  checked={isFrozen}
+                  size="compact"
+                  onCheckedChange={() => controller.toggleFreeze(col.key)}
                 >
-                  <span>
-                    {n === 0 ? '不冻结任何列' : `冻结前 ${n} 列（至 ${targetCol?.title ?? ''}）`}
-                  </span>
-                  {isSelected ? <Check aria-hidden="true" size={13} /> : null}
-                </button>
-              )
-            })}
+                  <span className="trada-table-field-item__label">{col.title}</span>
+                </Checkbox>
+              </div>
+            )
+          })}
         </div>
+        {frozenCount > 0 ? (
+          <div className="trada-table-view-popover__foot">
+            <TextAction onClick={controller.clearFreeze}>
+              取消全部冻结
+            </TextAction>
+          </div>
+        ) : null}
       </FloatingPopover>
 
       {/* Active Conditions Chips Strip */}
@@ -1214,7 +1215,7 @@ export function TableViewControls<Row>({
             <span className="trada-table-cond-chip">
               <span className="trada-table-cond-chip__tag">冻结</span>
               <span>
-                {frozenCount} 列 ({working.frozenCols.map((k) => columnMap.get(k)?.title ?? k).join('、')})
+                {frozenCount} 列 ({orderedFrozenColumns.map((col) => col.title).join('、')})
               </span>
               {!protection.lockFreeze ? (
                 <button
@@ -1289,7 +1290,6 @@ export function TableHeaderQuickMenu<Row>({
   column,
   columnIndex,
   visibleCount,
-  visibleOrderKeys,
   controller,
 }: TableHeaderQuickMenuProps<Row>) {
   const [open, setOpen] = useState(false)
@@ -1410,13 +1410,12 @@ export function TableHeaderQuickMenu<Row>({
               role="menuitem"
               type="button"
               onClick={() => {
-                if (isFrozen) controller.toggleFreeze(column.key)
-                else controller.freezeUpTo(column.key, visibleOrderKeys)
+                controller.toggleFreeze(column.key)
                 setOpen(false)
               }}
             >
               <Pin aria-hidden="true" size={13} />
-              <span>{isFrozen ? '取消冻结此列' : '冻结至此列'}</span>
+              <span>{isFrozen ? '取消冻结此列' : '冻结此列'}</span>
             </button>
           ) : null}
 

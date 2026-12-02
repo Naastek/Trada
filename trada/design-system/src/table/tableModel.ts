@@ -380,11 +380,10 @@ export function orderedVisibleColumns<Row>(
       return leftOrder !== rightOrder ? leftOrder - rightOrder : left.sourceIndex - right.sourceIndex
     })
 
-  const pinnedStart = visible.filter(({ column }) => !column.pinnedEnd && (preferences[column.key]?.pinned ?? column.pinned))
-  const middle = visible.filter(({ column }) => !column.pinnedEnd && !(preferences[column.key]?.pinned ?? column.pinned))
+  const regular = visible.filter(({ column }) => !column.pinnedEnd)
   const pinnedEnd = visible.filter(({ column }) => Boolean(column.pinnedEnd))
 
-  return [...pinnedStart, ...middle, ...pinnedEnd].map(({ column }) => column)
+  return [...regular, ...pinnedEnd].map(({ column }) => column)
 }
 
 export function buildGroupedEntries<Row>(

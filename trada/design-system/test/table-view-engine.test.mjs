@@ -217,17 +217,20 @@ test('DataTable viewMode="full" supports header quick menu (sort, group, freeze,
     await act(async () => { firstGroupToggle.click() })
     assert.equal(firstGroupToggle.getAttribute('aria-expanded'), 'false')
 
-    // Freeze up to "客户" (2nd column) via header quick menu
+    // Freeze only "客户" (2nd column) via header quick menu without freezing preceding columns or reordering
     await act(async () => { customerMenuBtn.click() })
-    const freezeAction = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent.includes('冻结至此列'))
+    const freezeAction = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent.includes('冻结此列'))
     assert.ok(freezeAction)
     await act(async () => { freezeAction.click() })
 
+    const headerKeys = [...document.querySelectorAll('thead th[data-col-key]')].map((el) => el.getAttribute('data-col-key'))
+    assert.deepEqual(headerKeys, ['code', 'customer', 'status', 'amount', 'warehouse', 'actions'])
+
     const frozenHeaders = [...document.querySelectorAll('thead th[data-frozen="true"]')]
-    assert.equal(frozenHeaders.length, 2)
+    assert.equal(frozenHeaders.length, 1)
+    assert.equal(frozenHeaders[0].getAttribute('data-col-key'), 'customer')
     assert.equal(frozenHeaders[0].style.getPropertyValue('--trada-frozen-offset'), '0px')
-    assert.equal(frozenHeaders[1].style.getPropertyValue('--trada-frozen-offset'), '160px')
-    assert.equal(frozenHeaders[1].getAttribute('data-frozen-edge'), 'true')
+    assert.equal(frozenHeaders[0].getAttribute('data-frozen-edge'), 'true')
 
     // Active chips rendered and view is dirty -> Save View persists to adapter
     assert.ok(document.querySelector('[data-trada-table-chips="true"]'))
@@ -240,7 +243,7 @@ test('DataTable viewMode="full" supports header quick menu (sort, group, freeze,
     assert.equal(remoteSaves.length, 1)
     assert.equal(remoteSaves[0].tableId, 'pacta.contracts')
     assert.equal(remoteSaves[0].snap.views[0].config.groupBy, 'customer')
-    assert.deepEqual(remoteSaves[0].snap.views[0].config.frozenCols, ['code', 'customer'])
+    assert.deepEqual(remoteSaves[0].snap.views[0].config.frozenCols, ['customer'])
   } finally {
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }
@@ -306,5 +309,108 @@ test('createLocalStorageTableViewAdapter isolates by userId and respects readOnl
     assert.equal(adapterA.readLocal('t1')?.views[0].name, 'A视图')
   } finally {
     dom.window.close()
+  }
+})
+
+test('DataTable supports independent multi-column in-place freeze, progressive left-edge stacking on scroll, and horizontalWindow', async () => {
+  const dom = setupDom()
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(DataTable, {
+          tableId: 'pacta.freeze-in-place',
+          viewMode: 'full',
+          columns: SAMPLE_COLUMNS,
+          rows: SAMPLE_ROWS,
+          presetViews: [{ id: 'default', name: '全部合同' }],
+        }),
+      )
+    })
+
+    // Open Freeze popover and independently toggle "金额" (4th) then "客户" (2nd)
+    const freezeToolBtn = Array.from(document.querySelectorAll('.trada-table-tool')).find((b) => b.textContent.includes('冻结'))
+    assert.ok(freezeToolBtn)
+    await act(async () => { freezeToolBtn.click() })
+
+    const amountCheckbox = document.querySelector('[role="checkbox"][aria-label="冻结金额"]')
+    const customerCheckbox = document.querySelector('[role="checkbox"][aria-label="冻结客户"]')
+    assert.ok(amountCheckbox)
+    assert.ok(customerCheckbox)
+    await act(async () => { amountCheckbox.click() })
+    await act(async () => { customerCheckbox.click() })
+
+    // Columns stay in original order (in-place freeze), never hoisted to front
+    const headerKeys = [...document.querySelectorAll('thead th[data-col-key]')].map((el) => el.getAttribute('data-col-key'))
+    assert.deepEqual(headerKeys, ['code', 'customer', 'status', 'amount', 'warehouse', 'actions'])
+
+    // Sticky offsets stack in original column order: customer (0px), amount (140px)
+    const customerTh = document.querySelector('thead th[data-col-key="customer"]')
+    const amountTh = document.querySelector('thead th[data-col-key="amount"]')
+    assert.equal(customerTh.getAttribute('data-frozen'), 'true')
+    assert.equal(amountTh.getAttribute('data-frozen'), 'true')
+    assert.equal(customerTh.style.getPropertyValue('--trada-frozen-offset'), '0px')
+    assert.equal(amountTh.style.getPropertyValue('--trada-frozen-offset'), '140px')
+    assert.equal(amountTh.getAttribute('data-frozen-edge'), 'true')
+
+    // Chips bar lists frozen columns in visible column order
+    const chipsText = document.querySelector('[data-trada-table-chips="true"]')?.textContent ?? ''
+    assert.match(chipsText, /2 列 \(客户、金额\)/)
+
+    // Progressive data-frozen-edge as horizontal scroll passes each frozen column's natural position:
+    // code=160, customer=140 (naturalLeft=160, offset=0 -> sticks at scrollLeft>=160)
+    // status=110, amount=130 (naturalLeft=410, offset=140 -> sticks at scrollLeft>=270)
+    const viewport = document.querySelector('.table-viewport')
+    assert.ok(viewport)
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 600 })
+
+    const scrollToX = async (x) => {
+      Object.defineProperty(viewport, 'scrollLeft', { configurable: true, writable: true, value: x })
+      await act(async () => {
+        viewport.dispatchEvent(new dom.window.Event('scroll'))
+      })
+    }
+
+    await scrollToX(100)
+    assert.equal(document.querySelector('thead th[data-col-key="customer"]').getAttribute('data-frozen-edge'), null)
+    assert.equal(document.querySelector('thead th[data-col-key="amount"]').getAttribute('data-frozen-edge'), null)
+
+    await scrollToX(200)
+    assert.equal(document.querySelector('thead th[data-col-key="customer"]').getAttribute('data-frozen-edge'), 'true')
+    assert.equal(document.querySelector('thead th[data-col-key="amount"]').getAttribute('data-frozen-edge'), null)
+
+    await scrollToX(300)
+    assert.equal(document.querySelector('thead th[data-col-key="customer"]').getAttribute('data-frozen-edge'), null)
+    assert.equal(document.querySelector('thead th[data-col-key="amount"]').getAttribute('data-frozen-edge'), 'true')
+
+    // Clear all freeze from popover footer
+    const clearAllBtn = Array.from(document.querySelectorAll('.trada-table-view-popover button')).find((b) => b.textContent.includes('取消全部冻结'))
+    assert.ok(clearAllBtn)
+    await act(async () => { clearAllBtn.click() })
+    assert.equal(document.querySelectorAll('thead th[data-frozen="true"]').length, 0)
+
+    // horizontalWindow keeps frozen column mounted in-place with preceding spacer when scrolled far right
+    await act(async () => {
+      root.render(
+        React.createElement(DataTable, {
+          columns: SAMPLE_COLUMNS,
+          rows: SAMPLE_ROWS,
+          pinnedColumns: ['customer'],
+          horizontalWindow: { overscanPx: 0 },
+        }),
+      )
+    })
+    const vp2 = document.querySelector('.table-viewport')
+    Object.defineProperty(vp2, 'clientWidth', { configurable: true, value: 460 })
+    Object.defineProperty(vp2, 'scrollLeft', { configurable: true, writable: true, value: 350 })
+    await act(async () => {
+      vp2.dispatchEvent(new dom.window.Event('scroll'))
+    })
+    const ths = [...document.querySelectorAll('thead tr > th')]
+    assert.equal(ths[0].classList.contains('trada-data-table__spacer'), true)
+    assert.equal(ths[1].getAttribute('data-col-key'), 'customer')
+    assert.equal(ths[1].getAttribute('data-frozen'), 'true')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }
 })

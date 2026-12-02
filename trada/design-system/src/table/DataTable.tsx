@@ -514,43 +514,70 @@ export function DataTable<Row = Record<string, unknown>>({
   }, [frozenLayout, onFrozenLayoutChange])
 
   const useStickyFirstColumn = Boolean(stickyFirstColumn && !viewEnabled && visibleColumns.length > 1 && pinnedColumns.length === 0 && !horizontalWindow)
-  const scrollableColumns = visibleColumns.filter((column) => !pinnedColumns.includes(column) && !column.pinnedEnd)
+  const regularColumns = visibleColumns.filter((column) => !column.pinnedEnd)
+  const pinnedKeySet = new Set(pinnedColumns.map((column) => column.key))
   const pinnedWidth = frozenLayout.width
 
-  const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
-  const horizontalOverscan = horizontalConfig?.overscanPx ?? 280
-  const scrollableViewportWidth = Math.max(0, viewportState.width - pinnedWidth - pinnedEndWidth)
-  const scrollableScrollLeft = viewportState.scrollLeft
+  const naturalLeftByKey = new Map<string, number>()
+  let runningNaturalLeft = 0
+  for (const column of regularColumns) {
+    naturalLeftByKey.set(column.key, runningNaturalLeft)
+    runningNaturalLeft += columnWidth(column)
+  }
 
-  let windowStartIndex = 0
-  let windowEndIndex = scrollableColumns.length
-  if (horizontalConfig && viewportState.width > 0) {
-    let runningWidth = 0
-    const minimum = Math.max(0, scrollableScrollLeft - horizontalOverscan)
-    while (windowStartIndex < scrollableColumns.length && runningWidth + columnWidth(scrollableColumns[windowStartIndex]) < minimum) {
-      runningWidth += columnWidth(scrollableColumns[windowStartIndex])
-      windowStartIndex += 1
-    }
-    windowEndIndex = windowStartIndex
-    const maximum = scrollableScrollLeft + scrollableViewportWidth + horizontalOverscan
-    while (windowEndIndex < scrollableColumns.length && runningWidth < maximum) {
-      runningWidth += columnWidth(scrollableColumns[windowEndIndex])
-      windowEndIndex += 1
+  let activeFrozenEdgeKey: string | null = frozenLayout.lastKey
+  if (viewportState.scrollLeft > 0) {
+    activeFrozenEdgeKey = null
+    for (const column of pinnedColumns) {
+      const naturalLeft = naturalLeftByKey.get(column.key) ?? 0
+      const pinnedOffset = frozenLayout.offsets[column.key] ?? 0
+      if (naturalLeft - pinnedOffset <= viewportState.scrollLeft) {
+        activeFrozenEdgeKey = column.key
+      }
     }
   }
 
-  const beforeWindowWidth = scrollableColumns.slice(0, windowStartIndex).reduce((sum, column) => sum + columnWidth(column), 0)
-  const windowColumns = scrollableColumns.slice(windowStartIndex, windowEndIndex)
-  const afterWindowWidth = scrollableColumns.slice(windowEndIndex).reduce((sum, column) => sum + columnWidth(column), 0)
+  const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
+  const horizontalOverscan = horizontalConfig?.overscanPx ?? 280
 
-  const orderedForIndex = [...pinnedColumns, ...scrollableColumns, ...pinnedEndColumns]
+  const orderedForIndex = [...regularColumns, ...pinnedEndColumns]
   const visibleColumnIndex = new Map(orderedForIndex.map((column, index) => [column.key, index]))
 
+  const windowedRegularEntries: Array<DataTableColumn<Row> | { type: 'spacer'; key: string; pixelWidth: number }> = []
+  if (horizontalConfig && viewportState.width > 0) {
+    const minimum = Math.max(0, viewportState.scrollLeft - horizontalOverscan)
+    const maximum = viewportState.scrollLeft + viewportState.width + horizontalOverscan
+    let pendingSpacerWidth = 0
+    let spacerIndex = 0
+    const flushSpacer = () => {
+      if (pendingSpacerWidth <= 0) return
+      windowedRegularEntries.push({
+        type: 'spacer',
+        key: `horizontal-window-spacer-${spacerIndex}`,
+        pixelWidth: pendingSpacerWidth,
+      })
+      spacerIndex += 1
+      pendingSpacerWidth = 0
+    }
+    for (const column of regularColumns) {
+      const width = columnWidth(column)
+      const left = naturalLeftByKey.get(column.key) ?? 0
+      const right = left + width
+      const inWindow = right >= minimum && left <= maximum
+      if (pinnedKeySet.has(column.key) || inWindow) {
+        flushSpacer()
+        windowedRegularEntries.push(column)
+      } else {
+        pendingSpacerWidth += width
+      }
+    }
+    flushSpacer()
+  } else {
+    windowedRegularEntries.push(...regularColumns)
+  }
+
   const renderedColumns: Array<RenderedDataTableColumn<Row>> = [
-    ...pinnedColumns,
-    ...(beforeWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'before-horizontal-window', pixelWidth: beforeWindowWidth }] : []),
-    ...windowColumns,
-    ...(afterWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'after-horizontal-window', pixelWidth: afterWindowWidth }] : []),
+    ...windowedRegularEntries,
     ...pinnedEndColumns,
   ].map((entry) => {
     if ('type' in entry) return entry
@@ -561,7 +588,7 @@ export function DataTable<Row = Record<string, unknown>>({
       sourceIndex: visibleColumnIndex.get(entry.key) ?? 0,
       pixelWidth: columnWidth(entry),
       pinnedOffset,
-      isLastPinned: frozenLayout.lastKey === entry.key,
+      isLastPinned: activeFrozenEdgeKey === entry.key,
     }
   })
 
