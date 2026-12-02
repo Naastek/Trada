@@ -165,7 +165,7 @@ export function LogsPage() {
           />
         ) : null}
         {!loading && !error && logs.length === 0 ? <EmptyState title={actorKey ? '该操作人暂无操作日志' : '暂无操作日志'} /> : null}
-        {!loading && !error && logs.length > 0 ? <DataTable ariaLabel="操作日志" rows={logs as unknown as Record<string, unknown>[]} columns={columns} /> : null}
+        {!loading && !error && logs.length > 0 ? <DataTable tableId="stoka.logs.operations" viewMode="full" viewProcessingMode="manual" resizable ariaLabel="操作日志" rows={logs as unknown as Record<string, unknown>[]} columns={columns} /> : null}
         {!error ? <div className="logs-pagination" role="navigation" aria-label="日志分页">
           <Button disabled={loading || page <= 1} onClick={() => navigate(1, actorKey)}>首页</Button>
           <Button disabled={loading || page <= 1} onClick={() => navigate(page - 1, actorKey)}>上一页</Button>
@@ -179,7 +179,7 @@ export function LogsPage() {
         <p>对象编号：{selectedLog.object_id}</p>
         <p>{operationLogChangeSummary(selectedLog)}</p>
         <p>原因：{operationLogReason(selectedLog.reason)}</p>
-        <DataTable ariaLabel="记录字段详情" rows={operationLogDetails(selectedLog)} columns={[
+        <DataTable tableId="stoka.logs.detail_fields" viewMode="compact" ariaLabel="记录字段详情" rows={operationLogDetails(selectedLog)} columns={[
           { key: 'label', title: '字段', width: 'identity', render: (row) => String(row.label) },
           { key: 'before', title: '变更前', width: 'content', render: (row) => String(row.before) },
           { key: 'after', title: '变更后', width: 'content', render: (row) => String(row.after) },

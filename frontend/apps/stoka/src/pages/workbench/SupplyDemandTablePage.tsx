@@ -1,7 +1,7 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { planViewHeaders } from '../../planViewContext'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, Settings2, X } from 'lucide-react'
+import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, X } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { apiUrl, requestErrorMessage, requestErrorStatus, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
@@ -10,7 +10,6 @@ import {
   ChoiceSelectField,
   DataTable,
   DataSyncStatus,
-  defaultTableColumnWidth,
   Field,
   Modal,
   ModalActions,
@@ -24,11 +23,11 @@ import {
   TableFilterDateRange,
   TableFilterNumber,
   TableFilterSelect,
-  TableColumnSettings,
   type DataTableColumn,
   type TableColumnSettingsState,
   type TableFilterChip,
 } from '../../components/Primitives'
+import type { TableViewConfig, TableViewPresetInput } from '@trada/ui/table'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeWarehouses, alertTypeLabel, displayDate, planningCustomers, planningProducts, statusLabels, ton } from '../../utils/format'
 import type { AppData, User } from '../../types'
@@ -317,14 +316,14 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const [periodRuleSecondValue, setPeriodRuleSecondValue] = useState('')
   const [detail, setDetail] = useState<{ item: SupplyDemandItem; snapshotId: string; data: DetailResponse | null; loading: boolean; error: string } | null>(null)
   const [viewDialog, setViewDialog] = useState(false)
-  const [columnDialog, setColumnDialog] = useState(false)
   const [exportDialog, setExportDialog] = useState(false)
+  const [viewConfig, setViewConfig] = useState<TableViewConfig | null>(null)
   const [viewName, setViewName] = useState('')
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null)
   const [saveRelativeRange, setSaveRelativeRange] = useState(false)
   const [views, setViews] = useState<View[]>(() => loadViews(user))
   const [columnDefaults, setColumnDefaults] = useState<'focused' | 'all'>('focused')
-  const [columnLayoutVersion, setColumnLayoutVersion] = useState(0)
+  const [columnLayoutVersion] = useState(0)
   const [sortExpanded, setSortExpanded] = useState(false)
   const [columnSettings, setColumnSettings] = useState<TableColumnSettingsState>({})
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
@@ -453,15 +452,33 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     const first = priority.flatMap((key) => fields.filter((field) => field.key === key))
     return [...first, ...fields.filter((field) => !priority.includes(field.key) && (field.periodKey || field.key.startsWith('cell:'))).sort((a, b) => { if (a.periodKey !== b.periodKey) return 0; const metrics = ['inboundQtyTon', 'projectedDemandQtyTon', 'projectedBalanceQtyTon']; const rank = (field: SupplyDemandField) => { const index = metrics.indexOf(rawMetric(field)); return index < 0 ? metrics.length : index }; return rank(a) - rank(b) }), ...fields.filter((field) => !priority.includes(field.key) && !field.periodKey && !field.key.startsWith('cell:'))]
   }, [fields])
+  const defaultHiddenCols = useMemo(
+    () =>
+      activeFields
+        .filter((field) => {
+          const visible =
+            columnDefaults === 'all' ||
+            Boolean(field.identity) ||
+            ['earliestStockoutDate', 'nearestRiskLevel', 'dataStatus', 'periodLabel', 'periodStart', 'periodEnd'].includes(field.key) ||
+            ((Boolean(field.periodKey) || field.key.startsWith('cell:')) &&
+              ['inboundQtyTon', 'projectedDemandQtyTon', 'projectedBalanceQtyTon'].includes(rawMetric(field)))
+          return !visible
+        })
+        .map((field) => field.key),
+    [activeFields, columnDefaults],
+  )
+  const presetViews = useMemo<TableViewPresetInput[]>(
+    () => [{ id: 'default', name: '全部记录', config: { hiddenCols: defaultHiddenCols } }],
+    [defaultHiddenCols],
+  )
   // Defaults affect presentation only; explicit personal column preferences always win.
   const effectiveColumnSettings = useMemo<TableColumnSettingsState>(() => ({
     ...columnSettings,
     columns: { ...columnSettings.columns, ...Object.fromEntries(activeFields.map((field) => [field.key, {
-      visible: columnDefaults === 'all' || Boolean(field.identity) || ['earliestStockoutDate', 'nearestRiskLevel', 'dataStatus', 'periodLabel', 'periodStart', 'periodEnd'].includes(field.key)
-        || ((Boolean(field.periodKey) || field.key.startsWith('cell:')) && ['inboundQtyTon', 'projectedDemandQtyTon', 'projectedBalanceQtyTon'].includes(rawMetric(field))),
+      visible: !defaultHiddenCols.includes(field.key),
       ...columnSettings.columns?.[field.key],
     }])) },
-  }), [activeFields, columnDefaults, columnSettings])
+  }), [activeFields, columnSettings, defaultHiddenCols])
   const groupsByPath = useMemo(() => new Map((response?.groups ?? []).map((group) => [group.path.join('\u001f'), group])), [response])
   const pageGroupCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -571,7 +588,19 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     if (!response || exportState.active) return
     const controller = new AbortController(); setExportState({ active: true, received: 0, error: '', controller })
     try {
-      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { ...planViewHeaders('/api/inspection/supply-demand-table/export', 'POST'), Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: (exportAllFields ? fields : [...activeFields].sort((a, b) => { const order = effectiveColumnSettings.order ?? []; const rank = (key: string) => order.includes(key) ? order.indexOf(key) : order.length; const pinned = (field: SupplyDemandField) => Number(effectiveColumnSettings.columns?.[field.key]?.pinned ?? Boolean(field.identity)); return pinned(b) - pinned(a) || rank(a.key) - rank(b.key) }).filter((field) => effectiveColumnSettings.columns?.[field.key]?.visible !== false || field.identity)).map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
+      const activeOrder = viewConfig?.colOrder?.length ? viewConfig.colOrder : (effectiveColumnSettings.order ?? [])
+      const activeHidden = new Set(viewConfig ? viewConfig.hiddenCols : defaultHiddenCols)
+      const activeFrozen = new Set(viewConfig?.frozenCols ?? [])
+      const exportFields = exportAllFields
+        ? fields
+        : [...activeFields]
+            .sort((a, b) => {
+              const rank = (key: string) => (activeOrder.includes(key) ? activeOrder.indexOf(key) : activeOrder.length)
+              const pinned = (field: SupplyDemandField) => Number(activeFrozen.has(field.key) || (effectiveColumnSettings.columns?.[field.key]?.pinned ?? Boolean(field.identity)))
+              return pinned(b) - pinned(a) || rank(a.key) - rank(b.key)
+            })
+            .filter((field) => Boolean(field.identity) || !activeHidden.has(field.key))
+      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { ...planViewHeaders('/api/inspection/supply-demand-table/export', 'POST'), Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: exportFields.map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
       if (!fetchResponse.ok) {
         if (fetchResponse.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
         const body = await fetchResponse.json().catch(() => null) as { message?: string } | null
@@ -641,7 +670,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
 
   const body = (
     <section className="supply-demand-workspace" aria-label="供需明细工作区"><Stack>
-      <Panel title="筛选与展示" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button icon={<Settings2 size={15} />} onClick={() => setColumnDialog(true)}>列设置</Button><Button disabled={isReadOnlyPreviewActive()} icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
+      <Panel title="筛选与展示" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button disabled={isReadOnlyPreviewActive()} icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
         <div className="supply-demand-period-toolbar">
           <SegmentedControl ariaLabel="日期颗粒度" mode="group" value={query.mode} onChange={changeMode} options={[{ value: 'horizon', label: '近中远期' }, { value: 'day', label: '按日' }, { value: 'week', label: '按周' }, { value: 'month', label: '按月' }, { value: 'custom', label: '自定义' }]} />
           <SegmentedControl ariaLabel="表格布局" mode="group" value={query.layout} onChange={(layout) => changeLayout(layout as SupplyDemandLayout)} options={[{ value: 'wide', label: '日期横向对比' }, { value: 'long', label: '日期明细' }]} />
@@ -737,7 +766,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
           ]}
         />
         <Panel title="供需明细表" hint={`共 ${response.summary.comboCount} 个仓库 × SKU 组合，本页 ${response.items.length} 条记录`}>
-        {records.length ? <>{allGroupKeys.length > 0 ? <PageActions><Button disabled={!allGroupKeys.length} onClick={() => setCollapsedGroupKeys(new Set(allGroupKeys))}>全部折叠</Button><Button disabled={!collapsedGroupKeys.size} onClick={() => setCollapsedGroupKeys(new Set())}>全部展开</Button></PageActions> : null}<DataTable key={columnLayoutVersion} ariaLabel="供需明细表" rows={records} columns={columns} columnSettings={effectiveColumnSettings} onColumnResize={(key, pixelWidth) => setColumnSettings((current) => ({ ...current, columns: { ...current.columns, [key]: { ...current.columns?.[key], pixelWidth } } }))} sort={displaySort} onSort={(field) => updateQuery({ sort: nextTableSort(displaySort, field) as SupplyDemandSort[] })} controlSummary={<div className="supply-demand-table-controls"><Button aria-expanded={sortExpanded} onClick={() => setSortExpanded((value) => !value)}>{JSON.stringify(query.sort) === JSON.stringify(defaultSort) ? '断货优先' : query.sort.length ? `自定义排序，${query.sort.length}` : '默认顺序'}</Button>{sortExpanded ? <TableControlSummary sortLabel="默认风险优先" sortChips={createTableSortChips(displaySort, columns, (field) => updateQuery({ sort: removeTableSort(displaySort, field) }))} onSortReorder={(from, to) => updateQuery({ sort: moveTableSort(displaySort, from, to) })} filters={filterChips} /> : filterChips.length ? <div className="supply-demand-filter-chips">{filterChips.map((chip) => <Button key={chip.key} onClick={chip.onClear} aria-label={`移除筛选：${chip.label}`} icon={<X size={12} />}>{chip.label}</Button>)}</div> : null}</div>} rowGroupPath={(row) => {
+        {records.length ? <>{allGroupKeys.length > 0 ? <PageActions><Button disabled={!allGroupKeys.length} onClick={() => setCollapsedGroupKeys(new Set(allGroupKeys))}>全部折叠</Button><Button disabled={!collapsedGroupKeys.size} onClick={() => setCollapsedGroupKeys(new Set())}>全部展开</Button></PageActions> : null}<DataTable key={columnLayoutVersion} tableId="stoka.supply_demand_table" viewMode="full" viewProcessingMode="manual" presetViews={presetViews} onViewStateChange={(config) => setViewConfig(config)} resizable ariaLabel="供需明细表" rows={records} columns={columns} sort={displaySort} onSort={(field) => updateQuery({ sort: nextTableSort(displaySort, field) as SupplyDemandSort[] })} controlSummary={<div className="supply-demand-table-controls"><Button aria-expanded={sortExpanded} onClick={() => setSortExpanded((value) => !value)}>{JSON.stringify(query.sort) === JSON.stringify(defaultSort) ? '断货优先' : query.sort.length ? `自定义排序，${query.sort.length}` : '默认顺序'}</Button>{sortExpanded ? <TableControlSummary sortLabel="默认风险优先" sortChips={createTableSortChips(displaySort, columns, (field) => updateQuery({ sort: removeTableSort(displaySort, field) }))} onSortReorder={(from, to) => updateQuery({ sort: moveTableSort(displaySort, from, to) })} filters={filterChips} /> : filterChips.length ? <div className="supply-demand-filter-chips">{filterChips.map((chip) => <Button key={chip.key} onClick={chip.onClear} aria-label={`移除筛选：${chip.label}`} icon={<X size={12} />}>{chip.label}</Button>)}</div> : null}</div>} rowGroupPath={(row) => {
           const item = (row as TableRecord).__item
           return item.groupPath.map((segment, index) => {
             const key = item.groupPath.slice(0, index + 1).join('\u001f')
@@ -752,7 +781,6 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
 
   return <>
     {embedded ? body : <Page title="供需明细表">{body}</Page>}
-    <TableColumnSettings open={columnDialog} onClose={() => setColumnDialog(false)} columns={columns.map((column) => ({ key: column.key, label: column.title, group: column.groupTitle, required: column.required, pinned: column.pinned, pixelWidth: defaultTableColumnWidth(column) }))} value={effectiveColumnSettings} onChange={(next) => { if (next.columns && Object.keys(next.columns).length === 0) { setColumnDefaults('all'); setColumnLayoutVersion((value) => value + 1) } setColumnSettings(next) }} />
     <Modal mobilePresentation="sheet" title="个人命名视图" open={viewDialog} onClose={() => { setViewDialog(false); setRenamingViewId(null); setSaveRelativeRange(false) }}><Stack><Field label="视图名称" value={viewName} onChange={setViewName} maxLength={40} placeholder="例如：南沙仓本月风险" />{!renamingViewId ? <SwitchField label="按相对日期保存" checked={saveRelativeRange} onCheckedChange={setSaveRelativeRange} /> : null}<ModalActions align="end"><Button onClick={restoreBuiltinView}>恢复内置视图</Button><Button icon={<Save size={15} />} disabled={!viewName.trim()} onClick={saveView}>{renamingViewId ? '保存重命名' : '保存当前视图'}</Button></ModalActions>{views.length ? <div className="supply-demand-view-list">{views.map((view) => <div key={view.id}><strong>{view.name}{view.isDefault ? '（默认）' : ''}</strong><span>{view.state.layout === 'wide' ? '横向对比' : '日期明细'}，{view.state.mode}{view.relativeRange ? '，相对日期' : ''}</span><PageActions><Button onClick={() => loadView(view)}>打开</Button><Button onClick={() => { setRenamingViewId(view.id); setViewName(view.name); setSaveRelativeRange(false) }}>重命名</Button><Button onClick={() => setViews((current) => current.map((entry) => ({ ...entry, isDefault: entry.id === view.id ? !view.isDefault : false })))}>{view.isDefault ? '取消默认' : '设为默认'}</Button><Button variant="danger-subtle" icon={<X size={15} />} aria-label={`删除视图 ${view.name}`} onClick={() => setViews((current) => current.filter((entry) => entry.id !== view.id))}>删除</Button></PageActions></div>)}</div> : <EmptyState title="尚未保存个人视图" />}</Stack></Modal>
     <Modal mobilePresentation="sheet" title="导出供需明细" open={exportDialog} onClose={() => { if (!exportState.active) setExportDialog(false) }} hideCloseButton={exportState.active}><Stack><SwitchField label="导出全部字段" checked={exportAllFields} onCheckedChange={setExportAllFields} />{exportState.active ? <p role="status">正在接收导出数据：{Math.ceil(exportState.received / 1024)} KB</p> : null}{exportState.error ? <ErrorState title="导出失败" message={exportState.error} /> : null}<ModalActions align="end">{exportState.active ? <Button variant="danger-subtle" onClick={() => exportState.controller?.abort()}>取消导出</Button> : <><Button onClick={() => void runExport('csv', 'page')}>本页 CSV</Button><Button onClick={() => void runExport('xlsx', 'page')}>本页 Excel</Button><Button onClick={() => void runExport('csv', 'all')}>全部匹配 CSV</Button><Button variant="primary" onClick={() => void runExport('xlsx', 'all')}>全部匹配 Excel</Button></>}</ModalActions></Stack></Modal>
     <Modal mobilePresentation="sheet" title="供需与预警明细" open={Boolean(detail)} onClose={closeDetail}>{detail ? <Stack>

@@ -289,6 +289,9 @@ export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data:
       )}
     >
       <DataTable
+        tableId="stoka.shipments.transit_schedule"
+        viewMode="full"
+        resizable
         ariaLabel="周度到港表"
         columns={columns}
         emptyTitle="暂无周度到港数据。在上方库存与船期矩阵保存船期后，这里会按到港周显示可发货量与延迟调整。"

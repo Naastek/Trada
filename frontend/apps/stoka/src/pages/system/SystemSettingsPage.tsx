@@ -246,6 +246,9 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                   <strong>{meta.title}</strong>
                 </div>
                 <DataTable
+                  tableId={`stoka.settings.params.${category}`}
+                  viewMode="compact"
+                  viewProtection={{ inlineEditing: true }}
                   rows={rows as unknown as Record<string, unknown>[]}
                   columns={[
                     { key: 'label', title: '参数', width: 'identity', render: (row) => (
@@ -463,7 +466,7 @@ export function BackupManagementPanels({
           />
         ) : null}
         {!backupsLoading && !backupsError && backups.length === 0 ? <EmptyState title="暂无备份" /> : null}
-        {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable rows={backups as unknown as Record<string, unknown>[]} columns={[
+        {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable tableId="stoka.settings.backups" viewMode="full" resizable rows={backups as unknown as Record<string, unknown>[]} columns={[
           { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) },
           { key: 'type', title: '类型', width: 'content', render: (row) => String(row.backup_type) },
           { key: 'size', title: '大小', width: 'quantity', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },

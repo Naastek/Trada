@@ -295,7 +295,7 @@ export function CoverageBoardPage({
 
   function renderDemandTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} emptyTitle="当前周期没有需求明细" columns={[
+      <DataTable tableId="stoka.coverage_board.detail_demands" viewMode="compact" rows={rows} emptyTitle="当前周期没有需求明细" columns={[
         { key: 'date', title: '需求日期', width: 'date', render: (row) => displayDate(row.demand_date) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
@@ -307,7 +307,7 @@ export function CoverageBoardPage({
 
   function renderShortageTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} emptyTitle="当前周期没有缺口" columns={[
+      <DataTable tableId="stoka.coverage_board.detail_shortages" viewMode="compact" rows={rows} emptyTitle="当前周期没有缺口" columns={[
         { key: 'date', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demand_date, planModel) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
@@ -320,7 +320,7 @@ export function CoverageBoardPage({
 
   function renderAlertTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} emptyTitle="当前周期没有供货预警" columns={[
+      <DataTable tableId="stoka.coverage_board.detail_alerts" viewMode="compact" rows={rows} emptyTitle="当前周期没有供货预警" columns={[
         { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
         { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
@@ -334,7 +334,7 @@ export function CoverageBoardPage({
 
   function renderAllocationTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} emptyTitle="当前周期没有已覆盖来源" columns={[
+      <DataTable tableId="stoka.coverage_board.detail_allocations" viewMode="compact" rows={rows} emptyTitle="当前周期没有已覆盖来源" columns={[
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
         { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
         { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
@@ -345,7 +345,7 @@ export function CoverageBoardPage({
 
   function renderRequirementTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} emptyTitle="当前周期没有仓库补货基准" columns={[
+      <DataTable tableId="stoka.coverage_board.detail_requirements" viewMode="compact" rows={rows} emptyTitle="当前周期没有仓库补货基准" columns={[
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
@@ -416,7 +416,7 @@ export function CoverageBoardPage({
         {canReadShortage ? <Panel title="客户缺口">
           {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="缺口明细加载中" /> : <>
             {undatedShortageCount > 0 ? <p className="coverage-unknown-note">{undatedShortageCount} 条缺口日期待确认</p> : null}
-            {priorityShortageRows.length > 0 ? <DataTable ariaLabel="客户缺口" rows={priorityShortageRows as unknown as Record<string, unknown>[]} onRowClick={(raw) => {
+            {priorityShortageRows.length > 0 ? <DataTable tableId="stoka.coverage_board.customer_shortages" viewMode="full" resizable ariaLabel="客户缺口" rows={priorityShortageRows as unknown as Record<string, unknown>[]} onRowClick={(raw) => {
               const row = raw as unknown as ShortageWorklistRow
               onOpenShortage({ customerId: row.customerId, warehouseId: row.warehouseId, productId: row.productId, ...(row.demandDate ? { from: row.demandDate, to: row.demandDate } : {}) })
             }} columns={[

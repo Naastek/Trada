@@ -267,8 +267,8 @@ describe('InventoryTimelinePage', () => {
     )
 
     const table = await screen.findByRole('table', { name: '库存变更总表' })
-    expect(within(table).getByRole('columnheader', { name: '期初余量' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '期末余量' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: /^期初余量/ })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: /^期末余量/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '周' }))
 

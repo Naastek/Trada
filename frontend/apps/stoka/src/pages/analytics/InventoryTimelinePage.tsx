@@ -870,6 +870,9 @@ export function InventoryTimelinePage({
           )}
         >
           <DataTable
+            tableId="stoka.sku_trend.timeline"
+            viewMode="full"
+            resizable
             ariaLabel="库存变更总表"
             rows={trendTableRows as unknown as Record<string, unknown>[]}
             columns={[

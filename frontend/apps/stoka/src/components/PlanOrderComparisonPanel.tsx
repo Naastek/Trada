@@ -378,6 +378,8 @@ export function PlanOrderComparisonPanel({
         </div>
         <div className="plan-order-detail-popover__table-wrap table-viewport">
           <DataTable
+            tableId="stoka.plan_order_comparison.order_detail"
+            viewMode="compact"
             ariaLabel="订单量明细表"
             emptyTitle="暂无订单明细"
             rows={activeDetailRow.cell.orders as unknown as Record<string, unknown>[]}
@@ -457,6 +459,9 @@ export function PlanOrderComparisonPanel({
       </div>
       {error ? <p className="inline-error">{error}</p> : null}
       <DataTable
+        tableId="stoka.plan_order_comparison.main"
+        viewMode="full"
+        resizable
         rows={tableRows as unknown as Record<string, unknown>[]}
         emptyTitle={loading ? '正在读取计划订单对比' : '当前周期没有计划或订单数据'}
         columns={[

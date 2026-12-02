@@ -732,6 +732,9 @@ export function ResultPage({
               />
             </div>
             <DataTable
+              tableId="stoka.shortage_worklist.priorities"
+              viewMode="full"
+              resizable
               ariaLabel="补货优先级"
               rows={sortedRows as unknown as Record<string, unknown>[]}
               emptyTitle="当前筛选没有待补缺口"
@@ -785,7 +788,7 @@ export function ResultPage({
             {drill ? (
               <>
                 <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
-                  <DataTable rows={drill.allocations} columns={[
+                  <DataTable tableId="stoka.shortage_worklist.allocations" viewMode="compact" rows={drill.allocations} columns={[
                     { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
                     { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
                     { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => String(row.allocated_qty_ton ?? '-') },
@@ -793,14 +796,14 @@ export function ResultPage({
                   ]} />
                 </Panel>
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>
-                  <DataTable rows={drill.alerts} columns={[
+                  <DataTable tableId="stoka.shortage_worklist.alerts" viewMode="compact" rows={drill.alerts} columns={[
                     { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
                     { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
                     { key: 'reason', title: '说明', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
                   ]} />
                 </Panel>
                 <Panel title="补货需求" hint={`${drill.replenishmentRequirements.length} 条`}>
-                  <DataTable rows={drill.replenishmentRequirements} columns={[
+                  <DataTable tableId="stoka.shortage_worklist.requirements" viewMode="compact" rows={drill.replenishmentRequirements} columns={[
                     { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
                     { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
                     { key: 'required', title: '需求吨数', width: 'quantity', render: (row) => String(row.required_qty_ton ?? '-') },

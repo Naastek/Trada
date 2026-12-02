@@ -1,6 +1,8 @@
 import { readStoredRestoreReloginMarker, writeStoredRestoreReloginMarker, clearStoredRestoreReloginMarker } from './restoreReloginMarker'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
+import { TableViewPreferenceProvider } from '../../../integrations/tableViewPreference'
+import { StokaTableViewProvider } from './tableViewAdapter'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { STOKA_DATA_CHANGED_EVENT } from './api/client'
@@ -1074,7 +1076,7 @@ export function App() {
   }
 
   return (
-    <AccountThemeProvider toastEventName="stoka:toast" authUserId={user.authUserId ?? null}><SummaryPreferencesProvider appId="stoka" userId={user.id}>
+    <AccountThemeProvider toastEventName="stoka:toast" authUserId={user.authUserId ?? null}><TableViewPreferenceProvider toastEventName="stoka:toast" authUserId={user.authUserId ?? null}><StokaTableViewProvider userLabel={user.displayName || user.username}><SummaryPreferencesProvider appId="stoka" userId={user.id}>
       <StokaWorkspace
         key={user.id}
         user={user}
@@ -1087,7 +1089,7 @@ export function App() {
         onPermissionDebugExit={() => loadCurrentUser({ blocking: true })}
         onUserPreferencesChange={mergeUserPreferences}
       />
-    </SummaryPreferencesProvider></AccountThemeProvider>
+    </SummaryPreferencesProvider></StokaTableViewProvider></TableViewPreferenceProvider></AccountThemeProvider>
   )
 }
 

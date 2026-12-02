@@ -324,9 +324,9 @@ describe('ResultPage', () => {
     expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
-    expect(within(priorityTable).getByRole('columnheader', { name: '建议生产时间' })).toBeInTheDocument()
-    expect(within(priorityTable).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument()
-    expect(within(priorityTable).getByRole('columnheader', { name: '处理状态' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: /^建议生产时间/ })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: /^负责人/ })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: /^处理状态/ })).toBeInTheDocument()
     expect(within(priorityTable).queryByRole('button', { name: '状态筛选' })).not.toBeInTheDocument()
     expect(within(priorityTable).getByText('2026/05/29 开始安排')).toBeInTheDocument()
     expect(within(priorityTable).getByText('60 吨')).toHaveClass('shortage-quantity shortage-quantity--danger')
@@ -427,8 +427,8 @@ describe('ResultPage', () => {
     )
 
     const priorityTable = await screen.findByRole('table', { name: '补货优先级' })
-    expect(within(priorityTable).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument()
-    expect(within(priorityTable).getByRole('columnheader', { name: '处理状态' })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: /^负责人/ })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('columnheader', { name: /^处理状态/ })).toBeInTheDocument()
     expect(within(priorityTable).getByText('计划部')).toBeInTheDocument()
     expect(within(priorityTable).getByText('待处理')).toBeInTheDocument()
 

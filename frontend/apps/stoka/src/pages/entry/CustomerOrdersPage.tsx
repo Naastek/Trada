@@ -995,6 +995,9 @@ export function CustomerOrdersPage({
                 }
               >
                 <DataTable
+                  tableId="stoka.customer_orders.summary"
+                  viewMode="full"
+                  resizable
                   ariaLabel="期间合同与订单拿货汇总表"
                   rows={visibleSummaryRows as unknown as Array<Record<string, unknown>>}
                   columns={summaryColumns}
@@ -1007,6 +1010,8 @@ export function CustomerOrdersPage({
                       <Button onClick={() => toggleExpanded(row.key)}>收起</Button>
                     </div>
                     <DataTable
+                      tableId="stoka.customer_orders.contract_sub"
+                      viewMode="compact"
                       ariaLabel={`${row.customerName} ${row.productName} 关联销售合同明细`}
                       rows={row.contracts as unknown as Array<Record<string, unknown>>}
                       columns={contractSubColumns}
@@ -1044,6 +1049,9 @@ export function CustomerOrdersPage({
                 }
               >
                 <DataTable
+                  tableId="stoka.customer_orders.details"
+                  viewMode="full"
+                  resizable
                   ariaLabel="客户订单履约明细表"
                   rows={visibleDetailRows as unknown as Array<Record<string, unknown>>}
                   columns={detailColumns}

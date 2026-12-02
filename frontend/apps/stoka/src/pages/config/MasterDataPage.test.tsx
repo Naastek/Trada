@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
@@ -145,11 +145,12 @@ describe('MasterDataPage', () => {
     expect(screen.getByRole('dialog', { name: 'folio-modal-locations-create' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '模拟保存 Folio' }))
 
-    expect(await screen.findByRole('dialog', { name: '补全 Stoka 仓库业务资料' })).toBeInTheDocument()
+    const adoptDialog = await screen.findByRole('dialog', { name: '补全 Stoka 仓库业务资料' })
+    expect(adoptDialog).toBeInTheDocument()
     expect(postJson).not.toHaveBeenCalled()
 
-    await user.type(screen.getByLabelText(/港口/), '南沙港')
-    await user.click(screen.getByRole('button', { name: '完成接入 Stoka' }))
+    await user.type(within(adoptDialog).getByLabelText(/港口/), '南沙港')
+    await user.click(within(adoptDialog).getByRole('button', { name: '完成接入 Stoka' }))
 
     await waitFor(() => {
       expect(postJson).toHaveBeenCalledWith('/api/folio-catalog/warehouses/adopt', {

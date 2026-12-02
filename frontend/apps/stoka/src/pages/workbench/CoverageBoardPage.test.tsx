@@ -367,7 +367,7 @@ describe('CoverageBoardPage', () => {
     expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /^预计断货周/ })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '2026/06/01 当周' })).toBeInTheDocument()
     for (const name of ['负责人', '处理状态', '动作', '到仓截止']) {
       expect(within(screen.getByRole('table', { name: '客户缺口' })).queryByRole('columnheader', { name })).not.toBeInTheDocument()
@@ -439,7 +439,7 @@ describe('CoverageBoardPage', () => {
     })
     render(<CoverageBoardPage planModel={planModel} onOpenShortage={vi.fn()} />)
     expect(await screen.findByRole('table', { name: '客户缺口' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: title })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: new RegExp(`^${title}`) })).toBeInTheDocument()
     expect(screen.getAllByRole('cell', { name: value }).length).toBeGreaterThan(0)
   })
 

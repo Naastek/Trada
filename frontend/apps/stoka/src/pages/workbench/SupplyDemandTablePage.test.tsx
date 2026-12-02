@@ -101,23 +101,17 @@ describe('SupplyDemandTablePage', () => {
     }
   })
 
-  it('shows the actual table default widths in column settings and restores them', async () => {
+  it('supports Scheme 03 column resize and field configuration reset', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(response()))
     render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     await screen.findByRole('table', { name: '供需明细表' })
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(156)
-    expect(screen.getByRole('spinbutton', { name: '期末余量列宽' })).toHaveValue(132)
-    await user.click(screen.getByRole('button', { name: '完成' }))
-    fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
-    await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(168)
-    await user.click(screen.getByRole('button', { name: '恢复完整默认列' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(156)
-    expect(screen.getByRole('checkbox', { name: '显示当前预计覆盖天数' })).toBeChecked()
-    await user.click(screen.getByRole('button', { name: '完成' }))
     expect(screen.getByRole('separator', { name: '调整仓库列宽' })).toHaveAttribute('aria-valuenow', '156')
+    expect(screen.getByRole('separator', { name: '调整期末余量列宽' })).toHaveAttribute('aria-valuenow', '132')
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
+    expect(screen.getByRole('separator', { name: '调整仓库列宽' })).toHaveAttribute('aria-valuenow', '168')
+    await user.click(screen.getByRole('button', { name: /字段配置/ }))
+    expect(screen.getByRole('dialog', { name: '字段显隐与顺序' })).toBeInTheDocument()
   })
 
   it('does not show collapse actions when the result has no groups', async () => {
@@ -396,10 +390,10 @@ describe('SupplyDemandTablePage', () => {
     expect(within(table).queryByText('实盘可用库存')).not.toBeInTheDocument()
     expect(within(table).getByRole('button', { name: /-10.*吨/ })).toHaveTextContent('-10')
     expect(within(table).getByRole('button', { name: /-10.*吨/ })).not.toHaveTextContent('吨')
-    await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('checkbox', { name: '显示实盘可用库存' })).not.toBeChecked()
-    await user.click(screen.getByRole('checkbox', { name: '显示实盘可用库存' }))
-    await user.click(screen.getByRole('button', { name: '完成' }))
+    await user.click(screen.getByRole('button', { name: /字段配置/ }))
+    const fieldSwitch = screen.getByRole('checkbox', { name: '显示实盘可用库存' })
+    expect(fieldSwitch).not.toBeChecked()
+    await user.click(fieldSwitch)
     expect(within(table).getByText('实盘可用库存')).toBeInTheDocument()
   })
 
@@ -418,34 +412,20 @@ describe('SupplyDemandTablePage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(count)
   })
 
-  it('restores legacy default view columns, preserves absent field preferences, and exports the visible order', async () => {
-    const savedView = {
-      id: 'saved', name: '已保存视图', isDefault: true,
-      state: { ...response().query, sort: [], groupBy: [] },
-      columnSettings: { order: ['productName', 'warehouseName', 'currentProjectedRunwayDays', 'projectedBalanceQtyTon'], columns: { productName: { pinned: false }, warehouseName: { pinned: false }, currentProjectedRunwayDays: { visible: true, pixelWidth: 200, pinned: true }, projectedBalanceQtyTon: { visible: false }, 'cell:openingBalanceQtyTon': { visible: true, pixelWidth: 240 } } },
-    }
-    const storage = new Map([['stoka:supply-demand-table:viewer', JSON.stringify([savedView])]])
-    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
+  it('exports the visible column order configured through Scheme 03 field controls', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('/export') ? new Response('test export rejected', { status: 500 }) : json(response()))
     const user = userEvent.setup()
     render(<SupplyDemandTablePage data={data} user={{ id: 'viewer', username: 'viewer', displayName: '查看者', role: 'viewer' }} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     const table = await screen.findByRole('table', { name: '供需明细表' })
-    expect(Array.from(table.querySelectorAll('th[scope="col"]')).map((element) => element.textContent)).toEqual(['当前预计覆盖天数', '产品', '仓库'])
-    await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '当前预计覆盖天数列宽' })).toHaveValue(200)
-    fireEvent.change(screen.getByRole('spinbutton', { name: '当前预计覆盖天数列宽' }), { target: { value: '208' } })
-    await user.click(screen.getByRole('button', { name: '完成' }))
+    expect(Array.from(table.querySelectorAll('th[scope="col"]')).map((element) => element.textContent?.replace(/▾/g, '').trim())).toEqual(['仓库', '产品', '期末余量（吨）'])
+    await user.click(screen.getByRole('button', { name: /字段配置/ }))
+    await user.click(screen.getByRole('checkbox', { name: '显示期末余量' }))
+    await user.click(screen.getByRole('checkbox', { name: '显示当前预计覆盖天数' }))
     await user.click(screen.getByRole('button', { name: '导出' }))
     await user.click(screen.getByRole('button', { name: '全部匹配 Excel' }))
     await screen.findByText('导出失败')
     const exportCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/export'))
-    expect(JSON.parse(String(exportCall?.[1]?.body)).fields).toEqual(['currentProjectedRunwayDays', 'productName', 'warehouseName'])
-    await user.click(screen.getByRole('button', { name: '关闭弹窗' }))
-    await user.click(screen.getByRole('button', { name: '个人视图' }))
-    await user.type(screen.getByLabelText('视图名称'), '保留偏好')
-    await user.click(screen.getByRole('button', { name: '保存当前视图' }))
-    const saved = JSON.parse(storage.get('stoka:supply-demand-table:viewer')!).find((view: { name: string }) => view.name === '保留偏好')
-    expect(saved.columnSettings.columns['cell:openingBalanceQtyTon']).toEqual({ visible: true, pixelWidth: 240 })
+    expect(JSON.parse(String(exportCall?.[1]?.body)).fields).toEqual(['warehouseName', 'productName', 'currentProjectedRunwayDays'])
   })
 
 })

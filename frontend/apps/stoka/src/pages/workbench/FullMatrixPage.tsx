@@ -11,6 +11,7 @@ import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, DataTable, Field, MatrixTable, Page, PageActions, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { TableViewControls, processTableRows, useTableViewController, type DataTableColumn } from '@trada/ui/table'
 import './FullMatrixPage.css'
 import { PeriodPlanProgress } from './PeriodPlanProgress'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -239,6 +240,60 @@ export function FullMatrixPage({
     () => Object.fromEntries(periods.map((period) => [period.key, periodStatusSummary(rows, period.key)])),
     [periods, rows],
   )
+
+  type MatrixViewRow = FullMatrixRow & { riskSummaryLabel: string }
+  const matrixViewRows = useMemo<MatrixViewRow[]>(() => rows.map((row) => {
+    const statuses = periods.map((period) => {
+      const cell = row.cells[period.key]
+      if (!cell) return null
+      if (matrix.transitSnapshotAvailable === false || row.projectionAvailable === false || cell.projectedBalanceQtyTon === null) return 'pending'
+      return cardStatus(cell.status)
+    })
+    const riskSummaryLabel = statuses.includes('critical')
+      ? '断货'
+      : statuses.includes('warning')
+        ? '预警'
+        : statuses.includes('pending') || statuses.includes('missing')
+          ? '待确认'
+          : '健康'
+    return { ...row, riskSummaryLabel }
+  }), [matrix.transitSnapshotAvailable, periods, rows])
+
+  const matrixViewColumns = useMemo<Array<DataTableColumn<MatrixViewRow>>>(() => [
+    { key: 'warehouseName', title: '大仓', width: 'identity', groupable: true, render: (row) => row.warehouseName },
+    { key: 'productName', title: 'SKU', width: 'identity', groupable: true, render: (row) => row.productName },
+    { key: 'riskSummaryLabel', title: '风险状态', width: 'status', groupable: true, filterType: 'enum', filterOptions: [
+      { value: '断货', label: '断货' },
+      { value: '预警', label: '预警' },
+      { value: '待确认', label: '待确认' },
+      { value: '健康', label: '健康' },
+    ], render: (row) => row.riskSummaryLabel },
+    { key: 'currentInventoryQtyTon', title: '当前库存（吨）', width: 'quantity', numeric: true, getValue: (row) => n(row.currentInventoryQtyTon), render: (row) => ton(row.currentInventoryQtyTon) },
+    { key: 'lowestProjectedBalanceQtyTon', title: '最低期末（吨）', width: 'quantity', numeric: true, getValue: (row) => row.lowestProjectedBalanceQtyTon === null ? null : n(row.lowestProjectedBalanceQtyTon), render: (row) => forecastBalanceLabel(row.lowestProjectedBalanceQtyTon) },
+    { key: 'earliestRiskDate', title: '最早风险日', width: 'date', getValue: (row) => row.earliestRiskDate ?? '', render: (row) => displayDate(row.earliestRiskDate) },
+  ], [])
+
+  const matrixViewController = useTableViewController({
+    enabled: true,
+    tableId: 'stoka.full_matrix.matrix',
+    columns: matrixViewColumns,
+    protection: {
+      lockColumnOrder: true,
+      lockColumnVisibility: true,
+      lockFreeze: true,
+    },
+  })
+
+  const processedMatrix = useMemo(
+    () => processTableRows(matrixViewRows, matrixViewColumns, matrixViewController.working),
+    [matrixViewRows, matrixViewColumns, matrixViewController.working],
+  )
+  const matrixGroupField = matrixViewController.working.groupBy
+  const matrixGroupKeys = useMemo(() => {
+    if (!matrixGroupField || !processedMatrix.grouped) return []
+    return [...processedMatrix.groupCounts.keys()].map((val) => `${matrixGroupField}\u001f${val}`)
+  }, [matrixGroupField, processedMatrix])
+  const displayedMatrixRows = processedMatrix.rows
 
   const productOptions = planningProducts(data).map((product) => ({
     value: product.id,
@@ -578,6 +633,17 @@ export function FullMatrixPage({
                 ))}
               </span>
             </div>
+            <TableViewControls
+              columns={matrixViewColumns}
+              controller={matrixViewController}
+              enableHeaderDrag={false}
+              enableHeaderMenu={false}
+              groupKeys={matrixGroupKeys}
+              mode="compact"
+              rows={matrixViewRows}
+              showHint={false}
+              visibleColumns={matrixViewColumns}
+            />
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <colgroup>
                 <col style={{ width: 164 }} />
@@ -636,7 +702,37 @@ export function FullMatrixPage({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {(() => {
+                  const rendered: ReactNode[] = []
+                  let lastGroupVal: string | null = null
+                  for (const row of displayedMatrixRows) {
+                    const groupVal = matrixGroupField
+                      ? String((row as unknown as Record<string, unknown>)[matrixGroupField] ?? '未分类') || '未分类'
+                      : null
+                    const groupKey = matrixGroupField && groupVal !== null ? `${matrixGroupField}\u001f${groupVal}` : null
+                    const isCollapsed = groupKey ? matrixViewController.collapsedGroupKeys.has(groupKey) : false
+                    if (matrixGroupField && groupKey && groupVal !== null && groupVal !== lastGroupVal) {
+                      lastGroupVal = groupVal
+                      const count = processedMatrix.groupCounts.get(groupVal) ?? 0
+                      rendered.push(
+                        <tr className="trada-data-table__group-row" key={`group:${groupKey}`}>
+                          <th className="full-matrix-sticky full-matrix-sticky--identity" scope="row">
+                            <button
+                              aria-expanded={!isCollapsed}
+                              className="trada-data-table__group-toggle"
+                              type="button"
+                              onClick={() => matrixViewController.toggleGroupCollapse(groupKey)}
+                            >
+                              <span>{groupVal}</span>
+                              <span className="trada-data-table__group-summary">{count} 项</span>
+                            </button>
+                          </th>
+                          {periods.length > 0 ? <td colSpan={periods.length} /> : null}
+                        </tr>,
+                      )
+                    }
+                    if (isCollapsed) continue
+                    rendered.push(
                   <tr key={row.rowKey}>
                     <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
                       <strong className="full-matrix-dimension__warehouse">
@@ -749,7 +845,10 @@ export function FullMatrixPage({
                       )
                     })}
                   </tr>
-                ))}
+                    )
+                  }
+                  return rendered
+                })()}
               </tbody>
             </MatrixTable>
           </div>
@@ -916,6 +1015,8 @@ export function FullMatrixPage({
               <p>{summaryDrawer.description}</p>
             </div>
             <DataTable
+              tableId="stoka.full_matrix.summary_drawer"
+              viewMode="compact"
               ariaLabel={`${summaryDrawer.title}明细`}
               emptyTitle="当前筛选下没有匹配组合"
               rows={summaryDrawer.rows.slice(0, 20) as unknown as Record<string, unknown>[]}

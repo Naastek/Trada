@@ -357,6 +357,9 @@ export function WarehouseInventoryPage({
         {!overviewOnly ? <div id="warehouse-pool-risk-panel">
         <Panel title="仓库产品池风险">
           <DataTable
+            tableId="stoka.warehouse_inventory.pools"
+            viewMode="full"
+            resizable
             rows={pools as unknown as Record<string, unknown>[]}
             emptyTitle={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
             onRowClick={(row) => setSelectedPoolId((row as unknown as WarehouseInventoryPoolRow).id)}
@@ -406,6 +409,8 @@ export function WarehouseInventoryPage({
               <div className={cardToneClass('drawer-metric', 'neutral')}><span>备选覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
             </div>
             <DataTable
+              tableId="stoka.warehouse_inventory.pool_customers"
+              viewMode="compact"
               rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
               emptyTitle="当前产品池暂无客户需求"
               rowClassName={(row) => demandCustomerRiskRowClass(row, selectedPool.forecastKnown)}
@@ -432,6 +437,9 @@ export function WarehouseInventoryPage({
             <FormSummary>{`${warehouseFilter ? warehouseOptions.find((option) => option.value === warehouseFilter)?.label ?? '所选仓库' : '所选范围'}：${satisfiedCount === scopedRows.length ? '全部满足' : '其余已满足'}，${satisfiedCount} 个仓库 / SKU 组合在${ranges ? '所有展示周期' : '所示预测窗口'}内无缺口。`}</FormSummary>
           ) : null}
           {(!overviewOnly || rows.length > 0 || satisfiedCount === 0) ? <DataTable
+            tableId={overviewOnly ? 'stoka.coverage_board.warehouse_overview' : 'stoka.warehouse_inventory.sku_rows'}
+            viewMode={overviewOnly ? 'compact' : 'full'}
+            resizable={!overviewOnly}
             rows={rows as unknown as Record<string, unknown>[]}
             emptyTitle={loading ? '读取中' : syncError ? '数据读取失败，供货状态待确认' : '当前筛选下暂无 SKU 明细'}
             rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryRow)}
@@ -555,6 +563,8 @@ export function WarehouseInventoryPage({
           {historyLoading ? <FormSummary>读取库存历史中</FormSummary> : null}
           {historyError ? <Message value={historyError} /> : null}
           <DataTable
+            tableId="stoka.warehouse_inventory.history"
+            viewMode="compact"
             rows={(history?.points ?? []) as unknown as Record<string, unknown>[]}
             emptyTitle={historyLoading ? '读取中' : '暂无库存历史'}
             rowClassName={historyRowClass}

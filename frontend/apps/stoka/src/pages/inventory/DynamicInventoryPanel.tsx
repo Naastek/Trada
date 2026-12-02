@@ -137,7 +137,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
         </Panel>
         <Panel title={state.mode === 'snapshot' ? `${date}，各仓动态库存` : '各仓周期余量'}>
           <SegmentedControl ariaLabel="库存展示方式" mode="group" value={state.mode} onChange={(value) => change({ mode: value as DynamicViewState['mode'] })} options={[{ value: 'snapshot', label: '所选日期' }, { value: 'day', label: '按日表格' }, { value: 'week', label: '按周表格' }]} />
-          <DataTable ariaLabel="各仓动态库存表" rows={rows} columns={(state.mode === 'snapshot' ? snapshotColumns : matrixColumns) as DataTableColumn[]} />
+          <DataTable tableId="stoka.inventory_forecast.matrix" viewMode="full" resizable ariaLabel="各仓动态库存表" rows={rows} columns={(state.mode === 'snapshot' ? snapshotColumns : matrixColumns) as DataTableColumn[]} />
         </Panel>
         {warehouse && point ? <Panel title={`${date}，库存变动明细`}>
           {warehouse.warning ? <p className="dynamic-inventory__warning">{warehouse.warning}</p> : null}
@@ -147,7 +147,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
             {warehouse.inventoryDate} 日终库存 {qty(warehouse.rollforwardOpeningQtyTon)} ＋ 期间到货 {qty(warehouse.rollforwardInboundQtyTon)} − 期间订单 {qty(warehouse.rollforwardOrderQtyTon)} − 期间剩余计划 {qty(warehouse.rollforwardPlanQtyTon)} ＝ 今天预计期初 <Quantity value={warehouse.openingQtyTon} /> 吨
           </div> : null}
           <div className="dynamic-inventory__equation" aria-live="polite">{point.isInventoryBaseline ? <>{date} 日终盘点库存：<Quantity value={point.balanceQtyTon} /> 吨；从 {warehouse.projectionStartDate} 起计算变动，当天需求不再扣减。</> : <>{date}：期初 {qty(point.openingQtyTon)} ＋ 入仓 {qty(point.inboundQtyTon)} − 订单 {qty(point.orderQtyTon)} − 剩余计划 {qty(point.planQtyTon)} ＝ 日末 <Quantity value={point.balanceQtyTon} /> 吨</>}</div>
-          <DataTable ariaLabel="所选日期变动明细" rows={point.events.map((event, eventIndex) => ({ ...event, key: `${event.type}:${event.id}:${eventIndex}` }))} columns={[
+          <DataTable tableId="stoka.inventory_forecast.events" viewMode="compact" ariaLabel="所选日期变动明细" rows={point.events.map((event, eventIndex) => ({ ...event, key: `${event.type}:${event.id}:${eventIndex}` }))} columns={[
             { key: 'type', title: '变动类型', width: 'status', render: (row) => eventNames[row.type as InventoryEvent['type']] },
             { key: 'label', title: '来源说明', width: 'wide-content', render: (row) => String(row.label) },
             { key: 'qty', title: '数量（吨）', width: 'quantity', render: (row) => `${row.type === 'inbound' ? '+' : '−'}${qty(row.qtyTon as number)}` },

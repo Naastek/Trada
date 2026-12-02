@@ -419,6 +419,8 @@ export function CustomerWorkspacePreferences({
       {directoryLoading && directoryRows === null ? <LoadingState message="正在读取团队客户配置" /> : null}
       {directoryError ? <ErrorState action={<Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={() => void loadDirectory()}>重新读取</Button>} message={directoryError} /> : null}
       {directoryRows && !directoryError ? <DataTable
+        tableId="stoka.preferences.customer_directory"
+        viewMode="compact"
         ariaLabel="团队客户配置"
         columns={[
           { key: 'user', title: '用户', width: 'identity', render: (raw) => { const row = raw as CustomerDirectoryTableRow; return <span>{row.displayName || '待关联用户'}{row.isCurrentUser ? '（我）' : ''}</span> } },
