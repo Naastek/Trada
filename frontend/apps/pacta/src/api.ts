@@ -399,6 +399,7 @@ export const api = {
       actualReceivedDate?: string | null
       varianceReason?: string | null
       varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+      returnDisposition?: 'reusable' | 'damaged_loss'
       allocationReceivedOverrides?: Array<{
         allocationId: string
         receivedBoxQty: number

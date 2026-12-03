@@ -468,6 +468,11 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
         varianceReason: '运输破损 1 箱',
         varianceDisposition: 'close_as_fulfilled',
       })
+      // Simulate legacy received_with_variance row (return_disposition = NULL) to verify legacy basis-toggle & claim compatibility
+      await pool.query(
+        `UPDATE pacta.fulfillment_lines SET receipt_status = 'received_with_variance', return_disposition = NULL WHERE id = $1`,
+        [batch.lineIds[0]],
+      )
       await recordPactaReceipt(pool, batch.lineIds[1]!, {
         receivedBoxQty: 600,
         actualReceivedDate: '2026-06-14',
@@ -637,6 +642,333 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
           idempotencyKey: 'vg-freight-locked-recalc',
         })
         .expect(409)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('zeros reusable rejected revenue/purchase cost, skips reusable returns from varianceCandidates, and handles rejected lines in received_tonnage freight allocation', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-pacta-ret-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+      const dummyPdfBase64 = Buffer.from('%PDF-1.4\n%test\n%%EOF').toString('base64')
+      const activateWithDoc = async (contractId: string) => {
+        await request(app)
+          .post('/api/documents')
+          .set('Cookie', cookie)
+          .send({
+            fileName: `${contractId}.pdf`,
+            mimeType: 'application/pdf',
+            base64: dummyPdfBase64,
+            linkedType: 'legal_contract',
+            linkedId: contractId,
+            documentKind: 'main_contract',
+          })
+          .expect(201)
+        await request(app).post(`/api/legal-contracts/${contractId}/activate`).set('Cookie', cookie).expect(200)
+      }
+
+      const dealRes = await request(app)
+        .post('/api/trade-deals')
+        .set('Cookie', cookie)
+        .send({ customerGroupId: 'grp-1', name: '退货拒收联动测试', ownerAuthUserId: salesA.authUserId })
+        .expect(201)
+      const dealId = dealRes.body.tradeDeal.id as string
+
+      const purchaseRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', cookie)
+        .send({
+          dealId,
+          direction: 'purchase',
+          contractStructure: 'framework',
+          ownEntityId: 'own-1',
+          partyId: 'sup-1',
+          contractNumber: 'PO-RET-001',
+          signedDate: '2026-07-01',
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+          taxRate: '9',
+          priceBasis: 'ex_works',
+          paymentDays: 15,
+          executionStartDate: '2026-07-01',
+          executionEndDate: '2026-12-31',
+          productIds: ['prod-1'],
+          lines: [
+            { productId: 'prod-1', quantity: '1000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price', unitPrice: '80' },
+          ],
+        })
+        .expect(201)
+      const purchaseContract = purchaseRes.body.legalContract as LegalContract
+      await activateWithDoc(purchaseContract.id)
+
+      const saleRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', cookie)
+        .send({
+          dealId,
+          direction: 'sale',
+          contractStructure: 'framework',
+          ownEntityId: 'own-1',
+          partyId: 'cust-1',
+          contractNumber: 'SO-RET-001',
+          signedDate: '2026-07-01',
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+          taxRate: '9',
+          priceBasis: 'delivered',
+          paymentDays: 30,
+          executionStartDate: '2026-07-01',
+          executionEndDate: '2026-12-31',
+          productIds: ['prod-1'],
+          lines: [
+            { productId: 'prod-1', quantity: '1000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price', unitPrice: '120' },
+          ],
+        })
+        .expect(201)
+      const saleContract = saleRes.body.legalContract as LegalContract
+      await activateWithDoc(saleContract.id)
+
+      // Truck 1: line 0 = 100 boxes (whole-order rejected reusable), line 1 = 100 boxes (partial_return 80 reusable)
+      const batch1 = await createPactaOrderBatch(pool, {
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-01',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      const dispatch1 = await assignPactaDispatchAndPickup(pool, batch1.dispatchBatchId, {
+        pickupDate: '2026-07-02',
+        vehicles: [
+          {
+            vehicleNumber: '沪C99999',
+            lineUpdates: [
+              { fulfillmentLineId: batch1.lineIds[0]!, pickupBoxQty: 100 },
+              { fulfillmentLineId: batch1.lineIds[1]!, pickupBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      const vg1Id = dispatch1.vehicleGroups[0]!.id
+
+      // Line 0: whole-order rejected (reusable)
+      await recordPactaReceipt(pool, batch1.lineIds[0]!, {
+        receivedBoxQty: 0,
+        actualReceivedDate: '2026-07-03',
+        varianceReason: '客户仓爆仓整单拒收',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'reusable',
+      })
+      // Line 1: partial return 80 of 100 (reusable)
+      await recordPactaReceipt(pool, batch1.lineIds[1]!, {
+        receivedBoxQty: 80,
+        actualReceivedDate: '2026-07-03',
+        varianceReason: '退回20箱待重发',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'reusable',
+      })
+
+      // Truck 2: single line, whole-order rejected (tests all-rejected empty-run freight fallback)
+      const batch2 = await createPactaOrderBatch(pool, {
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-04',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      const dispatch2 = await assignPactaDispatchAndPickup(pool, batch2.dispatchBatchId, {
+        pickupDate: '2026-07-05',
+        vehicles: [
+          {
+            vehicleNumber: '沪C88888',
+            lineUpdates: [{ fulfillmentLineId: batch2.lineIds[0]!, pickupBoxQty: 100 }],
+          },
+        ],
+      })
+      const vg2Id = dispatch2.vehicleGroups[0]!.id
+      await recordPactaReceipt(pool, batch2.lineIds[0]!, {
+        receivedBoxQty: 0,
+        actualReceivedDate: '2026-07-06',
+        varianceReason: '整车拒收拉回',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'reusable',
+      })
+
+      await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      const execs = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+
+      const rejExec = execs.find((e) => e.pactaFulfillmentLineId === batch1.lineIds[0])!
+      const partialExec = execs.find((e) => e.pactaFulfillmentLineId === batch1.lineIds[1])!
+      const emptyRunExec = execs.find((e) => e.pactaFulfillmentLineId === batch2.lineIds[0])!
+
+      // Whole-order rejected reusable -> revenue 0.00, purchase cost 0.00, display quantity still > 0
+      expect(Number(rejExec.quantity)).toBeGreaterThan(0)
+      expect(rejExec.profitSnapshot.revenueAmount).toBe('0.00')
+      expect(rejExec.profitSnapshot.purchaseCostAmount).toBe('0.00')
+
+      // Partial return 80 reusable -> purchase 80*80=6400.00, sale 80*120=9600.00
+      expect(partialExec.profitSnapshot.purchaseCostAmount).toBe('6400.00')
+      expect(partialExec.profitSnapshot.revenueAmount).toBe('9600.00')
+
+      // Reusable returns must NOT be auto-pushed into varianceCandidates
+      const overview = (await request(app).get('/api/fulfillment/overview').set('Cookie', cookie).expect(200)).body.overview
+      expect(overview.varianceCandidates).toHaveLength(0)
+
+      // Mixed truck freight (received_tonnage): rejected line gets 0.00, received line gets full 1000.00
+      await request(app)
+        .post(`/api/fulfillment/vehicle-groups/${vg1Id}/freight`)
+        .set('Cookie', cookie)
+        .send({
+          carrierPartyId: 'car-1',
+          reference: 'FRT-MIXED-01',
+          grossVehicleAmount: '1000.00',
+          currency: 'CNY',
+          borneBy: 'company',
+          allocationBasis: 'received_tonnage',
+          expectedPaymentDate: '2026-07-10',
+          idempotencyKey: 'vg-mixed-freight-1',
+        })
+        .expect(201)
+
+      // All-rejected truck freight (received_tonnage): falls back to dispatched tonnage without 400 error
+      await request(app)
+        .post(`/api/fulfillment/vehicle-groups/${vg2Id}/freight`)
+        .set('Cookie', cookie)
+        .send({
+          carrierPartyId: 'car-1',
+          reference: 'FRT-EMPTY-RUN-01',
+          grossVehicleAmount: '800.00',
+          currency: 'CNY',
+          borneBy: 'company',
+          allocationBasis: 'received_tonnage',
+          expectedPaymentDate: '2026-07-10',
+          idempotencyKey: 'vg-empty-run-freight-1',
+        })
+        .expect(201)
+
+      const execsAfterFreight = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const rejAfter = execsAfterFreight.find((e) => e.id === rejExec.id)!
+      const partialAfter = execsAfterFreight.find((e) => e.id === partialExec.id)!
+      const emptyRunAfter = execsAfterFreight.find((e) => e.id === emptyRunExec.id)!
+
+      expect(rejAfter.profitSnapshot.freightCostAmount).toBe('0.00')
+      expect(partialAfter.profitSnapshot.freightCostAmount).toBe('1000.00')
+      expect(emptyRunAfter.profitSnapshot.freightCostAmount).toBe('800.00')
+      expect(emptyRunAfter.profitSnapshot.contributionMarginAmount).toBe('-800.00')
+
+      // Switch purchase contract to quotaDeductionBasis='received' and verify explicit damaged_loss
+      // STILL retains full pickup purchase cost (both partial 80/100 and whole-order 0/100)!
+      await request(app)
+        .patch(`/api/legal-contracts/${purchaseContract.id}/quota-deduction-basis`)
+        .set('Cookie', cookie)
+        .send({ quotaDeductionBasis: 'received' })
+        .expect(200)
+
+      const batchLoss = await createPactaOrderBatch(pool, {
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-08',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId!, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      await assignPactaDispatchAndPickup(pool, batchLoss.dispatchBatchId, {
+        pickupDate: '2026-07-09',
+        vehicles: [
+          {
+            vehicleNumber: '沪C77777',
+            lineUpdates: [
+              { fulfillmentLineId: batchLoss.lineIds[0]!, pickupBoxQty: 100 },
+              { fulfillmentLineId: batchLoss.lineIds[1]!, pickupBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      // Partial damaged_loss (80/100) and whole-order damaged_loss (0/100)
+      await recordPactaReceipt(pool, batchLoss.lineIds[0]!, {
+        receivedBoxQty: 80,
+        actualReceivedDate: '2026-07-10',
+        varianceReason: '途中撞毁20箱',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'damaged_loss',
+      })
+      await recordPactaReceipt(pool, batchLoss.lineIds[1]!, {
+        receivedBoxQty: 0,
+        actualReceivedDate: '2026-07-10',
+        varianceReason: '整车冷链失效报废',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'damaged_loss',
+      })
+
+      await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      const execsAfterLoss = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const partialLossExec = execsAfterLoss.find((e) => e.pactaFulfillmentLineId === batchLoss.lineIds[0])!
+      const fullLossExec = execsAfterLoss.find((e) => e.pactaFulfillmentLineId === batchLoss.lineIds[1])!
+
+      // Even with purchaseContract.quotaDeductionBasis='received', explicit damaged_loss retains full 100 * 80 = 8000.00!
+      expect(partialLossExec.profitSnapshot.purchaseCostAmount).toBe('8000.00')
+      expect(partialLossExec.profitSnapshot.revenueAmount).toBe('9600.00')
+      expect(fullLossExec.profitSnapshot.purchaseCostAmount).toBe('8000.00')
+      expect(fullLossExec.profitSnapshot.revenueAmount).toBe('0.00')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

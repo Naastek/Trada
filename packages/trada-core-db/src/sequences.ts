@@ -569,6 +569,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   if (ready) {
     await ensurePactaReceiptFilesTable(client)
     await ensureOrderDeletionSchema(client)
+    await ensurePactaReceiptAdjustmentSchema(client)
     return
   }
 
@@ -582,7 +583,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
       business_type text NOT NULL DEFAULT 'normal_trade' CHECK (business_type IN ('normal_trade', 'stockpile', 'transfer', 'sample')),
       attribution_status text NOT NULL DEFAULT 'matched' CHECK (attribution_status IN ('matched', 'pending_attribution', 'uncontracted_confirmed', 'cancelled')),
       attribution_reason text,
-      fulfillment_status text NOT NULL DEFAULT 'ordered' CHECK (fulfillment_status IN ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'cancelled')),
+      fulfillment_status text NOT NULL DEFAULT 'ordered' CHECK (fulfillment_status IN ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'rejected', 'cancelled')),
       deleted_at timestamptz,
       deleted_by_auth_user_id text,
       deleted_by_display_name text,
@@ -670,7 +671,8 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
       received_qty_ton numeric(18, 3),
       variance_box_qty integer,
       variance_reason text,
-      receipt_status text NOT NULL DEFAULT 'pending_receipt' CHECK (receipt_status IN ('pending_receipt', 'received', 'received_with_variance')),
+      receipt_status text NOT NULL DEFAULT 'pending_receipt' CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance')),
+      return_disposition text CHECK (return_disposition IS NULL OR return_disposition IN ('reusable', 'damaged_loss')),
       batch_text text,
       pickup_notes text,
       delivery_notes text,
@@ -733,6 +735,208 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   )
   await ensurePactaReceiptFilesTable(client)
   await ensureOrderDeletionSchema(client)
+  await ensurePactaReceiptAdjustmentSchema(client)
+}
+
+function isPgMemCatalogInspectionUnsupported(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase()
+  return (
+    msg.includes('pg_get_constraintdef') ||
+    msg.includes('pg_constraint') ||
+    msg.includes('checkastcoverage') ||
+    msg.includes('not implemented') ||
+    msg.includes('not supported')
+  )
+}
+
+async function runAtomicDdl(client: Queryable, fn: (execClient: Queryable) => Promise<void>): Promise<void> {
+  if (isPoolLike(client)) {
+    const txClient = await client.connect()
+    try {
+      await txClient.query('BEGIN')
+      await fn(txClient)
+      await txClient.query('COMMIT')
+    } catch (error) {
+      await txClient.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      txClient.release()
+    }
+    return
+  }
+
+  // client is a PoolClient: may already be inside a transaction (use SAVEPOINT) or standalone (use BEGIN/COMMIT).
+  const savepointName = 'sp_pacta_receipt_adj_chk'
+  let inExistingTx = false
+  try {
+    await client.query(`SAVEPOINT ${savepointName}`)
+    inExistingTx = true
+  } catch (error: unknown) {
+    const code = (error as { code?: string })?.code
+    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase()
+    if (code !== '25P01' && !msg.includes('transaction block')) {
+      throw error
+    }
+  }
+
+  if (inExistingTx) {
+    try {
+      await fn(client)
+      await client.query(`RELEASE SAVEPOINT ${savepointName}`)
+    } catch (error) {
+      await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {})
+      throw error
+    }
+  } else {
+    try {
+      await client.query('BEGIN')
+      await fn(client)
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    }
+  }
+}
+
+/**
+ * Strictly additive, idempotent migration for receipt adjustment statuses
+ * (`partial_return`, `rejected`), batch `rejected` status, and nullable `return_disposition`
+ * (historical `received_with_variance` rows keep `NULL` so their legacy quota/cost/claim semantics stay intact).
+ * Compatible with both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensurePactaReceiptAdjustmentSchema(client: Queryable): Promise<void> {
+  const hasReturnDisp = await client
+    .query(`SELECT return_disposition FROM pacta.fulfillment_lines LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasReturnDisp) {
+    await client
+      .query(`ALTER TABLE pacta.fulfillment_lines ADD COLUMN return_disposition text`)
+      .catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+  }
+
+  // Probe pg_constraint catalog (read-only); skip ONLY for recognized pg-mem capability gaps.
+  let flChecks: Array<QueryResultRow & { conname: string; condef: string }>
+  let dbChecks: Array<QueryResultRow & { conname: string; condef: string }>
+  try {
+    flChecks = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'pacta' AND r.relname = 'fulfillment_lines' AND c.contype = 'c'`,
+      )
+    ).rows
+    dbChecks = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'pacta' AND r.relname = 'dispatch_batches' AND c.contype = 'c'`,
+      )
+    ).rows
+  } catch (error: unknown) {
+    if (isPgMemCatalogInspectionUnsupported(error)) {
+      return
+    }
+    throw error
+  }
+
+  // pg-mem returns 0 rows from pg_constraint for CHECK constraints (contype = 'c'),
+  // whereas real PostgreSQL always has table CHECK constraints (ordered_box_qty, pickup_status, source_kind, etc.).
+  if (flChecks.length === 0 && dbChecks.length === 0) {
+    return
+  }
+
+  const flReceiptChecksToDrop: string[] = []
+  let hasExtendedReceiptCheck = false
+  const flReturnDispChecksToDrop: string[] = []
+  let hasNullableReturnDispCheck = false
+  for (const row of flChecks) {
+    if (row.condef.includes('receipt_status')) {
+      if (row.condef.includes('partial_return') && row.condef.includes('rejected')) {
+        hasExtendedReceiptCheck = true
+      } else {
+        flReceiptChecksToDrop.push(row.conname)
+      }
+    } else if (row.condef.includes('return_disposition')) {
+      if (row.condef.toUpperCase().includes('IS NULL')) {
+        hasNullableReturnDispCheck = true
+      } else {
+        flReturnDispChecksToDrop.push(row.conname)
+      }
+    }
+  }
+
+  const dbBatchChecksToDrop: string[] = []
+  let hasExtendedBatchCheck = false
+  for (const row of dbChecks) {
+    if (row.condef.includes('fulfillment_status')) {
+      if (row.condef.includes('rejected')) {
+        hasExtendedBatchCheck = true
+      } else {
+        dbBatchChecksToDrop.push(row.conname)
+      }
+    }
+  }
+
+  const needsDdl =
+    !hasExtendedReceiptCheck ||
+    !hasNullableReturnDispCheck ||
+    !hasExtendedBatchCheck ||
+    flReceiptChecksToDrop.length > 0 ||
+    flReturnDispChecksToDrop.length > 0 ||
+    dbBatchChecksToDrop.length > 0
+
+  if (!needsDdl) return
+
+  // Execute constraint replacements atomically so any DDL failure rolls back and propagates.
+  await runAtomicDdl(client, async (tx) => {
+    for (const conname of flReceiptChecksToDrop) {
+      await tx.query(
+        `ALTER TABLE pacta.fulfillment_lines DROP CONSTRAINT IF EXISTS "${conname.replace(/"/g, '""')}"`,
+      )
+    }
+    if (!hasExtendedReceiptCheck) {
+      await tx.query(
+        `ALTER TABLE pacta.fulfillment_lines
+         ADD CONSTRAINT chk_pacta_fulfillment_lines_receipt_status
+         CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance'))`,
+      )
+    }
+
+    for (const conname of flReturnDispChecksToDrop) {
+      await tx.query(
+        `ALTER TABLE pacta.fulfillment_lines DROP CONSTRAINT IF EXISTS "${conname.replace(/"/g, '""')}"`,
+      )
+    }
+    if (!hasNullableReturnDispCheck) {
+      await tx.query(
+        `ALTER TABLE pacta.fulfillment_lines
+         ADD CONSTRAINT chk_pacta_fulfillment_lines_return_disposition
+         CHECK (return_disposition IS NULL OR return_disposition IN ('reusable', 'damaged_loss'))`,
+      )
+    }
+
+    for (const conname of dbBatchChecksToDrop) {
+      await tx.query(
+        `ALTER TABLE pacta.dispatch_batches DROP CONSTRAINT IF EXISTS "${conname.replace(/"/g, '""')}"`,
+      )
+    }
+    if (!hasExtendedBatchCheck) {
+      await tx.query(
+        `ALTER TABLE pacta.dispatch_batches
+         ADD CONSTRAINT chk_pacta_dispatch_batches_fulfillment
+         CHECK (fulfillment_status IN ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'rejected', 'cancelled'))`,
+      )
+    }
+  })
 }
 
 /**

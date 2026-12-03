@@ -452,7 +452,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       })
       .expect(200)
 
-    expect(receiptB.body.result.receiptStatus).toBe('received_with_variance')
+    expect(receiptB.body.result.receiptStatus).toBe('partial_return')
     expect(receiptB.body.result.batchFulfillmentStatus).toBe('received')
 
     // Verify Folio contract progress reflects FIFO settlement (saleOld fully settled 500, saleNew settled 199, remaining 801)
@@ -1525,7 +1525,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
         varianceDisposition: 'keep_open',
       })
       .expect(200)
-    expect(receiptRes.body.result.receiptStatus).toBe('received_with_variance')
+    expect(receiptRes.body.result.receiptStatus).toBe('partial_return')
     expect(receiptRes.body.result.varianceBoxQty).toBe(2)
 
     const contractsRes = await request(adminApp).get('/api/contracts?kind=sale&status=active').expect(200)
@@ -1726,5 +1726,182 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(batches.find((b) => b.id === batchId)?.createdByDisplayName).toBe('订单发起人')
     expect(batches.find((b) => b.id === 'batch-dir-user')?.createdByDisplayName).toBe('目录发起人')
     expect(batches.find((b) => b.id === 'batch-unknown-user')?.createdByDisplayName).toBeNull()
+  })
+
+  it('enforces Richer settlement_periods and payment_reminder_settlements locks on recordReceipt while allowing receipt-file uploads, and filters variances by returnDisposition', async () => {
+    const db = newDb()
+    const { Pool: MemPool } = db.adapters.createPg()
+    const pool = new MemPool() as unknown as Pool
+    const storageDir = mkdtempSync(path.join(os.tmpdir(), 'pacta-lock-test-'))
+    const store = new PactaStore(pool, { receiptFilesDir: storageDir })
+    await store.init()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('grp-zx', 'groups', 'FG-000001', '{"集团名称":"正新集团","往来角色":["客户"]}'::jsonb),
+        ('own-hw', 'entities', 'FE-000001', '{"全名":"恒伟实创（上海）有限公司","简称":"恒伟实创","主体用途":["我方主体"]}'::jsonb),
+        ('cust-1', 'entities', 'FE-000003', '{"全名":"上海正新食品有限公司","简称":"上海正新","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["grp-zx"]}'::jsonb),
+        ('prod-16', 'products', 'FP-000001', '{"产品名称":"紫维艺起酥油","规格名称":"16 kg/箱","包装单位":"箱","每包装净含量":16,"计量单位":"kg","每包装净重":16,"净重单位":"kg"}'::jsonb)
+    `)
+
+    const saleContract = await createFolioContract(pool, {
+      title: '锁账与退货口径测试合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 500, agreedUnit: '箱' }],
+      effectiveDate: '2026-06-01',
+      actorAuthUserId: 'admin-1',
+    })
+
+    const app = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '系统管理员',
+        isPlatformAdmin: true,
+      },
+    })
+
+    // Create two dispatched orders
+    const createOne = async () => {
+      const res = await request(app)
+        .post('/api/orders')
+        .send({
+          businessType: 'sample',
+          customerGroupId: 'grp-zx',
+          customerEntityId: 'cust-1',
+          orderDate: '2026-06-10',
+          lines: [
+            {
+              productId: 'prod-16',
+              orderedBoxQty: 100,
+              allocations: [
+                {
+                  contractDirection: 'sale',
+                  folioContractId: saleContract.id,
+                  allocatedOrderedBoxQty: 100,
+                  allocationMode: 'single',
+                  splitSequence: 0,
+                },
+              ],
+            },
+          ],
+        })
+        .expect(201)
+      return { batchId: res.body.dispatchBatchId as string, lineId: (res.body.lineIds as string[])[0]! }
+    }
+
+    const orderA = await createOne()
+    const orderB = await createOne()
+
+    // Order A: partial return with reusable -> should NOT appear in variances workspace
+    await request(app)
+      .post(`/api/fulfillment-lines/${orderA.lineId}/receipt`)
+      .send({
+        receivedBoxQty: 80,
+        actualReceivedDate: '2026-06-12',
+        varianceReason: '退回仓库待重发',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'reusable',
+      })
+      .expect(200)
+
+    // Order B: partial return with damaged_loss -> SHOULD appear in variances workspace
+    await request(app)
+      .post(`/api/fulfillment-lines/${orderB.lineId}/receipt`)
+      .send({
+        receivedBoxQty: 90,
+        actualReceivedDate: '2026-06-12',
+        varianceReason: '外箱破损报废',
+        varianceDisposition: 'keep_open',
+        returnDisposition: 'damaged_loss',
+      })
+      .expect(200)
+
+    const variancesRes = await request(app).get('/api/costs/variances').expect(200)
+    const candidateLineIds = (variancesRes.body.candidates as Array<{ fulfillmentLineId: string }>).map(
+      (c) => c.fulfillmentLineId,
+    )
+    expect(candidateLineIds).not.toContain(orderA.lineId)
+    expect(candidateLineIds).toContain(orderB.lineId)
+
+    // Simulate Richer financial tables with confirmed settlement_periods lock on orderA
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS executions (
+        id text PRIMARY KEY,
+        pacta_fulfillment_line_id text,
+        purchase_contract_id text,
+        sale_contract_id text,
+        execution_date date,
+        deleted_at timestamptz
+      );
+      CREATE TABLE IF NOT EXISTS settlement_periods (
+        id text PRIMARY KEY,
+        legal_contract_id text,
+        period_start date,
+        period_end date,
+        status text
+      );
+      CREATE TABLE IF NOT EXISTS settlement_revisions (
+        id text PRIMARY KEY,
+        period_id text
+      );
+      CREATE TABLE IF NOT EXISTS settlement_lines (
+        id text PRIMARY KEY,
+        revision_id text,
+        execution_id text
+      );
+      CREATE TABLE IF NOT EXISTS payment_reminder_settlements (
+        reminder_key text PRIMARY KEY,
+        direction text
+      );
+    `)
+    await pool.query(
+      `INSERT INTO executions (id, pacta_fulfillment_line_id, sale_contract_id, execution_date)
+       VALUES ('exec-a', $1, 'lc-sale-1', '2026-06-10'),
+              ('exec-b', $2, 'lc-sale-2', '2026-06-10')`,
+      [orderA.lineId, orderB.lineId],
+    )
+    await pool.query(
+      `INSERT INTO settlement_periods (id, legal_contract_id, period_start, period_end, status)
+       VALUES ('sp-1', 'lc-sale-1', '2026-06-01', '2026-06-30', 'confirmed')`,
+    )
+    await pool.query(`INSERT INTO settlement_revisions (id, period_id) VALUES ('sr-1', 'sp-1')`)
+    await pool.query(`INSERT INTO settlement_lines (id, revision_id, execution_id) VALUES ('sl-1', 'sr-1', 'exec-a')`)
+    await pool.query(
+      `INSERT INTO payment_reminder_settlements (reminder_key, direction) VALUES ('exec-rec:exec-b', 'receivable')`,
+    )
+
+    // Order A blocked by confirmed settlement_periods
+    const lockResA = await request(app)
+      .post(`/api/fulfillment-lines/${orderA.lineId}/receipt`)
+      .send({ receivedBoxQty: 75, actualReceivedDate: '2026-06-13' })
+      .expect(409)
+    expect(lockResA.body.error).toContain('对账锁账')
+
+    // Order B blocked by payment_reminder_settlements
+    const lockResB = await request(app)
+      .post(`/api/fulfillment-lines/${orderB.lineId}/receipt`)
+      .send({ receivedBoxQty: 85, actualReceivedDate: '2026-06-13' })
+      .expect(409)
+    expect(lockResB.body.error).toContain('人工结清')
+
+    // Receipt attachment upload MUST STILL SUCCEED on financially locked order A
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ])
+    await request(app)
+      .post(`/api/fulfillment-lines/${orderA.lineId}/receipt-files`)
+      .set('content-type', 'image/png')
+      .set('x-file-name', encodeURIComponent('locked-supplement.png'))
+      .send(pngBytes)
+      .expect(201)
+
+    rmSync(storageDir, { recursive: true, force: true })
   })
 })

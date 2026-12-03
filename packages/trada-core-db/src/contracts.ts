@@ -1287,19 +1287,21 @@ export async function listFolioContracts(
        ORDER BY cf.sort_order ASC, f.created_at ASC`,
       ids,
     ),
-    client.query<QueryResultRow & {
-      record_id: string
-      actor_auth_user_id: string | null
-      actor_display_name: string | null
-    }>(
-      `SELECT record_id, actor_auth_user_id, actor_display_name
-       FROM folio.record_changes
-       WHERE kind = 'contracts'
-         AND action = 'created'
-         AND record_id IN (${inPlaceholders})
-       ORDER BY detected_at ASC, id ASC`,
-      ids,
-    ),
+    client
+      .query<QueryResultRow & {
+        record_id: string
+        actor_auth_user_id: string | null
+        actor_display_name: string | null
+      }>(
+        `SELECT record_id, actor_auth_user_id, actor_display_name
+         FROM folio.record_changes
+         WHERE kind = 'contracts'
+           AND action = 'created'
+           AND record_id IN (${inPlaceholders})
+         ORDER BY detected_at ASC, id ASC`,
+        ids,
+      )
+      .catch(() => ({ rows: [] as Array<{ record_id: string; actor_auth_user_id: string | null; actor_display_name: string | null }> })),
   ])
 
   const partiesByContract = new Map<string, FolioContractParty[]>()

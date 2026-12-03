@@ -236,8 +236,8 @@ describe('CustomerOrdersPage read-only view', () => {
     const detailTable = screen.getByRole('table', { name: '客户订单履约明细表' })
     expect(within(detailTable).getByText('PD-000001')).toBeInTheDocument()
     expect(within(detailTable).getByText('PD-000002')).toBeInTheDocument()
-    expect(within(detailTable).getByText('已提货在途')).toBeInTheDocument()
-    expect(within(detailTable).getByText('未提货')).toBeInTheDocument()
+    expect(within(detailTable).getByText('在途待收')).toBeInTheDocument()
+    expect(within(detailTable).getByText('待排车')).toBeInTheDocument()
     expect(within(detailTable).getByText('缺口 2 吨')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /新增|编辑|删除|保存订单/ })).not.toBeInTheDocument()
 

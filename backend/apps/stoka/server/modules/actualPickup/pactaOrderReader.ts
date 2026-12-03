@@ -12,7 +12,8 @@ import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 
 export type CanonicalOrderPickupStatus = 'pending_pickup' | 'picked_up'
-export type CanonicalOrderReceiptStatus = 'pending_receipt' | 'received' | 'received_with_variance'
+export type CanonicalOrderReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type CanonicalOrderReturnDisposition = 'reusable' | 'damaged_loss'
 
 export type CanonicalSaleContractRef = {
   allocationId: string
@@ -21,6 +22,7 @@ export type CanonicalSaleContractRef = {
   contractTitle: string | null
   allocatedOrderedBoxQty: number
   allocatedReceivedBoxQty: number | null
+  varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
   allocationStatus: string
 }
 
@@ -48,6 +50,7 @@ export type CanonicalStokaOrder = {
   planAttributionDate: string | null
   pickupStatus: CanonicalOrderPickupStatus
   receiptStatus: CanonicalOrderReceiptStatus
+  returnDisposition: CanonicalOrderReturnDisposition | null
   attributionStatus: string
   orderedBoxQty: number
   orderedQtyTon: number
@@ -62,6 +65,43 @@ export type CanonicalStokaOrder = {
   source: 'pacta' | 'legacy_actual_pickups'
   remark: string | null
   createdAt: unknown
+}
+
+/**
+ * Effective quantity counted against customer monthly plan & attainment.
+ * Pending/in-transit orders reserve outbound qty; once confirmed, rejected -> 0 and partial_return -> received qty
+ * (unless explicitly closed as fulfilled via `close_as_fulfilled`).
+ */
+export function effectiveCustomerPlanQty(order: CanonicalStokaOrder): { boxQty: number; qtyTon: number } {
+  if (order.receiptStatus === 'pending_receipt') {
+    return { boxQty: order.outboundBoxQty, qtyTon: order.outboundQtyTon }
+  }
+  const closedAsFulfilled = order.saleContracts.some(
+    (alloc) => alloc.allocationStatus === 'confirmed' && alloc.varianceDisposition === 'close_as_fulfilled',
+  )
+  if (closedAsFulfilled) {
+    return { boxQty: order.outboundBoxQty, qtyTon: order.outboundQtyTon }
+  }
+  if (order.receivedBoxQty != null) {
+    return { boxQty: order.receivedBoxQty, qtyTon: order.receivedQtyTon ?? 0 }
+  }
+  return { boxQty: order.outboundBoxQty, qtyTon: order.outboundQtyTon }
+}
+
+/**
+ * Effective net outbound quantity for dynamic post-inventory-date (D) port-warehouse forecasts.
+ * Never alters manual inventory snapshots: only adjusts forecast outflow when reusable returns come back to warehouse.
+ * Damaged losses stay at full outbound qty so broken goods never inflate usable stock.
+ */
+export function effectiveWarehouseNetOutboundQty(order: CanonicalStokaOrder): { boxQty: number; qtyTon: number } {
+  if (
+    order.receiptStatus !== 'pending_receipt'
+    && order.returnDisposition === 'reusable'
+    && order.receivedBoxQty != null
+  ) {
+    return { boxQty: order.receivedBoxQty, qtyTon: order.receivedQtyTon ?? 0 }
+  }
+  return { boxQty: order.outboundBoxQty, qtyTon: order.outboundQtyTon }
 }
 
 export type StokaFolioIdMaps = {
@@ -365,6 +405,7 @@ function mapProjectionToCanonicalOrder(
     planAttributionDate: item.arrivalDate ?? item.warehouseDeductionDate,
     pickupStatus,
     receiptStatus: item.receiptStatus,
+    returnDisposition: item.returnDisposition ?? null,
     attributionStatus: item.attributionStatus,
     orderedBoxQty: item.orderedBoxQty,
     orderedQtyTon,
@@ -381,6 +422,7 @@ function mapProjectionToCanonicalOrder(
       contractTitle: a.contractTitle,
       allocatedOrderedBoxQty: a.allocatedOrderedBoxQty,
       allocatedReceivedBoxQty: a.allocatedReceivedBoxQty,
+      varianceDisposition: a.varianceDisposition ?? 'keep_open',
       allocationStatus: a.allocationStatus,
     })),
     source: 'pacta',
@@ -569,6 +611,7 @@ export async function getCustomerOrdersOverview(
         planAttributionDate: arrivalDate,
         pickupStatus: 'picked_up',
         receiptStatus: isHistorical ? 'received' : 'pending_receipt',
+        returnDisposition: null,
         attributionStatus: 'uncontracted_confirmed',
         orderedBoxQty: boxQty,
         orderedQtyTon: qtyTon,
@@ -848,8 +891,9 @@ export async function getCustomerOrdersOverview(
   for (const order of periodOrders) {
     const bucket = ensureBucket(order.customerId, order.productId)
     if (!bucket) continue
-    bucket.periodOrderedBoxQty += order.orderedBoxQty
-    bucket.periodOrderedTon = round3(bucket.periodOrderedTon + order.orderedQtyTon)
+    const effective = effectiveCustomerPlanQty(order)
+    bucket.periodOrderedBoxQty += effective.boxQty
+    bucket.periodOrderedTon = round3(bucket.periodOrderedTon + effective.qtyTon)
     if (order.pickupStatus === 'pending_pickup') {
       bucket.periodPendingPickupBoxQty += order.orderedBoxQty
       bucket.periodPendingPickupTon = round3(bucket.periodPendingPickupTon + order.orderedQtyTon)

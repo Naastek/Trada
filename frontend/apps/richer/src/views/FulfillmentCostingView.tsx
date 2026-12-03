@@ -490,9 +490,11 @@ export function FulfillmentCostingView({
                   <>
                     <strong>{item.productName}</strong>
                     <div className="richer-cell-muted">
-                      下单 {formatQuantity(item.orderedQty)} / 提货 {item.pickupQty ? formatQuantity(item.pickupQty) : "—"} / 实收 {item.receivedQty ? formatQuantity(item.receivedQty) : "—"} {item.packageUnit}
-                      {item.varianceQty && Number(item.varianceQty) > 0 ? (
-                        <> · <Status tone="critical">途损 {formatQuantity(item.varianceQty)}</Status></>
+                      下单 {formatQuantity(item.orderedQty)} / 提货 {item.pickupQty ? formatQuantity(item.pickupQty) : "—"} / 实收 {item.receivedQty !== null ? formatQuantity(item.receivedQty) : "—"} {item.packageUnit}
+                      {item.receiptStatus === "rejected" || (item.receiptStatus === "received_with_variance" && Number(item.receivedQty ?? 0) === 0) ? (
+                        <> · <Status tone="critical">整单拒收</Status></>
+                      ) : item.varianceQty && Number(item.varianceQty) > 0 ? (
+                        <> · <Status tone="warning">部分退货 · 退 {formatQuantity(item.varianceQty)}</Status></>
                       ) : null}
                     </div>
                   </>
@@ -536,7 +538,20 @@ export function FulfillmentCostingView({
                 width: "content",
                 getValue: (item) => `${STAGE_LABEL[item.stage].label} ${SYNC_STATUS_LABEL[item.syncStatus].label}`,
                 render: (item) => {
-                  const stageMeta = STAGE_LABEL[item.stage]
+                  const isRejected =
+                    item.receiptStatus === "rejected" ||
+                    (item.receiptStatus === "received_with_variance" && Number(item.receivedQty ?? 0) === 0)
+                  const isPartialReturn =
+                    item.receiptStatus === "partial_return" ||
+                    (item.receiptStatus === "received_with_variance" && !isRejected)
+                  const stageMeta =
+                    item.stage === "actual_received"
+                      ? isRejected
+                        ? { label: "整单拒收", tone: "critical" as const }
+                        : isPartialReturn
+                          ? { label: "部分退货", tone: "warning" as const }
+                          : { label: "足额实收", tone: "positive" as const }
+                      : STAGE_LABEL[item.stage]
                   const statusMeta = SYNC_STATUS_LABEL[item.syncStatus]
                   return (
                     <div className="richer-contract-status-cell">

@@ -1,10 +1,11 @@
 export type PactaRole = 'admin' | 'dispatcher'
 export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
 export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
-export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
 export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
 export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
-export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'received_with_variance'
+export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type PactaReturnDisposition = 'reusable' | 'damaged_loss'
 export type PactaAllocationMode = 'single' | 'cross_contract_split'
 export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
 export type PactaAllocationStatus = 'confirmed' | 'pending_confirm' | 'cancelled'
@@ -186,6 +187,7 @@ export interface PactaContractOrderItem {
   varianceBoxQty: number | null
   varianceReason: string | null
   varianceDisposition: PactaVarianceDisposition
+  returnDisposition?: PactaReturnDisposition | null
   documentCount: number
   receiptFileCount?: number
   receiptFiles?: PactaReceiptFileSummary[]

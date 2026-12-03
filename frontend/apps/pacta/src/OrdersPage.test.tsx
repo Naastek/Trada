@@ -490,7 +490,7 @@ describe('OrdersPage batch order entry & Excel paste', () => {
       },
     })
     const recordSpy = vi.spyOn(api, 'recordReceipt').mockResolvedValue({
-      result: { receiptStatus: 'received_with_variance', varianceBoxQty: 2, batchFulfillmentStatus: 'received' },
+      result: { receiptStatus: 'partial_return', varianceBoxQty: 2, batchFulfillmentStatus: 'received' },
       batch: {} as never,
     })
     const onDataChanged = vi.fn()
@@ -507,12 +507,17 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     const orderRow = (await screen.findByText('PD-000010')).closest('tr') as HTMLElement
     fireEvent.contextMenu(orderRow, { clientX: 200, clientY: 160 })
     const rowMenu = await screen.findByRole('menu')
-    await user.click(within(rowMenu).getByRole('menuitem', { name: '实收/签收单' }))
+    // Slimmed context menu: no 实收/签收单, no 进制单台; has 足额实收 / 部分退货 / 整单拒收
+    expect(within(rowMenu).queryByRole('menuitem', { name: '实收/签收单' })).not.toBeInTheDocument()
+    expect(within(rowMenu).queryByRole('menuitem', { name: '进制单台' })).not.toBeInTheDocument()
+    expect(within(rowMenu).getByRole('menuitem', { name: '足额实收' })).toBeInTheDocument()
+    expect(within(rowMenu).getByRole('menuitem', { name: '整单拒收' })).toBeInTheDocument()
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '部分退货' }))
 
-    expect(await screen.findByText('实收确认与签收单 · PD-000010')).toBeInTheDocument()
+    expect(await screen.findByText('部分退货确认 · PD-000010')).toBeInTheDocument()
 
     // Upload a signed receipt image
-    const fileInput = screen.getByLabelText('选择签收单附件')
+    const fileInput = screen.getByLabelText('选择收货单据附件')
     const sampleFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], '签收单.png', { type: 'image/png' })
     await user.upload(fileInput, sampleFile)
 
@@ -521,18 +526,22 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     })
     expect(await screen.findByText('签收单.png')).toBeInTheDocument()
 
-    // Update received quantity and submit
-    const qtyInput = screen.getByLabelText(/客户实收数量/)
-    await user.clear(qtyInput)
-    await user.type(qtyInput, '118')
-    await user.click(screen.getByRole('button', { name: '确认实收并同步合同余量' }))
+    // Enter return quantity (2) -> received auto-calculates to 118, pick quick reason chip, submit
+    const returnInput = screen.getByLabelText(/退货数量/)
+    await user.clear(returnInput)
+    await user.type(returnInput, '2')
+    expect(screen.getByLabelText(/客户实收数量/)).toHaveValue('118')
+    await user.click(screen.getByRole('button', { name: '外箱破损' }))
+    await user.click(screen.getByRole('button', { name: '确认部分退货' }))
 
     await waitFor(() => {
       expect(recordSpy).toHaveBeenCalledWith(
         'line-1',
         expect.objectContaining({
           receivedBoxQty: 118,
+          varianceReason: '外箱破损',
           varianceDisposition: 'keep_open',
+          returnDisposition: 'reusable',
         }),
       )
     })

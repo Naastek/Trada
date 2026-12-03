@@ -521,7 +521,7 @@ export const pactaDispatchBatches = pactaSchema.table(
     ),
     check(
       'chk_pacta_dispatch_batches_fulfillment',
-      sql`${table.fulfillmentStatus} in ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'cancelled')`,
+      sql`${table.fulfillmentStatus} in ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'rejected', 'cancelled')`,
     ),
     check(
       'chk_pacta_dispatch_batches_ship_from_kind',
@@ -581,6 +581,7 @@ export const pactaFulfillmentLines = pactaSchema.table(
     varianceBoxQty: integer('variance_box_qty'),
     varianceReason: text('variance_reason'),
     receiptStatus: text('receipt_status').notNull().default('pending_receipt'),
+    returnDisposition: text('return_disposition'),
     batchText: text('batch_text'),
     pickupNotes: text('pickup_notes'),
     deliveryNotes: text('delivery_notes'),
@@ -596,7 +597,11 @@ export const pactaFulfillmentLines = pactaSchema.table(
     check('chk_pacta_fulfillment_lines_pickup_status', sql`${table.pickupStatus} in ('pending_pickup', 'picked_up', 'cancelled')`),
     check(
       'chk_pacta_fulfillment_lines_receipt_status',
-      sql`${table.receiptStatus} in ('pending_receipt', 'received', 'received_with_variance')`,
+      sql`${table.receiptStatus} in ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance')`,
+    ),
+    check(
+      'chk_pacta_fulfillment_lines_return_disposition',
+      sql`${table.returnDisposition} is null or ${table.returnDisposition} in ('reusable', 'damaged_loss')`,
     ),
   ],
 )

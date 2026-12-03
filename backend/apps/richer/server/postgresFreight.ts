@@ -372,33 +372,48 @@ export async function repo_allocateVehicleGroupFreight(
       throw new HttpError(409, '该车辆关联的执行记录已确认结算，禁止新增或重算整车运费')
     }
 
-    const computeWeight = (row: (typeof allVehicleExecutions)[number]): DecimalValue => {
+    const computeDispatchedWeight = (row: (typeof allVehicleExecutions)[number]): DecimalValue => {
+      const unitWeightKg = row.unit_weight_kg != null ? DecimalValue.parse(String(row.unit_weight_kg)) : null
+      const pickupQty = DecimalValue.parse(String(row.pickup_quantity ?? row.ordered_quantity ?? row.quantity))
+      if (unitWeightKg && unitWeightKg.isGreaterThan(ZERO)) {
+        return pickupQty.multiply(unitWeightKg).divide(DecimalValue.parse('1000'))
+      }
+      return pickupQty
+    }
+
+    const computeReceivedWeight = (row: (typeof allVehicleExecutions)[number]): DecimalValue => {
       const unitWeightKg = row.unit_weight_kg != null ? DecimalValue.parse(String(row.unit_weight_kg)) : null
       const receivedQty = row.received_quantity != null ? DecimalValue.parse(String(row.received_quantity)) : null
       const pickupQty = DecimalValue.parse(String(row.pickup_quantity ?? row.ordered_quantity ?? row.quantity))
-      if (allocationBasis === 'received_tonnage') {
-        if (unitWeightKg && unitWeightKg.isGreaterThan(ZERO)) {
-          const baseBox = receivedQty && receivedQty.isGreaterThan(ZERO) ? receivedQty : pickupQty
-          return baseBox.multiply(unitWeightKg).divide(DecimalValue.parse('1000'))
-        }
-        return receivedQty && receivedQty.isGreaterThan(ZERO) ? receivedQty : pickupQty
+      const baseBox = receivedQty !== null ? receivedQty : pickupQty
+      if (allocationBasis === 'received_tonnage' && unitWeightKg && unitWeightKg.isGreaterThan(ZERO)) {
+        return baseBox.multiply(unitWeightKg).divide(DecimalValue.parse('1000'))
       }
-      if (allocationBasis === 'dispatched_tonnage') {
-        if (unitWeightKg && unitWeightKg.isGreaterThan(ZERO)) {
-          return pickupQty.multiply(unitWeightKg).divide(DecimalValue.parse('1000'))
-        }
-        return pickupQty
-      }
-      return receivedQty && receivedQty.isGreaterThan(ZERO) ? receivedQty : pickupQty
+      return baseBox
     }
 
-    const weightedItems = allVehicleExecutions.map((row) => {
-      const weight = computeWeight(row)
-      if (!weight.isGreaterThan(ZERO)) {
-        throw new HttpError(400, '车辆执行记录的分摊权重必须大于 0')
-      }
-      return { key: row.id, weight }
-    })
+    const dispatchedWeights = allVehicleExecutions.map((row) => ({
+      key: row.id,
+      weight: computeDispatchedWeight(row),
+    }))
+    const receivedWeights = allVehicleExecutions.map((row) => ({
+      key: row.id,
+      weight: computeReceivedWeight(row),
+    }))
+    const totalReceivedWeight = sumDecimals(receivedWeights.map((w) => w.weight))
+
+    // If received_tonnage/quantity is selected and at least one order on the truck was received (> 0),
+    // rejected lines (received = 0) get 0 weight and 0 freight; if the whole truck was rejected (sum = 0),
+    // fall back to dispatched tonnage so empty-run freight is cleanly attributed without error.
+    const weightedItems =
+      allocationBasis === 'dispatched_tonnage' || !totalReceivedWeight.isGreaterThan(ZERO)
+        ? dispatchedWeights
+        : receivedWeights
+
+    const positiveWeightedItems = weightedItems.filter((item) => item.weight.isGreaterThan(ZERO))
+    if (positiveWeightedItems.length === 0) {
+      throw new HttpError(400, '车辆执行记录的分摊权重必须大于 0')
+    }
 
     const includeExternal = input.includeExternalSharedTonnage !== false
     let externalSharedTonnage = ZERO
@@ -415,8 +430,8 @@ export async function repo_allocateVehicleGroupFreight(
         : (vgRow?.external_tonnage_note ?? null)
 
     const allocationBuckets = externalSharedTonnage.isGreaterThan(ZERO)
-      ? [...weightedItems, { key: '__external__', weight: externalSharedTonnage }]
-      : weightedItems
+      ? [...positiveWeightedItems, { key: '__external__', weight: externalSharedTonnage }]
+      : positiveWeightedItems
 
     const shares = allocateMoneyByWeights(grossTotal, allocationBuckets)
     const externalSharedAmount = externalSharedTonnage.isGreaterThan(ZERO)
@@ -519,7 +534,7 @@ export async function repo_allocateVehicleGroupFreight(
       await client.query(
         `insert into freight_allocations(id, freight_order_id, execution_id, amount, basis, weight_value)
          values($1,$2,$3,$4,$5,$6)`,
-        [randomUUID(), orderId, item.key, shares.get(item.key)!, allocationBasis, item.weight.toString(4)],
+        [randomUUID(), orderId, item.key, shares.get(item.key) ?? '0.00', allocationBasis, item.weight.toString(4)],
       )
     }
 

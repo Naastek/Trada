@@ -76,6 +76,7 @@ import {
   type PactaPickupStatus,
   type PactaReceiptFileSummary,
   type PactaReceiptStatus,
+  type PactaReturnDisposition,
   type PactaShipFromWarehouseKind,
   type PactaSourceKind,
   type PactaVarianceDisposition,
@@ -262,6 +263,7 @@ export interface PactaDispatchLineView {
   varianceBoxQty: number | null
   varianceReason: string | null
   receiptStatus: PactaReceiptStatus
+  returnDisposition: PactaReturnDisposition | null
   batchText: string | null
   pickupNotes: string | null
   deliveryNotes: string | null
@@ -1714,6 +1716,7 @@ export class PactaStore {
         varianceBoxQty: row.variance_box_qty == null ? null : Number(row.variance_box_qty),
         varianceReason: (row.variance_reason as string | null) ?? null,
         receiptStatus: row.receipt_status as PactaReceiptStatus,
+        returnDisposition: ((row.return_disposition as string | null) ?? null) as PactaReturnDisposition | null,
         batchText: (row.batch_text as string | null) ?? null,
         pickupNotes: (row.pickup_notes as string | null) ?? null,
         deliveryNotes: (row.delivery_notes as string | null) ?? null,
@@ -2424,6 +2427,7 @@ export class PactaStore {
     await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
 
     const result = await this.withTransaction(async (client) => {
+      await this.assertLineNotFinanciallyLocked(client, lineId)
       const recRes = await recordPactaReceipt(client, lineId, {
         ...input,
         actorAuthUserId: actor.authUserId,
@@ -2433,12 +2437,141 @@ export class PactaStore {
         receivedBoxQty: input.receivedBoxQty,
         varianceBoxQty: recRes.varianceBoxQty,
         receiptStatus: recRes.receiptStatus,
+        returnDisposition: input.returnDisposition ?? 'reusable',
       })
       return recRes
     })
 
     const batch = await this.getDispatchBatch(actor, result.dispatchBatchId)
     return { result, batch }
+  }
+
+  private async assertLineNotFinanciallyLocked(client: Queryable, lineId: string): Promise<void> {
+    const hasExecutions = await client
+      .query(`SELECT 1 FROM executions LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasExecutions) return
+
+    const execRows = (
+      await client
+        .query<
+          QueryResultRow & {
+            id: string
+            purchase_contract_id: string | null
+            sale_contract_id: string | null
+            execution_date: string | Date | null
+          }
+        >(
+          `SELECT id, purchase_contract_id, sale_contract_id, execution_date
+           FROM executions
+           WHERE pacta_fulfillment_line_id = $1 AND deleted_at IS NULL`,
+          [lineId],
+        )
+        .catch(() =>
+          client.query<
+            QueryResultRow & {
+              id: string
+              purchase_contract_id: string | null
+              sale_contract_id: string | null
+              execution_date: string | Date | null
+            }
+          >(
+            `SELECT id, purchase_contract_id, sale_contract_id, execution_date
+             FROM executions
+             WHERE pacta_fulfillment_line_id = $1`,
+            [lineId],
+          ),
+        )
+        .catch(() => ({ rows: [] }))
+    ).rows
+    if (execRows.length === 0) return
+
+    const execIds = execRows.map((r) => String(r.id))
+
+    // 1. Check Richer confirmed settlement_periods (either via settlement_lines or date window on legal_contract_id)
+    const hasSettlementPeriods = await client
+      .query(`SELECT 1 FROM settlement_periods LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (hasSettlementPeriods) {
+      const hasSettlementLines = await client
+        .query(`SELECT 1 FROM settlement_lines LIMIT 0`)
+        .then(() => true)
+        .catch(() => false)
+      if (hasSettlementLines) {
+        const execPlaceholders = execIds.map((_, i) => `$${i + 1}`).join(', ')
+        const lineLock = await client
+          .query(
+            `SELECT 1 FROM settlement_lines sl
+             JOIN settlement_revisions sr ON sr.id = sl.revision_id
+             JOIN settlement_periods sp ON sp.id = sr.period_id
+             WHERE sl.execution_id IN (${execPlaceholders}) AND sp.status = 'confirmed'
+             LIMIT 1`,
+            execIds,
+          )
+          .catch(() => ({ rowCount: 0 }))
+        if (lineLock.rowCount) {
+          throw new HttpError(
+            409,
+            '该订单已完成财务对账锁账，如需更正退货数量，请财务先在 Richer 重开对应结算期间',
+          )
+        }
+      }
+
+      for (const row of execRows) {
+        const contractIds = [row.purchase_contract_id, row.sale_contract_id].filter(
+          (id): id is string => Boolean(id),
+        )
+        const execDate =
+          row.execution_date instanceof Date
+            ? row.execution_date.toISOString().slice(0, 10)
+            : typeof row.execution_date === 'string' && row.execution_date.trim()
+              ? row.execution_date.slice(0, 10)
+              : null
+        if (!contractIds.length || !execDate) continue
+        const contractPlaceholders = contractIds.map((_, i) => `$${i + 1}`).join(', ')
+        const dateParamIdx = contractIds.length + 1
+        const periodLock = await client
+          .query(
+            `SELECT 1 FROM settlement_periods
+             WHERE legal_contract_id IN (${contractPlaceholders})
+               AND status = 'confirmed'
+               AND $${dateParamIdx} BETWEEN period_start AND period_end
+             LIMIT 1`,
+            [...contractIds, execDate],
+          )
+          .catch(() => ({ rowCount: 0 }))
+        if (periodLock.rowCount) {
+          throw new HttpError(
+            409,
+            '该订单已完成财务对账锁账，如需更正退货数量，请财务先在 Richer 重开对应结算期间',
+          )
+        }
+      }
+    }
+
+    // 2. Check Richer payment_reminder_settlements manual settlement lock
+    const hasReminderSettlements = await client
+      .query(`SELECT 1 FROM payment_reminder_settlements LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (hasReminderSettlements) {
+      const reminderKeys = execIds.flatMap((id) => [`exec-pay:${id}`, `exec-rec:${id}`])
+      const keyPlaceholders = reminderKeys.map((_, i) => `$${i + 1}`).join(', ')
+      const reminderLock = await client
+        .query(
+          `SELECT 1 FROM payment_reminder_settlements WHERE reminder_key IN (${keyPlaceholders}) LIMIT 1`,
+          reminderKeys,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (reminderLock.rowCount) {
+        throw new HttpError(
+          409,
+          '该订单已在 Richer 收付款提醒中标记人工结清，如需更正退货数量，请先在 Richer 撤回结清状态',
+        )
+      }
+    }
   }
 
   async assertCanAccessFulfillmentLine(actor: PactaActor, lineId: string): Promise<{ dispatchBatchId: string }> {

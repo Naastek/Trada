@@ -1471,3 +1471,96 @@
   border: 0;
   border-radius: 4px;
 }
+
+.pacta-receipt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  font-size: 13px;
+}
+
+.pacta-receipt-banner--danger {
+  background: color-mix(in srgb, var(--color-danger, #c4314b) 10%, transparent);
+  color: var(--color-danger, #c4314b);
+}
+
+.pacta-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.pacta-reason-chip {
+  appearance: none;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pacta-reason-chip:hover,
+.pacta-reason-chip--active {
+  border-color: var(--color-accent, #2563eb);
+  color: var(--color-accent, #2563eb);
+}
+
+.pacta-receipt-dropzone {
+  border: 1px dashed var(--color-border-hairline);
+  border-radius: 6px;
+  padding: 10px 12px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.pacta-receipt-dropzone--active {
+  border-color: var(--color-accent, #2563eb);
+  background: color-mix(in srgb, var(--color-accent, #2563eb) 6%, transparent);
+}
+
+.pacta-return-disposition {
+  display: grid;
+  gap: 6px;
+}
+
+.pacta-return-disposition__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.pacta-return-disposition__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.pacta-return-disposition__card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.pacta-return-disposition__card--selected {
+  border-color: var(--color-accent, #2563eb);
+  background: color-mix(in srgb, var(--color-accent, #2563eb) 6%, transparent);
+}
+
+.pacta-return-disposition__card-desc {
+  display: block;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}

@@ -78,10 +78,11 @@ export type ContractFulfillmentOrderItem = {
   batchCode: string
   sourceKind: 'pacta_native' | 'formdesk_sync' | 'historical_import'
   businessType: 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
-  fulfillmentStatus: 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+  fulfillmentStatus: 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
   attributionStatus: 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
   pickupStatus: 'pending_pickup' | 'picked_up' | 'cancelled'
-  receiptStatus: 'pending_receipt' | 'received' | 'received_with_variance'
+  receiptStatus: 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+  returnDisposition?: 'reusable' | 'damaged_loss' | null
   contractDirection: 'purchase' | 'sale'
   allocationMode: 'single' | 'cross_contract_split'
   splitSequence: number
@@ -137,6 +138,8 @@ export type ContractFulfillmentProgress = {
     pendingPickupLines: number
     pickedUpInTransitLines: number
     receivedLines: number
+    partialReturnLines?: number
+    rejectedLines?: number
   }
 }
 

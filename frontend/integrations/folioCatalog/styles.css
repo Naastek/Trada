@@ -756,3 +756,7 @@
   background: var(--color-warning-soft);
   color: var(--color-warning);
 }
+.folio-fulfillment__badge--danger {
+  background: var(--color-danger-soft, color-mix(in srgb, var(--color-danger, #c4314b) 12%, transparent));
+  color: var(--color-danger, #c4314b);
+}

@@ -195,7 +195,7 @@ export type ActualPickupRow = {
   warehouseDeductionDate?: string | null
   actualReceivedDate?: string | null
   pickupStatus?: 'pending_pickup' | 'picked_up'
-  receiptStatus?: 'pending_receipt' | 'received' | 'received_with_variance'
+  receiptStatus?: 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
   attributionStatus?: string | null
   qtyTon: string
   boxQty: number
@@ -298,7 +298,7 @@ export type CustomerOrderOverviewRow = {
   warehouseDeductionDate: string | null
   actualReceivedDate: string | null
   pickupStatus: 'pending_pickup' | 'picked_up'
-  receiptStatus: 'pending_receipt' | 'received' | 'received_with_variance'
+  receiptStatus: 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
   attributionStatus: string
   orderedBoxQty: number
   orderedQtyTon: string

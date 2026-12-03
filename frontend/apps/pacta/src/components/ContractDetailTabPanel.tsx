@@ -754,27 +754,40 @@ export function ContractDetailTabPanel({
                   title: '状态',
                   width: 'status',
                   pixelWidth: 112,
-                  render: (order) => (
-                    <MicroStatus
-                      tone={
-                        order.receiptStatus === 'received'
-                          ? 'ok'
-                          : order.receiptStatus === 'received_with_variance'
-                            ? 'warning'
-                            : order.pickupStatus === 'picked_up'
-                              ? 'info'
-                              : 'neutral'
-                      }
-                    >
-                      {order.receiptStatus === 'received'
-                        ? '已实收'
-                        : order.receiptStatus === 'received_with_variance'
-                          ? `差异实收(差${order.varianceBoxQty ?? 0})`
-                          : order.pickupStatus === 'picked_up'
-                            ? '在途待收'
-                            : '待排车'}
-                    </MicroStatus>
-                  ),
+                  render: (order) => {
+                    const isRejected =
+                      order.receiptStatus === 'rejected' ||
+                      (order.receiptStatus === 'received_with_variance' &&
+                        (order.lineReceivedBoxQty ?? order.allocatedReceivedBoxQty) === 0)
+                    const isPartialReturn =
+                      order.receiptStatus === 'partial_return' ||
+                      (order.receiptStatus === 'received_with_variance' && !isRejected)
+                    return (
+                      <MicroStatus
+                        tone={
+                          order.receiptStatus === 'received'
+                            ? 'ok'
+                            : isPartialReturn
+                              ? 'warning'
+                              : isRejected
+                                ? 'danger'
+                                : order.pickupStatus === 'picked_up'
+                                  ? 'info'
+                                  : 'neutral'
+                        }
+                      >
+                        {order.receiptStatus === 'received'
+                          ? '足额实收'
+                          : isPartialReturn
+                            ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                            : isRejected
+                              ? '整单拒收'
+                              : order.pickupStatus === 'picked_up'
+                                ? '在途待收'
+                                : '待排车'}
+                      </MicroStatus>
+                    )
+                  },
                 },
                 {
                   key: 'dates',
@@ -837,12 +850,14 @@ export function ContractDetailTabPanel({
                   resizable: false,
                   render: (order) => (
                     <TableActions>
-                      <TextAction
-                        icon={<Truck size={13} aria-hidden="true" />}
-                        onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
-                      >
-                        {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货与实收'}
-                      </TextAction>
+                      {order.pickupStatus === 'pending_pickup' ? (
+                        <TextAction
+                          icon={<Truck size={13} aria-hidden="true" />}
+                          onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
+                        >
+                          排车制单
+                        </TextAction>
+                      ) : null}
                       <TextAction
                         danger
                         onClick={() => void onCancelBatch(order.dispatchBatchId, order.batchCode)}

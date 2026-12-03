@@ -5,7 +5,7 @@ import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
 import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveCustomerPlanQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import {
   buildPlanAnalysisRowsForMonths,
   planAnalysisBusinessDate,
@@ -316,7 +316,7 @@ export async function getPlanAnalysis(
             warehouse_code: warehouse?.warehouseCode ?? o.warehouseId,
             warehouse_name: o.warehouseName,
             arrival_date: o.planAttributionDate!,
-            qty_ton: toFixedTon(o.outboundQtyTon),
+            qty_ton: toFixedTon(effectiveCustomerPlanQty(o).qtyTon),
             source: 'pacta',
           }
         }),

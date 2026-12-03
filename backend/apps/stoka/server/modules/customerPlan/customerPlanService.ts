@@ -25,7 +25,7 @@ import { allocateRoundedProductQuantities, resolveProductQuantity } from '../sha
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 import { amplifiedPlanBoxes, remainingPlanPackageShareInRange } from './planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveCustomerPlanQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { planDto, type CustomerPlanRow, type CustomerPlanSplitRow } from './customerPlanDto.js'
 import {
   derivePlanRemainingWindow,
@@ -103,7 +103,7 @@ export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[
           order.planAttributionDate >= cycle.planStartDate &&
           order.planAttributionDate <= cycle.planEndDate
         ) {
-          boxes += order.outboundBoxQty
+          boxes += effectiveCustomerPlanQty(order).boxQty
         }
       }
       result.set(key, boxes)
@@ -740,7 +740,7 @@ export async function listCustomerPlans(
             order.planAttributionDate >= planStart &&
             order.planAttributionDate <= planEnd
           ) {
-            total += order.outboundQtyTon
+            total += effectiveCustomerPlanQty(order).qtyTon
           }
         }
       }

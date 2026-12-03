@@ -29,11 +29,19 @@ function formatQtyWithTon(qty: number | bigint | null | undefined, unit: string 
   return `${base}（${formatTon(ton)}）`
 }
 
-function orderStatusLabel(item: ContractFulfillmentOrderItem): { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' } {
-  if (item.receiptStatus === 'received') return { label: '已实收', tone: 'success' }
-  if (item.receiptStatus === 'received_with_variance') return { label: '差异实收', tone: 'warning' }
-  if (item.pickupStatus === 'picked_up') return { label: '已提货·在途', tone: 'info' }
-  return { label: '已录订单·未提货', tone: 'neutral' }
+function orderStatusLabel(item: ContractFulfillmentOrderItem): { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' } {
+  if (item.receiptStatus === 'received') return { label: '足额实收', tone: 'success' }
+  if (
+    item.receiptStatus === 'rejected'
+    || (item.receiptStatus === 'received_with_variance' && item.allocatedReceivedBoxQty === 0)
+  ) {
+    return { label: '整单拒收', tone: 'danger' }
+  }
+  if (item.receiptStatus === 'partial_return' || item.receiptStatus === 'received_with_variance') {
+    return { label: '部分退货', tone: 'warning' }
+  }
+  if (item.pickupStatus === 'picked_up') return { label: '在途待收', tone: 'info' }
+  return { label: '待排车', tone: 'neutral' }
 }
 
 function deductionBasisLabel(item: ContractProductProgress, contractKind: string): string {
@@ -91,9 +99,11 @@ export function ContractFulfillmentPanel({
         <div className="folio-fulfillment__header">
           <div className="folio-fulfillment__chips">
             <Chip>订单行 {data.summary.totalOrderLines}</Chip>
-            <Chip>未提货 {data.summary.pendingPickupLines}</Chip>
-            <Chip>已提货在途 {data.summary.pickedUpInTransitLines}</Chip>
-            <Chip>已实收 {data.summary.receivedLines}</Chip>
+            <Chip>待排车 {data.summary.pendingPickupLines}</Chip>
+            <Chip>在途待收 {data.summary.pickedUpInTransitLines}</Chip>
+            <Chip>已确认收货 {data.summary.receivedLines}</Chip>
+            {(data.summary.partialReturnLines ?? 0) > 0 ? <Chip>部分退货 {data.summary.partialReturnLines}</Chip> : null}
+            {(data.summary.rejectedLines ?? 0) > 0 ? <Chip>整单拒收 {data.summary.rejectedLines}</Chip> : null}
           </div>
           {!initialData ? (
             <Button variant="secondary" icon={<RefreshCw size={14} />} loading={loading} onClick={() => void load()}>

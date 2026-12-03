@@ -1383,20 +1383,30 @@ export class PactaBusinessStore {
 
       if (execRows.length > 0) {
         await client.query('DELETE FROM freight_allocations WHERE freight_order_id = $1', [savedId])
-        const weights = execRows.map((e) => {
-          const qty = allocationBasis === 'received_tonnage' && e.received_quantity ? toNum(e.received_quantity) : toNum(e.quantity)
+        const rawReceivedWeights = execRows.map((e) => {
+          const qty = e.received_quantity != null ? toNum(e.received_quantity) : toNum(e.quantity)
           const unitKg = toNum(e.unit_weight_kg)
           return unitKg > 0 ? (qty * unitKg) / 1000 : qty
         })
+        const dispatchedWeights = execRows.map((e) => {
+          const qty = toNum(e.quantity)
+          const unitKg = toNum(e.unit_weight_kg)
+          return unitKg > 0 ? (qty * unitKg) / 1000 : qty
+        })
+        const totalReceivedWeight = rawReceivedWeights.reduce((a, b) => a + b, 0)
+        const useReceivedWeights = allocationBasis === 'received_tonnage' && totalReceivedWeight > 0
+        const weights = useReceivedWeights ? rawReceivedWeights : dispatchedWeights
         const sumWeight = weights.reduce((a, b) => a + b, 0) || execRows.length
         let allocatedSoFar = 0
         for (let idx = 0; idx < execRows.length; idx += 1) {
           const exec = execRows[idx]!
-          const weight = weights[idx] || 1
+          const weight = weights[idx] ?? 0
           const share =
             idx === execRows.length - 1
               ? Math.max(0, Math.round((businessAmount - allocatedSoFar) * 100) / 100)
-              : Math.round(((businessAmount * weight) / sumWeight) * 100) / 100
+              : sumWeight > 0
+                ? Math.round(((businessAmount * weight) / sumWeight) * 100) / 100
+                : 0
           allocatedSoFar += share
           await client.query(
             `INSERT INTO freight_allocations (id, freight_order_id, execution_id, amount, basis, weight_value)
@@ -1719,6 +1729,7 @@ export class PactaBusinessStore {
           received_box_qty: number | null
           variance_box_qty: number | null
           variance_reason: string | null
+          return_disposition: string | null
           actual_received_date: string | Date | null
         }
       >(
@@ -1726,7 +1737,7 @@ export class PactaBusinessStore {
                 db.customer_group_id, vg.code AS vehicle_group_code,
                 fl.product_id, fl.package_unit,
                 fl.pickup_box_qty, fl.ordered_box_qty, fl.received_box_qty,
-                fl.variance_box_qty, fl.variance_reason, db.actual_received_date
+                fl.variance_box_qty, fl.variance_reason, fl.return_disposition, db.actual_received_date
          FROM pacta.fulfillment_lines fl
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
          LEFT JOIN pacta.vehicle_groups vg ON vg.id = fl.vehicle_group_id
@@ -1794,6 +1805,8 @@ export class PactaBusinessStore {
       const pContract = pAlloc ? contractByFolioId.get(pAlloc.folio_contract_id) : undefined
       const sContract = sAlloc ? contractByFolioId.get(sAlloc.folio_contract_id) : undefined
       const exec = execByLineId.get(row.line_id)
+      const isExplicitReusable = row.return_disposition === 'reusable'
+      if (isExplicitReusable && !exec?.resolvedAmountItemId) continue
 
       candidates.push({
         fulfillmentLineId: row.line_id,

@@ -9,7 +9,7 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveCustomerPlanQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 type ComparisonGrain = 'week' | 'day'
 type ComparisonStatus = 'matched' | 'under_ordered' | 'over_ordered' | 'no_order' | 'unplanned_order' | 'empty'
@@ -324,7 +324,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
           warehouse_id: o.warehouseId,
           product_id: o.productId,
           arrival_date: o.planAttributionDate!,
-          qty_ton: toFixedTon(o.outboundQtyTon),
+          qty_ton: toFixedTon(effectiveCustomerPlanQty(o).qtyTon),
           product_name: o.productName,
           warehouse_name: o.warehouseName,
         })),

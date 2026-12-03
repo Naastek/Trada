@@ -5,6 +5,7 @@ import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
   ensurePactaCoreSchema,
+  getContractFulfillmentProgress,
   recordPactaReceipt,
   type Queryable as CoreDbQueryable,
 } from '@trada/core-db'
@@ -61,6 +62,7 @@ async function createIntegratedTestPool(): Promise<Queryable> {
       contract_kind text NOT NULL DEFAULT 'sale',
       document_nature text NOT NULL DEFAULT 'contract',
       status text NOT NULL DEFAULT 'active',
+      deleted_at timestamptz,
       customer_group_id text,
       parent_contract_id text,
       effective_date date,
@@ -339,6 +341,7 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
       receivedBoxQty: 999,
       actualReceivedDate: '2026-11-13',
       varianceReason: '破损1箱',
+      returnDisposition: 'damaged_loss',
     })
 
     // 4. Non-normal_trade (stockpile) and factory-direct (supplier_factory) must be excluded!
@@ -374,7 +377,7 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
         amplificationPct: 100,
       },
     ])
-    expect([...cycleBoxes.values()][0]).toBe(2500)
+    expect([...cycleBoxes.values()][0]).toBe(2499)
 
     // Verify inventory deduction after D=2026-11-10:
     // - Order A (picked_up on 11-10 = D, arrival 11-12): EXCLUDED!
@@ -407,8 +410,8 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
     expect(overview.summary).toMatchObject({
       contractCount: 1,
       totalContractAgreedTon: '80.000',
-      periodOrderedBoxQty: 2500,
-      periodOrderedTon: '40.000',
+      periodOrderedBoxQty: 2499,
+      periodOrderedTon: '39.984',
       periodPendingPickupBoxQty: 500,
       periodPendingPickupTon: '8.000',
       periodPickedUpInTransitBoxQty: 1000,
@@ -438,5 +441,61 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
     const pickups = await listActualPickups(pool, {})
     expect(pickups).toHaveLength(3)
     expect(pickups.every((p) => p.source === 'pacta')).toBe(true)
+  })
+
+  it('keeps sale contract quota and Stoka customer plan aligned (both deduct 80) on outbound-basis sale contract with keep_open + damaged_loss', async () => {
+    const pool = await createIntegratedTestPool()
+    await pool.query(
+      `UPDATE folio.contract_products SET quota_deduction_basis = 'outbound' WHERE contract_id = 'CON-1'`,
+    )
+
+    const batch = await createPactaOrderBatch(pool as unknown as CoreDbQueryable, {
+      businessType: 'normal_trade',
+      customerGroupId: 'FG-ZX',
+      shipFromWarehouseId: 'FL-SH',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-11-05',
+      arrivalDate: '2026-11-12',
+      lines: [
+        {
+          productId: 'FP-OIL',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: 'CON-1', allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool as unknown as CoreDbQueryable, batch.dispatchBatchId, {
+      pickupDate: '2026-11-11',
+      arrivalDate: '2026-11-12',
+      vehicles: [{ vehicleNumber: '沪E12345', lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool as unknown as CoreDbQueryable, batch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-11-12',
+      varianceReason: '运输破损20箱',
+      varianceDisposition: 'keep_open',
+      returnDisposition: 'damaged_loss',
+    })
+
+    const contractProg = await getContractFulfillmentProgress(pool as unknown as CoreDbQueryable, 'CON-1')
+    const cycleBoxes = await loadCycleOrderedBoxes(pool, [
+      {
+        splitId: 'SPLIT-ALIGN',
+        customerId: 'CUST-ZX',
+        warehouseId: 'WH-SH',
+        productId: 'SKU-OIL',
+        planStartDate: '2026-11-01',
+        planEndDate: '2026-11-30',
+        splitBoxQty: 500,
+        amplificationPct: 100,
+      },
+    ])
+
+    // Both sale contract fulfillment and Stoka customer plan deduct 80 boxes (releasing 20 for re-shipment)
+    expect(contractProg!.productProgress[0]!.receivedBoxQty).toBe(80)
+    expect(contractProg!.productProgress[0]!.remainingAvailableQty).toBe(4920)
+    expect([...cycleBoxes.values()][0]).toBe(80)
   })
 })

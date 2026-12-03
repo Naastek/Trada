@@ -19,7 +19,7 @@ import { enrichProductsWithCoreFolio } from '../masterData/coreFolioCatalog.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
-import { loadPactaOrdersForStoka } from './pactaOrderReader.js'
+import { effectiveWarehouseNetOutboundQty, loadPactaOrdersForStoka } from './pactaOrderReader.js'
 
 type ProductRow = {
   id: string
@@ -460,8 +460,8 @@ export async function listOrderCoverageOrders(
         arrivalDate: order.arrivalDate ?? effectiveDeductionDate,
         warehouseDeductionDate: effectiveDeductionDate,
         pickupStatus: order.pickupStatus,
-        quantityTon: order.outboundQtyTon,
-        boxQty: order.outboundBoxQty,
+        quantityTon: effectiveWarehouseNetOutboundQty(order).qtyTon,
+        boxQty: effectiveWarehouseNetOutboundQty(order).boxQty,
         customerName: order.customerName,
         source: 'pacta',
         remark: order.remark,

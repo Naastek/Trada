@@ -3,7 +3,7 @@ import type { Queryable } from '../../shared/types.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 import { withPlanAnalysisReadSnapshot } from '../planAnalysis/planAnalysisReadSnapshot.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveCustomerPlanQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 export type PlanProgressPeriod = {
   key: string
@@ -90,7 +90,7 @@ export async function planProgressForPeriods(
         const orderDate = order.planAttributionDate
         if (!orderDate || orderDate < earliest || orderDate > latest) continue
         const period = periods.find(candidate => orderDate >= candidate.start && orderDate <= candidate.end)
-        if (period) entry(`${order.productId}::${order.warehouseId}`, period.key).orderQtyTon += order.outboundQtyTon
+        if (period) entry(`${order.productId}::${order.warehouseId}`, period.key).orderQtyTon += effectiveCustomerPlanQty(order).qtyTon
       }
     } else {
       const orders = (await client.query<{

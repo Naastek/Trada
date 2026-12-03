@@ -8,7 +8,7 @@ import {
   parsePlanModel,
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveWarehouseNetOutboundQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import {
@@ -116,8 +116,8 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
           customer_id: order.customerId,
           customer_name: order.customerName,
           arrival_date: order.warehouseDeductionDate ?? order.arrivalDate,
-          qty_ton: toFixedTon(order.outboundQtyTon),
-          box_qty: order.outboundBoxQty,
+          qty_ton: toFixedTon(effectiveWarehouseNetOutboundQty(order).qtyTon),
+          box_qty: effectiveWarehouseNetOutboundQty(order).boxQty,
           status: 'posted',
           source: 'pacta',
           remark: order.remark,

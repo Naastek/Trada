@@ -77,20 +77,26 @@ function csvCell(value: string) {
 function fulfillmentStateKey(order: CustomerOrderOverviewRow): string {
   if (order.pickupStatus === 'pending_pickup') return 'pending_pickup'
   if (order.receiptStatus === 'pending_receipt') return 'in_transit'
-  if (order.receiptStatus === 'received_with_variance') return 'received_with_variance'
+  if (order.receiptStatus === 'rejected') return 'rejected'
+  if (order.receiptStatus === 'partial_return') return 'partial_return'
+  if (order.receiptStatus === 'received_with_variance') {
+    return order.receivedBoxQty === 0 ? 'rejected' : 'partial_return'
+  }
   return 'received'
 }
 
 function fulfillmentStateLabel(key: string): string {
   switch (key) {
     case 'pending_pickup':
-      return '未提货'
+      return '待排车'
     case 'in_transit':
-      return '已提货在途'
-    case 'received_with_variance':
-      return '差异实收'
+      return '在途待收'
+    case 'partial_return':
+      return '部分退货'
+    case 'rejected':
+      return '整单拒收'
     case 'received':
-      return '已实收'
+      return '足额实收'
     default:
       return key
   }
@@ -735,14 +741,14 @@ export function CustomerOrdersPage({
         const row = raw as CustomerOrderOverviewRow
         const state = fulfillmentStateKey(row)
         if (state === 'pending_pickup') {
-          return <MicroStatus tone="info">未提货</MicroStatus>
+          return <MicroStatus tone="neutral">待排车</MicroStatus>
         }
         if (state === 'in_transit') {
-          return <MicroStatus tone="warning">已提货在途</MicroStatus>
+          return <MicroStatus tone="info">在途待收</MicroStatus>
         }
         return (
           <div className="co-cell-stack">
-            <MicroStatus tone={state === 'received_with_variance' ? 'warning' : 'ok'}>
+            <MicroStatus tone={state === 'rejected' ? 'danger' : state === 'partial_return' ? 'warning' : 'ok'}>
               {fulfillmentStateLabel(state)}
             </MicroStatus>
             {row.receivedBoxQty != null && row.receivedQtyTon != null ? (

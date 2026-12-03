@@ -8,7 +8,7 @@ import { captureFolioBusinessSnapshot } from '../masterData/folioBusinessSnapsho
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveWarehouseNetOutboundQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 export async function lockInventoryBucket(pool: Queryable, warehouseId: string, productId: string) {
   if (!isTransactionClient(pool)) return
@@ -248,7 +248,7 @@ export async function getConsumptionRateDetails(
       if (!eventDate || eventDate < startDate || eventDate > asOfDate) continue
       const k = consumptionRateMapKey(order.warehouseId, order.productId)
       if (!uniqueKeys.has(k)) continue
-      totals.set(k, (totals.get(k) ?? 0) + order.outboundQtyTon)
+      totals.set(k, (totals.get(k) ?? 0) + effectiveWarehouseNetOutboundQty(order).qtyTon)
     }
     actualRates = new Map([...totals.entries()].map(([k, sum]) => [k, sum / lookbackDays]))
   } else {

@@ -10,7 +10,7 @@ import {
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
-import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
+import { effectiveWarehouseNetOutboundQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
@@ -221,9 +221,10 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       const product = pactaOrdersResult.maps?.productsById.get(order.productId)
       const warehouse = pactaOrdersResult.maps?.warehousesById.get(order.warehouseId)
       const key = `${order.productId}::${order.warehouseId}::${eventDate}`
+      const netOutboundTon = effectiveWarehouseNetOutboundQty(order).qtyTon
       const cur = agg.get(key)
       if (cur) {
-        cur.qty = String(Number(cur.qty) + order.outboundQtyTon)
+        cur.qty = String(Number(cur.qty) + netOutboundTon)
       } else {
         agg.set(key, {
           productId: order.productId,
@@ -233,7 +234,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
           warehouseCode: warehouse?.warehouseCode ?? order.warehouseId,
           warehouseName: order.warehouseName,
           event_date: eventDate,
-          qty: String(order.outboundQtyTon),
+          qty: String(netOutboundTon),
         })
       }
     }

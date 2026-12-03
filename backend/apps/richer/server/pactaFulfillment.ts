@@ -635,9 +635,18 @@ function evaluateUnitPricing(
   const purchaseBasis: QuotaDeductionBasis = purchaseContract?.quotaDeductionBasis ?? 'auto_direction'
   const saleBasis: QuotaDeductionBasis = saleContract?.quotaDeductionBasis ?? 'auto_direction'
 
-  // Purchase defaults to pickup qty (`auto_direction` or `outbound`); switches to received qty when explicitly `received`.
+  // Purchase costing precedence:
+  // 1. Explicit `damaged_loss` ALWAYS retains full pickup qty/cost (even when contract purchaseBasis is `received` or whole-order rejected).
+  // 2. Explicit `reusable` ALWAYS follows received qty so re-dispatch never double-counts purchase cost.
+  // 3. `null` (full receipt or legacy `received_with_variance` rows) preserves original purchaseBasis behavior.
   const purchasePricingBoxQty =
-    purchaseBasis === 'received' && receivedDec !== null ? receivedDec : pickupDec
+    isReceived && item.returnDisposition === 'damaged_loss'
+      ? pickupDec
+      : isReceived && item.returnDisposition === 'reusable' && receivedDec !== null
+        ? receivedDec
+        : purchaseBasis === 'received' && receivedDec !== null
+          ? receivedDec
+          : pickupDec
   // Sale defaults to ordered qty while in transit, and customer received qty once received; switches to pickup qty if `outbound`.
   const salePricingBoxQty =
     saleBasis === 'outbound'
@@ -1388,8 +1397,18 @@ export async function buildFulfillmentOverview(
 
   const pendingQuoteItems = items.filter((i) => i.syncStatus === 'pending_quote')
 
+  const feedByLineId = new Map(feed.map((f) => [f.fulfillmentLineId, f]))
   const varianceCandidates: RicherVarianceSpecialLossCandidate[] = visibleExecutions
-    .filter((exec) => Boolean(exec.pactaSyncKey) && exec.varianceQuantity && DecimalValue.parse(exec.varianceQuantity).isGreaterThan(ZERO))
+    .filter((exec) => {
+      if (!exec.pactaSyncKey || !exec.varianceQuantity || !DecimalValue.parse(exec.varianceQuantity).isGreaterThan(ZERO)) {
+        return false
+      }
+      const feedLine = exec.pactaFulfillmentLineId ? feedByLineId.get(exec.pactaFulfillmentLineId) : undefined
+      if (feedLine && feedLine.returnDisposition === 'reusable' && !exec.varianceResolvedAmountItemId) {
+        return false
+      }
+      return true
+    })
     .map((exec) => {
       const purchase = exec.purchaseContractId ? contractById.get(exec.purchaseContractId) : undefined
       const sale = exec.saleContractId ? contractById.get(exec.saleContractId) : undefined

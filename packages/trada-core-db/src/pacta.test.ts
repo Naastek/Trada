@@ -5,6 +5,7 @@ import {
   createFolioContract,
   createPactaOrderBatch,
   ensureCoreSchema,
+  ensurePactaReceiptAdjustmentSchema,
   getContractFulfillmentProgress,
   listPriceFreeFolioContracts,
   listRicherFulfillmentFeed,
@@ -171,7 +172,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
       varianceDisposition: 'keep_open',
       actorAuthUserId: 'u-1',
     })
-    expect(receiptRes.receiptStatus).toBe('received_with_variance')
+    expect(receiptRes.receiptStatus).toBe('partial_return')
     expect(receiptRes.varianceBoxQty).toBe(1)
     expect(receiptRes.batchFulfillmentStatus).toBe('received')
 
@@ -298,11 +299,372 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     expect(newProg!.productProgress[0]!.receivedBoxQty).toBe(497)
     expect(newProg!.productProgress[0]!.remainingAvailableQty).toBe(503)
 
-    // Framework contract: agreedQuantity is null, remainingAvailableQty is null, purchase settled by pickup/outbound (1000)
+    // Framework contract: agreedQuantity is null, remainingAvailableQty is null; default returnDisposition='reusable' releases 1 box (999)
     expect(fwProg!.productProgress[0]!.isFrameworkUnlimited).toBe(true)
     expect(fwProg!.productProgress[0]!.agreedQuantity).toBeNull()
     expect(fwProg!.productProgress[0]!.remainingAvailableQty).toBeNull()
-    expect(fwProg!.productProgress[0]!.receivedBoxQty).toBe(1000)
+    expect(fwProg!.productProgress[0]!.receivedBoxQty).toBe(999)
+  })
+
+  it('distinguishes full receipt vs partial_return vs rejected and reusable vs damaged_loss on purchase/sale quotas', async () => {
+    const pool = createTestPool()
+    await seedBaseMasterData(pool)
+
+    const purchaseContract = await createFolioContract(pool, {
+      title: '采购合同 P-001',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 300, agreedUnit: '箱' }],
+      actorAuthUserId: 'u-1',
+    })
+    const saleContract = await createFolioContract(pool, {
+      title: '销售合同 S-001',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 300, agreedUnit: '箱' }],
+      actorAuthUserId: 'u-1',
+    })
+
+    // Case 1: Ordered 100, actual pickup 95, customer receives all 95 -> full receipt (variance 0)
+    const b1 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, b1.dispatchBatchId, {
+      pickupDate: '2026-06-01',
+      vehicles: [{ vehicleNumber: '沪B10001', lineUpdates: [{ fulfillmentLineId: b1.lineIds[0]!, pickupBoxQty: 95 }] }],
+    })
+    const r1 = await recordPactaReceipt(pool, b1.lineIds[0]!, {
+      receivedBoxQty: 95,
+      actualReceivedDate: '2026-06-02',
+    })
+    expect(r1.receiptStatus).toBe('received')
+    expect(r1.varianceBoxQty).toBe(0)
+    expect(r1.batchFulfillmentStatus).toBe('received')
+
+    // Case 2: Ordered & picked up 100, whole-order rejected (0 received) with reusable -> releases both purchase & sale 100
+    const b2 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, b2.dispatchBatchId, {
+      pickupDate: '2026-06-03',
+      vehicles: [{ vehicleNumber: '沪B10002', lineUpdates: [{ fulfillmentLineId: b2.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    const r2 = await recordPactaReceipt(pool, b2.lineIds[0]!, {
+      receivedBoxQty: 0,
+      actualReceivedDate: '2026-06-04',
+      varianceReason: '客户仓爆仓整单拒收',
+      varianceDisposition: 'keep_open',
+      returnDisposition: 'reusable',
+    })
+    expect(r2.receiptStatus).toBe('rejected')
+    expect(r2.varianceBoxQty).toBe(100)
+    expect(r2.batchFulfillmentStatus).toBe('rejected')
+
+    let pProg = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    let sProg = await getContractFulfillmentProgress(pool, saleContract.id)
+    // Only b1 (95) consumed on both purchase and sale; b2 (0) released completely
+    expect(pProg!.productProgress[0]!.receivedBoxQty).toBe(95)
+    expect(pProg!.productProgress[0]!.remainingAvailableQty).toBe(205)
+    expect(sProg!.productProgress[0]!.receivedBoxQty).toBe(95)
+    expect(sProg!.productProgress[0]!.remainingAvailableQty).toBe(205)
+    expect(sProg!.summary.rejectedLines).toBe(1)
+
+    // Case 3: Ordered & picked up 100, partial_return 80 with damaged_loss -> purchase retains 100, sale settles 80 (keep_open)
+    const b3 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, b3.dispatchBatchId, {
+      pickupDate: '2026-06-05',
+      vehicles: [{ vehicleNumber: '沪B10003', lineUpdates: [{ fulfillmentLineId: b3.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    const r3 = await recordPactaReceipt(pool, b3.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-06-06',
+      varianceReason: '外箱破损报废 20 箱',
+      varianceDisposition: 'keep_open',
+      returnDisposition: 'damaged_loss',
+    })
+    expect(r3.receiptStatus).toBe('partial_return')
+    expect(r3.varianceBoxQty).toBe(20)
+    expect(r3.batchFulfillmentStatus).toBe('received')
+
+    pProg = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    sProg = await getContractFulfillmentProgress(pool, saleContract.id)
+    // Purchase: 95 + 0 + 100 = 195, remaining 105
+    expect(pProg!.productProgress[0]!.receivedBoxQty).toBe(195)
+    expect(pProg!.productProgress[0]!.remainingAvailableQty).toBe(105)
+    // Sale: 95 + 0 + 80 = 175, remaining 125
+    expect(sProg!.productProgress[0]!.receivedBoxQty).toBe(175)
+    expect(sProg!.productProgress[0]!.remainingAvailableQty).toBe(125)
+    expect(sProg!.summary.partialReturnLines).toBe(1)
+  })
+
+  it('preserves legacy received_with_variance quota semantics across schema upgrade (nullable return_disposition)', async () => {
+    const pool = createTestPool()
+    await seedBaseMasterData(pool)
+
+    const purchaseContract = await createFolioContract(pool, {
+      title: '历史采购合同 P-OLD',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' }],
+      actorAuthUserId: 'u-1',
+    })
+    const saleContract = await createFolioContract(pool, {
+      title: '历史销售合同 S-OLD',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' }],
+      actorAuthUserId: 'u-1',
+    })
+
+    // Simulate a pre-upgrade schema without return_disposition column and a historical received_with_variance row
+    await pool.query(`ALTER TABLE pacta.fulfillment_lines DROP COLUMN return_disposition`)
+    const batch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-05-01',
+      vehicles: [{ vehicleNumber: '沪A00001', lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines
+       SET received_box_qty = 80, received_qty_ton = 1.280, variance_box_qty = 20,
+           variance_reason = '历史途损20箱', receipt_status = 'received_with_variance'
+       WHERE id = $1`,
+      [batch.lineIds[0]],
+    )
+    await pool.query(
+      `UPDATE pacta.contract_allocations
+       SET allocated_received_box_qty = 80, allocated_received_qty_ton = 1.280, variance_disposition = 'keep_open'
+       WHERE fulfillment_line_id = $1`,
+      [batch.lineIds[0]],
+    )
+    await pool.query(`UPDATE pacta.dispatch_batches SET fulfillment_status = 'received' WHERE id = $1`, [batch.dispatchBatchId])
+
+    // Run additive upgrade migration
+    await ensurePactaReceiptAdjustmentSchema(pool)
+
+    // Historical row MUST keep returnDisposition = null and preserve original purchase deduction (100, NOT reduced to 80)
+    const feed = await listRicherFulfillmentFeed(pool)
+    expect(feed[0]!.returnDisposition).toBeNull()
+
+    const pProg = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    const sProg = await getContractFulfillmentProgress(pool, saleContract.id)
+    expect(pProg!.productProgress[0]!.receivedBoxQty).toBe(100)
+    expect(pProg!.productProgress[0]!.remainingAvailableQty).toBe(100)
+    expect(pProg!.orders[0]!.returnDisposition).toBeNull()
+    expect(sProg!.productProgress[0]!.receivedBoxQty).toBe(80)
+    expect(sProg!.productProgress[0]!.remainingAvailableQty).toBe(120)
+  })
+
+  it('retains full purchase quota on damaged_loss even when purchase basis is received, and keeps sale keep_open independent of returnDisposition even when sale basis is outbound', async () => {
+    const pool = createTestPool()
+    await seedBaseMasterData(pool)
+
+    const purchaseReceivedBasis = await createFolioContract(pool, {
+      title: '按实收扣量采购合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 300, agreedUnit: '箱', quotaDeductionBasis: 'received' }],
+      actorAuthUserId: 'u-1',
+    })
+    const saleOutboundBasis = await createFolioContract(pool, {
+      title: '按出库扣量销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 300, agreedUnit: '箱', quotaDeductionBasis: 'outbound' }],
+      actorAuthUserId: 'u-1',
+    })
+
+    // Order 1: 100 picked, 80 received, damaged_loss + keep_open
+    const o1 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseReceivedBasis.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleOutboundBasis.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, o1.dispatchBatchId, {
+      pickupDate: '2026-07-01',
+      vehicles: [{ vehicleNumber: '沪D10001', lineUpdates: [{ fulfillmentLineId: o1.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, o1.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-07-02',
+      varianceReason: '运输破损报废 20 箱',
+      varianceDisposition: 'keep_open',
+      returnDisposition: 'damaged_loss',
+    })
+
+    // Order 2: 100 picked, 0 received (whole-order damaged_loss) + close_as_fulfilled
+    const o2 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseReceivedBasis.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleOutboundBasis.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, o2.dispatchBatchId, {
+      pickupDate: '2026-07-03',
+      vehicles: [{ vehicleNumber: '沪D10002', lineUpdates: [{ fulfillmentLineId: o2.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, o2.lineIds[0]!, {
+      receivedBoxQty: 0,
+      actualReceivedDate: '2026-07-04',
+      varianceReason: '冷链故障整车报废',
+      varianceDisposition: 'close_as_fulfilled',
+      returnDisposition: 'damaged_loss',
+    })
+
+    const pProg = await getContractFulfillmentProgress(pool, purchaseReceivedBasis.id)
+    // Purchase (basis='received') MUST still deduct full 100 + 100 = 200 boxes (3.2t) for explicit damaged_loss!
+    expect(pProg!.productProgress[0]!.receivedBoxQty).toBe(200)
+    expect(pProg!.productProgress[0]!.receivedTon).toBe(3.2)
+    expect(pProg!.productProgress[0]!.remainingAvailableQty).toBe(100)
+
+    const sProg = await getContractFulfillmentProgress(pool, saleOutboundBasis.id)
+    // Sale (basis='outbound'): o1 (keep_open) deducts 80 (releases 20!); o2 (close_as_fulfilled) settles 0 + closes 100 -> total committed 180, remaining 120
+    expect(sProg!.productProgress[0]!.receivedBoxQty).toBe(80)
+    expect(sProg!.productProgress[0]!.closedVarianceBoxQty).toBe(100)
+    expect(sProg!.productProgress[0]!.remainingAvailableQty).toBe(120)
+  })
+
+  it('rolls back and propagates real PostgreSQL DDL errors during ensurePactaReceiptAdjustmentSchema', async () => {
+    const executedSql: string[] = []
+    const fakeTxClient = {
+      query: async (sql: string) => {
+        executedSql.push(sql.trim())
+        if (sql.includes('ADD CONSTRAINT chk_pacta_dispatch_batches_fulfillment')) {
+          throw new Error('simulated pg constraint violation')
+        }
+        return { rows: [], rowCount: 0 }
+      },
+      release: () => {},
+    }
+    const fakePool = {
+      connect: async () => fakeTxClient,
+      query: async (sql: string) => {
+        if (sql.includes('SELECT return_disposition')) return { rows: [], rowCount: 0 }
+        if (sql.includes("r.relname = 'fulfillment_lines'")) {
+          return {
+            rows: [{ conname: 'old_fl_receipt_chk', condef: "CHECK ((receipt_status = ANY (ARRAY['pending_receipt'::text, 'received'::text, 'received_with_variance'::text])))" }],
+            rowCount: 1,
+          }
+        }
+        if (sql.includes("r.relname = 'dispatch_batches'")) {
+          return {
+            rows: [{ conname: 'old_db_status_chk', condef: "CHECK ((fulfillment_status = ANY (ARRAY['ordered'::text, 'received'::text])))" }],
+            rowCount: 1,
+          }
+        }
+        return { rows: [], rowCount: 0 }
+      },
+    }
+
+    await expect(ensurePactaReceiptAdjustmentSchema(fakePool as never)).rejects.toThrow(
+      'simulated pg constraint violation',
+    )
+    expect(executedSql[0]).toBe('BEGIN')
+    expect(executedSql.some((s) => s.includes('DROP CONSTRAINT'))).toBe(true)
+    expect(executedSql[executedSql.length - 1]).toBe('ROLLBACK')
   })
 
   it('idempotently upserts FormDesk PDF exports by sessionId without double deduction and protects received records', async () => {

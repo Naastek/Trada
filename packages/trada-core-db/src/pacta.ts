@@ -25,14 +25,29 @@ import { ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequence
 export type PactaSourceKind = 'pacta_native' | 'formdesk_sync' | 'historical_import'
 export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
 export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
-export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
 export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
 export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
-export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'received_with_variance'
+export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type PactaReturnDisposition = 'reusable' | 'damaged_loss'
 export type PactaAllocationMode = 'single' | 'cross_contract_split'
 export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
 export type PactaAllocationStatus = 'confirmed' | 'pending_confirm' | 'cancelled'
 export type PactaContractDirection = 'purchase' | 'sale'
+
+export function normalizePactaReceiptStatus(
+  status: PactaReceiptStatus | string,
+  receivedBoxQty?: number | null,
+): 'pending_receipt' | 'received' | 'partial_return' | 'rejected' {
+  if (status === 'pending_receipt') return 'pending_receipt'
+  if (status === 'received') return 'received'
+  if (status === 'rejected') return 'rejected'
+  if (status === 'partial_return') return 'partial_return'
+  if (status === 'received_with_variance') {
+    return receivedBoxQty === 0 ? 'rejected' : 'partial_return'
+  }
+  return 'pending_receipt'
+}
 
 export interface PactaContractProductProgress {
   quotaId: string
@@ -133,6 +148,7 @@ export interface PactaContractFulfillmentOrderItem {
   varianceBoxQty: number | null
   varianceReason: string | null
   varianceDisposition: PactaVarianceDisposition
+  returnDisposition: PactaReturnDisposition | null
   documentCount: number
   receiptFileCount: number
   receiptFiles: PactaReceiptFileSummary[]
@@ -161,6 +177,8 @@ export interface PactaContractFulfillmentProgress {
     pendingPickupLines: number
     pickedUpInTransitLines: number
     receivedLines: number
+    partialReturnLines: number
+    rejectedLines: number
   }
 }
 
@@ -273,6 +291,8 @@ export interface RecordPactaReceiptInput {
   actualReceivedDate?: string | null
   varianceReason?: string | null
   varianceDisposition?: PactaVarianceDisposition
+  /** Whether returned/rejected goods are reusable (releases purchase quota & cost) or damaged loss (retains full purchase liability). */
+  returnDisposition?: PactaReturnDisposition
   /** Optional explicit per-allocation received box quantities; if omitted, FIFO by split_sequence is used. */
   allocationReceivedOverrides?: Array<{
     allocationId: string
@@ -403,6 +423,7 @@ export interface StokaCustomerOrderProjection {
   outboundQtyTon: number | null
   receivedBoxQty: number | null
   receivedQtyTon: number | null
+  returnDisposition: PactaReturnDisposition | null
   saleContractAllocations: Array<{
     allocationId: string
     folioContractId: string
@@ -410,6 +431,7 @@ export interface StokaCustomerOrderProjection {
     contractTitle: string | null
     allocatedOrderedBoxQty: number
     allocatedReceivedBoxQty: number | null
+    varianceDisposition: PactaVarianceDisposition
     allocationStatus: PactaAllocationStatus
   }>
 }
@@ -436,6 +458,7 @@ export interface RicherFulfillmentFeedItem {
   receivedQtyTon: number | null
   varianceBoxQty: number | null
   varianceReason: string | null
+  returnDisposition: PactaReturnDisposition | null
   orderDate: string | null
   pickupDate: string | null
   shippingDate: string | null
@@ -526,24 +549,50 @@ async function loadFolioRecordsByIds(
   return map
 }
 
+function resolveSettledQuantitySource(
+  contractKind: FolioContractKind,
+  basis: QuotaDeductionBasis,
+  alloc: {
+    receipt_status: PactaReceiptStatus
+    return_disposition: PactaReturnDisposition | null
+  },
+): 'outbound' | 'received' {
+  const isExplicitReturnOrReject =
+    alloc.receipt_status === 'partial_return' || alloc.receipt_status === 'rejected'
+
+  if (contractKind === 'purchase') {
+    // Purchase side: explicit return_disposition overrides contract basis on returns/rejections.
+    // Legacy `received_with_variance` rows have `return_disposition === null` and keep their original basis.
+    if (alloc.return_disposition === 'damaged_loss') return 'outbound'
+    if (alloc.return_disposition === 'reusable') return 'received'
+  } else if (contractKind === 'sale') {
+    // Sale side: governed strictly by sale-side `keep_open` / `close_as_fulfilled` (never by purchase return_disposition).
+    // For partial_return / rejected, always settle received qty here; `close_as_fulfilled` adds the closed variance in the caller.
+    if (isExplicitReturnOrReject) return 'received'
+  }
+
+  return basis === 'outbound'
+    ? 'outbound'
+    : basis === 'received'
+      ? 'received'
+      : contractKind === 'purchase'
+        ? 'outbound'
+        : 'received'
+}
+
 function effectiveSettledBoxesForAllocation(
   contractKind: FolioContractKind,
   basis: QuotaDeductionBasis,
   alloc: {
+    receipt_status: PactaReceiptStatus
+    return_disposition: PactaReturnDisposition | null
     allocated_ordered_box_qty: number
     allocated_pickup_box_qty: number | null
     allocated_received_box_qty: number | null
   },
 ): number {
-  const resolvedBasis: 'outbound' | 'received' =
-    basis === 'outbound'
-      ? 'outbound'
-      : basis === 'received'
-        ? 'received'
-        : contractKind === 'purchase'
-          ? 'outbound'
-          : 'received'
-  if (resolvedBasis === 'outbound') {
+  const source = resolveSettledQuantitySource(contractKind, basis, alloc)
+  if (source === 'outbound') {
     return Number(alloc.allocated_pickup_box_qty ?? alloc.allocated_ordered_box_qty)
   }
   return Number(alloc.allocated_received_box_qty ?? 0)
@@ -554,6 +603,8 @@ function effectiveSettledTonForAllocation(
   basis: QuotaDeductionBasis,
   unitWeightKg: number | null,
   alloc: {
+    receipt_status: PactaReceiptStatus
+    return_disposition: PactaReturnDisposition | null
     allocated_ordered_box_qty: number
     allocated_ordered_qty_ton: string | number | null
     allocated_pickup_box_qty: number | null
@@ -562,15 +613,8 @@ function effectiveSettledTonForAllocation(
     allocated_received_qty_ton: string | number | null
   },
 ): number {
-  const resolvedBasis: 'outbound' | 'received' =
-    basis === 'outbound'
-      ? 'outbound'
-      : basis === 'received'
-        ? 'received'
-        : contractKind === 'purchase'
-          ? 'outbound'
-          : 'received'
-  if (resolvedBasis === 'outbound') {
+  const source = resolveSettledQuantitySource(contractKind, basis, alloc)
+  if (source === 'outbound') {
     return (
       toNum(alloc.allocated_pickup_qty_ton) ??
       toNum(alloc.allocated_ordered_qty_ton) ??
@@ -633,6 +677,7 @@ type ContractAllocationJoinRow = QueryResultRow & {
   variance_box_qty: number | null
   variance_reason: string | null
   variance_disposition: PactaVarianceDisposition
+  return_disposition: PactaReturnDisposition | null
   notes: string | null
   created_by_auth_user_id: string | null
   created_at: Date | string | null
@@ -769,6 +814,7 @@ async function computeContractFulfillmentProgressBatch(
              fl.variance_box_qty,
              fl.variance_reason,
              ca.variance_disposition,
+             fl.return_disposition,
              db.notes,
              db.created_by_auth_user_id,
              db.created_at
@@ -897,7 +943,10 @@ async function computeContractFulfillmentProgressBatch(
           receivedBoxQty += settledBoxes
           receivedTon += settledTon
 
-          if (row.variance_disposition === 'close_as_fulfilled') {
+          if (
+            row.variance_disposition === 'close_as_fulfilled' &&
+            !(contract.contractKind === 'purchase' && row.return_disposition === 'reusable')
+          ) {
             const baselineBoxes = contract.contractKind === 'purchase' ? pickupBoxes : orderedBoxes
             const unreceivedVariance = Math.max(0, baselineBoxes - settledBoxes)
             if (unreceivedVariance > 0) {
@@ -1015,6 +1064,7 @@ async function computeContractFulfillmentProgressBatch(
         varianceBoxQty: row.variance_box_qty == null ? null : Number(row.variance_box_qty),
         varianceReason: row.variance_reason ?? null,
         varianceDisposition: row.variance_disposition,
+        returnDisposition: (row.return_disposition ?? null) as PactaReturnDisposition | null,
         documentCount: docCountByBatch.get(row.dispatch_batch_id) ?? 0,
         receiptFileCount: (receiptFilesByLine.get(row.fulfillment_line_id) ?? []).length,
         receiptFiles: receiptFilesByLine.get(row.fulfillment_line_id) ?? [],
@@ -1052,6 +1102,12 @@ async function computeContractFulfillmentProgressBatch(
           (o) => o.pickupStatus === 'picked_up' && o.receiptStatus === 'pending_receipt',
         ).length,
         receivedLines: confirmedOrders.filter((o) => o.receiptStatus !== 'pending_receipt').length,
+        partialReturnLines: confirmedOrders.filter(
+          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty) === 'partial_return',
+        ).length,
+        rejectedLines: confirmedOrders.filter(
+          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty) === 'rejected',
+        ).length,
       },
     }
   })
@@ -1591,9 +1647,21 @@ export async function recordPactaReceipt(
   if (!line) throw new Error(`履约明细行不存在：${fulfillmentLineId}`)
 
   const unitWeightKg = toNum(line.unit_weight_kg)
-  const orderedBoxes = Number(line.ordered_box_qty)
-  const varianceBoxQty = orderedBoxes - input.receivedBoxQty
-  const receiptStatus: PactaReceiptStatus = varianceBoxQty === 0 ? 'received' : 'received_with_variance'
+  const effectivePickupBoxes =
+    line.pickup_box_qty != null ? Number(line.pickup_box_qty) : Number(line.ordered_box_qty)
+  const varianceBoxQty = Math.max(0, effectivePickupBoxes - input.receivedBoxQty)
+  const receiptStatus: PactaReceiptStatus =
+    input.receivedBoxQty === 0
+      ? 'rejected'
+      : input.receivedBoxQty < effectivePickupBoxes
+        ? 'partial_return'
+        : 'received'
+  const returnDisposition: PactaReturnDisposition | null =
+    receiptStatus === 'received'
+      ? null
+      : input.returnDisposition === 'damaged_loss'
+        ? 'damaged_loss'
+        : 'reusable'
   const receivedQtyTon = boxesToTon(input.receivedBoxQty, unitWeightKg, input.receivedQtyTon)
 
   await client.query(
@@ -1603,20 +1671,35 @@ export async function recordPactaReceipt(
          variance_box_qty = $4,
          variance_reason = $5,
          receipt_status = $6,
+         return_disposition = $7,
          pickup_status = CASE WHEN pickup_status = 'pending_pickup' THEN 'picked_up' ELSE pickup_status END,
          pickup_box_qty = COALESCE(pickup_box_qty, ordered_box_qty),
          pickup_qty_ton = COALESCE(pickup_qty_ton, ordered_qty_ton),
          updated_at = now()
      WHERE id = $1`,
-    [fulfillmentLineId, input.receivedBoxQty, receivedQtyTon, varianceBoxQty, input.varianceReason ?? null, receiptStatus],
+    [
+      fulfillmentLineId,
+      input.receivedBoxQty,
+      receivedQtyTon,
+      varianceBoxQty,
+      input.varianceReason ?? null,
+      receiptStatus,
+      returnDisposition,
+    ],
   )
 
   const overrideMap = new Map((input.allocationReceivedOverrides ?? []).map((o) => [o.allocationId, o]))
 
   for (const direction of ['purchase', 'sale'] as const) {
     const allocs = (
-      await client.query<QueryResultRow & { id: string; allocated_ordered_box_qty: number }>(
-        `SELECT id, allocated_ordered_box_qty
+      await client.query<
+        QueryResultRow & {
+          id: string
+          allocated_ordered_box_qty: number
+          allocated_pickup_box_qty: number | null
+        }
+      >(
+        `SELECT id, allocated_ordered_box_qty, allocated_pickup_box_qty
          FROM pacta.contract_allocations
          WHERE fulfillment_line_id = $1 AND contract_direction = $2 AND allocation_status <> 'cancelled'
          ORDER BY split_sequence ASC, id ASC`,
@@ -1629,11 +1712,12 @@ export async function recordPactaReceipt(
       const alloc = allocs[i]!
       const override = overrideMap.get(alloc.id)
       const isLast = i === allocs.length - 1
+      const allocCap = Number(alloc.allocated_pickup_box_qty ?? alloc.allocated_ordered_box_qty)
       const assignedBoxes = override
         ? override.receivedBoxQty
         : isLast
           ? remainingReceived
-          : Math.min(remainingReceived, Number(alloc.allocated_ordered_box_qty))
+          : Math.min(remainingReceived, allocCap)
       remainingReceived = Math.max(0, remainingReceived - assignedBoxes)
       const disposition = override?.varianceDisposition ?? input.varianceDisposition ?? 'keep_open'
 
@@ -1650,18 +1734,25 @@ export async function recordPactaReceipt(
   }
 
   const siblingLines = (
-    await client.query<QueryResultRow & { receipt_status: PactaReceiptStatus }>(
-      `SELECT receipt_status FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 AND pickup_status <> 'cancelled'`,
+    await client.query<QueryResultRow & { receipt_status: PactaReceiptStatus; received_box_qty: number | null }>(
+      `SELECT receipt_status, received_box_qty FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 AND pickup_status <> 'cancelled'`,
       [line.dispatch_batch_id],
     )
   ).rows
   const allReceived = siblingLines.length > 0 && siblingLines.every((r) => r.receipt_status !== 'pending_receipt')
+  const allRejected =
+    allReceived &&
+    siblingLines.every(
+      (r) => normalizePactaReceiptStatus(r.receipt_status, r.received_box_qty) === 'rejected',
+    )
   const anyReceived = siblingLines.some((r) => r.receipt_status !== 'pending_receipt')
-  const batchFulfillmentStatus: PactaFulfillmentStatus = allReceived
-    ? 'received'
-    : anyReceived
-      ? 'partially_received'
-      : 'dispatched'
+  const batchFulfillmentStatus: PactaFulfillmentStatus = allRejected
+    ? 'rejected'
+    : allReceived
+      ? 'received'
+      : anyReceived
+        ? 'partially_received'
+        : 'dispatched'
 
   await client.query(
     `UPDATE pacta.dispatch_batches
@@ -2129,6 +2220,7 @@ export async function listStokaCustomerOrdersProjection(
         attribution_status: PactaAttributionStatus
         pickup_status: PactaPickupStatus
         receipt_status: PactaReceiptStatus
+        return_disposition: PactaReturnDisposition | null
         customer_group_id: string | null
         customer_entity_id: string | null
         receiving_company_name: string | null
@@ -2161,6 +2253,7 @@ export async function listStokaCustomerOrdersProjection(
          db.attribution_status,
          fl.pickup_status,
          fl.receipt_status,
+         fl.return_disposition,
          db.customer_group_id,
          db.customer_entity_id,
          db.receiving_company_name,
@@ -2206,6 +2299,7 @@ export async function listStokaCustomerOrdersProjection(
         contract_title: string | null
         allocated_ordered_box_qty: number
         allocated_received_box_qty: number | null
+        variance_disposition: PactaVarianceDisposition
         allocation_status: PactaAllocationStatus
       }
     >(
@@ -2217,6 +2311,7 @@ export async function listStokaCustomerOrdersProjection(
          fc.title AS contract_title,
          ca.allocated_ordered_box_qty,
          ca.allocated_received_box_qty,
+         ca.variance_disposition,
          ca.allocation_status
        FROM pacta.contract_allocations ca
        JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
@@ -2239,6 +2334,7 @@ export async function listStokaCustomerOrdersProjection(
       contractTitle: row.contract_title,
       allocatedOrderedBoxQty: Number(row.allocated_ordered_box_qty),
       allocatedReceivedBoxQty: row.allocated_received_box_qty == null ? null : Number(row.allocated_received_box_qty),
+      varianceDisposition: row.variance_disposition ?? 'keep_open',
       allocationStatus: row.allocation_status,
     })
     saleAllocsByLine.set(row.fulfillment_line_id, list)
@@ -2296,6 +2392,7 @@ export async function listStokaCustomerOrdersProjection(
         outboundQtyTon,
         receivedBoxQty: row.received_box_qty == null ? null : Number(row.received_box_qty),
         receivedQtyTon: toNum(row.received_qty_ton),
+        returnDisposition: (row.return_disposition ?? null) as PactaReturnDisposition | null,
         saleContractAllocations: saleAllocsByLine.get(row.fulfillment_line_id) ?? [],
       }
     })
@@ -2363,6 +2460,7 @@ export async function listRicherFulfillmentFeed(
         received_qty_ton: string | number | null
         variance_box_qty: number | null
         variance_reason: string | null
+        return_disposition: PactaReturnDisposition | null
         order_date: Date | string | null
         pickup_date: Date | string | null
         shipping_date: Date | string | null
@@ -2396,6 +2494,7 @@ export async function listRicherFulfillmentFeed(
          fl.received_qty_ton,
          fl.variance_box_qty,
          fl.variance_reason,
+         fl.return_disposition,
          db.order_date,
          db.pickup_date,
          db.shipping_date,
@@ -2479,6 +2578,7 @@ export async function listRicherFulfillmentFeed(
     receivedQtyTon: toNum(row.received_qty_ton),
     varianceBoxQty: row.variance_box_qty == null ? null : Number(row.variance_box_qty),
     varianceReason: row.variance_reason,
+    returnDisposition: (row.return_disposition ?? null) as PactaReturnDisposition | null,
     orderDate: toDateOnly(row.order_date),
     pickupDate: toDateOnly(row.pickup_date),
     shippingDate: toDateOnly(row.shipping_date),

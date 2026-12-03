@@ -680,6 +680,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         actualReceivedDate?: string | null
         varianceReason?: string | null
         varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+        returnDisposition?: 'reusable' | 'damaged_loss'
         allocationReceivedOverrides?: Array<{
           allocationId: string
           receivedBoxQty: number
@@ -690,12 +691,20 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       if (!Number.isInteger(body?.receivedBoxQty) || Number(body.receivedBoxQty) < 0) {
         throw new HttpError(400, '实收箱数必须是非负整数')
       }
+      if (
+        body?.returnDisposition !== undefined &&
+        body.returnDisposition !== 'reusable' &&
+        body.returnDisposition !== 'damaged_loss'
+      ) {
+        throw new HttpError(400, '退回货物处理口径无效')
+      }
       const outcome = await store.recordReceipt(actor, String(request.params.lineId), {
         receivedBoxQty: Number(body.receivedBoxQty),
         receivedQtyTon: body.receivedQtyTon ?? null,
         actualReceivedDate: body.actualReceivedDate ?? null,
         varianceReason: body.varianceReason ?? null,
         varianceDisposition: body.varianceDisposition ?? 'keep_open',
+        returnDisposition: body.returnDisposition ?? 'reusable',
         allocationReceivedOverrides: body.allocationReceivedOverrides,
         receiptFileIds: Array.isArray(body.receiptFileIds)
           ? body.receiptFileIds.filter((id): id is string => typeof id === 'string')
