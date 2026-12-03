@@ -196,7 +196,7 @@ async function fixture(
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-'))
   directories.push(directory)
-  const source = await PDFDocument.create(); source.addPage([100, 100])
+  const source = await PDFDocument.create(); const sourcePage = source.addPage([120, 120]); sourcePage.drawRectangle({ x: 15, y: 20, width: 90, height: 80 })
   const sourcePath = join(directory, 'invoice.pdf'); await writeFile(sourcePath, await source.save())
   const batch = { id: 'batch-1', owner_auth_user_id: actor.authUserId, title: '报销', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' }, feishu_target_connection_id: 'primary', feishu_target_approval_code: 'approval-1', created_at: '2026-07-19T00:00:00.000Z', updated_at: '2026-07-19T01:00:00.000Z' }
   const items = [

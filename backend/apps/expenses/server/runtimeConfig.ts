@@ -1,13 +1,64 @@
+import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
 
 import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl, type PlatformAuthMode } from '@trada/shared/moduleAccess'
 import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
+
+const execFileAsync = promisify(execFile)
+
+export interface PdfToolBins {
+  qpdfBin: string
+  pdftocairoBin: string
+  pdftoppmBin: string
+  pdfinfoBin: string
+  pdftotextBin: string
+}
+
+export interface PdfToolHealth {
+  qpdf: boolean
+  pdftocairo: boolean
+  pdftoppm: boolean
+  pdfinfo: boolean
+  pdftotext: boolean
+}
+
+export function resolvePdfToolBins(env: NodeJS.ProcessEnv = process.env): PdfToolBins {
+  return {
+    qpdfBin: env.QPDF_BIN?.trim() || 'qpdf',
+    pdftocairoBin: env.PDFTOCAIRO_BIN?.trim() || 'pdftocairo',
+    pdftoppmBin: env.PDFTOPPM_BIN?.trim() || 'pdftoppm',
+    pdfinfoBin: env.PDFINFO_BIN?.trim() || 'pdfinfo',
+    pdftotextBin: env.PDFTOTEXT_BIN?.trim() || 'pdftotext',
+  }
+}
+
+async function probeBinary(bin: string, args: string[]): Promise<boolean> {
+  try {
+    await execFileAsync(bin, args, { timeout: 5_000, maxBuffer: 256 * 1024 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function checkPdfToolsHealth(bins: PdfToolBins = resolvePdfToolBins()): Promise<PdfToolHealth> {
+  const [qpdf, pdftocairo, pdftoppm, pdfinfo, pdftotext] = await Promise.all([
+    probeBinary(bins.qpdfBin, ['--version']),
+    probeBinary(bins.pdftocairoBin, ['-v']),
+    probeBinary(bins.pdftoppmBin, ['-v']),
+    probeBinary(bins.pdfinfoBin, ['-v']),
+    probeBinary(bins.pdftotextBin, ['-v']),
+  ])
+  return { qpdf, pdftocairo, pdftoppm, pdfinfo, pdftotext }
+}
 
 export interface RuntimeConfig {
   host: string
   feishuConfigEncryptionKey: string
   internalPlatformToken: string
+  pdfTools: PdfToolBins
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl?: string
   platformSessionCookieName: string
@@ -45,6 +96,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     host: env.HOST?.trim() || '127.0.0.1',
     feishuConfigEncryptionKey: env.EXPENSES_FEISHU_SECRET_KEY?.trim() || 'expenses-feishu-local-development-key',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
+    pdfTools: resolvePdfToolBins(env),
     platformAuthMode,
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',

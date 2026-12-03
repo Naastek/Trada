@@ -1,0 +1,875 @@
+import fontkit from '@pdf-lib/fontkit'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRef,
+  concatTransformationMatrix,
+  popGraphicsState,
+  pushGraphicsState,
+  type PDFFont,
+  type PDFPage,
+} from 'pdf-lib'
+
+import { HttpError } from './httpError.js'
+import {
+  extractErrorText,
+  formatFinalGateErrorMessage,
+  isPasswordLockedError,
+  runPdfSubprocess,
+  verifySegmentFidelity,
+  type ExpectedMergedPage,
+  type FidelityFailure,
+  type SourcePageBaseline,
+} from './pdfMergeFinalGate.js'
+import { resolvePdfToolBins, type PdfToolBins } from './runtimeConfig.js'
+
+const MAX_DISTILLED_PDF_BYTES = 64 * 1024 * 1024
+const QPDF_SUCCESS_EXIT_CODES = [0, 3]
+
+export type LosslessMergeTier = 1 | 2 | 3
+
+export interface FooterBandRenderer {
+  (
+    page: PDFPage,
+    font: PDFFont,
+    height: number,
+    lines: string[],
+    options: { title: string; pageNumber: number; totalPages: number; pageWidth: number },
+  ): void
+}
+
+export interface PdfMergeEngineOptions {
+  bins?: Partial<PdfToolBins>
+  /** Optional test hooks to simulate tier failures or inspect tier selection. */
+  disableTiers?: ReadonlyArray<LosslessMergeTier>
+  onTierUsed?: (event: { filename: string; invoiceIndex: number; tier: LosslessMergeTier; fallbackReasons: string[] }) => void
+}
+
+function mergeBins(overrides?: Partial<PdfToolBins>): PdfToolBins {
+  return { ...resolvePdfToolBins(), ...overrides }
+}
+
+/**
+ * Collect in-use object byte offsets from classic xref tables.
+ * Used exclusively by Tier 2 (pdf-lib) and the text overlay worker to adapt
+ * comment lines lacking a trailing newline (e.g. `%%ULC:1.01.01 5 0 obj`)
+ * without ever touching stream payloads or changing file byte length.
+ */
+function collectXrefInUseOffsets(data: Buffer): number[] {
+  const latin1 = data.toString('latin1')
+  const offsets = new Set<number>()
+  const xrefRegex = /\bxref\s*\r?\n/gu
+  let match: RegExpExecArray | null
+  while ((match = xrefRegex.exec(latin1)) !== null) {
+    let cursor = match.index + match[0].length
+    while (cursor < latin1.length) {
+      const lineEnd = latin1.indexOf('\n', cursor)
+      const end = lineEnd < 0 ? latin1.length : lineEnd
+      const headerLine = latin1.slice(cursor, end).trim()
+      if (!headerLine || headerLine.startsWith('trailer')) break
+      const subsection = headerLine.match(/^(\d+)\s+(\d+)$/u)
+      if (!subsection) break
+      const count = Number.parseInt(subsection[2]!, 10)
+      cursor = lineEnd < 0 ? latin1.length : lineEnd + 1
+      for (let index = 0; index < count && cursor < latin1.length; index += 1) {
+        const entryEnd = latin1.indexOf('\n', cursor)
+        const entryLine = latin1.slice(cursor, entryEnd < 0 ? latin1.length : entryEnd).trim()
+        const entry = entryLine.match(/^(\d{10})\s+(\d{5})\s+([nf])$/u)
+        if (entry && entry[3] === 'n') {
+          const offset = Number.parseInt(entry[1]!, 10)
+          if (offset > 0 && offset < data.length) offsets.add(offset)
+        }
+        cursor = entryEnd < 0 ? latin1.length : entryEnd + 1
+      }
+    }
+  }
+  return [...offsets].sort((a, b) => a - b)
+}
+
+/**
+ * Pure in-memory lexical boundary adapter for pdf-lib's sequential parser.
+ * Never mutates the caller's Buffer; preserves byte length so xref offsets stay exact.
+ */
+export function adaptPdfLexicalBoundariesForPdfLib(data: Buffer): Buffer {
+  const offsets = collectXrefInUseOffsets(data)
+  if (offsets.length === 0) return data
+
+  let copy: Buffer | null = null
+  for (const offset of offsets) {
+    if (offset <= 0 || offset >= data.length) continue
+    const prevByte = data[offset - 1]!
+    if (prevByte !== 0x20 && prevByte !== 0x09) continue
+    // Verify this offset actually starts an indirect object header "<num> <gen> obj"
+    const snippet = data.subarray(offset, Math.min(data.length, offset + 24)).toString('latin1')
+    if (!/^\d+\s+\d+\s+obj\b/u.test(snippet)) continue
+    // Scan backward to the start of this line to see if it began with a PDF comment '%'
+    let lineStart = offset - 1
+    while (lineStart > 0 && data[lineStart - 1] !== 0x0a && data[lineStart - 1] !== 0x0d) {
+      lineStart -= 1
+    }
+    let hasComment = false
+    for (let pos = lineStart; pos < offset - 1; pos += 1) {
+      if (data[pos] === 0x25) {
+        hasComment = true
+        break
+      }
+    }
+    if (hasComment) {
+      if (!copy) copy = Buffer.from(data)
+      copy[offset - 1] = 0x0a
+    }
+  }
+  return copy ?? data
+}
+
+/**
+ * Multi-engine read-only PDF page counter:
+ * Tier 1: qpdf --password="" --show-npages
+ * Tier 2: Poppler pdfinfo
+ * Tier 3: pdf-lib (with lexical boundary adaptation)
+ */
+export async function countPdfPagesLossless(
+  data: Buffer,
+  filename: string,
+  options: { bins?: Partial<PdfToolBins> } = {},
+): Promise<number> {
+  const bins = mergeBins(options.bins)
+  const dir = await mkdtemp(join(tmpdir(), 'expenses-pdf-count-'))
+  try {
+    const filePath = join(dir, 'source.pdf')
+    await writeFile(filePath, data, { mode: 0o400 })
+
+    // Tier 1: qpdf
+    try {
+      const { stdout } = await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--show-npages', filePath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      const count = Number.parseInt(stdout.toString('utf8').trim(), 10)
+      if (Number.isInteger(count) && count > 0) return count
+    } catch (error) {
+      if (isPasswordLockedError(error)) {
+        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+      }
+    }
+
+    // Tier 2: pdfinfo
+    try {
+      const { stdout } = await runPdfSubprocess(bins.pdfinfoBin, [filePath])
+      const match = stdout.toString('utf8').match(/^Pages:\s+(\d+)/m)
+      if (match) {
+        const count = Number.parseInt(match[1]!, 10)
+        if (Number.isInteger(count) && count > 0) return count
+      }
+    } catch (error) {
+      if (isPasswordLockedError(error)) {
+        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
+
+  // Tier 3: pdf-lib
+  try {
+    const doc = await PDFDocument.load(adaptPdfLexicalBoundariesForPdfLib(data))
+    const count = doc.getPageCount()
+    if (count > 0) return count
+  } catch (error) {
+    if (isPasswordLockedError(error)) {
+      throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+    }
+  }
+
+  throw new HttpError(400, `文件不是有效 PDF：${filename}`)
+}
+
+type NormalizedRotation = 0 | 90 | 180 | 270
+type PdfBox = [number, number, number, number]
+
+function normalizeRotation(raw: number): NormalizedRotation {
+  const normalized = ((Math.round(raw) % 360) + 360) % 360
+  if (normalized === 90 || normalized === 180 || normalized === 270) return normalized
+  return 0
+}
+
+function normalizeBox(box: PdfBox): PdfBox {
+  const x0 = Math.min(box[0], box[2])
+  const y0 = Math.min(box[1], box[3])
+  const x1 = Math.max(box[0], box[2])
+  const y1 = Math.max(box[1], box[3])
+  return [x0, y0, x1, y1]
+}
+
+function intersectBoxes(media: PdfBox, crop?: PdfBox): PdfBox {
+  const m = normalizeBox(media)
+  if (!crop) return m
+  const c = normalizeBox(crop)
+  const x0 = Math.max(m[0], c[0])
+  const y0 = Math.max(m[1], c[1])
+  const x1 = Math.min(m[2], c[2])
+  const y1 = Math.min(m[3], c[3])
+  if (x1 > x0 && y1 > y0) return [x0, y0, x1, y1]
+  return m
+}
+
+interface ExpandedPageGeometry {
+  visibleBox: PdfBox
+  expandedBox: PdfBox
+  rotate: NormalizedRotation
+  userUnit: number
+  visualWidthPt: number
+  visualHeightPt: number
+  infoHeightPt: number
+  infoHeightUserUnits: number
+}
+
+function computeExpandedPageGeometry(
+  mediaBox: PdfBox,
+  cropBox: PdfBox | undefined,
+  rawRotate: number,
+  rawUserUnit: number,
+  layoutForWidth: (pageWidth: number) => { height: number; lines: string[] },
+): { geometry: ExpandedPageGeometry; lines: string[] } {
+  const visibleBox = intersectBoxes(mediaBox, cropBox)
+  const rotate = normalizeRotation(rawRotate)
+  const userUnit = Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1
+  const boxW = visibleBox[2] - visibleBox[0]
+  const boxH = visibleBox[3] - visibleBox[1]
+  const swapped = rotate === 90 || rotate === 270
+  const visualWidthPt = (swapped ? boxH : boxW) * userUnit
+  const visualHeightPt = (swapped ? boxW : boxH) * userUnit
+  const info = layoutForWidth(visualWidthPt)
+  const infoHeightPt = info.height
+  const hU = infoHeightPt / userUnit
+
+  const [vx0, vy0, vx1, vy1] = visibleBox
+  let expandedBox: PdfBox
+  if (rotate === 0) {
+    expandedBox = [vx0, vy0 - hU, vx1, vy1]
+  } else if (rotate === 90) {
+    expandedBox = [vx0, vy0, vx1 + hU, vy1]
+  } else if (rotate === 180) {
+    expandedBox = [vx0, vy0, vx1, vy1 + hU]
+  } else {
+    expandedBox = [vx0 - hU, vy0, vx1, vy1]
+  }
+
+  return {
+    geometry: {
+      visibleBox,
+      expandedBox,
+      rotate,
+      userUnit,
+      visualWidthPt,
+      visualHeightPt,
+      infoHeightPt,
+      infoHeightUserUnits: hU,
+    },
+    lines: info.lines,
+  }
+}
+
+interface QpdfJsonPageEntry {
+  object: string
+  contents?: string[]
+}
+
+interface QpdfJsonDocument {
+  pages: QpdfJsonPageEntry[]
+  qpdf: [
+    { jsonversion: number; maxobjectid: number },
+    Record<string, { value?: unknown; stream?: { dict?: Record<string, unknown> } }>,
+  ]
+}
+
+const QPDF_REF_REGEX = /^\d+\s+\d+\s+R$/u
+
+function isQpdfRef(value: unknown): value is string {
+  return typeof value === 'string' && QPDF_REF_REGEX.test(value)
+}
+
+function resolveQpdfValue(
+  objects: Record<string, { value?: unknown; stream?: { dict?: Record<string, unknown> } }>,
+  value: unknown,
+  depth = 0,
+): unknown {
+  if (depth > 10 || !isQpdfRef(value)) return value
+  const entry = objects[`obj:${value}`]
+  if (!entry) return value
+  return resolveQpdfValue(objects, entry.value, depth + 1)
+}
+
+function resolveInheritedQpdfPageKey(
+  objects: Record<string, { value?: unknown; stream?: { dict?: Record<string, unknown> } }>,
+  pageDict: Record<string, unknown>,
+  key: string,
+): unknown {
+  let current: Record<string, unknown> | undefined = pageDict
+  const visited = new Set<string>()
+  for (let depth = 0; depth < 32 && current; depth += 1) {
+    if (key in current) {
+      return resolveQpdfValue(objects, current[key])
+    }
+    const parentRef: unknown = current['/Parent']
+    if (!isQpdfRef(parentRef) || visited.has(parentRef)) break
+    visited.add(parentRef)
+    const parentVal: unknown = objects[`obj:${parentRef}`]?.value
+    current = parentVal && typeof parentVal === 'object' && !Array.isArray(parentVal)
+      ? parentVal as Record<string, unknown>
+      : undefined
+  }
+  return undefined
+}
+
+function parseQpdfBox(value: unknown): PdfBox | undefined {
+  if (!Array.isArray(value) || value.length !== 4) return undefined
+  const nums = value.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : Number.NaN))
+  if (nums.some((n) => Number.isNaN(n))) return undefined
+  return [nums[0]!, nums[1]!, nums[2]!, nums[3]!]
+}
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+interface BuildSegmentContext {
+  sourceData: Buffer
+  annotationFontBytes: Buffer
+  invoiceIndex: number
+  filename: string
+  kind: 'invoice' | 'attachment'
+  title: string
+  startPageNumber: number
+  totalPages: number
+  baselines: SourcePageBaseline[]
+  layoutForWidth: (pageWidth: number) => { height: number; lines: string[] }
+  drawFooterBand: FooterBandRenderer
+  bins: PdfToolBins
+}
+
+interface BuiltSegment {
+  segmentBytes: Buffer
+  expectedPages: ExpectedMergedPage[]
+}
+
+/**
+ * Tier 1: qpdf native xref box expansion + 1:1 visual-size footer overlay.
+ * Leaves original content streams and /Annots untouched (zero re-encoding).
+ */
+async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegment> {
+  const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-seg-'))
+  try {
+    const sourcePath = join(dir, 'source.pdf')
+    await writeFile(sourcePath, ctx.sourceData, { mode: 0o400 })
+
+    const { stdout: jsonBuf } = await runPdfSubprocess(
+      ctx.bins.qpdfBin,
+      ['--password=', '--json', '--json-stream-data=none', sourcePath],
+      { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+    )
+    const qpdfJson = JSON.parse(jsonBuf.toString('utf8')) as QpdfJsonDocument
+    if (!Array.isArray(qpdfJson.pages) || qpdfJson.pages.length === 0) {
+      throw new Error('qpdf JSON returned 0 pages')
+    }
+
+    const objects = qpdfJson.qpdf[1]
+    let nextObjId = (qpdfJson.qpdf[0]?.maxobjectid ?? 0) + 1
+    const patchObjects: Record<string, unknown> = {}
+
+    const footerDoc = await PDFDocument.create()
+    footerDoc.registerFontkit(fontkit)
+    const footerFont = await footerDoc.embedFont(ctx.annotationFontBytes, { subset: true })
+    const expectedPages: ExpectedMergedPage[] = []
+
+    for (let pageIdx = 0; pageIdx < qpdfJson.pages.length; pageIdx += 1) {
+      const pageEntry = qpdfJson.pages[pageIdx]!
+      const pageKey = `obj:${pageEntry.object}`
+      const rawPageVal = objects[pageKey]?.value
+      if (!rawPageVal || typeof rawPageVal !== 'object' || Array.isArray(rawPageVal)) {
+        throw new Error(`Missing page dictionary for ${pageKey}`)
+      }
+      const pageVal = cloneJson(rawPageVal as Record<string, unknown>)
+
+      const mediaBox = parseQpdfBox(resolveInheritedQpdfPageKey(objects, pageVal, '/MediaBox')) ?? [0, 0, 595.28, 841.89]
+      const cropBox = parseQpdfBox(resolveInheritedQpdfPageKey(objects, pageVal, '/CropBox'))
+      const rawRotateVal = resolveInheritedQpdfPageKey(objects, pageVal, '/Rotate')
+      const rawRotate = typeof rawRotateVal === 'number' ? rawRotateVal : 0
+      const rawUserUnitVal = resolveQpdfValue(objects, pageVal['/UserUnit'])
+      const rawUserUnit = typeof rawUserUnitVal === 'number' ? rawUserUnitVal : 1
+
+      const { geometry, lines } = computeExpandedPageGeometry(
+        mediaBox,
+        cropBox,
+        rawRotate,
+        rawUserUnit,
+        ctx.layoutForWidth,
+      )
+
+      // Expand MediaBox / CropBox (and optional TrimBox / BleedBox / ArtBox) along visual bottom edge
+      pageVal['/MediaBox'] = geometry.expandedBox
+      pageVal['/CropBox'] = geometry.expandedBox
+      for (const optBoxKey of ['/TrimBox', '/BleedBox', '/ArtBox']) {
+        if (optBoxKey in pageVal) {
+          pageVal[optBoxKey] = geometry.expandedBox
+        }
+      }
+
+      // Wrap original content streams with graphics-state clip to original visible box
+      // without touching any original content stream bytes
+      const existingContents = Array.isArray(pageEntry.contents) ? pageEntry.contents : []
+      if (existingContents.length > 0) {
+        const preRef = `${nextObjId++} 0 R`
+        const postRef = `${nextObjId++} 0 R`
+        const [vx0, vy0, vx1, vy1] = geometry.visibleBox
+        const clipCmd = `q ${vx0} ${vy0} ${vx1 - vx0} ${vy1 - vy0} re W n\n`
+        patchObjects[`obj:${preRef}`] = {
+          stream: { data: Buffer.from(clipCmd, 'ascii').toString('base64'), dict: {} },
+        }
+        patchObjects[`obj:${postRef}`] = {
+          stream: { data: Buffer.from('\nQ\n', 'ascii').toString('base64'), dict: {} },
+        }
+        pageVal['/Contents'] = [preRef, ...existingContents, postRef]
+      }
+
+      // Ensure visible /Annots (e.g. red electronic invoice seals) have the Print bit (4) set
+      const resolvedAnnots = resolveQpdfValue(objects, pageVal['/Annots'])
+      if (Array.isArray(resolvedAnnots)) {
+        let mutatedInline = false
+        for (let annotIdx = 0; annotIdx < resolvedAnnots.length; annotIdx += 1) {
+          const item = resolvedAnnots[annotIdx]
+          if (isQpdfRef(item)) {
+            const annotKey = `obj:${item}`
+            const existingAnnot = (patchObjects[annotKey] as { value?: Record<string, unknown> } | undefined)?.value
+              ?? objects[annotKey]?.value
+            if (existingAnnot && typeof existingAnnot === 'object' && !Array.isArray(existingAnnot)) {
+              const annotDict = cloneJson(existingAnnot as Record<string, unknown>)
+              const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
+              if ((flags & (1 | 2 | 32)) === 0 && (flags & 4) === 0) {
+                annotDict['/F'] = flags | 4
+                patchObjects[annotKey] = { value: annotDict }
+              }
+            }
+          } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+            const annotDict = item as Record<string, unknown>
+            const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
+            if ((flags & (1 | 2 | 32)) === 0 && (flags & 4) === 0) {
+              annotDict['/F'] = flags | 4
+              mutatedInline = true
+            }
+          }
+        }
+        if (mutatedInline) {
+          pageVal['/Annots'] = resolvedAnnots
+        }
+      }
+
+      patchObjects[pageKey] = { value: pageVal }
+
+      // Create matching 1:1 visual-dimension footer overlay page
+      const footerPage = footerDoc.addPage([
+        geometry.visualWidthPt,
+        geometry.visualHeightPt + geometry.infoHeightPt,
+      ])
+      const mergedPageNumber = ctx.startPageNumber + pageIdx
+      ctx.drawFooterBand(footerPage, footerFont, geometry.infoHeightPt, lines, {
+        title: ctx.title,
+        pageNumber: mergedPageNumber,
+        totalPages: ctx.totalPages,
+        pageWidth: geometry.visualWidthPt,
+      })
+
+      const baseline = ctx.baselines[pageIdx]
+      if (!baseline) {
+        throw new Error(`Missing baseline for page ${pageIdx + 1}`)
+      }
+      expectedPages.push({
+        mergedPageNumber,
+        totalPages: ctx.totalPages,
+        invoiceIndex: ctx.invoiceIndex,
+        filename: ctx.filename,
+        kind: ctx.kind,
+        sourceMediaType: 'application/pdf',
+        sourcePageIndex: pageIdx,
+        sourcePageCount: qpdfJson.pages.length,
+        visualWidthPt: geometry.visualWidthPt,
+        bodyHeightPt: geometry.visualHeightPt,
+        infoHeightPt: geometry.infoHeightPt,
+        baseline,
+      })
+    }
+
+    const patchPath = join(dir, 'patch.json')
+    const expandedPath = join(dir, 'expanded.pdf')
+    const footerPath = join(dir, 'footer.pdf')
+    const segmentPath = join(dir, 'segment.pdf')
+
+    await writeFile(patchPath, JSON.stringify({ qpdf: [{ jsonversion: 2 }, patchObjects] }), { mode: 0o600 })
+    await runPdfSubprocess(
+      ctx.bins.qpdfBin,
+      ['--password=', '--decrypt', `--update-from-json=${patchPath}`, sourcePath, expandedPath],
+      { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+    )
+
+    await writeFile(footerPath, await footerDoc.save(), { mode: 0o600 })
+    await runPdfSubprocess(
+      ctx.bins.qpdfBin,
+      [expandedPath, '--overlay', footerPath, '--', segmentPath],
+      { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+    )
+
+    return {
+      segmentBytes: await readFile(segmentPath),
+      expectedPages,
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+function calibratePdfLibAnnotationsPrintFlag(doc: PDFDocument, mode: 'ensure-visible-print' | 'strict-poppler'): void {
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()
+    if (!annots) continue
+    for (let i = 0; i < annots.size(); i += 1) {
+      const annot = doc.context.lookup(annots.get(i))
+      if (!(annot instanceof PDFDict)) continue
+      const flags = annot.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0
+      const visible = (flags & (1 | 2 | 32)) === 0
+      if (visible) {
+        if ((flags & 4) === 0) annot.set(PDFName.of('F'), PDFNumber.of(flags | 4))
+      } else if (mode === 'strict-poppler') {
+        annot.set(PDFName.of('F'), PDFNumber.of(flags & ~4))
+      }
+    }
+  }
+}
+
+function readPdfLibUserUnit(page: PDFPage): number {
+  const value = page.node.lookupMaybe(PDFName.of('UserUnit'), PDFNumber)?.asNumber()
+  return value && Number.isFinite(value) && value > 0 ? value : 1
+}
+
+function setPdfLibBox(page: PDFPage, name: string, box: PdfBox): void {
+  page.node.set(
+    PDFName.of(name),
+    page.doc.context.obj([box[0], box[1], box[2], box[3]]),
+  )
+}
+
+function wrapPdfLibPageContentsWithClip(page: PDFPage, visibleBox: PdfBox): void {
+  const existing = page.node.Contents()
+  if (!existing) return
+  const [vx0, vy0, vx1, vy1] = visibleBox
+  const preStream = page.doc.context.flateStream(`q ${vx0} ${vy0} ${vx1 - vx0} ${vy1 - vy0} re W n\n`)
+  const postStream = page.doc.context.flateStream('\nQ\n')
+  const preRef = page.doc.context.register(preStream)
+  const postRef = page.doc.context.register(postStream)
+
+  const contentsRefOrObj = page.node.get(PDFName.of('Contents'))
+  const arr = PDFArray.withContext(page.doc.context)
+  arr.push(preRef)
+  if (existing instanceof PDFArray) {
+    for (let i = 0; i < existing.size(); i += 1) {
+      arr.push(existing.get(i))
+    }
+  } else if (contentsRefOrObj instanceof PDFRef) {
+    arr.push(contentsRefOrObj)
+  } else if (contentsRefOrObj) {
+    arr.push(page.doc.context.register(contentsRefOrObj))
+  }
+  arr.push(postRef)
+  page.node.set(PDFName.of('Contents'), arr)
+}
+
+function visualFooterCtm(geometry: ExpandedPageGeometry): [number, number, number, number, number, number] {
+  const [vx0, vy0, vx1, vy1] = geometry.visibleBox
+  const hU = geometry.infoHeightUserUnits
+  const s = 1 / geometry.userUnit
+  if (geometry.rotate === 0) {
+    return [s, 0, 0, s, vx0, vy0 - hU]
+  }
+  if (geometry.rotate === 90) {
+    return [0, s, -s, 0, vx1 + hU, vy0]
+  }
+  if (geometry.rotate === 180) {
+    return [-s, 0, 0, -s, vx1, vy1 + hU]
+  }
+  return [0, -s, s, 0, vx0 - hU, vy1]
+}
+
+/**
+ * Tier 2: Pure TypeScript pdf-lib copyPages (no embedPage) + in-memory lexical
+ * boundary adaptation + MediaBox visual bottom expansion.
+ * Preserves original PDFRawStream and /Annots intact.
+ */
+async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promise<BuiltSegment> {
+  const adapted = adaptPdfLexicalBoundariesForPdfLib(ctx.sourceData)
+  const sourcePdf = await PDFDocument.load(adapted)
+  const pageCount = sourcePdf.getPageCount()
+  if (pageCount === 0) throw new Error('pdf-lib loaded 0 pages')
+
+  const segmentDoc = await PDFDocument.create()
+  segmentDoc.registerFontkit(fontkit)
+  const footerFont = await segmentDoc.embedFont(ctx.annotationFontBytes, { subset: true })
+  const copiedPages = await segmentDoc.copyPages(sourcePdf, sourcePdf.getPageIndices())
+  const expectedPages: ExpectedMergedPage[] = []
+
+  for (let pageIdx = 0; pageIdx < copiedPages.length; pageIdx += 1) {
+    const page = copiedPages[pageIdx]!
+    segmentDoc.addPage(page)
+
+    const rawMedia = page.getMediaBox()
+    const mediaBox: PdfBox = [rawMedia.x, rawMedia.y, rawMedia.x + rawMedia.width, rawMedia.y + rawMedia.height]
+    const rawCrop = page.node.CropBox() ? page.getCropBox() : undefined
+    const cropBox: PdfBox | undefined = rawCrop
+      ? [rawCrop.x, rawCrop.y, rawCrop.x + rawCrop.width, rawCrop.y + rawCrop.height]
+      : undefined
+    const rawRotate = page.getRotation().angle
+    const rawUserUnit = readPdfLibUserUnit(page)
+
+    const { geometry, lines } = computeExpandedPageGeometry(
+      mediaBox,
+      cropBox,
+      rawRotate,
+      rawUserUnit,
+      ctx.layoutForWidth,
+    )
+
+    wrapPdfLibPageContentsWithClip(page, geometry.visibleBox)
+    setPdfLibBox(page, 'MediaBox', geometry.expandedBox)
+    setPdfLibBox(page, 'CropBox', geometry.expandedBox)
+    for (const optBoxKey of ['TrimBox', 'BleedBox', 'ArtBox']) {
+      if (page.node.has(PDFName.of(optBoxKey))) {
+        setPdfLibBox(page, optBoxKey, geometry.expandedBox)
+      }
+    }
+
+    const mergedPageNumber = ctx.startPageNumber + pageIdx
+    const ctm = visualFooterCtm(geometry)
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...ctm))
+    ctx.drawFooterBand(page, footerFont, geometry.infoHeightPt, lines, {
+      title: ctx.title,
+      pageNumber: mergedPageNumber,
+      totalPages: ctx.totalPages,
+      pageWidth: geometry.visualWidthPt,
+    })
+    page.pushOperators(popGraphicsState())
+
+    const baseline = ctx.baselines[pageIdx]
+    if (!baseline) {
+      throw new Error(`Missing baseline for page ${pageIdx + 1}`)
+    }
+    expectedPages.push({
+      mergedPageNumber,
+      totalPages: ctx.totalPages,
+      invoiceIndex: ctx.invoiceIndex,
+      filename: ctx.filename,
+      kind: ctx.kind,
+      sourceMediaType: 'application/pdf',
+      sourcePageIndex: pageIdx,
+      sourcePageCount: copiedPages.length,
+      visualWidthPt: geometry.visualWidthPt,
+      bodyHeightPt: geometry.visualHeightPt,
+      infoHeightPt: geometry.infoHeightPt,
+      baseline,
+    })
+  }
+
+  calibratePdfLibAnnotationsPrintFlag(segmentDoc, 'ensure-visible-print')
+  return {
+    segmentBytes: Buffer.from(await segmentDoc.save({ updateFieldAppearances: false })),
+    expectedPages,
+  }
+}
+
+/**
+ * Tier 3: Poppler pdftocairo -pdf -origpagesizes pure vector re-distillation
+ * (with visible /Annots Print flag calibrated beforehand).
+ * Zero bitmap rasterization: output stays pure vector graphics & selectable text.
+ */
+async function buildSegmentWithPopplerDistill(
+  ctx: BuildSegmentContext,
+  allowQpdfPostProcess: boolean,
+): Promise<BuiltSegment> {
+  const dir = await mkdtemp(join(tmpdir(), 'expenses-poppler-seg-'))
+  try {
+    const inputPath = join(dir, 'input.pdf')
+    const distilledPath = join(dir, 'distilled.pdf')
+
+    // Calibrate visible /Annots Print flags on an in-memory copy before pdftocairo
+    // so electronic stamps with F=0 are printed into the vector stream.
+    let preparedBytes = ctx.sourceData
+    try {
+      const adapted = adaptPdfLexicalBoundariesForPdfLib(ctx.sourceData)
+      const doc = await PDFDocument.load(adapted)
+      if (doc.getPages().some((page) => (page.node.Annots()?.size() ?? 0) > 0)) {
+        calibratePdfLibAnnotationsPrintFlag(doc, 'strict-poppler')
+        preparedBytes = Buffer.from(await doc.save({ updateFieldAppearances: false }))
+      }
+    } catch {
+      // If pdf-lib cannot load the damaged/encrypted PDF, feed original read-only bytes directly to Poppler.
+    }
+
+    await writeFile(inputPath, preparedBytes, { mode: 0o400 })
+    await runPdfSubprocess(
+      ctx.bins.pdftocairoBin,
+      ['-pdf', '-origpagesizes', inputPath, distilledPath],
+      { timeoutMs: 30_000 },
+    )
+    const info = await stat(distilledPath)
+    if (info.size <= 0 || info.size > MAX_DISTILLED_PDF_BYTES) {
+      throw new Error(`pdftocairo output size out of bounds: ${info.size}`)
+    }
+    const distilledBytes = await readFile(distilledPath)
+    const distilledCtx: BuildSegmentContext = { ...ctx, sourceData: distilledBytes }
+
+    if (allowQpdfPostProcess) {
+      try {
+        return await buildSegmentWithQpdf(distilledCtx)
+      } catch {
+        // Fall through to pdf-lib copyPages on the clean distilled vector PDF.
+      }
+    }
+    return await buildSegmentWithPdfLibCopyPages(distilledCtx)
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+export interface LosslessSegmentResult {
+  segmentBytes: Buffer
+  tier: LosslessMergeTier
+  expectedPages: ExpectedMergedPage[]
+}
+
+/**
+ * Three-tier heterogeneous lossless PDF segment builder with immediate per-source
+ * fidelity verification and automatic per-source fallback (Tier 1 -> Tier 2 -> Tier 3).
+ * Never modifies the original source file and never rasterizes PDFs to bitmaps.
+ */
+export async function buildLosslessPdfSegment(
+  params: Omit<BuildSegmentContext, 'bins'>,
+  options: PdfMergeEngineOptions = {},
+): Promise<LosslessSegmentResult> {
+  const bins = mergeBins(options.bins)
+  const disabled = new Set(options.disableTiers ?? [])
+  const ctx: BuildSegmentContext = { ...params, bins }
+  const fallbackReasons: string[] = []
+  let lastFailure: FidelityFailure | null = null
+
+  const tiers: Array<{ tier: LosslessMergeTier; run: () => Promise<BuiltSegment> }> = [
+    { tier: 1, run: () => buildSegmentWithQpdf(ctx) },
+    { tier: 2, run: () => buildSegmentWithPdfLibCopyPages(ctx) },
+    { tier: 3, run: () => buildSegmentWithPopplerDistill(ctx, !disabled.has(1)) },
+  ]
+
+  for (const { tier, run } of tiers) {
+    if (disabled.has(tier)) {
+      fallbackReasons.push(`tier${tier}:disabled`)
+      continue
+    }
+    try {
+      const built = await run()
+      const check = await verifySegmentFidelity(built.segmentBytes, built.expectedPages, { bins })
+      if (check.ok) {
+        if (tier > 1) {
+          console.warn('[expenses:pdf-merge] fallback tier succeeded', {
+            invoiceIndex: params.invoiceIndex + 1,
+            tier,
+            fallbackReasons,
+          })
+        }
+        options.onTierUsed?.({
+          filename: params.filename,
+          invoiceIndex: params.invoiceIndex,
+          tier,
+          fallbackReasons,
+        })
+        return {
+          segmentBytes: built.segmentBytes,
+          tier,
+          expectedPages: built.expectedPages,
+        }
+      }
+      lastFailure = check.failure
+      fallbackReasons.push(`tier${tier}:${check.failure.gate}`)
+    } catch (error) {
+      if (isPasswordLockedError(error)) {
+        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${params.filename}`)
+      }
+      fallbackReasons.push(`tier${tier}:error`)
+      lastFailure = {
+        pageNumber: params.startPageNumber,
+        invoiceIndex: params.invoiceIndex,
+        filename: params.filename,
+        gate: 'gate1_structure',
+        reason: `引擎异常：${extractErrorText(error).slice(0, 120)}`,
+      }
+    }
+  }
+
+  throw new HttpError(422, formatFinalGateErrorMessage(lastFailure ?? {
+    pageNumber: params.startPageNumber,
+    invoiceIndex: params.invoiceIndex,
+    filename: params.filename,
+    gate: 'gate1_structure',
+    reason: '三级无损引擎均未能生成有效页面',
+  }))
+}
+
+/**
+ * Lossless assembly of all PDF and image segments into one final PDF document.
+ * Prefers qpdf --empty --pages (C++ native); falls back to pdf-lib copyPages.
+ */
+export async function assemblePdfSegmentsLossless(
+  segments: Buffer[],
+  options: PdfMergeEngineOptions = {},
+): Promise<Buffer> {
+  if (segments.length === 0) {
+    return Buffer.from(await (await PDFDocument.create()).save())
+  }
+  if (segments.length === 1) {
+    return segments[0]!
+  }
+
+  const bins = mergeBins(options.bins)
+  const disabled = new Set(options.disableTiers ?? [])
+  if (!disabled.has(1)) {
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-asm-'))
+    try {
+      const paths: string[] = []
+      for (let i = 0; i < segments.length; i += 1) {
+        const segPath = join(dir, `seg-${String(i).padStart(4, '0')}.pdf`)
+        await writeFile(segPath, segments[i]!, { mode: 0o600 })
+        paths.push(segPath)
+      }
+      const outPath = join(dir, 'merged.pdf')
+      await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--empty', '--pages', ...paths, '--', outPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      return await readFile(outPath)
+    } catch {
+      // Fall back to pdf-lib copyPages assembly when qpdf is unavailable.
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  const output = await PDFDocument.create()
+  for (const segment of segments) {
+    const doc = await PDFDocument.load(segment)
+    const copied = await output.copyPages(doc, doc.getPageIndices())
+    for (const page of copied) output.addPage(page)
+  }
+  return Buffer.from(await output.save({ updateFieldAppearances: false }))
+}

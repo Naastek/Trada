@@ -125,7 +125,9 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(invoice).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
     expect(initialUpload.body).toMatchObject({ excluded_itineraries: [], exceptions: [], attachments: [{ original_filename: 'taxi-行程单.pdf' }] })
 
-    const unreadableUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'scan.pdf').expect(201)
+    const scanPdfDoc = await PDFDocument.create()
+    scanPdfDoc.addPage([200, 200]).drawRectangle({ x: 20, y: 40, width: 160, height: 120 })
+    const unreadableUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', Buffer.from(await scanPdfDoc.save()), 'scan.pdf').expect(201)
     const unreadable = unreadableUpload.body.items[0]
     const unreadableException = unreadableUpload.body.exceptions[0]
     expect(unreadable).toMatchObject({ classification_status: 'exception', classification_category: '无法读取-待处理' })

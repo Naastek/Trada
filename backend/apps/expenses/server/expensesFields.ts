@@ -15,6 +15,8 @@ import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 
 import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
+import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
+import { captureImageSourceBaseline, capturePdfSourceBaseline, verifyFinalMergedExpensePdf, type ExpectedMergedPage } from './pdfMergeFinalGate.js'
 import { InvalidPdfError } from './pdfTextExtractor.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
 import { type AttachmentMediaType,type BatchAttachmentForExport,type BatchException,type BatchItem,type BatchItemForExport,type InvoiceMediaType,type PdfExportField,type PdfExportSettings } from './repository.js'
@@ -327,17 +329,18 @@ export function drawPdfInfoBand(
   font: PDFFont,
   height: number,
   lines: string[],
-  options: { title?: string; pageNumber?: number; totalPages?: number } = {},
+  options: { title?: string; pageNumber?: number; totalPages?: number; pageWidth?: number } = {},
 ) {
   const margin = 14
+  const width = options.pageWidth ?? page.getWidth()
   const title = options.title ?? '发票信息'
   const pageLabel = options.pageNumber && options.totalPages ? `第 ${options.pageNumber} / ${options.totalPages} 页` : ''
-  page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height, color: rgb(0.965, 0.976, 0.972) })
-  page.drawLine({ start: { x: 0, y: height }, end: { x: page.getWidth(), y: height }, thickness: 0.7, color: rgb(0.72, 0.78, 0.75) })
+  page.drawRectangle({ x: 0, y: 0, width, height, color: rgb(0.965, 0.976, 0.972) })
+  page.drawLine({ start: { x: 0, y: height }, end: { x: width, y: height }, thickness: 0.7, color: rgb(0.72, 0.78, 0.75) })
   if (pageLabel) {
     const titleWidth = font.widthOfTextAtSize(title, 8)
     const labelWidth = font.widthOfTextAtSize(pageLabel, 8)
-    const rightX = page.getWidth() - margin - labelWidth
+    const rightX = width - margin - labelWidth
     if (rightX >= margin + titleWidth + 8) {
       page.drawText(title, { x: margin, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
       page.drawText(pageLabel, { x: rightX, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
@@ -420,6 +423,7 @@ export function planStandaloneInvoiceAttachments(
 export async function planExpensePdfPagination(
   detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] },
   readPdfFile: (path: string) => Promise<Buffer>,
+  options: { bins?: PdfMergeEngineOptions['bins'] } = {},
 ): Promise<ExpensePdfPlan> {
   const sortedInvoices = sortInvoicesByIssueDate(exportRows(detail.items))
   const pairedItineraries = pairedItinerariesByItemId(detail.items)
@@ -433,11 +437,7 @@ export async function planExpensePdfPagination(
   const countPages = async (source: { stored_path: string; original_filename: string; media_type: InvoiceMediaType }) => {
     if (source.media_type !== 'application/pdf') return 1
     const data = await readPdfFile(source.stored_path)
-    try {
-      return (await PDFDocument.load(data)).getPageCount()
-    } catch {
-      throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`)
-    }
+    return countPdfPagesLossless(data, source.original_filename, { bins: options.bins })
   }
 
   for (const [index, item] of sortedInvoices.entries()) {
@@ -539,96 +539,257 @@ interface ExpensePdfBuildOptions {
   pdfFontPath: string
   readPdfFile: (path: string) => Promise<Buffer>
   imageCompression?: { maxDimension: number; jpegQuality: number }
+  mergeEngine?: PdfMergeEngineOptions
 }
 
-export async function buildExpensePdf(detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] }, options: ExpensePdfBuildOptions) {
-  const output = await PDFDocument.create()
-  output.registerFontkit(fontkit)
-  let annotationFont: PDFFont
-  try { annotationFont = await output.embedFont(await options.readPdfFile(options.pdfFontPath), { subset: false }) }
-  catch { throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。') }
+interface OrderedExportSource {
+  stored_path: string
+  original_filename: string
+  media_type: InvoiceMediaType
+  invoiceIndex: number
+  kind: 'invoice' | 'attachment'
+  title: string
+  layoutForWidth: (pageWidth: number) => { height: number; lines: string[] }
+  startPageNumber: number
+  pageCount: number
+  sourceData: Buffer
+}
+
+async function loadAnnotationFontBytes(options: Pick<ExpensePdfBuildOptions, 'pdfFontPath' | 'readPdfFile'>) {
+  let fontBytes: Buffer
+  try {
+    fontBytes = await options.readPdfFile(options.pdfFontPath)
+    const probe = await PDFDocument.create()
+    probe.registerFontkit(fontkit)
+    const font = await probe.embedFont(fontBytes, { subset: true })
+    return { fontBytes, measureFont: font }
+  } catch {
+    throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。')
+  }
+}
+
+async function prepareOrderedExportSources(
+  detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] },
+  options: ExpensePdfBuildOptions,
+  measureFont: PDFFont,
+): Promise<{ sources: OrderedExportSource[]; totalPages: number }> {
   const pairedItineraries = pairedItinerariesByItemId(detail.items)
   const itemAttachments = activeItemAttachmentsByItemId(detail.attachments)
-  const renderedPages: Array<{ page: PDFPage; infoHeight: number; infoLines: string[]; title: string }> = []
-
-  const appendSource = async (
-    source: { stored_path: string; original_filename: string; media_type: InvoiceMediaType },
-    title: string,
-    layoutForWidth: (pageWidth: number) => { height: number; lines: string[] },
-  ) => {
-    const sourceData = await options.readPdfFile(source.stored_path)
-    if (source.media_type === 'application/pdf') {
-      let sourcePdf: PDFDocument
-      try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
-      for (const sourcePage of sourcePdf.getPages()) {
-        const { width, height } = sourcePage.getSize()
-        const info = layoutForWidth(width)
-        const page = output.addPage([width, height + info.height])
-        if (sourcePage.node.Contents()) {
-          const embeddedPage = await output.embedPage(sourcePage)
-          page.drawPage(embeddedPage, { x: 0, y: info.height, width, height })
-        }
-        renderedPages.push({ page, infoHeight: info.height, infoLines: info.lines, title })
-      }
-      return
-    }
-    const imagePipeline = sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate()
-    const normalizedImage = options.imageCompression
-      ? await imagePipeline
-          .resize({ width: options.imageCompression.maxDimension, height: options.imageCompression.maxDimension, fit: 'inside', withoutEnlargement: true })
-          .flatten({ background: '#ffffff' })
-          .jpeg({ quality: options.imageCompression.jpegQuality, mozjpeg: true })
-          .toBuffer()
-      : source.media_type === 'image/png'
-        ? await imagePipeline.png().toBuffer()
-        : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
-    const image = options.imageCompression || source.media_type === 'image/jpeg'
-      ? await output.embedJpg(normalizedImage)
-      : await output.embedPng(normalizedImage)
-    const maxWidth = 595.28; const maxHeight = 841.89
-    const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
-    const contentWidth = image.width * scale; const contentHeight = image.height * scale
-    const pageWidth = Math.max(contentWidth, 200)
-    const info = layoutForWidth(pageWidth)
-    const page = output.addPage([pageWidth, contentHeight + info.height])
-    page.drawImage(image, { x: (pageWidth - contentWidth) / 2, y: info.height, width: contentWidth, height: contentHeight })
-    renderedPages.push({ page, infoHeight: info.height, infoLines: info.lines, title })
-  }
+  const rawSources: Array<Omit<OrderedExportSource, 'startPageNumber' | 'pageCount' | 'sourceData'>> = []
 
   for (const [index, item] of sortInvoicesByIssueDate(exportRows(detail.items)).entries()) {
     for (const source of [item, ...(pairedItineraries.get(item.id) ?? [])]) {
-      await appendSource(
-        source,
-        '发票信息',
-        (pageWidth) => pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, pageWidth),
-      )
+      rawSources.push({
+        stored_path: source.stored_path,
+        original_filename: source.original_filename,
+        media_type: source.media_type,
+        invoiceIndex: index,
+        kind: 'invoice',
+        title: '发票信息',
+        layoutForWidth: (pageWidth) => pdfInfoLayout(measureFont, options.pdfExportSettings, options.exportDate, item, index, pageWidth),
+      })
     }
     for (const attachment of itemAttachments.get(item.id) ?? []) {
       if (!isPdfMergeableMediaType(attachment.media_type)) continue
-      await appendSource(
-        { stored_path: attachment.stored_path, original_filename: attachment.original_filename, media_type: attachment.media_type },
-        '发票附件',
-        (pageWidth) => attachmentPdfInfoLayout(annotationFont, options.pdfExportSettings, item, index, attachment, pageWidth),
-      )
+      rawSources.push({
+        stored_path: attachment.stored_path,
+        original_filename: attachment.original_filename,
+        media_type: attachment.media_type,
+        invoiceIndex: index,
+        kind: 'attachment',
+        title: '发票附件',
+        layoutForWidth: (pageWidth) => attachmentPdfInfoLayout(measureFont, options.pdfExportSettings, item, index, attachment, pageWidth),
+      })
     }
   }
-  const totalPages = renderedPages.length
-  renderedPages.forEach(({ page, infoHeight, infoLines, title }, pageIndex) => {
-    drawPdfInfoBand(page, annotationFont, infoHeight, infoLines, {
-      title,
-      pageNumber: pageIndex + 1,
-      totalPages,
+
+  const sources: OrderedExportSource[] = []
+  let currentPage = 1
+  for (const entry of rawSources) {
+    const sourceData = await options.readPdfFile(entry.stored_path)
+    const pageCount = entry.media_type === 'application/pdf'
+      ? await countPdfPagesLossless(sourceData, entry.original_filename, { bins: options.mergeEngine?.bins })
+      : 1
+    sources.push({
+      ...entry,
+      startPageNumber: currentPage,
+      pageCount,
+      sourceData,
     })
+    currentPage += pageCount
+  }
+  return { sources, totalPages: currentPage - 1 }
+}
+
+async function buildImagePdfSegment(
+  source: OrderedExportSource,
+  totalPages: number,
+  fontBytes: Buffer,
+  imageCompression?: { maxDimension: number; jpegQuality: number },
+): Promise<{ segmentBytes: Buffer; expectedPage: ExpectedMergedPage }> {
+  const imagePipeline = sharp(source.sourceData, { limitInputPixels: 40_000_000 }).rotate()
+  const normalizedImage = imageCompression
+    ? await imagePipeline
+        .resize({ width: imageCompression.maxDimension, height: imageCompression.maxDimension, fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: imageCompression.jpegQuality, mozjpeg: true })
+        .toBuffer()
+    : source.media_type === 'image/png'
+      ? await imagePipeline.png().toBuffer()
+      : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
+
+  const segmentDoc = await PDFDocument.create()
+  segmentDoc.registerFontkit(fontkit)
+  const annotationFont = await segmentDoc.embedFont(fontBytes, { subset: true })
+  const image = imageCompression || source.media_type === 'image/jpeg'
+    ? await segmentDoc.embedJpg(normalizedImage)
+    : await segmentDoc.embedPng(normalizedImage)
+
+  const maxWidth = 595.28
+  const maxHeight = 841.89
+  const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
+  const contentWidth = image.width * scale
+  const contentHeight = image.height * scale
+  const pageWidth = Math.max(contentWidth, 200)
+  const info = source.layoutForWidth(pageWidth)
+  const page = segmentDoc.addPage([pageWidth, contentHeight + info.height])
+  page.drawImage(image, { x: (pageWidth - contentWidth) / 2, y: info.height, width: contentWidth, height: contentHeight })
+  drawPdfInfoBand(page, annotationFont, info.height, info.lines, {
+    title: source.title,
+    pageNumber: source.startPageNumber,
+    totalPages,
+    pageWidth,
   })
-  return Buffer.from(await output.save())
+
+  const baseline = await captureImageSourceBaseline(normalizedImage, pageWidth, contentHeight, {
+    invoiceIndex: source.invoiceIndex,
+    filename: source.original_filename,
+    kind: source.kind,
+  })
+
+  return {
+    segmentBytes: Buffer.from(await segmentDoc.save()),
+    expectedPage: {
+      mergedPageNumber: source.startPageNumber,
+      totalPages,
+      invoiceIndex: source.invoiceIndex,
+      filename: source.original_filename,
+      kind: source.kind,
+      sourceMediaType: source.media_type,
+      sourcePageIndex: 0,
+      sourcePageCount: 1,
+      visualWidthPt: pageWidth,
+      bodyHeightPt: contentHeight,
+      infoHeightPt: info.height,
+      baseline,
+    },
+  }
+}
+
+export async function buildExpensePdf(detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] }, options: ExpensePdfBuildOptions) {
+  const { fontBytes, measureFont } = await loadAnnotationFontBytes(options)
+  const { sources, totalPages } = await prepareOrderedExportSources(detail, options, measureFont)
+  if (sources.length === 0) {
+    return Buffer.from(await (await PDFDocument.create()).save())
+  }
+
+  const segments: Buffer[] = []
+  const expectedPages: ExpectedMergedPage[] = []
+
+  for (const source of sources) {
+    if (source.media_type === 'application/pdf') {
+      const baselines = await capturePdfSourceBaseline(
+        source.sourceData,
+        { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
+        { bins: options.mergeEngine?.bins },
+      )
+      const built = await buildLosslessPdfSegment(
+        {
+          sourceData: source.sourceData,
+          annotationFontBytes: fontBytes,
+          invoiceIndex: source.invoiceIndex,
+          filename: source.original_filename,
+          kind: source.kind,
+          title: source.title,
+          startPageNumber: source.startPageNumber,
+          totalPages,
+          baselines,
+          layoutForWidth: source.layoutForWidth,
+          drawFooterBand: drawPdfInfoBand,
+        },
+        options.mergeEngine,
+      )
+      segments.push(built.segmentBytes)
+      expectedPages.push(...built.expectedPages)
+    } else {
+      const built = await buildImagePdfSegment(source, totalPages, fontBytes, options.imageCompression)
+      segments.push(built.segmentBytes)
+      expectedPages.push(built.expectedPage)
+    }
+  }
+
+  const finalMergedPdf = await assemblePdfSegmentsLossless(segments, options.mergeEngine)
+  await verifyFinalMergedExpensePdf(finalMergedPdf, expectedPages, { bins: options.mergeEngine?.bins })
+  return finalMergedPdf
 }
 
 export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] }, options: Omit<ExpensePdfBuildOptions, 'imageCompression'>) {
-  const hasCompressibleImages = detail.items.some((item) => item.media_type !== 'application/pdf')
-    || (detail.attachments ?? []).some((attachment) => attachment.status === 'active' && Boolean(attachment.batch_item_id) && (attachment.media_type === 'image/jpeg' || attachment.media_type === 'image/png'))
+  const { fontBytes, measureFont } = await loadAnnotationFontBytes(options)
+  const { sources, totalPages } = await prepareOrderedExportSources(detail, options, measureFont)
+  if (sources.length === 0) {
+    return Buffer.from(await (await PDFDocument.create()).save())
+  }
+
+  // Build and cache all PDF segments once outside the image-compression loop.
+  const cachedPdfSegments = new Map<number, { segmentBytes: Buffer; expectedPages: ExpectedMergedPage[] }>()
+  for (let idx = 0; idx < sources.length; idx += 1) {
+    const source = sources[idx]!
+    if (source.media_type !== 'application/pdf') continue
+    const baselines = await capturePdfSourceBaseline(
+      source.sourceData,
+      { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
+      { bins: options.mergeEngine?.bins },
+    )
+    const built = await buildLosslessPdfSegment(
+      {
+        sourceData: source.sourceData,
+        annotationFontBytes: fontBytes,
+        invoiceIndex: source.invoiceIndex,
+        filename: source.original_filename,
+        kind: source.kind,
+        title: source.title,
+        startPageNumber: source.startPageNumber,
+        totalPages,
+        baselines,
+        layoutForWidth: source.layoutForWidth,
+        drawFooterBand: drawPdfInfoBand,
+      },
+      options.mergeEngine,
+    )
+    cachedPdfSegments.set(idx, { segmentBytes: built.segmentBytes, expectedPages: built.expectedPages })
+  }
+
+  const hasCompressibleImages = sources.some((source) => source.media_type !== 'application/pdf')
   for (const imageCompression of FEISHU_PDF_COMPRESSION_PROFILES) {
-    const pdf = await buildExpensePdf(detail, { ...options, imageCompression })
-    if (pdf.byteLength <= FEISHU_PDF_TARGET_BYTES) return pdf
+    const segments: Buffer[] = []
+    const expectedPages: ExpectedMergedPage[] = []
+    for (let idx = 0; idx < sources.length; idx += 1) {
+      const source = sources[idx]!
+      if (source.media_type === 'application/pdf') {
+        const cached = cachedPdfSegments.get(idx)!
+        segments.push(cached.segmentBytes)
+        expectedPages.push(...cached.expectedPages)
+      } else {
+        const built = await buildImagePdfSegment(source, totalPages, fontBytes, imageCompression)
+        segments.push(built.segmentBytes)
+        expectedPages.push(built.expectedPage)
+      }
+    }
+    const pdf = await assemblePdfSegmentsLossless(segments, options.mergeEngine)
+    if (pdf.byteLength <= FEISHU_PDF_TARGET_BYTES) {
+      await verifyFinalMergedExpensePdf(pdf, expectedPages, { bins: options.mergeEngine?.bins })
+      return pdf
+    }
     if (!hasCompressibleImages) break
   }
   throw new HttpError(413, '报销附件压缩后仍然过大，请拆分报销批次或压缩原图后重试')

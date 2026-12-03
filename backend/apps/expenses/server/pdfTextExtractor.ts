@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { Worker as NodeWorker } from 'node:worker_threads'
 import { recognizeChinesePage, terminateChineseOcrWorker } from '@trada/document-text'
 import sharp from 'sharp'
+import { adaptPdfLexicalBoundariesForPdfLib } from './pdfLosslessMerge.js'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 import { extractPdfLayoutText, type InvoiceLayoutEvidence } from './pdfLayoutText.js'
@@ -91,16 +92,27 @@ const { parentPort, workerData } = require('node:worker_threads')
     const data = Buffer.from(workerData.data)
     const { PDFParse } = await import('pdf-parse')
     if (workerData.action === 'text') {
-      try {
-        const { PDFDocument } = await import('pdf-lib')
-        await PDFDocument.load(data)
-      } catch {
+      if (data.subarray(0, 5).toString('ascii') !== '%PDF-') {
         parentPort.postMessage({ ok: false, invalid: true })
         return
       }
-      parser = new PDFParse({ data })
-      const parsed = await parser.getText()
-      parentPort.postMessage({ ok: true, result: { text: parsed.pages.map((page) => page.text).join('\n').trim(), pagesTotal: parsed.pages.length } })
+      try {
+        parser = new PDFParse({ data })
+        const parsed = await parser.getText()
+        if (!Array.isArray(parsed.pages) || parsed.pages.length === 0) {
+          parentPort.postMessage({ ok: false, invalid: true })
+          return
+        }
+        parentPort.postMessage({ ok: true, result: { text: parsed.pages.map((page) => page.text).join('\n').trim(), pagesTotal: parsed.pages.length } })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : ''
+        const name = error instanceof Error ? error.name : ''
+        if (name === 'InvalidPDFException' || name === 'PasswordException' || /invalid pdf|password|xref|startxref|eof/iu.test(message)) {
+          parentPort.postMessage({ ok: false, invalid: true })
+          return
+        }
+        throw error
+      }
     } else {
       parser = new PDFParse({ data })
       const screenshot = await parser.getScreenshot({ partial: [workerData.pageNumber], desiredWidth: 2200, imageDataUrl: false })
@@ -241,7 +253,8 @@ async function renderPdfPage(data: Buffer, pageNumber: number) {
 
 /** Recover direct UTF-16BE text from overlay streams that PDF.js may skip. */
 export async function extractDirectUnicodeOverlayText(data: Buffer) {
-  return (await runPdfWorker<{ text: string }>(data, { action: 'overlay' }, PDF_TEXT_TIMEOUT_MS, PDF_OVERLAY_WORKER_SOURCE)).text
+  const adapted = adaptPdfLexicalBoundariesForPdfLib(data)
+  return (await runPdfWorker<{ text: string }>(adapted, { action: 'overlay' }, PDF_TEXT_TIMEOUT_MS, PDF_OVERLAY_WORKER_SOURCE)).text
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -321,7 +334,7 @@ export async function extractPdfText(
       }
       const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded)
       if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
-      const recoveredOverlay = normalizeInvoiceHanCharacters(await extractDirectUnicodeOverlayText(data))
+      const recoveredOverlay = normalizeInvoiceHanCharacters(await extractDirectUnicodeOverlayText(data).catch(() => ''))
       const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
       const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay)
       if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }

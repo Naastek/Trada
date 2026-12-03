@@ -276,7 +276,7 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     })
     const api = request(await testServers.listen(imageApp))
     const batchId = (await api.post('/api/batches').send({ title: '出租车票图片' }).expect(201)).body.batch.id as string
-    const firstImage = await sharp({ create: { width: 640, height: 320, channels: 3, background: '#ffffff' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()
+    const firstImage = await sharp({ create: { width: 640, height: 320, channels: 3, background: '#e6ece9' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()
     const secondImage = await sharp({ create: { width: 320, height: 640, channels: 3, background: '#eeeeee' } }).png().toBuffer()
 
     const first = await api.post(`/api/batches/${batchId}/items`).attach('files', firstImage, '出租车票.jpg').expect(201)
