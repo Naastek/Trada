@@ -334,7 +334,7 @@ export function DealDetailTabPanel({
             rowKey={(c) => c.legalContractId}
             stickyFirstColumn
             emptyTitle="该归组暂无关联合同"
-            emptyMessage={isActive ? '可在上方选择待归组合同直接归入，或在合同台账拖拽合同行到左侧归组目录。' : '当前已归档归组为只读状态，不可增减合同。'}
+            emptyMessage={isActive ? '可在上方选择待归组合同直接归入，或在合同管理拖拽合同行到左侧归组目录。' : '当前已归档归组为只读状态，不可增减合同。'}
             columns={[
               {
                 key: 'contract',

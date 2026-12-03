@@ -568,10 +568,10 @@ describe('Pacta App workspace', () => {
     expect(screen.getByText(/500 箱/)).toBeInTheDocument()
 
     // Sidebar tray groups
-    expect(screen.getAllByText('合同管理').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('合同与业务').length).toBeGreaterThan(0)
     expect(screen.getAllByText('订单与运输').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同录入' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '制单台' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
 
@@ -684,38 +684,38 @@ describe('Pacta App workspace', () => {
     // Switch 合同录入 -> 偏好设置 -> 合同录入: keeps 合同录入 mounted without losing input or rendering top DocumentTabsBar
     await user.click(screen.getAllByRole('button', { name: '偏好设置' })[0]!)
     expect(await screen.findByRole('tab', { name: '个人签名' })).toBeInTheDocument()
-    expect(screen.queryByRole('tablist', { name: '合同台账标签' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '合同管理标签' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tablist', { name: '制单草稿' })).not.toBeInTheDocument()
 
     await user.click(screen.getAllByRole('button', { name: '合同录入' })[0]!)
     expect(screen.getByLabelText(/账期（天）/)).toHaveValue('45')
   })
 
-  it('decouples 合同台账 multi-contract detail tabs from 制单台 multi-draft tabs without cross-menu jumps', async () => {
+  it('decouples 合同管理 multi-contract detail tabs from 制单台 multi-draft tabs without cross-menu jumps', async () => {
     const user = userEvent.setup()
     render(<App />)
 
     expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
-    // 合同台账 has its own tab bar with '+' 新录入合同 button (distinct from 制单台's 新建制单草稿)
-    expect(screen.getByRole('tablist', { name: '合同台账标签' })).toBeInTheDocument()
+    // 合同管理 has its own tab bar with '+' 新录入合同 button (distinct from 制单台's 新建制单草稿)
+    expect(screen.getByRole('tablist', { name: '合同管理标签' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新录入合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
 
-    // Open two contract detail tabs by clicking rows and switch between them without leaving 合同台账
+    // Open two contract detail tabs by clicking rows and switch between them without leaving 合同管理
     await user.click(screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement)
     expect(await screen.findByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).toContain('contractId=c-old')
 
-    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    await user.click(screen.getByRole('tab', { name: '合同管理' }))
     await user.click(screen.getByText('南侨上游采购合同 CG-2026-01').closest('tr') as HTMLElement)
     expect(await screen.findByRole('tab', { name: '采 · 南侨上游采购合同 CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('contractId=c-buy-1')
 
-    // Close second contract tab -> focuses first contract tab, stays in 合同台账
+    // Close second contract tab -> focuses first contract tab, stays in 合同管理
     await user.click(screen.getByRole('button', { name: '关闭 采 · 南侨上游采购合同 CG-2026-01' }))
     expect(screen.getByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getAllByRole('button', { name: '合同管理' })[0]).toHaveAttribute('aria-current', 'page')
 
     // Navigate to 制单台 -> owns independent multi-draft tab bar without fake ledger tab
     await user.click(screen.getAllByRole('button', { name: '制单台' })[0]!)
@@ -730,7 +730,7 @@ describe('Pacta App workspace', () => {
     await user.click(screen.getByRole('button', { name: '关闭 制单草稿 #2' }))
     expect(screen.queryByRole('tab', { name: '制单草稿 #2' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '制单草稿 #1' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '制单台' })[0]).toHaveAttribute('aria-current', 'page')
   })
 
@@ -740,7 +740,7 @@ describe('Pacta App workspace', () => {
 
     expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
 
-    // Click '+' on 合同台账 DocumentTabsBar -> opens a blank new contract tab showing Folio code once bootstrap loads
+    // Click '+' on 合同管理 DocumentTabsBar -> opens a blank new contract tab showing Folio code once bootstrap loads
     await user.click(screen.getByRole('button', { name: '新录入合同' }))
     const newTab = await screen.findByRole('tab', { name: 'FC-000008' })
     expect(newTab).toHaveAttribute('aria-selected', 'true')
@@ -765,11 +765,11 @@ describe('Pacta App workspace', () => {
     await user.click(screen.getByRole('button', { name: '关闭 临时草稿合同' }))
     await user.click(await screen.findByRole('button', { name: '放弃内容并关闭' }))
     expect(screen.queryByRole('tab', { name: /^临时草稿合同/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '合同管理' })).toHaveAttribute('aria-selected', 'true')
 
-    // In-page 录入合同 button also stays inside 合同台账 and opens a blank tab (no cross-menu jump)
+    // In-page 录入合同 button also stays inside 合同管理 and opens a blank tab (no cross-menu jump)
     await user.click(screen.getByRole('button', { name: '录入合同' }))
-    expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getAllByRole('button', { name: '合同管理' })[0]).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByRole('tab', { name: 'FC-000008' })).toHaveAttribute('aria-selected', 'true')
 
     const freshTitleInput = await screen.findByPlaceholderText('请填写合同名称或对方合同号')
@@ -789,7 +789,7 @@ describe('Pacta App workspace', () => {
     expect(screen.queryByRole('tab', { name: /^新建采购框架合同 CG-2026-NEW/ })).not.toBeInTheDocument()
     expect(window.location.search).toContain('contractId=c-new-1')
 
-    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    await user.click(screen.getByRole('tab', { name: '合同管理' }))
     expect((await screen.findAllByText('新建采购框架合同 CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
   })
 })

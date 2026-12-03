@@ -194,7 +194,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     })
 
     // Pinned main ledger tab exists along with the '+' add-tab button for blank 新录入合同
-    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '合同管理' })).toHaveAttribute('aria-selected', 'true')
     const addTabBtn = container.querySelector('.trada-workspace-tabs__add')
     expect(addTabBtn).not.toBeNull()
     expect(addTabBtn?.getAttribute('aria-label')).toBe('新录入合同')
@@ -253,10 +253,10 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(await screen.findByText('DB-000011')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    // Close detail tab -> returns to pinned 合同台账 tab
+    // Close detail tab -> returns to pinned 合同管理 tab
     await user.click(screen.getByRole('button', { name: '关闭 采 · 采购合同2026041004' }))
     expect(screen.queryByRole('tab', { name: '采 · 采购合同2026041004' })).toBeNull()
-    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '合同管理' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('computes 剩余量 / 总量 as (total - received) / total and uses packageUnit for ton-agreed in-transit box counts', async () => {
@@ -542,8 +542,8 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(screen.queryByRole('button', { name: '排车制单' })).toBeNull()
     expect(screen.queryByRole('button', { name: /杂费/ })).toBeNull()
 
-    // Return to 合同台账 tab: contract row context menu and contract detail tab expose 业务杂费
-    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    // Return to 合同管理 tab: contract row context menu and contract detail tab expose 业务杂费
+    await user.click(screen.getByRole('tab', { name: '合同管理' }))
     const groupedRow = container.querySelector('tbody > tr') as HTMLElement
     fireEvent.contextMenu(groupedRow, { clientX: 240, clientY: 180 })
     const contractMenu = await screen.findByRole('menu', { name: '合同 FC-000021 操作' })
@@ -558,8 +558,8 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(onOpenOtherCostsForContract).toHaveBeenCalledTimes(2)
     expect(onOpenOtherCostsForContract).toHaveBeenLastCalledWith('lc-1', 'deal-alpha')
 
-    // Return to 合同台账 tab and open archived deal settings via node settings icon -> read-only locked
-    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    // Return to 合同管理 tab and open archived deal settings via node settings icon -> read-only locked
+    await user.click(screen.getByRole('tab', { name: '合同管理' }))
     await user.click(screen.getByRole('button', { name: '归组设置：历史已归档归组' }))
     const archivedTab = await screen.findByRole('tab', { name: '归组 · 历史已归档归组' })
     expect(archivedTab).toHaveAttribute('aria-selected', 'true')

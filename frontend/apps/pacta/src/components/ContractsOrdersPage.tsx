@@ -1652,7 +1652,7 @@ export function ContractsOrdersPage({
   ])
 
   const tabOptions: WorkspaceTab<string>[] = [
-    { value: 'list', label: '合同台账', pinned: true },
+    { value: 'list', label: '合同管理', pinned: true },
     ...openTabs.map<WorkspaceTab<string>>((tab) => ({
       value: tab.tabId,
       label: tab.label,
@@ -1664,7 +1664,7 @@ export function ContractsOrdersPage({
   return (
     <>
       <DocumentTabsBar
-        label="合同台账标签"
+        label="合同管理标签"
         options={tabOptions}
         value={activeTab}
         onChange={setActiveTab}
@@ -1713,7 +1713,7 @@ export function ContractsOrdersPage({
       />
 
       <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
-        <Page title="合同台账">
+        <Page title="合同管理">
           <div className="pacta-ledger-split">
             <DealDirectoryTree
               deals={deals}

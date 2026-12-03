@@ -79,7 +79,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "globalLedger", tab: "contracts", label: "合同台账" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "globalLedger", tab: "contracts", label: "合同管理" };
   return null;
 }
 
@@ -99,7 +99,7 @@ const NAV: Array<{
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
-  { view: "globalLedger", label: "合同台账", icon: FileText, group: "合同与业务" },
+  { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "fulfillmentCosting", label: "履约核算", icon: Calculator, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
   { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "Folio" },

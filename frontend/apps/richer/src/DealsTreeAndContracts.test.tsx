@@ -57,7 +57,7 @@ describe('Richer read-only contract management and contract group drill-down', (
     await screen.findByText('经营透视摘要')
     openGlobalLedger('合同')
 
-    const table = await screen.findByRole('table', { name: '合同台账' })
+    const table = await screen.findByRole('table', { name: '合同管理' })
     expect(within(table).getByText('正新合作协议2026')).toBeInTheDocument()
     expect(within(table).getByText('采购合同 2026101203 (2026101203)')).toBeInTheDocument()
     expect(within(table).getAllByText('FC-000004')).toHaveLength(1)
@@ -65,7 +65,7 @@ describe('Richer read-only contract management and contract group drill-down', (
 
     fireEvent.click(within(table).getByRole('button', { name: '华南现货' }))
     expect(await screen.findByRole('region', { name: '合同归组树状拖拽视图' })).toBeInTheDocument()
-    expect(screen.getByText('来自「合同台账」')).toBeInTheDocument()
+    expect(screen.getByText('来自「合同管理」')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建合同归组' })).not.toBeInTheDocument()
   })
 
@@ -78,7 +78,7 @@ describe('Richer read-only contract management and contract group drill-down', (
     await screen.findByText('经营透视摘要')
     openGlobalLedger('合同')
 
-    const contractTable = await screen.findByRole('table', { name: '合同台账' })
+    const contractTable = await screen.findByRole('table', { name: '合同管理' })
     expect(contractTable).toHaveClass('trada-data-table')
     expect(contractTable.querySelectorAll('colgroup col').length).toBeGreaterThan(0)
     expect(contractTable.style.minWidth).not.toBe('')

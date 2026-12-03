@@ -849,12 +849,12 @@ export function ContractsView({
         </TableToolbar>
 
         <DataTable
-          ariaLabel={deal ? "当前归组合同" : "合同台账"}
+          ariaLabel={deal ? "当前归组合同" : "合同管理"}
           collapsedGroupKeys={collapsedGroups}
           columns={contractColumns}
           tableId={deal ? "richer.contracts.deal_ledger" : "richer.contracts.ledger"}
           viewMode={deal ? "compact" : "full"}
-          emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同台账」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
+          emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
           emptyTitle={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
           getRowProps={({ contract: row }) => ({
             "aria-label": canOpenActions ? `打开合同 ${row.contractNumber} 操作` : undefined,

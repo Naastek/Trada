@@ -306,7 +306,7 @@ export function FulfillmentCostingView({
           : item.saleContractId ?? item.purchaseContractId
     const contract = targetId ? contractsById.get(targetId) : undefined
     if (!contract) {
-      notify("请先在合同台账中打开对应合同补录报价", "info")
+      notify("请先在合同管理中打开对应合同补录报价", "info")
       return
     }
     onOpen({ kind: "contractLines", contract })

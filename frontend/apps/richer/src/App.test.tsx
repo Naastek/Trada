@@ -20,7 +20,7 @@ afterEach(() => {
 })
 
 describe('Richer pure read-only navigation shell', () => {
-  it('renders 经营透视, 收付款提醒, read-only 合同归组/合同台账/履约核算 and read-only Folio without 合同录入', async () => {
+  it('renders 经营透视, 收付款提醒, read-only 合同归组/合同管理/履约核算 and read-only Folio without 合同录入', async () => {
     mockApi()
     render(<App />)
 
@@ -28,7 +28,7 @@ describe('Richer pure read-only navigation shell', () => {
     expect(screen.getAllByRole('button', { name: '经营透视' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '收付款提醒' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同归组' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '履约核算' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
 

@@ -577,7 +577,7 @@ export default function App() {
 
   if (loading && shellSnapshot) {
     const shellGroups = [
-      { label: '合同管理', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
+      { label: '合同与业务', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同管理', icon: FileCheck2 }] },
       { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }] },
       { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
     ]
@@ -674,7 +674,7 @@ export default function App() {
 
   const contractNavItems: NavItem[] = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
-    { key: 'contracts', label: '合同台账', icon: FileCheck2 },
+    { key: 'contracts', label: '合同管理', icon: FileCheck2 },
   ]
 
   const fulfillmentNavItems: NavItem[] = [
@@ -742,7 +742,7 @@ export default function App() {
 
   const desktopNav = (
     <nav aria-label="Pacta 主导航" className="nav-list">
-      <SidebarNavGroup label="合同管理">
+      <SidebarNavGroup label="合同与业务">
         {renderDesktopNavItems(contractNavItems)}
       </SidebarNavGroup>
       <SidebarNavGroup label="订单与运输">
@@ -779,7 +779,7 @@ export default function App() {
 
   const mobileMenu = (
     <>
-      <MobileMenuSection label="合同管理">
+      <MobileMenuSection label="合同与业务">
         {renderMobileNavItems(contractNavItems)}
       </MobileMenuSection>
       <MobileMenuSection label="订单与运输">

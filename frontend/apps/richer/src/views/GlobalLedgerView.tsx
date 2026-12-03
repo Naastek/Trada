@@ -42,10 +42,10 @@ export function GlobalLedgerView({
   const summaryItems = contractLedgerSummaryItems(boot)
 
   return (
-    <Page title="合同台账" action={actions}>
+    <Page title="合同管理" action={actions}>
       <Stack>
         {notices}
-        <DynamicSummary preferenceKey="global-ledger" title="合同台账摘要" scopeLabel="当前账号可见合同与资料" items={summaryItems} defaultVisibleCount={3} />
+        <DynamicSummary preferenceKey="global-ledger" title="合同管理摘要" scopeLabel="当前账号可见合同与资料" items={summaryItems} defaultVisibleCount={3} />
         <ContractsView
           boot={boot}
           initialQuery={initialQuery}

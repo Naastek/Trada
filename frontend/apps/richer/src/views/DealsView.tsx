@@ -484,7 +484,7 @@ export function DealsView({
       <PageActions>
         <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
         {fromView === "globalLedger" ? (
-          <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
+          <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
         ) : null}
         <a
           className="secondary-button"
@@ -528,13 +528,13 @@ export function DealsView({
           {highlightedDeal ? (
             <div className="richer-locate-banner" role="status">
               <div className="richer-locate-banner__text">
-                <strong>{fromView === "globalLedger" ? "来自「合同台账」" : "已定位合同归组"}</strong>
+                <strong>{fromView === "globalLedger" ? "来自「合同管理」" : "已定位合同归组"}</strong>
             <span>当前定位：「{dealProjectName(highlightedDeal)}」（{highlightedDeal.code}）</span>
           </div>
           <div className="richer-locate-banner__actions">
             <Button variant="primary" onClick={() => openProject(highlightedDeal, "overview")}>进入归组详情</Button>
             {fromView === "globalLedger" ? (
-              <Button icon={<ArrowLeft size={14} />} onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
+              <Button icon={<ArrowLeft size={14} />} onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
             ) : null}
             <TextAction onClick={clearHighlight}>清除定位</TextAction>
           </div>

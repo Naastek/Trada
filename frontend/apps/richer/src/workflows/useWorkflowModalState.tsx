@@ -1536,7 +1536,7 @@ export function useWorkflowModalState({
           await richerApi.uploadDocument({ fileName: contractFile.name, mimeType: contractFile.type || "application/octet-stream", base64: await fileToBase64(contractFile), linkedType: "legal_contract", linkedId: contract.id, documentKind });
         } catch (cause) {
           setContractSaveStatus((current) => ({ ...current, [direction]: "saved_missing_attachment" }));
-          setError(`合同草稿已保存，但${RECOGNITION_DOCUMENT_TYPE_LABELS[documentType]}上传失败：${errorMessage(cause)}。请从合同台账重试上传。`);
+          setError(`合同草稿已保存，但${RECOGNITION_DOCUMENT_TYPE_LABELS[documentType]}上传失败：${errorMessage(cause)}。请从合同管理重试上传。`);
           return;
         }
         setContractSaveStatus((current) => ({ ...current, [direction]: documentKind === "main_contract" ? "saved" : "saved_missing_attachment" }));

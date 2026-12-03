@@ -27,7 +27,7 @@ export function navButton(name: '合同录入' | '合同录入与草稿' | '资�
   const mapped = name === '合同录入与草稿' ? '合同录入'
     : name === '资金与利润' ? '经营透视'
       : (name === '业务项目' || name === '业务地图' || name === '业务总览') ? '合同归组'
-        : (name === '全局台账' || name === '合同管理') ? '合同台账'
+        : (name === '全局台账' || name === '合同台账') ? '合同管理'
           : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
@@ -62,14 +62,14 @@ export function openGlobalLedger(tab: '合同' | '订单' | '对账' = '合同')
     fireEvent.click(navButton('履约核算'))
     return
   }
-  fireEvent.click(navButton('合同台账'))
+  fireEvent.click(navButton('合同管理'))
 }
 export function getBusinessAnalysisRow(code = 'TD-001') {
   const table = screen.getByRole('table', { name: '合同归组列表' })
   return within(table).getByRole('row', { name: new RegExp(code) })
 }
 export function openContractActions(contractNumber = 'PO-001') {
-  const table = screen.queryByRole('table', { name: '合同台账' }) ?? screen.getByRole('table', { name: '当前项目合同' })
+  const table = screen.queryByRole('table', { name: '合同管理' }) ?? screen.getByRole('table', { name: '当前项目合同' })
   fireEvent.click(within(table).getByRole('row', { name: `打开合同 ${contractNumber} 操作` }))
   return screen.getByRole('menu', { name: `合同 ${contractNumber} 操作` })
 }
