@@ -5,6 +5,7 @@ import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/cont
 import { PageActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
+import { formatDateTime } from '@trada/ui/format'
 import {
   DataTable,
   TableFilterOptions,
@@ -18,6 +19,7 @@ import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import { getContractsCache } from '../dataCache'
 import { todayDateString } from '../draftBuilder'
+import { formatPactaDateTime, PACTA_TIME_ZONE } from '../utils/format'
 import type {
   PactaCatalog,
   PactaContractOrderItem,
@@ -578,6 +580,20 @@ export function OrdersPage({
                       b.lines.map((l) => `${l.productName} ${l.orderedBoxQty}${l.packageUnit}`).join('、') || '—',
                   },
                   {
+                    key: 'createdBy',
+                    title: '发起人',
+                    width: 'content',
+                    minWidth: 100,
+                    render: (b) => b.createdByDisplayName?.trim() || '—',
+                  },
+                  {
+                    key: 'createdAt',
+                    title: '添加时间',
+                    width: 'date',
+                    minWidth: 140,
+                    render: (b) => formatPactaDateTime(b.createdAt),
+                  },
+                  {
                     key: 'deletedBy',
                     title: '删除人',
                     width: 'content',
@@ -855,6 +871,24 @@ export function OrdersPage({
                     <span className="pacta-cell-secondary">—</span>
                   )
                 },
+              },
+              {
+                key: 'createdBy',
+                title: '发起人',
+                width: 'content',
+                minWidth: 108,
+                filterType: 'enum',
+                getValue: ({ order }) => order.createdByDisplayName?.trim() || '',
+                render: ({ order }) => order.createdByDisplayName?.trim() || '—',
+              },
+              {
+                key: 'createdAt',
+                title: '添加时间',
+                width: 'date',
+                minWidth: 148,
+                groupable: false,
+                getValue: ({ order }) => formatDateTime(order.createdAt, { timeZone: PACTA_TIME_ZONE, empty: '' }),
+                render: ({ order }) => formatPactaDateTime(order.createdAt),
               },
               ] satisfies DataTableColumn<OrderRow>[]}
               rowContextMenu={{

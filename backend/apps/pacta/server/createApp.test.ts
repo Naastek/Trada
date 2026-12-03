@@ -1617,4 +1617,114 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(deleteRes.body.batch.lines[0].receiptFiles).toHaveLength(1)
     rmSync(storageDir, { recursive: true, force: true })
   })
+
+  it('exposes order createdAt and createdByDisplayName from user_profiles with actorDirectory fallback', async () => {
+    const db = newDb()
+    const { Pool: MemPool } = db.adapters.createPg()
+    const pool = new MemPool() as unknown as Pool
+    const store = new PactaStore(pool, {
+      actorDirectory: async () => [{ id: 'dir-user-1', displayName: '目录发起人' }],
+    })
+    await store.init()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('grp-zx', 'groups', 'FG-000001', '{"集团名称":"正新集团","往来角色":["客户"]}'::jsonb),
+        ('own-hw', 'entities', 'FE-000001', '{"全名":"恒伟实创（上海）有限公司","简称":"恒伟实创","主体用途":["我方主体"]}'::jsonb),
+        ('cust-1', 'entities', 'FE-000003', '{"全名":"上海正新食品有限公司","简称":"上海正新","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["grp-zx"]}'::jsonb),
+        ('prod-16', 'products', 'FP-000001', '{"产品名称":"紫维艺起酥油","规格名称":"16 kg/箱","包装单位":"箱","每包装净含量":16,"计量单位":"kg","每包装净重":16,"净重单位":"kg"}'::jsonb)
+    `)
+
+    const saleContract = await createFolioContract(pool, {
+      title: '发起人测试销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'grp-zx',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      productIds: ['prod-16'],
+      productQuotas: [
+        {
+          productId: 'prod-16',
+          agreedQuantity: 500,
+          agreedUnit: '箱',
+        },
+      ],
+      effectiveDate: '2026-12-01',
+      currency: 'CNY',
+      totalAmount: 96000,
+      actorAuthUserId: 'admin-1',
+    })
+
+    const app = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'pacta-creator-1',
+        username: 'creator1',
+        displayName: '订单发起人',
+        isPlatformAdmin: true,
+      },
+    })
+
+    // Populate pacta.user_profiles for the logged-in user
+    await pool.query(
+      `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids)
+       VALUES ('pacta-creator-1', 'creator1', '订单发起人', 'admin', '[]'::jsonb)`,
+    )
+
+    const createdRes = await request(app)
+      .post('/api/orders')
+      .send({
+        businessType: 'sample',
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        orderDate: '2026-12-03',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 20,
+            allocations: [
+              {
+                contractDirection: 'sale',
+                folioContractId: saleContract.id,
+                allocatedOrderedBoxQty: 20,
+                allocationMode: 'single',
+                splitSequence: 0,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+
+    const batchId: string = createdRes.body.dispatchBatchId
+
+    // Insert a second batch created by a user only present in actorDirectory, plus a batch with unknown user
+    await pool.query(
+      `INSERT INTO pacta.dispatch_batches (id, code, customer_group_id, fulfillment_status, attribution_status, created_by_auth_user_id)
+       VALUES
+         ('batch-dir-user', 'PD-DIR-001', 'grp-zx', 'ordered', 'matched', 'dir-user-1'),
+         ('batch-unknown-user', 'PD-UNK-001', 'grp-zx', 'ordered', 'matched', 'unknown-user-id')`,
+    )
+
+    const contractsRes = await request(app).get('/api/contracts?kind=all&status=active').expect(200)
+    const orderItem = contractsRes.body.contracts[0]?.orders?.find(
+      (o: { dispatchBatchId: string }) => o.dispatchBatchId === batchId,
+    )
+    expect(orderItem?.createdByAuthUserId).toBe('pacta-creator-1')
+    expect(orderItem?.createdByDisplayName).toBe('订单发起人')
+    expect(typeof orderItem?.createdAt).toBe('string')
+    expect(orderItem?.createdAt).not.toBe('')
+
+    const batchesRes = await request(app).get('/api/batches').expect(200)
+    const batches = batchesRes.body.batches as Array<{
+      id: string
+      createdByAuthUserId: string | null
+      createdByDisplayName: string | null
+      createdAt: string
+    }>
+    expect(batches.find((b) => b.id === batchId)?.createdByDisplayName).toBe('订单发起人')
+    expect(batches.find((b) => b.id === 'batch-dir-user')?.createdByDisplayName).toBe('目录发起人')
+    expect(batches.find((b) => b.id === 'batch-unknown-user')?.createdByDisplayName).toBeNull()
+  })
 })

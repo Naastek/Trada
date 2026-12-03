@@ -190,6 +190,9 @@ export interface PactaContractOrderItem {
   receiptFileCount?: number
   receiptFiles?: PactaReceiptFileSummary[]
   notes: string | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
+  createdAt?: string
 }
 
 export interface PactaContractSummary {
@@ -360,6 +363,8 @@ export interface PactaDispatchBatch {
   deletedAt?: string | null
   deletedByDisplayName?: string | null
   purgeAt?: string | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
   createdAt: string
   updatedAt: string
   vehicles: PactaDispatchVehicle[]

@@ -137,6 +137,9 @@ export interface PactaContractFulfillmentOrderItem {
   receiptFileCount: number
   receiptFiles: PactaReceiptFileSummary[]
   notes: string | null
+  createdByAuthUserId: string | null
+  createdByDisplayName: string | null
+  createdAt: string
 }
 
 export interface PactaContractFulfillmentProgress {
@@ -631,6 +634,8 @@ type ContractAllocationJoinRow = QueryResultRow & {
   variance_reason: string | null
   variance_disposition: PactaVarianceDisposition
   notes: string | null
+  created_by_auth_user_id: string | null
+  created_at: Date | string | null
 }
 
 export async function loadPactaReceiptFilesByLineIds(
@@ -764,7 +769,9 @@ async function computeContractFulfillmentProgressBatch(
              fl.variance_box_qty,
              fl.variance_reason,
              ca.variance_disposition,
-             db.notes
+             db.notes,
+             db.created_by_auth_user_id,
+             db.created_at
            FROM pacta.contract_allocations ca
            JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
            JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
@@ -1012,6 +1019,14 @@ async function computeContractFulfillmentProgressBatch(
         receiptFileCount: (receiptFilesByLine.get(row.fulfillment_line_id) ?? []).length,
         receiptFiles: receiptFilesByLine.get(row.fulfillment_line_id) ?? [],
         notes: row.notes ?? null,
+        createdByAuthUserId: row.created_by_auth_user_id ?? null,
+        createdByDisplayName: null,
+        createdAt:
+          row.created_at instanceof Date
+            ? row.created_at.toISOString()
+            : typeof row.created_at === 'string' && row.created_at.trim()
+              ? row.created_at
+              : '',
       }
     })
 

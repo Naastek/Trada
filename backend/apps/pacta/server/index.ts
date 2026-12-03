@@ -15,7 +15,7 @@ import {
 } from '@trada/core-db'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
 import { createPactaApp } from './createApp.js'
-import { PactaStore } from './pactaStore.js'
+import { PactaStore, type PactaAccountDirectoryEntry } from './pactaStore.js'
 
 const isProduction = isProductionLikeEnvironment(process.env.NODE_ENV)
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
@@ -61,8 +61,33 @@ const devActorOverride =
       }
     : undefined
 
+const actorDirectory =
+  platformAuthVerifyUrl && internalToken
+    ? async (): Promise<PactaAccountDirectoryEntry[]> => {
+        const endpoint = new URL('/internal/passauth/module-users/pacta?includePlatformAdmins=true', platformAuthVerifyUrl).toString()
+        const response = await fetch(endpoint, {
+          headers: { 'x-trada-internal-token': internalToken },
+          signal: AbortSignal.timeout(10_000),
+          redirect: 'error',
+        })
+        if (!response.ok) return []
+        const body = (await response.json().catch(() => null)) as { accounts?: unknown[] } | null
+        if (!body || !Array.isArray(body.accounts)) return []
+        return body.accounts.flatMap((item): PactaAccountDirectoryEntry[] => {
+          if (!item || typeof item !== 'object') return []
+          const account = item as { id?: unknown; displayName?: unknown }
+          return typeof account.id === 'string' &&
+            typeof account.displayName === 'string' &&
+            account.id.trim() &&
+            account.displayName.trim()
+            ? [{ id: account.id.trim(), displayName: account.displayName.trim() }]
+            : []
+        })
+      }
+    : undefined
+
 const pool = new pg.Pool({ connectionString: databaseUrl })
-const store = new PactaStore(pool)
+const store = new PactaStore(pool, { ...(actorDirectory ? { actorDirectory } : {}) })
 await store.init()
 
 const folioStorageDir = process.env.FOLIO_STORAGE_DIR?.trim() ? path.resolve(process.env.FOLIO_STORAGE_DIR.trim()) : undefined

@@ -313,6 +313,8 @@ export interface PactaDispatchBatchView {
   deletedAt?: string | null
   deletedByDisplayName?: string | null
   purgeAt?: string | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
   createdAt: string
   updatedAt: string
   vehicles: PactaDispatchVehicleView[]
@@ -428,11 +430,67 @@ function mapSigningDefaultLayers(layers: SigningDefaultLayers | null): SigningPr
   }
 }
 
+export interface PactaAccountDirectoryEntry {
+  id: string
+  displayName: string
+}
+
+export interface PactaStoreOptions {
+  actorDirectory?: () => Promise<PactaAccountDirectoryEntry[]>
+}
+
 export class PactaStore {
   readonly pool: Pool
+  private readonly actorDirectory?: () => Promise<PactaAccountDirectoryEntry[]>
 
-  constructor(pool: Pool) {
+  constructor(pool: Pool, options: PactaStoreOptions = {}) {
     this.pool = pool
+    this.actorDirectory = options.actorDirectory
+  }
+
+  /**
+   * Resolves auth user IDs to display names from local `pacta.user_profiles`
+   * with optional fallback to the PassAuth account directory.
+   */
+  private async resolveCreatorDisplayNames(
+    authUserIds: Array<string | null | undefined>,
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(authUserIds.map((id) => id?.trim() ?? '').filter(Boolean))]
+    const map = new Map<string, string>()
+    if (!ids.length) return map
+
+    const placeholders = ids.map((_, idx) => `$${idx + 1}`).join(', ')
+    const profileRows = (
+      await this.pool.query<{ auth_user_id: string; display_name: string }>(
+        `SELECT auth_user_id, display_name
+         FROM pacta.user_profiles
+         WHERE auth_user_id IN (${placeholders})`,
+        ids,
+      )
+    ).rows
+    for (const row of profileRows) {
+      const name = row.display_name?.trim()
+      if (row.auth_user_id && name) {
+        map.set(row.auth_user_id, name)
+      }
+    }
+
+    const hasMissing = ids.some((id) => !map.has(id))
+    if (hasMissing && this.actorDirectory) {
+      try {
+        const accounts = await this.actorDirectory()
+        for (const account of accounts) {
+          const name = account.displayName?.trim()
+          if (account.id && name && !map.has(account.id)) {
+            map.set(account.id, name)
+          }
+        }
+      } catch {
+        // Directory unavailability must not block order/contract queries.
+      }
+    }
+
+    return map
   }
 
   canActorAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
@@ -881,7 +939,12 @@ export class PactaStore {
     ])
 
     const visibleSummaries = summaries.filter((item) => this.canAccessCustomerGroup(actor, item.customerGroupId))
-    const dealByContractId = await this.loadContractDealMap(visibleSummaries.map((item) => item.contractId))
+    const [dealByContractId, creatorNameById] = await Promise.all([
+      this.loadContractDealMap(visibleSummaries.map((item) => item.contractId)),
+      this.resolveCreatorDisplayNames(
+        visibleSummaries.flatMap((item) => item.orders.map((order) => order.createdByAuthUserId)),
+      ),
+    ])
 
     const contractById = new Map(priceFreeContracts.map((c) => [c.id, c]))
     const groupById = new Map(catalog.groups.map((g) => [g.id, g.name]))
@@ -895,6 +958,12 @@ export class PactaStore {
         const deal = dealByContractId.get(item.contractId) ?? null
         return {
           ...item,
+          orders: item.orders.map((order) => ({
+            ...order,
+            createdByDisplayName: order.createdByAuthUserId
+              ? (creatorNameById.get(order.createdByAuthUserId) ?? order.createdByDisplayName ?? null)
+              : null,
+          })),
           customerGroupName: item.customerGroupId ? (groupById.get(item.customerGroupId) ?? null) : null,
           ownEntityIds,
           ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
@@ -918,10 +987,11 @@ export class PactaStore {
     if (!this.canAccessCustomerGroup(actor, progress.customerGroupId)) {
       throw new HttpError(403, '无权访问该客户集团的合同')
     }
-    const [contracts, catalog, dealByContractId] = await Promise.all([
+    const [contracts, catalog, dealByContractId, creatorNameById] = await Promise.all([
       listPriceFreeFolioContracts(this.pool, { id: contractId, includeDeleted: true }),
       this.loadCatalog(actor),
       this.loadContractDealMap([contractId]),
+      this.resolveCreatorDisplayNames(progress.orders.map((order) => order.createdByAuthUserId)),
     ])
     const meta = contracts[0]
     const deal = dealByContractId.get(contractId) ?? null
@@ -929,6 +999,12 @@ export class PactaStore {
     const entityById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
     return {
       ...progress,
+      orders: progress.orders.map((order) => ({
+        ...order,
+        createdByDisplayName: order.createdByAuthUserId
+          ? (creatorNameById.get(order.createdByAuthUserId) ?? order.createdByDisplayName ?? null)
+          : null,
+      })),
       customerGroupName: progress.customerGroupId ? (groupById.get(progress.customerGroupId) ?? null) : null,
       ownEntityIds: meta?.ownEntityIds ?? [],
       ownEntityNames: (meta?.ownEntityIds ?? []).map((id) => entityById.get(id) ?? id),
@@ -1536,7 +1612,7 @@ export class PactaStore {
 
     const lineIds = linesRes.rows.map((l) => String(l.id))
     const hasDeletedBatch = batchRows.some((b) => Boolean(b.deleted_at))
-    const [allocRows, receiptFilesByLine] = await Promise.all([
+    const [allocRows, receiptFilesByLine, creatorNameById] = await Promise.all([
       lineIds.length
         ? this.pool
             .query<QueryResultRow & Record<string, unknown>>(
@@ -1553,6 +1629,9 @@ export class PactaStore {
             .then((r) => r.rows)
         : Promise.resolve([]),
       loadPactaReceiptFilesByLineIds(this.pool, lineIds),
+      this.resolveCreatorDisplayNames(
+        batchRows.map((row) => (row.created_by_auth_user_id as string | null) ?? null),
+      ),
     ])
 
     const groupNameById = new Map(catalog.groups.map((g) => [g.id, g.name]))
@@ -1671,6 +1750,7 @@ export class PactaStore {
         const upEntityId = (row.upstream_entity_id as string | null) ?? null
         const fromWhId = (row.ship_from_warehouse_id as string | null) ?? null
         const toLocId = (row.ship_to_location_id as string | null) ?? null
+        const createdByAuthUserId = (row.created_by_auth_user_id as string | null) ?? null
         return {
           id,
           code: String(row.code),
@@ -1717,6 +1797,8 @@ export class PactaStore {
           purgeAt: row.deleted_at
             ? new Date(new Date(toIso(row.deleted_at)).getTime() + PACTA_ORDER_RETENTION_DAYS * 86_400_000).toISOString()
             : null,
+          createdByAuthUserId,
+          createdByDisplayName: createdByAuthUserId ? (creatorNameById.get(createdByAuthUserId) ?? null) : null,
           createdAt: toIso(row.created_at),
           updatedAt: toIso(row.updated_at),
           vehicles: vehiclesByBatch.get(id) ?? [],

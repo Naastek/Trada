@@ -538,4 +538,136 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     })
     expect(onDataChanged).toHaveBeenCalled()
   })
+
+  it('displays 发起人 and 添加时间 in Asia/Shanghai minute precision with — fallback', async () => {
+    const contractsWithCreatorAndTime: PactaContractSummary[] = [
+      {
+        ...mockContracts[0]!,
+        orders: [
+          {
+            allocationId: 'alloc-creator-1',
+            fulfillmentLineId: 'line-creator-1',
+            dispatchBatchId: 'batch-creator-1',
+            batchCode: 'PD-000021',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'ordered',
+            attributionStatus: 'matched',
+            pickupStatus: 'pending_pickup',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: null,
+            vehicleNumber: null,
+            orderDate: '2026-11-29',
+            pickupDate: null,
+            shippingDate: null,
+            arrivalDate: null,
+            actualReceivedDate: null,
+            allocatedOrderedBoxQty: 50,
+            allocatedOrderedQtyTon: 0.8,
+            allocatedPickupBoxQty: null,
+            allocatedPickupQtyTon: null,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 0,
+            notes: null,
+            createdByAuthUserId: 'user-zhang',
+            createdByDisplayName: '张三',
+            createdAt: '2026-11-28T23:30:45.000Z', // 2026-11-29 07:30 Asia/Shanghai
+          },
+          {
+            allocationId: 'alloc-creator-2',
+            fulfillmentLineId: 'line-creator-2',
+            dispatchBatchId: 'batch-creator-2',
+            batchCode: 'PD-000022',
+            sourceKind: 'historical_import',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'ordered',
+            attributionStatus: 'matched',
+            pickupStatus: 'pending_pickup',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: null,
+            vehicleNumber: null,
+            orderDate: '2026-11-29',
+            pickupDate: null,
+            shippingDate: null,
+            arrivalDate: null,
+            actualReceivedDate: null,
+            allocatedOrderedBoxQty: 30,
+            allocatedOrderedQtyTon: 0.48,
+            allocatedPickupBoxQty: null,
+            allocatedPickupQtyTon: null,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 0,
+            notes: null,
+            createdByAuthUserId: 'user-missing',
+            createdByDisplayName: null,
+            createdAt: '',
+          },
+        ],
+      },
+    ]
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: contractsWithCreatorAndTime })
+
+    render(
+      <OrdersPage
+        catalog={mockCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('发起人')).toBeInTheDocument()
+    expect(screen.getByText('添加时间')).toBeInTheDocument()
+
+    const rowWithCreator = (await screen.findByText('PD-000021')).closest('tr') as HTMLElement
+    expect(within(rowWithCreator).getByText('张三')).toBeInTheDocument()
+    expect(within(rowWithCreator).getByText('2026-11-29 07:30')).toBeInTheDocument()
+
+    const rowWithoutCreator = (await screen.findByText('PD-000022')).closest('tr') as HTMLElement
+    expect(within(rowWithoutCreator).queryByText('user-missing')).not.toBeInTheDocument()
+    expect(within(rowWithoutCreator).getAllByText('—').length).toBeGreaterThanOrEqual(2)
+  })
 })
