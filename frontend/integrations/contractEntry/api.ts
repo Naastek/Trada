@@ -95,6 +95,8 @@ export interface ContractEditorContract {
   purgeAt?: string | null
   deletedByDisplayName?: string | null
   preDeleteStatus?: 'active' | 'archived' | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
   partyRolesSummary: string | null
   notes: string | null
   files: ContractEditorFileRecord[]

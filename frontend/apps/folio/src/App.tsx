@@ -467,6 +467,8 @@ export default function App() {
     if (field === 'pack') return record.fields['包装单位']
     if (field === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
     if (field === 'status' || field === '资料状态') return folioRecordStatus(record)
+    if (field === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai', empty: '' })
+    if (field === 'createdBy') return record.createdByDisplayName?.trim() || ''
     return record.fields[field]
   }, [boot, catalog, primaryMode])
   const visibleRecords = useMemo(() => {
@@ -1088,6 +1090,8 @@ export default function App() {
         const files = record.fields['合同原件']
         return Array.isArray(files) && files.length > 0 ? `${files.length} 份` : '待补件'
       }
+      if (columnKey === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai' })
+      if (columnKey === 'createdBy') return record.createdByDisplayName?.trim() || '—'
     }
     if (columnKey === 'sync') {
       if (primaryMode && record.kind === 'locations') return locationDeliveryLabel(record, boot.sync)
@@ -1493,7 +1497,14 @@ export default function App() {
       <summary>补充资料</summary>
       <div className="folio-entity-create__fields">{catalog.fields.filter(field => !['全名', '简称', FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD].includes(field.name)).map(renderEditorField)}</div>
     </details>
-  </div> : catalog.key === 'entities' || catalog.key === 'locations' || catalog.key === 'contracts' ? <CatalogEditorFields catalog={catalog} draft={draft} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>
+  </div> : catalog.key === 'entities' || catalog.key === 'locations' || catalog.key === 'contracts' ? <CatalogEditorFields catalog={catalog} draft={draft} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}
+            {selected?.kind === 'contracts' ? (
+              <>
+                <DisplayField label="添加时间" value={formatDateTime(selected.createdAt, { timeZone: 'Asia/Shanghai' })} />
+                <DisplayField label="添加用户" value={selected.createdByDisplayName?.trim() || '—'} />
+              </>
+            ) : null}
+          </FormGrid>
           {conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={catalogFieldText(selected.kind, field.name, conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}
           {selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}
         </Stack>

@@ -512,4 +512,79 @@ describe('Core PG Folio backend', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('exposes contract createdAt and createdByDisplayName from record_changes with actorDirectory fallback', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-contract-creator-test-'))
+    try {
+      const db = newDb()
+      const { Pool } = db.adapters.createPg()
+      const pool = new Pool()
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+
+      const app = createCoreFolioApp(repo, {
+        ...authOptions,
+        actorDirectory: async () => [
+          { id: 'legacy-user-1', displayName: '历史经办人', isPlatformAdmin: false },
+        ],
+      })
+
+      const own = await request(app)
+        .post('/api/records/entities')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '恒伟实创（上海）', 简称: '恒伟实创', 主体用途: ['我方主体'] } })
+        .expect(201)
+      const sup = await request(app)
+        .post('/api/records/entities')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '爱味客（上海）', 简称: '爱味客', 主体用途: ['往来主体'], 往来角色: ['供应商'] } })
+        .expect(201)
+
+      const created = await request(app)
+        .post('/api/contract-editor/contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          title: '测试添加人合同',
+          contractKind: 'purchase',
+          documentNature: 'formal',
+          ownEntityIds: [own.body.record.id],
+          counterpartyEntityIds: [sup.body.record.id],
+        })
+        .expect(201)
+
+      expect(created.body.contract.createdAt).toBeTruthy()
+      expect(created.body.contract.createdByDisplayName).toBe('测试同事')
+
+      const detail = await request(app)
+        .get(`/api/contract-editor/contracts/${created.body.contract.id}`)
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      expect(detail.body.contract.createdByDisplayName).toBe('测试同事')
+
+      // Simulate an older record_changes row that has actor_auth_user_id but null actor_display_name
+      await pool.query(
+        `UPDATE folio.record_changes
+         SET actor_auth_user_id = 'legacy-user-1', actor_display_name = NULL
+         WHERE record_id = $1 AND kind = 'contracts' AND action = 'created'`,
+        [created.body.contract.id],
+      )
+
+      const boot = await request(app)
+        .get('/api/bootstrap')
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      const contractRecord = (boot.body.records as Array<{ id: string; createdAt?: string; createdByDisplayName?: string | null }>)
+        .find((r) => r.id === created.body.contract.id)
+      expect(contractRecord?.createdAt).toBeTruthy()
+      expect(contractRecord?.createdByDisplayName).toBe('历史经办人')
+
+      const singleRecord = await request(app)
+        .get(`/api/records/contracts/${created.body.contract.id}`)
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      expect(singleRecord.body.record.createdByDisplayName).toBe('历史经办人')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

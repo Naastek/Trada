@@ -4,6 +4,7 @@ import { Save } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ErrorState, LoadingState } from '@trada/ui/states'
@@ -477,6 +478,12 @@ export function FolioRecordEditorModal({
                     ) : (
                       catalog.fields.filter((f) => !f.derived).map(renderField)
                     )}
+                    {selected?.kind === 'contracts' ? (
+                      <>
+                        <DisplayField label="添加时间" value={formatDateTime(selected.createdAt, { timeZone: 'Asia/Shanghai' })} />
+                        <DisplayField label="添加用户" value={selected.createdByDisplayName?.trim() || '—'} />
+                      </>
+                    ) : null}
                   </FormGrid>
                 </Stack>
               </TabPanel>

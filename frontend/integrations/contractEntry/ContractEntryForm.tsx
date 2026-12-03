@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Download, Eye, Plus, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react'
 import { Button, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
+import { formatDateTime } from '@trada/ui/format'
 import { DisplayField, Field, FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import {
@@ -765,6 +766,19 @@ export function ContractEntryForm({
                 sortOptions={false}
               />
             </div>
+
+            {existingContract ? (
+              <div className="trada-contract-entry__signing-row trada-contract-entry__signing-row--parties">
+                <DisplayField
+                  label="添加时间"
+                  value={formatDateTime(existingContract.createdAt, { timeZone: 'Asia/Shanghai' })}
+                />
+                <DisplayField
+                  label="添加用户"
+                  value={existingContract.createdByDisplayName?.trim() || '—'}
+                />
+              </div>
+            ) : null}
 
             <div className="trada-contract-entry__signing-row trada-contract-entry__signing-row--parties">
               <SelectField

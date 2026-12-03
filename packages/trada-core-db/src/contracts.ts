@@ -159,6 +159,8 @@ export interface FolioContract {
   deletedByAuthUserId?: string | null
   deletedByDisplayName?: string | null
   preDeleteStatus?: FolioContractLiveStatus | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
   partyRolesSummary: string | null
   notes: string | null
   files: FolioFileRecord[]
@@ -1228,7 +1230,7 @@ export async function listFolioContracts(
 
   const ids = rows.map((r) => r.id)
   const inPlaceholders = ids.map((_, i) => `$${i + 1}`).join(', ')
-  const [partyRows, productRows, fileRows] = await Promise.all([
+  const [partyRows, productRows, fileRows, creatorRows] = await Promise.all([
     client.query<QueryResultRow & {
       contract_id: string
       entity_id: string
@@ -1283,6 +1285,19 @@ export async function listFolioContracts(
        JOIN folio.files f ON f.id = cf.file_id
        WHERE cf.contract_id IN (${inPlaceholders})
        ORDER BY cf.sort_order ASC, f.created_at ASC`,
+      ids,
+    ),
+    client.query<QueryResultRow & {
+      record_id: string
+      actor_auth_user_id: string | null
+      actor_display_name: string | null
+    }>(
+      `SELECT record_id, actor_auth_user_id, actor_display_name
+       FROM folio.record_changes
+       WHERE kind = 'contracts'
+         AND action = 'created'
+         AND record_id IN (${inPlaceholders})
+       ORDER BY detected_at ASC, id ASC`,
       ids,
     ),
   ])
@@ -1344,10 +1359,21 @@ export async function listFolioContracts(
     filesByContract.set(row.contract_id, list)
   }
 
+  const creatorByContract = new Map<string, { authUserId: string | null; displayName: string | null }>()
+  for (const row of creatorRows.rows) {
+    if (!creatorByContract.has(row.record_id)) {
+      creatorByContract.set(row.record_id, {
+        authUserId: row.actor_auth_user_id ?? null,
+        displayName: row.actor_display_name?.trim() || null,
+      })
+    }
+  }
+
   const q = filters.query?.trim().toLowerCase() ?? ''
   return rows
     .map((row): FolioContract => {
       const parties = partiesByContract.get(row.id) ?? []
+      const creator = creatorByContract.get(row.id)
       return {
         id: row.id,
         code: row.code,
@@ -1377,6 +1403,8 @@ export async function listFolioContracts(
         deletedByAuthUserId: row.deleted_by_auth_user_id ?? null,
         deletedByDisplayName: row.deleted_by_display_name ?? null,
         preDeleteStatus: row.pre_delete_status ?? null,
+        createdByAuthUserId: creator?.authUserId ?? null,
+        createdByDisplayName: creator?.displayName ?? null,
         partyRolesSummary: row.party_roles_summary,
         notes: row.notes,
         files: filesByContract.get(row.id) ?? [],

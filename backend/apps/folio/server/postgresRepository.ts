@@ -107,6 +107,8 @@ export function contractToFolioRecord(contract: FolioContract): FolioRecord {
     purgeAt: contract.purgeAt ?? null,
     deletedByDisplayName: contract.deletedByDisplayName ?? null,
     preDeleteStatus: contract.preDeleteStatus ?? null,
+    createdByAuthUserId: contract.createdByAuthUserId ?? null,
+    createdByDisplayName: contract.createdByDisplayName ?? null,
     readonlyFields: [],
   }
 }

@@ -128,9 +128,13 @@ describe('@trada/core-db', () => {
       partyRolesSummary: '恒伟实创(买方)；爱味客(卖方)',
       fileIds: [file.id],
       actorAuthUserId: 'user-1',
+      actorDisplayName: '张三',
     })
     expect(tri.code).toBe('FC-000002')
-    expect((await getFolioContract(pool, tri.id))?.partyRolesSummary).toBe('恒伟实创(买方)；爱味客(卖方)')
+    const fetchedTri = await getFolioContract(pool, tri.id)
+    expect(fetchedTri?.partyRolesSummary).toBe('恒伟实创(买方)；爱味客(卖方)')
+    expect(fetchedTri?.createdByAuthUserId).toBe('user-1')
+    expect(fetchedTri?.createdByDisplayName).toBe('张三')
   })
 
   it('preserves local calendar DATE values without UTC -1 day shift and resolves folio_source_bindings', async () => {

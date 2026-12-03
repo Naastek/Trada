@@ -46,6 +46,28 @@ export interface CreateCoreFolioAppOptions extends AuthOptions {
   contractRecognitionClient?: ContractRecognitionClient
 }
 
+async function enrichContractCreators<T extends { kind: string; createdByAuthUserId?: string | null; createdByDisplayName?: string | null }>(
+  records: T[],
+  actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]>,
+): Promise<T[]> {
+  if (!actorDirectory) return records
+  const needsLookup = records.some(
+    (r) => r.kind === 'contracts' && !r.createdByDisplayName?.trim() && Boolean(r.createdByAuthUserId?.trim()),
+  )
+  if (!needsLookup) return records
+  try {
+    const accounts = await actorDirectory()
+    const byId = new Map(accounts.map((a) => [a.id, a.displayName]))
+    return records.map((r) => {
+      if (r.kind !== 'contracts' || r.createdByDisplayName?.trim() || !r.createdByAuthUserId) return r
+      const resolved = byId.get(r.createdByAuthUserId)?.trim()
+      return resolved ? { ...r, createdByDisplayName: resolved } : r
+    })
+  } catch {
+    return records
+  }
+}
+
 function parseVersion(value: unknown, label = '版本号') {
   if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`)
   return Number(value)
@@ -238,10 +260,11 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
           response.status(304).end()
           return
         }
-        const [records, supplierSubtypes] = await Promise.all([
+        const [rawRecords, supplierSubtypes] = await Promise.all([
           canView ? repository.listRecords() : Promise.resolve([]),
           repository.listSupplierSubtypes(),
         ])
+        const records = await enrichContractCreators(rawRecords, options.actorDirectory)
         response.json({
           masterDataMode: 'core-pg',
           autoNumberKinds: [...AUTO_NUMBER_KINDS],
@@ -292,7 +315,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
         response.vary('Cookie')
       }
 
-      const supplierSubtypes = await repository.listSupplierSubtypes()
+      const [supplierSubtypes, enrichedRecords] = await Promise.all([
+        repository.listSupplierSubtypes(),
+        enrichContractCreators(records, options.actorDirectory),
+      ])
       response.json({
         masterDataMode: 'core-pg',
         autoNumberKinds: [...AUTO_NUMBER_KINDS],
@@ -304,7 +330,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
           permissionKeys: capState.effectivePermissionKeys,
         },
         catalogs: unifiedCatalogsWithOptions(supplierSubtypes),
-        records,
+        records: enrichedRecords,
         sync: { configured: false, running: false, conflicts: [], counts: {} },
       })
     } catch (error) {
@@ -368,7 +394,8 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
     try {
       const authReq = request as AuthenticatedRequest
       requireActor(authReq)
-      const record = await repository.getRecord(parseKind(String(request.params.kind)), String(request.params.id))
+      const rawRecord = await repository.getRecord(parseKind(String(request.params.kind)), String(request.params.id))
+      const [record] = await enrichContractCreators([rawRecord], options.actorDirectory)
       sendConditionalJson(request, response, { record }, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)

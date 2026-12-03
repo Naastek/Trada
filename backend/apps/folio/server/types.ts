@@ -18,6 +18,8 @@ export interface FolioRecord {
   purgeAt?: string | null
   deletedByDisplayName?: string | null
   preDeleteStatus?: 'active' | 'archived' | null
+  createdByAuthUserId?: string | null
+  createdByDisplayName?: string | null
   readonlyFields: string[]
   legacySkuRecordIds?: string[]
   readModelState?: ReadModelState

@@ -162,6 +162,8 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: '合同到期日', width: 'content' },
       { key: '合同原件', width: 'status' },
       { key: '资料状态', width: 'content' },
+      { key: 'createdBy', width: 'content' },
+      { key: 'createdAt', width: 'content' },
       { key: 'actions', width: 'actions' },
     ]
   }

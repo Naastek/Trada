@@ -5,6 +5,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { ChoiceSelectControl, ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
 import { ErrorState, LoadingState } from '@trada/ui/states'
@@ -483,6 +484,8 @@ export function FolioCatalogWorkspace({
       if (field === 'pack') return record.fields['包装单位']
       if (field === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
       if (field === 'status' || field === '资料状态') return folioRecordStatus(record)
+      if (field === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai', empty: '' })
+      if (field === 'createdBy') return record.createdByDisplayName?.trim() || ''
       return record.fields[field]
     },
     [boot, catalog],
@@ -961,6 +964,8 @@ export function FolioCatalogWorkspace({
         const files = record.fields['合同原件']
         return Array.isArray(files) && files.length > 0 ? `${files.length} 份` : '待补件'
       }
+      if (columnKey === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai' })
+      if (columnKey === 'createdBy') return record.createdByDisplayName?.trim() || '—'
     }
     if (columnKey === 'product') {
       return referenceValue(
@@ -1281,6 +1286,12 @@ export function FolioCatalogWorkspace({
                 ) : (
                   catalog.fields.map(renderEditorField)
                 )}
+                {selected?.kind === 'contracts' ? (
+                  <>
+                    <DisplayField label="添加时间" value={formatDateTime(selected.createdAt, { timeZone: 'Asia/Shanghai' })} />
+                    <DisplayField label="添加用户" value={selected.createdByDisplayName?.trim() || '—'} />
+                  </>
+                ) : null}
               </FormGrid>
               {conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? (
                 <Stack>

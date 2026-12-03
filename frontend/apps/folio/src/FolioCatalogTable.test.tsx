@@ -649,4 +649,87 @@ describe('Folio catalog search and row activation', () => {
     fireEvent.click(codeButton)
     expect(onOpen).toHaveBeenCalledTimes(2)
   })
+
+  it('displays and sorts contract createdAt and createdBy columns with graceful fallback', () => {
+    const contractCatalog: Catalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [
+        { name: '合同名称', type: 'text', required: true },
+        { name: '合同类型', type: 'select' },
+        { name: '资料状态', type: 'select' },
+      ],
+    }
+    const older: FolioRecord = {
+      id: 'fc-1',
+      kind: 'contracts',
+      code: 'FC-000001',
+      version: 1,
+      createdAt: '2026-11-28T23:30:00.000Z', // 2026-11-29 07:30 Asia/Shanghai
+      updatedAt: '2026-11-28T23:30:00.000Z',
+      syncStatus: 'synced',
+      availability: 'available',
+      createdByDisplayName: '张三',
+      readonlyFields: [],
+      fields: { 合同名称: '早期合同', 合同类型: '采购合同', 资料状态: '正常' },
+    }
+    const newer: FolioRecord = {
+      id: 'fc-2',
+      kind: 'contracts',
+      code: 'FC-000002',
+      version: 1,
+      createdAt: '2026-12-01T01:15:00.000Z', // 2026-12-01 09:15 Asia/Shanghai
+      updatedAt: '2026-12-01T01:15:00.000Z',
+      syncStatus: 'synced',
+      availability: 'available',
+      createdByDisplayName: null,
+      readonlyFields: [],
+      fields: { 合同名称: '最新合同', 合同类型: '销售合同', 资料状态: '正常' },
+    }
+    const onSort = vi.fn()
+
+    const { container } = render(
+      <FolioCatalogTable
+        catalog={contractCatalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={{ field: 'createdAt', direction: 'desc' }}
+        onSort={onSort}
+        rows={[older, newer]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={vi.fn()}
+        renderCell={(rec, column) => {
+          if (column === 'createdAt') return rec.createdAt ? (rec.id === 'fc-1' ? '2026-11-29 07:30' : '2026-12-01 09:15') : '—'
+          if (column === 'createdBy') return rec.createdByDisplayName?.trim() || '—'
+          return String(rec.fields[column] ?? rec.code ?? '—')
+        }}
+      />,
+    )
+
+    expect(screen.getByText('添加用户')).toBeInTheDocument()
+    expect(screen.getByText('添加时间')).toBeInTheDocument()
+    expect(screen.getByText('张三')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-29 07:30')).toBeInTheDocument()
+    expect(screen.getByText('2026-12-01 09:15')).toBeInTheDocument()
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '添加时间列快捷菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '按此列降序' }))
+
+    const bodyRows = Array.from(container.querySelectorAll('tbody tr')).map((row) => row.textContent ?? '')
+    expect(bodyRows[0]).toContain('FC-000002')
+    expect(bodyRows[1]).toContain('FC-000001')
+
+    fireEvent.click(screen.getByRole('button', { name: '添加用户列快捷菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '按此列升序' }))
+
+    const sortedByCreator = Array.from(container.querySelectorAll('tbody tr')).map((row) => row.textContent ?? '')
+    expect(sortedByCreator[0]).toContain('FC-000001')
+    expect(sortedByCreator[1]).toContain('FC-000002')
+  })
 })

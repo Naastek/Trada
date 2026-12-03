@@ -64,4 +64,16 @@ describe('folio table controls', () => {
     expect(columns.find((column) => column.key === '资料状态')?.width).toBe('content')
     expect(columns.at(-1)?.key).toBe('actions')
   })
+
+  it('includes createdBy and createdAt columns for contracts', () => {
+    const contracts: Catalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [{ name: '合同名称', type: 'text', required: true }],
+    }
+    const keys = folioTableColumns(contracts).map((column) => column.key)
+    expect(keys).toContain('createdBy')
+    expect(keys).toContain('createdAt')
+  })
 })

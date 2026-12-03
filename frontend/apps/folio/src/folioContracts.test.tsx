@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ContractFulfillmentPanel } from '../../../integrations/folioCatalog/ContractFulfillmentPanel'
+import { ContractEntryForm } from '../../../integrations/contractEntry/ContractEntryForm'
+import type { ContractEditorApi, ContractEditorBootstrap, ContractEditorContract } from '../../../integrations/contractEntry/api'
 import { CatalogEditorFields } from './EntityEditorFields'
 import { folioTableColumns } from './folioTable'
 import type { Catalog, ContractFulfillmentProgress } from './api'
@@ -222,5 +224,93 @@ describe('Folio contracts UI structure', () => {
     expect(screen.getByText('跨合同拆分')).toBeInTheDocument()
     expect(screen.getByText(/401 箱/)).toBeInTheDocument()
     expect(screen.queryByText(/单价|毛利|税率|金额/)).not.toBeInTheDocument()
+  })
+
+  it('shows read-only 添加时间 and 添加用户 in ContractEntryForm for existing contracts with fallback', () => {
+    const api = {
+      bootstrap: vi.fn(),
+      getContract: vi.fn(),
+      createContract: vi.fn(),
+      updateContract: vi.fn(),
+      uploadAttachment: vi.fn(),
+      recognizeFile: vi.fn(),
+      checkDuplicateFile: vi.fn(),
+      listDrafts: vi.fn(),
+      saveDraft: vi.fn(),
+      deleteDraft: vi.fn(),
+      attachmentDownloadUrl: vi.fn(() => ''),
+    } as unknown as ContractEditorApi
+
+    const bootstrap: ContractEditorBootstrap = {
+      nextCode: 'FC-000010',
+      nextSequence: 10,
+      currencies: ['CNY'],
+      groups: [],
+      entities: [
+        { id: 'own-1', code: 'FE-000001', name: '恒伟实创', shortName: '恒伟', taxId: null, usage: ['我方主体'], roles: ['我方主体'], supplierSubtypes: [], groupIds: [] },
+        { id: 'cp-1', code: 'FE-000002', name: '爱味客', shortName: '爱味客', taxId: null, usage: ['往来主体'], roles: ['供应商'], supplierSubtypes: [], groupIds: [] },
+      ],
+      products: [],
+      recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+      permissions: { canCreate: true, canEdit: true, canUpload: true },
+    }
+
+    const contract: ContractEditorContract = {
+      id: 'c-1',
+      code: 'FC-000001',
+      title: '测试合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cp-1'],
+      customerGroupId: null,
+      productIds: [],
+      productQuotas: [],
+      parentContractId: null,
+      signedDate: null,
+      effectiveDate: null,
+      expiryDate: null,
+      currency: 'CNY',
+      totalAmount: null,
+      commercialTermsScope: 'unified',
+      taxBasis: null,
+      tradeTerm: null,
+      priceBasis: null,
+      paymentDays: null,
+      status: 'active',
+      partyRolesSummary: null,
+      notes: null,
+      files: [],
+      version: 1,
+      createdAt: '2026-11-28T23:30:00.000Z',
+      updatedAt: '2026-11-28T23:30:00.000Z',
+      createdByDisplayName: '李四',
+    }
+
+    const { rerender } = render(
+      <ContractEntryForm api={api} bootstrap={bootstrap} existingContract={contract} />,
+    )
+
+    expect(screen.getByText('添加时间')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-29 07:30')).toBeInTheDocument()
+    expect(screen.getByText('添加用户')).toBeInTheDocument()
+    expect(screen.getByText('李四')).toBeInTheDocument()
+
+    // Fallback when createdByDisplayName is null
+    rerender(
+      <ContractEntryForm
+        api={api}
+        bootstrap={bootstrap}
+        existingContract={{ ...contract, createdByDisplayName: null }}
+      />,
+    )
+    const creatorLabel = screen.getByText('添加用户')
+    expect(creatorLabel).toBeInTheDocument()
+    expect(within(creatorLabel.parentElement!).getByText('—')).toBeInTheDocument()
+
+    // Hidden in create mode
+    rerender(<ContractEntryForm api={api} bootstrap={bootstrap} existingContract={null} />)
+    expect(screen.queryByText('添加时间')).not.toBeInTheDocument()
+    expect(screen.queryByText('添加用户')).not.toBeInTheDocument()
   })
 })

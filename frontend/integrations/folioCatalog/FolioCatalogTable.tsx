@@ -8,6 +8,7 @@ import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'reac
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import {
@@ -583,6 +584,8 @@ export function FolioCatalogTable({
     if (key === 'weight') return '每包装净重'
     if (key === 'code') return '编号'
     if (key === 'sync') return '同步状态'
+    if (key === 'createdAt') return '添加时间'
+    if (key === 'createdBy') return '添加用户'
     return key
   }
   function editableField(record: FolioRecord, key: string) {
@@ -780,6 +783,8 @@ export function FolioCatalogTable({
 
       const isCodeColumn = column.key === 'code'
       const isSyncColumn = column.key === '同步状态' || (catalog.key === 'skus' && column.key === 'sync')
+      const isCreatedAtColumn = column.key === 'createdAt'
+      const isCreatedByColumn = column.key === 'createdBy'
       const resolvedFieldName = columnField?.name ?? column.key
       const inferredFilterType = isStatusColumn || isSyncColumn
         ? ('enum' as const)
@@ -806,6 +811,8 @@ export function FolioCatalogTable({
           if (isCodeColumn) return record.code
           if (isStatusColumn) return folioRecordStatus(record)
           if (isSyncColumn) return record.syncStatus
+          if (isCreatedAtColumn) return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai', empty: '' })
+          if (isCreatedByColumn) return record.createdByDisplayName?.trim() || ''
           const raw = record.fields[resolvedFieldName]
           if (Array.isArray(raw)) {
             if (columnField?.type === 'link' && linkedLabel && columnField.target) {
