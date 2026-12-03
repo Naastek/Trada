@@ -13,7 +13,7 @@ import { createTestServerRegistry } from './testServer.js'
 async function invoice(number: string, suffix: string, mismatch = false) {
   const document = await PDFDocument.create()
   document.registerFontkit(fontkit)
-  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
+  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansSC-Regular.ttf', import.meta.url)), { subset: true })
   const page = document.addPage([595, 420])
   for (const [text, y] of [
     ['电子发票（普通发票）', 380], [`发票号码：${number}`, 350],

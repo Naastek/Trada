@@ -15,7 +15,7 @@ import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 
 import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
-import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
+import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, embedSubsettedAnnotationFont, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
 import { captureImageSourceBaseline, capturePdfSourceBaseline, verifyFinalMergedExpensePdf, type ExpectedMergedPage } from './pdfMergeFinalGate.js'
 import { InvalidPdfError } from './pdfTextExtractor.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
@@ -561,7 +561,7 @@ async function loadAnnotationFontBytes(options: Pick<ExpensePdfBuildOptions, 'pd
     fontBytes = await options.readPdfFile(options.pdfFontPath)
     const probe = await PDFDocument.create()
     probe.registerFontkit(fontkit)
-    const font = await probe.embedFont(fontBytes, { subset: true })
+    const font = await probe.embedFont(fontBytes, { subset: false })
     return { fontBytes, measureFont: font }
   } catch {
     throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。')
@@ -639,8 +639,6 @@ async function buildImagePdfSegment(
       : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
 
   const segmentDoc = await PDFDocument.create()
-  segmentDoc.registerFontkit(fontkit)
-  const annotationFont = await segmentDoc.embedFont(fontBytes, { subset: true })
   const image = imageCompression || source.media_type === 'image/jpeg'
     ? await segmentDoc.embedJpg(normalizedImage)
     : await segmentDoc.embedPng(normalizedImage)
@@ -652,6 +650,11 @@ async function buildImagePdfSegment(
   const contentHeight = image.height * scale
   const pageWidth = Math.max(contentWidth, 200)
   const info = source.layoutForWidth(pageWidth)
+  const annotationFont = await embedSubsettedAnnotationFont(segmentDoc, fontBytes, [
+    source.title,
+    ` · 第 ${source.startPageNumber} / ${totalPages} 页`,
+    ...info.lines,
+  ])
   const page = segmentDoc.addPage([pageWidth, contentHeight + info.height])
   page.drawImage(image, { x: (pageWidth - contentWidth) / 2, y: info.height, width: contentWidth, height: contentHeight })
   drawPdfInfoBand(page, annotationFont, info.height, info.lines, {

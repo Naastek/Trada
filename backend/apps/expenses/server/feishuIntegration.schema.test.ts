@@ -22,7 +22,7 @@ describe('Expenses Feishu integration', () => {
     const now = () => new Date('2026-07-19T08:00:00+08:00')
     const storageDir = join(directory, 'uploads')
     let repository = createRepository({ sqlitePath })
-    const openIntegration = () => new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    const openIntegration = () => new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, storageDir, pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf') })
     let integration = openIntegration()
     let server: Awaited<ReturnType<typeof testServers.listen>> | undefined
     try {
@@ -280,7 +280,7 @@ describe('Expenses Feishu integration', () => {
     const repository = createRepository({ sqlitePath })
     const storageDir = join(directory, 'uploads')
     const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
-      storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+      storageDir, pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'),
     })
     try {
       const guanghui = guanghuiDefinition()
@@ -960,7 +960,7 @@ describe('Expenses Feishu integration', () => {
     const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
       now: () => new Date('2026-07-19T08:00:00+08:00'),
       storageDir,
-      pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+      pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'),
     })
     try {
       integration.saveConnection(config(), admin)
@@ -1025,7 +1025,7 @@ describe('Expenses Feishu integration', () => {
     const repository = createRepository({ sqlitePath })
     const storageDir = join(directory, 'uploads')
     const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
-      storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+      storageDir, pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'),
     })
     try {
       const definition = mixedExpenseConnectDefinition()
@@ -1094,7 +1094,7 @@ describe('Expenses Feishu integration', () => {
     const storageDir = join(directory, 'uploads')
     const repository = createRepository({ sqlitePath })
     const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
-      now, storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+      now, storageDir, pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'),
     })
     try {
       const definition = mixedExpenseConnectDefinition()

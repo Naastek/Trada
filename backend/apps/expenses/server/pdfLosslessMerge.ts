@@ -2,6 +2,7 @@ import fontkit from '@pdf-lib/fontkit'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import subsetFont from 'subset-font'
 import {
   PDFArray,
   PDFDict,
@@ -31,6 +32,27 @@ import { resolvePdfToolBins, type PdfToolBins } from './runtimeConfig.js'
 
 const MAX_DISTILLED_PDF_BYTES = 64 * 1024 * 1024
 const QPDF_SUCCESS_EXIT_CODES = [0, 3]
+
+/**
+ * Subset the annotation font with HarfBuzz (subset-font) for only the characters
+ * actually drawn in the footer band, then embed with `subset: false` so pdf-lib's
+ * own CFF/TTF subsetter never corrupts CJK glyph tables or drops glyphs.
+ */
+export async function embedSubsettedAnnotationFont(
+  doc: PDFDocument,
+  fontBytes: Buffer,
+  textSamples: Iterable<string>,
+): Promise<PDFFont> {
+  doc.registerFontkit(fontkit)
+  const uniqueChars = new Set<string>([' '])
+  for (const sample of textSamples) {
+    for (const ch of sample) uniqueChars.add(ch)
+  }
+  const subsetBytes = await subsetFont(fontBytes, Array.from(uniqueChars).join(''), {
+    targetFormat: 'truetype',
+  })
+  return doc.embedFont(subsetBytes, { subset: false })
+}
 
 export type LosslessMergeTier = 1 | 2 | 3
 
@@ -385,9 +407,12 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
     const patchObjects: Record<string, unknown> = {}
 
     const footerDoc = await PDFDocument.create()
-    footerDoc.registerFontkit(fontkit)
-    const footerFont = await footerDoc.embedFont(ctx.annotationFontBytes, { subset: true })
     const expectedPages: ExpectedMergedPage[] = []
+    const qpdfPagePlans: Array<{
+      geometry: ExpandedPageGeometry
+      lines: string[]
+      mergedPageNumber: number
+    }> = []
 
     for (let pageIdx = 0; pageIdx < qpdfJson.pages.length; pageIdx += 1) {
       const pageEntry = qpdfJson.pages[pageIdx]!
@@ -473,18 +498,8 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
 
       patchObjects[pageKey] = { value: pageVal }
 
-      // Create matching 1:1 visual-dimension footer overlay page
-      const footerPage = footerDoc.addPage([
-        geometry.visualWidthPt,
-        geometry.visualHeightPt + geometry.infoHeightPt,
-      ])
       const mergedPageNumber = ctx.startPageNumber + pageIdx
-      ctx.drawFooterBand(footerPage, footerFont, geometry.infoHeightPt, lines, {
-        title: ctx.title,
-        pageNumber: mergedPageNumber,
-        totalPages: ctx.totalPages,
-        pageWidth: geometry.visualWidthPt,
-      })
+      qpdfPagePlans.push({ geometry, lines, mergedPageNumber })
 
       const baseline = ctx.baselines[pageIdx]
       if (!baseline) {
@@ -503,6 +518,24 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
         bodyHeightPt: geometry.visualHeightPt,
         infoHeightPt: geometry.infoHeightPt,
         baseline,
+      })
+    }
+
+    const footerFont = await embedSubsettedAnnotationFont(footerDoc, ctx.annotationFontBytes, [
+      ctx.title,
+      ' · 第 / 页0123456789',
+      ...qpdfPagePlans.flatMap((plan) => plan.lines),
+    ])
+    for (const plan of qpdfPagePlans) {
+      const footerPage = footerDoc.addPage([
+        plan.geometry.visualWidthPt,
+        plan.geometry.visualHeightPt + plan.geometry.infoHeightPt,
+      ])
+      ctx.drawFooterBand(footerPage, footerFont, plan.geometry.infoHeightPt, plan.lines, {
+        title: ctx.title,
+        pageNumber: plan.mergedPageNumber,
+        totalPages: ctx.totalPages,
+        pageWidth: plan.geometry.visualWidthPt,
       })
     }
 
@@ -617,10 +650,14 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
   if (pageCount === 0) throw new Error('pdf-lib loaded 0 pages')
 
   const segmentDoc = await PDFDocument.create()
-  segmentDoc.registerFontkit(fontkit)
-  const footerFont = await segmentDoc.embedFont(ctx.annotationFontBytes, { subset: true })
   const copiedPages = await segmentDoc.copyPages(sourcePdf, sourcePdf.getPageIndices())
   const expectedPages: ExpectedMergedPage[] = []
+  const copyPagePlans: Array<{
+    page: PDFPage
+    geometry: ExpandedPageGeometry
+    lines: string[]
+    mergedPageNumber: number
+  }> = []
 
   for (let pageIdx = 0; pageIdx < copiedPages.length; pageIdx += 1) {
     const page = copiedPages[pageIdx]!
@@ -653,15 +690,7 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
     }
 
     const mergedPageNumber = ctx.startPageNumber + pageIdx
-    const ctm = visualFooterCtm(geometry)
-    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...ctm))
-    ctx.drawFooterBand(page, footerFont, geometry.infoHeightPt, lines, {
-      title: ctx.title,
-      pageNumber: mergedPageNumber,
-      totalPages: ctx.totalPages,
-      pageWidth: geometry.visualWidthPt,
-    })
-    page.pushOperators(popGraphicsState())
+    copyPagePlans.push({ page, geometry, lines, mergedPageNumber })
 
     const baseline = ctx.baselines[pageIdx]
     if (!baseline) {
@@ -681,6 +710,23 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
       infoHeightPt: geometry.infoHeightPt,
       baseline,
     })
+  }
+
+  const footerFont = await embedSubsettedAnnotationFont(segmentDoc, ctx.annotationFontBytes, [
+    ctx.title,
+    ' · 第 / 页0123456789',
+    ...copyPagePlans.flatMap((plan) => plan.lines),
+  ])
+  for (const plan of copyPagePlans) {
+    const ctm = visualFooterCtm(plan.geometry)
+    plan.page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...ctm))
+    ctx.drawFooterBand(plan.page, footerFont, plan.geometry.infoHeightPt, plan.lines, {
+      title: ctx.title,
+      pageNumber: plan.mergedPageNumber,
+      totalPages: ctx.totalPages,
+      pageWidth: plan.geometry.visualWidthPt,
+    })
+    plan.page.pushOperators(popGraphicsState())
   }
 
   calibratePdfLibAnnotationsPrintFlag(segmentDoc, 'ensure-visible-print')

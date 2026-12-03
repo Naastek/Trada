@@ -486,7 +486,21 @@ export async function verifySegmentFidelity(
 
     // Render segment pages to PGM
     const outPrefix = join(dir, 'page')
-    await runPdfSubprocess(bins.pdftoppmBin, ['-gray', '-r', '72', '-cropbox', segPath, outPrefix])
+    const renderResult = await runPdfSubprocess(bins.pdftoppmBin, ['-gray', '-r', '72', '-cropbox', segPath, outPrefix])
+    const fontError = detectPopplerFontError(renderResult.stderr)
+    if (fontError) {
+      const first = expectedPages[0]!
+      return {
+        ok: false,
+        failure: {
+          pageNumber: first.mergedPageNumber,
+          invoiceIndex: first.invoiceIndex,
+          filename: first.filename,
+          gate: 'gate4_footer',
+          reason: `嵌入字体损坏导致渲染异常（${fontError}）`,
+        },
+      }
+    }
     const entries = (await readdir(dir))
       .filter((name) => name.startsWith('page-') && name.endsWith('.pgm'))
       .sort((a, b) => Number.parseInt(a.slice(5, -4), 10) - Number.parseInt(b.slice(5, -4), 10))
@@ -596,6 +610,20 @@ function parsePdfInfoPages(stdout: string): { pageCount: number; pages: Map<numb
   return { pageCount, pages }
 }
 
+export function detectPopplerFontError(stderr: Buffer | string): string | null {
+  const text = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : stderr
+  const patterns = [
+    /Syntax Error:\s*Embedded font file may be invalid/i,
+    /Syntax Error:\s*Couldn't create a font for\s+[^\r\n]+/i,
+    /Syntax Error:\s*non-embedded font using identity encoding:\s*[^\r\n]+/i,
+  ]
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (match) return match[0].trim()
+  }
+  return null
+}
+
 export function formatFinalGateErrorMessage(failure: FidelityFailure): string {
   const label = `第 ${failure.invoiceIndex + 1} 张发票「${failure.filename}」（合并后第 ${failure.pageNumber} 页）`
   return `${label}经三级无损引擎处理后仍未通过票面完整性终检（${failure.reason}），已停止导出。请重新下载该发票原件后替换重试。`
@@ -698,7 +726,18 @@ export async function verifyFinalMergedExpensePdf(
 
     // Gate 2 + Gate 3 + Gate 4: Render final merged PDF once at 72 DPI grayscale PGM
     const outPrefix = join(dir, 'page')
-    await runPdfSubprocess(bins.pdftoppmBin, ['-gray', '-r', '72', '-cropbox', mergedPath, outPrefix])
+    const renderResult = await runPdfSubprocess(bins.pdftoppmBin, ['-gray', '-r', '72', '-cropbox', mergedPath, outPrefix])
+    const fontError = detectPopplerFontError(renderResult.stderr)
+    if (fontError) {
+      const first = expectedPages[0]!
+      throw new HttpError(422, formatFinalGateErrorMessage({
+        pageNumber: first.mergedPageNumber,
+        invoiceIndex: first.invoiceIndex,
+        filename: first.filename,
+        gate: 'gate4_footer',
+        reason: `嵌入字体损坏导致渲染异常（${fontError}）`,
+      }))
+    }
     const pgmFiles = (await readdir(dir))
       .filter((name) => name.startsWith('page-') && name.endsWith('.pgm'))
       .sort((a, b) => Number.parseInt(a.slice(5, -4), 10) - Number.parseInt(b.slice(5, -4), 10))

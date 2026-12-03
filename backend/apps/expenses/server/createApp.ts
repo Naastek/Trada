@@ -34,12 +34,12 @@ export { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDupl
 
 export function resolveDefaultPdfFontPath(): string {
   for (const candidate of [
-    fileURLToPath(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)),
-    fileURLToPath(new URL('../../server/assets/NotoSansCJKsc-Regular.otf', import.meta.url)),
+    fileURLToPath(new URL('./assets/NotoSansSC-Regular.ttf', import.meta.url)),
+    fileURLToPath(new URL('../../server/assets/NotoSansSC-Regular.ttf', import.meta.url)),
   ]) {
     if (existsSync(candidate)) return candidate
   }
-  return resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+  return resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
 }
 
 export interface CreateAppOptions extends AuthOptions { identityBridge?: IdentityBridge; feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string, pageNumber: number) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }

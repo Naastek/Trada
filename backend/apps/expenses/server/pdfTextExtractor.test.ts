@@ -17,7 +17,7 @@ async function chinesePdf(text: string) {
   const document = await PDFDocument.create()
   document.registerFontkit(fontkit)
   const page = document.addPage()
-  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
+  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansSC-Regular.ttf', import.meta.url)), { subset: true })
   page.drawText(text, { x: 30, y: 700, size: 8, lineHeight: 12, font })
   return Buffer.from(await document.save())
 }
@@ -26,7 +26,7 @@ async function directOverlayPdf(text: string) {
   const source = await PDFDocument.create()
   source.registerFontkit(fontkit)
   const sourcePage = source.addPage()
-  const font = await source.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
+  const font = await source.embedFont(await readFile(new URL('./assets/NotoSansSC-Regular.ttf', import.meta.url)), { subset: true })
   sourcePage.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
   const document = await PDFDocument.load(await source.save())
   const page = document.getPages()[0]!

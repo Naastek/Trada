@@ -299,7 +299,7 @@ describe('Expenses API', { timeout: 30_000 }, () => {
 
   it('resolves an existing default PDF annotation font path', () => {
     const fontPath = resolveDefaultPdfFontPath()
-    expect(fontPath.endsWith('server/assets/NotoSansCJKsc-Regular.otf')).toBe(true)
+    expect(fontPath.endsWith('server/assets/NotoSansSC-Regular.ttf')).toBe(true)
     expect(existsSync(fontPath)).toBe(true)
   })
 })

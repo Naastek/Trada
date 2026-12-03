@@ -157,7 +157,7 @@ describe('Expenses Feishu integration', () => {
     const api = mockFixture.api
     api.getApprovalInstance.mockResolvedValue(returnedApproval())
     const actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
-      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), storageDir,
     })
     actualIntegration.saveConnection(config(), admin)
     await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
@@ -267,7 +267,7 @@ describe('Expenses Feishu integration', () => {
     const api = mockFixture.api
     api.getApprovalInstance.mockResolvedValue(returnedApproval())
     let actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
-      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), storageDir,
     })
     actualIntegration.saveConnection(config(), admin)
     await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
@@ -299,7 +299,7 @@ describe('Expenses Feishu integration', () => {
     actualIntegration.close()
 
     actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
-      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), storageDir,
     })
     expect((actualIntegration as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_revisions where id=?').get('restart-copying-revision')).toEqual({ status: 'failed' })
     expect(actualRepository.getBatch(staleBatchId, actor.authUserId)?.status).toBe('copying')
@@ -392,7 +392,7 @@ describe('Expenses Feishu integration', () => {
     const api = mockFixture.api
     api.getApprovalInstance.mockResolvedValue(returnedApproval())
     let actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
-      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), storageDir,
     })
     actualIntegration.saveConnection(config(), admin)
     await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
@@ -421,7 +421,7 @@ describe('Expenses Feishu integration', () => {
     expect(() => actualRepository.beginBatchDeletion(revisionBatchId, actor)).toThrow('正在处理或等待重提确认')
 
     actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
-      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), storageDir,
     })
     expect(actualRepository.getBatch(revisionBatchId, actor.authUserId)?.status).toBe('submitted')
     expect(() => actualRepository.updateBatchItem(revisionBatchId, 'missing', { amount: 99 }, actor)).toThrow('审批已提交')

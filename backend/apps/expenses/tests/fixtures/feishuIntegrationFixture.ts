@@ -231,7 +231,7 @@ async function fixture(
   const setupDb = new DatabaseSync(sqlitePath)
   setupDb.exec('create table expenses_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null)')
   setupDb.close()
-  const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), ...options })
+  const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf'), ...options })
   return { api, integration, repository, sqlitePath, directory, sourcePath }
 }
 

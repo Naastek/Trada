@@ -11,7 +11,7 @@ import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { assertBatchInformationConfirmed, buildExpensePdf, buildExpenseWorkbook, buildFeishuExpensePdf, FEISHU_PDF_IMAGE_COMPRESSION, FEISHU_PDF_TARGET_BYTES, planExpensePdfPagination, storedAttachmentMediaType } from './createApp.js'
 import { adaptPdfLexicalBoundariesForPdfLib, type LosslessMergeTier } from './pdfLosslessMerge.js'
-import { capturePdfSourceBaseline, verifyFinalMergedExpensePdf } from './pdfMergeFinalGate.js'
+import { capturePdfSourceBaseline, detectPopplerFontError, verifyFinalMergedExpensePdf } from './pdfMergeFinalGate.js'
 import { extractPdfText } from './pdfTextExtractor.js'
 import { createRepository, type AuditActor, type BatchAttachmentForExport, type BatchItemForExport, type UploadBatchItem } from './repository.js'
 
@@ -75,7 +75,7 @@ describe('invoice type and tax export', () => {
     const font = await source.embedFont(StandardFonts.Helvetica)
     source.addPage([200, 100]).drawText('SOURCE INVOICE', { x: 20, y: 40, size: 12, font })
     const sourceBytes = Buffer.from(await source.save())
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const pdf = await buildExpensePdf({
       items: [
         item({ id: 'newer', original_filename: 'newer.pdf', invoice_date: '2026-07-24', stored_path: 'newer' }),
@@ -113,7 +113,7 @@ describe('invoice type and tax export', () => {
       pixels[offset + 2] = (x * 31 + y * 5) % 256
     }
     const sourceImage = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 96 }).toBuffer()
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const build = (imageCompression?: typeof FEISHU_PDF_IMAGE_COMPRESSION) => buildExpensePdf({
       items: [item({ original_filename: '高清扫描发票.jpg', stored_path: 'scan', media_type: 'image/jpeg' })],
     }, {
@@ -149,7 +149,7 @@ describe('invoice type and tax export', () => {
       pixels[offset + 2] = (x * 31 + y * 5) % 256
     }
     const sourceImage = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 96 }).toBuffer()
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const items = Array.from({ length: 17 }, (_, index) => item({
       id: `scan-${index + 1}`,
       original_filename: `高清扫描发票-${index + 1}.jpg`,
@@ -213,7 +213,7 @@ describe('invoice type and tax export', () => {
   })
 
   it('embeds per-invoice image and PDF attachments after each invoice with global footer page numbers matching the Excel index', async () => {
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const makePdf = async (pageLabels: string[]) => {
       const doc = await PDFDocument.create()
       const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -333,7 +333,7 @@ describe('invoice type and tax export', () => {
 
   it('keeps source file SHA-256 unchanged and completes mixed PDF/image merge via Tier 1', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'expenses-sha-check-'))
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     try {
       const doc = await PDFDocument.create()
       const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -404,7 +404,7 @@ describe('invoice type and tax export', () => {
     const fakePayload = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Length 28 >>\nstream\n%%ULC:1.01.01 5 0 obj\nhello!\nendstream\nendobj\n%%EOF\n', 'latin1')
     expect(adaptPdfLexicalBoundariesForPdfLib(fakePayload).equals(fakePayload)).toBe(true)
 
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const tier1Used: LosslessMergeTier[] = []
     const mergedTier1 = await buildExpensePdf(
       { items: [item({ id: 'digital-1', original_filename: 'digital_26317000004210475252.pdf', stored_path: 'digital-1' })] },
@@ -489,7 +489,7 @@ describe('invoice type and tax export', () => {
       }
     }
 
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     for (const annotFlags of [4, 0]) {
       const stamped = await makeStampedInvoice(annotFlags)
       const baselineRed = await countRedPixels(stamped)
@@ -517,7 +517,7 @@ describe('invoice type and tax export', () => {
 
   it('handles empty-user-password encrypted PDFs end-to-end and rejects non-empty password PDFs with 400', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'expenses-encrypt-'))
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     try {
       const doc = await PDFDocument.create()
       const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -568,7 +568,7 @@ describe('invoice type and tax export', () => {
   })
 
   it('places the info band cleanly below visual content for rotated (90/270) and nonzero CropBox pages in Tiers 1 and 2', async () => {
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     for (const rot of [90, 270] as const) {
       const doc = await PDFDocument.create()
       const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -603,7 +603,7 @@ describe('invoice type and tax export', () => {
     const font = await doc.embedFont(StandardFonts.Helvetica)
     doc.addPage([360, 180]).drawText('VECTOR FALLBACK TIER THREE INVOICE 2026', { x: 20, y: 90, size: 12, font })
     const sourceBytes = Buffer.from(await doc.save())
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
 
     const used: LosslessMergeTier[] = []
     const merged = await buildExpensePdf(
@@ -625,7 +625,7 @@ describe('invoice type and tax export', () => {
   })
 
   it('blocks blank-body and missing-seal merged outputs in final gate with 422 and never uploads to Feishu on failure', async () => {
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const fontBytes = await readFile(fontPath)
 
     // 1. Source invoice with body + bottom-right red seal box
@@ -709,7 +709,7 @@ describe('invoice type and tax export', () => {
   })
 
   it('blocks an all-blank source invoice with 400 while allowing a duplex scan attachment with a blank second page', async () => {
-    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
     const blankDoc = await PDFDocument.create()
     blankDoc.addPage([300, 200])
     const blankPdf = Buffer.from(await blankDoc.save())
@@ -764,5 +764,53 @@ describe('invoice type and tax export', () => {
     )
     const loaded = await PDFDocument.load(merged)
     expect(loaded.getPageCount()).toBe(3)
+  })
+
+  it('embeds subsetted TrueType Chinese footer font cleanly across Tiers 1 and 2 without Poppler font errors or size bloat', async () => {
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
+    const sourceDoc = await PDFDocument.create()
+    const helv = await sourceDoc.embedFont(StandardFonts.Helvetica)
+    sourceDoc.addPage([595.28, 841.89]).drawText('INVOICE 202611300012 OFFICE SUPPLIES', { x: 40, y: 760, size: 14, font: helv })
+    const sourcePdf = Buffer.from(await sourceDoc.save())
+
+    for (const disableTiers of [[], [1]] as Array<Array<1 | 2 | 3>>) {
+      const merged = await buildExpensePdf(
+        { items: [item({ id: 'font-inv', original_filename: '办公费发票_202611300012.pdf', stored_path: 'font-inv' })] },
+        {
+          exportDate: '2026-12-03',
+          pdfExportSettings: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] },
+          pdfFontPath: fontPath,
+          readPdfFile: async (path) => path === fontPath ? readFile(path) : sourcePdf,
+          mergeEngine: { disableTiers },
+        },
+      )
+
+      expect(merged.byteLength).toBeLessThan(150 * 1024)
+
+      const dir = await mkdtemp(join(tmpdir(), 'expenses-font-check-'))
+      try {
+        const mergedPath = join(dir, 'merged.pdf')
+        await writeFile(mergedPath, merged)
+        const { stdout: fontsOut } = await execFileAsync('pdffonts', [mergedPath])
+        expect(fontsOut).toContain('CID TrueType')
+        expect(fontsOut).toContain('NotoSansSC-Regular')
+
+        const { stderr: renderStderr } = await execFileAsync('pdftoppm', ['-png', '-r', '72', mergedPath, join(dir, 'page')])
+        expect(detectPopplerFontError(renderStderr)).toBeNull()
+        expect(renderStderr).not.toContain('Mismatch between font type')
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('detects Poppler embedded font corruption errors for final gate blocking', () => {
+    const popplerStderr = [
+      "Syntax Error: Embedded font file may be invalid",
+      "Syntax Error: Couldn't create a font for 'NotoSansCJKsc-Regular-9750'",
+      'Syntax Error: non-embedded font using identity encoding: NotoSansCJKsc-Regular-9750',
+    ].join('\n')
+    expect(detectPopplerFontError(popplerStderr)).toContain('Embedded font file may be invalid')
+    expect(detectPopplerFontError('')).toBeNull()
   })
 })

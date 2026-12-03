@@ -42,7 +42,7 @@ describe('Expenses Feishu integration', () => {
       storedSizeBytes: 100, mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'durable-hash', invoiceIdentity: null,
       extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', classificationCategory: '差旅费', classificationStatus: 'confirmed', amountCents: 1234, amountVerificationStatus: 'manual',
     }], actor)
-    let integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', mock.api, { pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    let integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', mock.api, { pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf') })
     integration.saveConnection(config(), admin)
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
     integration.selectBatchTarget(batch.id, 'primary', repository.getBatch(batch.id, actor.authUserId)!.updated_at, actor)
@@ -466,7 +466,7 @@ describe('Expenses Feishu integration', () => {
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_submissions(id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,uuid,status,instance_code,audit_status,error_message,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('legacy-handoff', 'batch-1', '2026-07-19T01:00:00.000Z', actor.authUserId, actor.username, actor.displayName, 'legacy-uuid', 'awaiting_feishu', '', 'pending', '', '2026-07-19T01:00:00.000Z', '2026-07-19T01:00:00.000Z')
     integration.close()
 
-    const reopened = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now: () => new Date('2026-07-19T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    const reopened = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now: () => new Date('2026-07-19T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansSC-Regular.ttf') })
     const migrated = (reopened as unknown as { db: { prepare(sql: string): { get(...args: unknown[]): { status: string; error_message: string } } } }).db.prepare('select status,error_message from expenses_feishu_submissions where id=?').get('legacy-handoff')
     expect(migrated).toEqual({ status: 'failed', error_message: '提交方式已切换为 OpenAPI，请重新提交' })
     const preview = await reopened.preview('batch-1', actor)
