@@ -470,6 +470,73 @@ function compareBodyPageFidelity(
 }
 
 /**
+ * Shared Gate 1a check: verifies Poppler pdfinfo readability, page count, and per-page
+ * visual dimensions (`visualWidthPt` x `bodyHeightPt + infoHeightPt`, tolerance 1.0 pt).
+ */
+async function verifyPdfInfoStructureAndSizes(
+  pdfPath: string,
+  expectedPages: ExpectedMergedPage[],
+  bins: PdfToolBins,
+  options: {
+    getPdfPageNumber: (expected: ExpectedMergedPage, index: number) => number
+    openFailPrefix: string
+    countFailLabel: string
+  },
+): Promise<FidelityFailure | null> {
+  if (expectedPages.length === 0) return null
+  const first = expectedPages[0]!
+
+  let infoParsed: { pageCount: number; pages: Map<number, PdfInfoPageSize> }
+  try {
+    const { stdout } = await runPdfSubprocess(bins.pdfinfoBin, [
+      '-f', '1',
+      '-l', String(expectedPages.length),
+      pdfPath,
+    ])
+    infoParsed = parsePdfInfoPages(stdout.toString('utf8'))
+  } catch (error) {
+    return {
+      pageNumber: first.mergedPageNumber,
+      invoiceIndex: first.invoiceIndex,
+      filename: first.filename,
+      gate: 'gate1_structure',
+      reason: `${options.openFailPrefix}（${extractErrorText(error)}）`,
+    }
+  }
+
+  if (infoParsed.pageCount !== expectedPages.length) {
+    return {
+      pageNumber: first.mergedPageNumber,
+      invoiceIndex: first.invoiceIndex,
+      filename: first.filename,
+      gate: 'gate1_structure',
+      reason: `${options.countFailLabel}（期望 ${expectedPages.length} 页，Poppler 读取 ${infoParsed.pageCount} 页）`,
+    }
+  }
+
+  for (let idx = 0; idx < expectedPages.length; idx += 1) {
+    const expected = expectedPages[idx]!
+    const actualSize = infoParsed.pages.get(options.getPdfPageNumber(expected, idx))
+    if (!actualSize) continue
+    const expectedHeightPt = expected.bodyHeightPt + expected.infoHeightPt
+    if (
+      Math.abs(actualSize.visualWidthPt - expected.visualWidthPt) > 1.0
+      || Math.abs(actualSize.visualHeightPt - expectedHeightPt) > 1.0
+    ) {
+      return {
+        pageNumber: expected.mergedPageNumber,
+        invoiceIndex: expected.invoiceIndex,
+        filename: expected.filename,
+        gate: 'gate1_structure',
+        reason: `合页尺寸偏差过大（期望 ${expected.visualWidthPt.toFixed(1)}×${expectedHeightPt.toFixed(1)} pt，实际 ${actualSize.visualWidthPt.toFixed(1)}×${actualSize.visualHeightPt.toFixed(1)} pt）`,
+      }
+    }
+  }
+
+  return null
+}
+
+/**
  * Single-source fidelity check run immediately after each tier produces a segment.
  * Allows automatic fallback to the next tier for that single source before assembly.
  */
@@ -478,11 +545,20 @@ export async function verifySegmentFidelity(
   expectedPages: ExpectedMergedPage[],
   options: PdfVerificationOptions = {},
 ): Promise<{ ok: true } | { ok: false; failure: FidelityFailure }> {
+  if (expectedPages.length === 0) return { ok: true }
   const bins = mergeBins(options.bins)
   const dir = await mkdtemp(join(tmpdir(), 'expenses-seg-verify-'))
   try {
     const segPath = join(dir, 'segment.pdf')
     await writeFile(segPath, segmentBytes, { mode: 0o400 })
+
+    // Gate 1a: Poppler pdfinfo structure, page count, and per-page dimensions (1-based within segment)
+    const sizeFailure = await verifyPdfInfoStructureAndSizes(segPath, expectedPages, bins, {
+      getPdfPageNumber: (_expected, idx) => idx + 1,
+      openFailPrefix: 'Poppler 无法打开分段 PDF',
+      countFailLabel: '分段页数不符',
+    })
+    if (sizeFailure) return { ok: false, failure: sizeFailure }
 
     // Render segment pages to PGM
     const outPrefix = join(dir, 'page')
@@ -646,52 +722,13 @@ export async function verifyFinalMergedExpensePdf(
     await writeFile(mergedPath, finalMergedPdfBytes, { mode: 0o400 })
 
     // Gate 1a: Poppler pdfinfo structure, page count, and per-page dimensions
-    let infoParsed: { pageCount: number; pages: Map<number, PdfInfoPageSize> }
-    try {
-      const { stdout } = await runPdfSubprocess(bins.pdfinfoBin, [
-        '-f', '1',
-        '-l', String(expectedPages.length),
-        mergedPath,
-      ])
-      infoParsed = parsePdfInfoPages(stdout.toString('utf8'))
-    } catch (error) {
-      const first = expectedPages[0]!
-      throw new HttpError(422, formatFinalGateErrorMessage({
-        pageNumber: first.mergedPageNumber,
-        invoiceIndex: first.invoiceIndex,
-        filename: first.filename,
-        gate: 'gate1_structure',
-        reason: `Poppler 无法打开最终合页 PDF（${extractErrorText(error)}）`,
-      }))
-    }
-
-    if (infoParsed.pageCount !== expectedPages.length) {
-      const first = expectedPages[0]!
-      throw new HttpError(422, formatFinalGateErrorMessage({
-        pageNumber: first.mergedPageNumber,
-        invoiceIndex: first.invoiceIndex,
-        filename: first.filename,
-        gate: 'gate1_structure',
-        reason: `最终合页总页数不符（期望 ${expectedPages.length} 页，Poppler 读取 ${infoParsed.pageCount} 页）`,
-      }))
-    }
-
-    for (const expected of expectedPages) {
-      const actualSize = infoParsed.pages.get(expected.mergedPageNumber)
-      if (!actualSize) continue
-      const expectedHeightPt = expected.bodyHeightPt + expected.infoHeightPt
-      if (
-        Math.abs(actualSize.visualWidthPt - expected.visualWidthPt) > 1.0
-        || Math.abs(actualSize.visualHeightPt - expectedHeightPt) > 1.0
-      ) {
-        throw new HttpError(422, formatFinalGateErrorMessage({
-          pageNumber: expected.mergedPageNumber,
-          invoiceIndex: expected.invoiceIndex,
-          filename: expected.filename,
-          gate: 'gate1_structure',
-          reason: `合页尺寸偏差过大（期望 ${expected.visualWidthPt.toFixed(1)}×${expectedHeightPt.toFixed(1)} pt，实际 ${actualSize.visualWidthPt.toFixed(1)}×${actualSize.visualHeightPt.toFixed(1)} pt）`,
-        }))
-      }
+    const gate1aFailure = await verifyPdfInfoStructureAndSizes(mergedPath, expectedPages, bins, {
+      getPdfPageNumber: (expected) => expected.mergedPageNumber,
+      openFailPrefix: 'Poppler 无法打开最终合页 PDF',
+      countFailLabel: '最终合页总页数不符',
+    })
+    if (gate1aFailure) {
+      throw new HttpError(422, formatFinalGateErrorMessage(gate1aFailure))
     }
 
     // Gate 1b: PDF.js (pdf-parse) dual-engine open, page count & per-page text

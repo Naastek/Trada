@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -11,7 +11,7 @@ import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { assertBatchInformationConfirmed, buildExpensePdf, buildExpenseWorkbook, buildFeishuExpensePdf, FEISHU_PDF_IMAGE_COMPRESSION, FEISHU_PDF_TARGET_BYTES, planExpensePdfPagination, storedAttachmentMediaType } from './createApp.js'
 import { adaptPdfLexicalBoundariesForPdfLib, type LosslessMergeTier } from './pdfLosslessMerge.js'
-import { capturePdfSourceBaseline, detectPopplerFontError, verifyFinalMergedExpensePdf } from './pdfMergeFinalGate.js'
+import { capturePdfSourceBaseline, detectPopplerFontError, verifyFinalMergedExpensePdf, verifySegmentFidelity } from './pdfMergeFinalGate.js'
 import { extractPdfText } from './pdfTextExtractor.js'
 import { createRepository, type AuditActor, type BatchAttachmentForExport, type BatchItemForExport, type UploadBatchItem } from './repository.js'
 
@@ -812,5 +812,149 @@ describe('invoice type and tax export', () => {
     ].join('\n')
     expect(detectPopplerFontError(popplerStderr)).toContain('Embedded font file may be invalid')
     expect(detectPopplerFontError('')).toBeNull()
+  })
+
+  it('unpacks /ObjStm object streams in Tier 1 so page boxes expand by exact infoHeightPt and pass final gate', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-objstm-'))
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
+    try {
+      const doc = await PDFDocument.create()
+      const font = await doc.embedFont(StandardFonts.Helvetica)
+      const page = doc.addPage([595.28, 396.9])
+      page.drawText('INVOICE 9-1 OBJSTM COMPRESSED OBJECT STREAM 880.00', { x: 24, y: 340, size: 12, font })
+      page.drawRectangle({ x: 460, y: 40, width: 80, height: 50 })
+
+      const plainPath = join(dir, 'plain.pdf')
+      const objstmPath = join(dir, 'objstm.pdf')
+      await writeFile(plainPath, await doc.save())
+      await execFileAsync('qpdf', ['--object-streams=generate', plainPath, objstmPath])
+
+      const objstmBytes = await readFile(objstmPath)
+      expect(objstmBytes.includes(Buffer.from('/ObjStm'))).toBe(true)
+      const beforeSha = createHash('sha256').update(objstmBytes).digest('hex')
+
+      const usedTiers: LosslessMergeTier[] = []
+      const merged = await buildExpensePdf(
+        { items: [item({ id: 'objstm-1', original_filename: '9-1.pdf', stored_path: 'objstm-1' })] },
+        {
+          exportDate: '2026-12-04',
+          pdfExportSettings: { separator: '/', fields: ['sequence', 'filename'] },
+          pdfFontPath: fontPath,
+          readPdfFile: async (path) => path === fontPath ? readFile(path) : objstmBytes,
+          mergeEngine: { onTierUsed: (event) => usedTiers.push(event.tier) },
+        },
+      )
+
+      expect(usedTiers).toEqual([1])
+      expect(createHash('sha256').update(objstmBytes).digest('hex')).toBe(beforeSha)
+
+      const mergedPath = join(dir, 'merged.pdf')
+      await writeFile(mergedPath, merged)
+      const { stdout: infoOut } = await execFileAsync('pdfinfo', [mergedPath])
+      const sizeMatch = infoOut.match(/^Page size:\s+([\d.]+)\s+x\s+([\d.]+)\s+pts/m)
+      expect(sizeMatch).not.toBeNull()
+      expect(Number.parseFloat(sizeMatch![1]!)).toBeCloseTo(595.28, 1)
+      expect(Number.parseFloat(sizeMatch![2]!)).toBeCloseTo(396.9 + 64, 1)
+
+      const parser = new PDFParse({ data: merged })
+      const text = (await parser.getText()).text
+      await parser.destroy()
+      expect(text).toContain('INVOICE 9-1 OBJSTM COMPRESSED OBJECT STREAM 880.00')
+      expect(text).toContain('第 1 / 1 页')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects unexpanded single-source segment dimensions with gate1_structure in verifySegmentFidelity and falls back to Tier 2', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-seg-size-gate-'))
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
+    try {
+      const doc = await PDFDocument.create()
+      const font = await doc.embedFont(StandardFonts.Helvetica)
+      const page = doc.addPage([595.28, 396.9])
+      page.drawText('INVOICE 9-1 SEGMENT DIMENSION GATE 595.3 x 396.9', { x: 24, y: 340, size: 12, font })
+      page.drawRectangle({ x: 460, y: 40, width: 80, height: 50 })
+      const sourceBytes = Buffer.from(await doc.save())
+
+      const [baseline] = await capturePdfSourceBaseline(sourceBytes, {
+        invoiceIndex: 18,
+        filename: '9-1.pdf',
+        kind: 'invoice',
+      })
+
+      // Direct gate check: unexpanded segment with mergedPageNumber > 1 must be caught via 1-based pdfinfo page lookup
+      const directResult = await verifySegmentFidelity(sourceBytes, [{
+        mergedPageNumber: 19,
+        totalPages: 20,
+        invoiceIndex: 18,
+        filename: '9-1.pdf',
+        kind: 'invoice',
+        sourceMediaType: 'application/pdf',
+        sourcePageIndex: 0,
+        sourcePageCount: 1,
+        visualWidthPt: 595.28,
+        bodyHeightPt: 396.9,
+        infoHeightPt: 64,
+        baseline: baseline!,
+      }])
+      expect(directResult).toMatchObject({
+        ok: false,
+        failure: {
+          gate: 'gate1_structure',
+          pageNumber: 19,
+          invoiceIndex: 18,
+          filename: '9-1.pdf',
+          reason: expect.stringContaining('合页尺寸偏差过大'),
+        },
+      })
+
+      // End-to-end fallback check: simulate qpdf 11.9.x silently ignoring --update-from-json
+      const fakeQpdfPath = join(dir, 'fake-qpdf.sh')
+      const script = [
+        '#!/bin/sh',
+        'has_update=0',
+        'prev=""',
+        'last=""',
+        'for arg in "$@"; do',
+        '  case "$arg" in',
+        '    --update-from-json=*) has_update=1 ;;',
+        '  esac',
+        '  prev="$last"',
+        '  last="$arg"',
+        'done',
+        'if [ "$has_update" -eq 1 ]; then',
+        '  cp "$prev" "$last"',
+        '  exit 0',
+        'fi',
+        'exec qpdf "$@"',
+        '',
+      ].join('\n')
+      await writeFile(fakeQpdfPath, script, { mode: 0o755 })
+      await chmod(fakeQpdfPath, 0o755)
+
+      const events: Array<{ tier: LosslessMergeTier; fallbackReasons: string[] }> = []
+      const merged = await buildExpensePdf(
+        { items: [item({ id: 'fallback-9-1', original_filename: '9-1.pdf', stored_path: 'fallback-9-1' })] },
+        {
+          exportDate: '2026-12-04',
+          pdfExportSettings: { separator: '/', fields: ['sequence', 'filename'] },
+          pdfFontPath: fontPath,
+          readPdfFile: async (path) => path === fontPath ? readFile(path) : sourceBytes,
+          mergeEngine: {
+            bins: { qpdfBin: fakeQpdfPath },
+            onTierUsed: (event) => events.push({ tier: event.tier, fallbackReasons: event.fallbackReasons }),
+          },
+        },
+      )
+
+      expect(events).toEqual([{ tier: 2, fallbackReasons: ['tier1:gate1_structure'] }])
+      const loaded = await PDFDocument.load(merged)
+      const [mergedPage] = loaded.getPages()
+      expect(mergedPage!.getSize().width).toBeCloseTo(595.28, 1)
+      expect(mergedPage!.getSize().height).toBeCloseTo(396.9 + 64, 1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

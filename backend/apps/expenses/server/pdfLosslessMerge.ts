@@ -390,11 +390,20 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
   const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-seg-'))
   try {
     const sourcePath = join(dir, 'source.pdf')
+    const unpackedPath = join(dir, 'unpacked.pdf')
     await writeFile(sourcePath, ctx.sourceData, { mode: 0o400 })
+
+    // Unpack /ObjStm compressed object streams into standard indirect objects before --json
+    // and --update-from-json, because qpdf 11.9.x silently skips box updates inside /ObjStm.
+    await runPdfSubprocess(
+      ctx.bins.qpdfBin,
+      ['--password=', '--decrypt', '--object-streams=disable', sourcePath, unpackedPath],
+      { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+    )
 
     const { stdout: jsonBuf } = await runPdfSubprocess(
       ctx.bins.qpdfBin,
-      ['--password=', '--json', '--json-stream-data=none', sourcePath],
+      ['--password=', '--json', '--json-stream-data=none', unpackedPath],
       { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
     )
     const qpdfJson = JSON.parse(jsonBuf.toString('utf8')) as QpdfJsonDocument
@@ -547,7 +556,7 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
     await writeFile(patchPath, JSON.stringify({ qpdf: [{ jsonversion: 2 }, patchObjects] }), { mode: 0o600 })
     await runPdfSubprocess(
       ctx.bins.qpdfBin,
-      ['--password=', '--decrypt', `--update-from-json=${patchPath}`, sourcePath, expandedPath],
+      ['--password=', '--decrypt', `--update-from-json=${patchPath}`, unpackedPath, expandedPath],
       { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
     )
 
