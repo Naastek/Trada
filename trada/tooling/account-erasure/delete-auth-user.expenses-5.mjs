@@ -22,7 +22,7 @@ function prepareExpensesQuarantineOperation({
   storageDir,
 }) {
   const uniquePaths = [...new Set(deletion.batchStoredPaths.map((storedPath) => path.resolve(storedPath)))]
-  const fileRows = [...deletion.batchItemRows, ...deletion.batchAttachmentRows]
+  const fileRows = [...deletion.batchItemRows, ...deletion.batchAttachmentRows, ...(deletion.submissionFileRows ?? [])]
   if (!uniquePaths.length) return null
   const storageRoot = path.resolve(storageDir)
   const root = expensesQuarantineRoot(storageDir)
@@ -263,6 +263,19 @@ export function purgeExpensesSqlite({
         }
         if (sqliteTableExists(db, 'expenses_feishu_submissions')) {
           db.prepare('delete from expenses_feishu_submissions where owner_auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_feishu_revisions')) {
+          db.prepare('delete from expenses_feishu_revisions where owner_auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_feishu_user_workflow_defaults')) {
+          db.prepare('delete from expenses_feishu_user_workflow_defaults where auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_submission_files')) {
+          if (hasBatches) {
+            db.prepare('delete from expenses_submission_files where owner_auth_user_id = ? or batch_id in (select id from expenses_batches where owner_auth_user_id = ?)').run(normalized, normalized)
+          } else {
+            db.prepare('delete from expenses_submission_files where owner_auth_user_id = ?').run(normalized)
+          }
         }
         if (hasBatches && hasExceptions) {
           db.prepare(`update expenses_exceptions set resolved_by = ? where resolved_by = ?

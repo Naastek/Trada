@@ -5,14 +5,35 @@ import type { FeishuConnection } from './feishuIntegration.js'
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 const MAX_INSTANCE_QUERY_CACHE_ENTRIES = 100
+const MAX_CONTACT_CACHE_ENTRIES = 500
+const CONTACT_CACHE_TTL_MS = 30 * 60 * 1000
+const CONTACT_PERMISSION_DENIED_TTL_MS = 5 * 60 * 1000
 const FEISHU_INSTANCE_CREATE_TIMEOUT_MS = 120_000
 const FEISHU_INSTANCE_RECOVERY_BUDGET_MS = 30_000
 const MAX_INSTANCE_RECOVERY_CANDIDATES = 500
+
+export interface FeishuContactUser {
+  userId: string
+  name: string
+  departmentIds: string[]
+}
+
+export interface FeishuContactDepartment {
+  departmentId: string
+  name: string
+}
+
+export interface FeishuContactLookupResult<T> {
+  data: T | null
+  permissionDenied: boolean
+}
 
 export interface FeishuApi {
   getApprovalDefinition(connection: FeishuConnection): Promise<Record<string, unknown>>
   getApprovalInstance(connection: FeishuConnection, instanceCode: string): Promise<Record<string, unknown>>
   queryApprovalInstances(connection: FeishuConnection, userId: string): Promise<Record<string, unknown>[]>
+  getContactUser?(connection: FeishuConnection, userId: string): Promise<FeishuContactLookupResult<FeishuContactUser>>
+  getContactDepartment?(connection: FeishuConnection, departmentId: string): Promise<FeishuContactLookupResult<FeishuContactDepartment>>
   subscribeApproval(connection: FeishuConnection): Promise<void>
   exchangeOauthCode(connection: FeishuConnection, code: string): Promise<string>
   getUserInfo(accessToken: string): Promise<Record<string, unknown>>
@@ -59,7 +80,24 @@ export class FeishuCreateRejected extends HttpError {}
 export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options: { instanceRecoveryBudgetMs?: number } = {}): FeishuApi {
   const tokens = new Map<string, { token: string; expiresAt: number; hash: string }>()
   const instanceQueries = new Map<string, { instances: Record<string, unknown>[]; expiresAt: number }>()
+  const contactUserCache = new Map<string, { data: FeishuContactUser | null; permissionDenied: boolean; expiresAt: number }>()
+  const contactDepartmentCache = new Map<string, { data: FeishuContactDepartment | null; permissionDenied: boolean; expiresAt: number }>()
+  const contactPermissionDeniedUntil = new Map<string, number>()
   const instanceRecoveryBudgetMs = Math.max(1, Math.min(options.instanceRecoveryBudgetMs ?? FEISHU_INSTANCE_RECOVERY_BUDGET_MS, FEISHU_INSTANCE_RECOVERY_BUDGET_MS))
+  function trimContactCache<T>(cache: Map<string, { expiresAt: number; data: T | null; permissionDenied: boolean }>) {
+    const now = Date.now()
+    for (const [key, entry] of cache) if (entry.expiresAt <= now) cache.delete(key)
+    while (cache.size > MAX_CONTACT_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value
+      if (typeof oldestKey !== 'string') break
+      cache.delete(oldestKey)
+    }
+  }
+  function isContactPermissionFailure(status: number, code?: unknown) {
+    if (status === 400 || status === 403) return true
+    if (typeof code === 'number' && [40004, 41050, 43003, 99991672, 99991679].includes(code)) return true
+    return false
+  }
   async function tenantToken(connection: FeishuConnection) {
     const hash = createHmac('sha256', connection.appSecret).update(connection.appId).digest('base64url')
     const cached = tokens.get(connection.id)
@@ -126,10 +164,89 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
     },
     async getApprovalInstance(connection, instanceCode) {
       const token = await tenantToken(connection)
-      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(instanceCode)}?user_id_type=user_id`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token}` } })
+      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(instanceCode)}?user_id_type=user_id&locale=zh-CN`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token}` } })
       const body = await responseJson(response, '读取飞书审批实例失败')
       if (!object(body.data)) throw new HttpError(502, '飞书审批实例响应缺少 data')
       return body.data
+    },
+    async getContactUser(connection, userId) {
+      const normalizedId = text(userId)
+      if (!normalizedId) return { data: null, permissionDenied: false }
+      const scopeKey = `${connection.id}:${connection.appId}`
+      if ((contactPermissionDeniedUntil.get(`user:${scopeKey}`) ?? 0) > Date.now()) {
+        return { data: null, permissionDenied: true }
+      }
+      trimContactCache(contactUserCache)
+      const cacheKey = `${scopeKey}:${normalizedId}`
+      const cached = contactUserCache.get(cacheKey)
+      if (cached) {
+        contactUserCache.delete(cacheKey)
+        contactUserCache.set(cacheKey, cached)
+        return { data: cached.data, permissionDenied: cached.permissionDenied }
+      }
+      try {
+        const token = await tenantToken(connection)
+        const response = await fetchImpl(
+          `https://open.feishu.cn/open-apis/contact/v3/users/${encodeURIComponent(normalizedId)}?user_id_type=user_id&department_id_type=department_id`,
+          { signal: AbortSignal.timeout(5_000), headers: { authorization: `Bearer ${token}` } },
+        )
+        const body = await response.json().catch(() => null) as Record<string, unknown> | null
+        if (!response.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
+          if (isContactPermissionFailure(response.status, body?.code)) {
+            contactPermissionDeniedUntil.set(`user:${scopeKey}`, Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS)
+            return { data: null, permissionDenied: true }
+          }
+          return { data: null, permissionDenied: false }
+        }
+        const user = object(body.data) && object(body.data.user) ? body.data.user : null
+        const name = user ? text(user.name) || text(user.en_name) : ''
+        const departmentIds = user && Array.isArray(user.department_ids)
+          ? user.department_ids.map((id) => text(id)).filter(Boolean)
+          : []
+        const result: FeishuContactUser | null = name || departmentIds.length ? { userId: normalizedId, name, departmentIds } : null
+        contactUserCache.set(cacheKey, { data: result, permissionDenied: false, expiresAt: Date.now() + CONTACT_CACHE_TTL_MS })
+        return { data: result, permissionDenied: false }
+      } catch {
+        return { data: null, permissionDenied: false }
+      }
+    },
+    async getContactDepartment(connection, departmentId) {
+      const normalizedId = text(departmentId)
+      if (!normalizedId || normalizedId === '0') return { data: null, permissionDenied: false }
+      const scopeKey = `${connection.id}:${connection.appId}`
+      if ((contactPermissionDeniedUntil.get(`dept:${scopeKey}`) ?? 0) > Date.now()) {
+        return { data: null, permissionDenied: true }
+      }
+      trimContactCache(contactDepartmentCache)
+      const cacheKey = `${scopeKey}:${normalizedId}`
+      const cached = contactDepartmentCache.get(cacheKey)
+      if (cached) {
+        contactDepartmentCache.delete(cacheKey)
+        contactDepartmentCache.set(cacheKey, cached)
+        return { data: cached.data, permissionDenied: cached.permissionDenied }
+      }
+      try {
+        const token = await tenantToken(connection)
+        const response = await fetchImpl(
+          `https://open.feishu.cn/open-apis/contact/v3/departments/${encodeURIComponent(normalizedId)}?department_id_type=department_id`,
+          { signal: AbortSignal.timeout(5_000), headers: { authorization: `Bearer ${token}` } },
+        )
+        const body = await response.json().catch(() => null) as Record<string, unknown> | null
+        if (!response.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
+          if (isContactPermissionFailure(response.status, body?.code)) {
+            contactPermissionDeniedUntil.set(`dept:${scopeKey}`, Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS)
+            return { data: null, permissionDenied: true }
+          }
+          return { data: null, permissionDenied: false }
+        }
+        const dept = object(body.data) && object(body.data.department) ? body.data.department : null
+        const name = dept ? text(dept.name) : ''
+        const result: FeishuContactDepartment | null = name ? { departmentId: normalizedId, name } : null
+        contactDepartmentCache.set(cacheKey, { data: result, permissionDenied: false, expiresAt: Date.now() + CONTACT_CACHE_TTL_MS })
+        return { data: result, permissionDenied: false }
+      } catch {
+        return { data: null, permissionDenied: false }
+      }
     },
     async queryApprovalInstances(connection, userId) {
       const cacheKey = `${connection.id}:${connection.revision}:${userId}`

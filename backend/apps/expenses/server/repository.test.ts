@@ -445,7 +445,7 @@ describe('Expenses rule repository', () => {
     expect(() => repository.beginBatchDeletion('revision-batch', actor)).toThrow('正在处理或等待重提确认')
   })
 
-  it('rejects a revision that would exceed the owner storage limit, including active itinerary attachments', async () => {
+  it('rejects a revision that would exceed the owner workbench draft storage limit while ignoring submitted archives', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
@@ -454,14 +454,13 @@ describe('Expenses rule repository', () => {
       mediaType: 'application/pdf', contentSha256: id, invoiceIdentity: null, extractedTextExcerpt: '',
       classificationCategory: '交通费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
     })
-    const archive = (id: string, storedSizeBytes: number) => {
-      const batch = repository!.createBatch(`历史批次 ${id}`, actor)
-      repository!.addBatchItems(batch.id, actor.authUserId, [makeItem(id, storedSizeBytes)], actor)
-      repository!.beginBatchExport(batch.id, actor.authUserId)
-      repository!.recordBatchFeishuSubmission(batch.id, actor.authUserId, `instance-${id}`, actor)
+    // Submitted archives must NOT consume workbench draft quota.
+    for (let index = 0; index < 6; index += 1) {
+      const submitted = repository.createBatch(`已提交批次 ${index}`, actor)
+      repository.addBatchItems(submitted.id, actor.authUserId, [makeItem(`sub-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+      repository.beginBatchExport(submitted.id, actor.authUserId)
+      repository.recordBatchFeishuSubmission(submitted.id, actor.authUserId, `instance-sub-${index}`, actor)
     }
-    for (let index = 0; index < 5; index += 1) archive(`full-${index}`, MAX_BATCH_STORED_BYTES)
-    archive('near-limit', MAX_BATCH_STORED_BYTES - 3 * 1024 * 1024)
 
     const source = repository.createBatch('含行程单的原始报销', actor)
     repository.addBatchUpload(source.id, actor.authUserId, [makeItem('source-item', 1024 * 1024)], [{
@@ -471,8 +470,22 @@ describe('Expenses rule repository', () => {
     repository.beginBatchExport(source.id, actor.authUserId)
     repository.recordBatchFeishuSubmission(source.id, actor.authUserId, 'source-instance', actor)
 
+    // Keep draft count (< 6) under MAX_USER_BATCH_COUNT while pushing draft bytes near MAX_USER_STORED_BYTES.
+    const fullBatchCount = MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES
+    const legacy = new DatabaseSync(join(directory, 'rules.sqlite'))
+    const insertLegacyDraft = legacy.prepare("insert into expenses_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, 'draft', ?, ?)")
+    const insertLegacyItem = legacy.prepare("insert into expenses_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, paired_item_id, sort_order, created_at, updated_at) values (?, ?, 'invoice', 'draft.pdf', '/tmp/draft.pdf', ?, '', '', '[]', '交通费', 'confirmed', null, 0, ?, ?)")
+    for (let index = 0; index < 5; index += 1) {
+      insertLegacyDraft.run(`draft-${index}`, actor.authUserId, `草稿 ${index}`, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z')
+    }
+    for (let index = 0; index < fullBatchCount - 1; index += 1) {
+      insertLegacyItem.run(`draft-item-${index}`, `draft-${index % 5}`, MAX_BATCH_STORED_BYTES, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z')
+    }
+    insertLegacyItem.run('draft-near-item', 'draft-4', MAX_BATCH_STORED_BYTES - 1024 * 1024, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z')
+    legacy.close()
+
     expect(() => repository.prepareBatchRevision(source.id, 'over-limit-revision', '/tmp/over-limit-revision', {
-      sourceSubmissionId: 'source-submission', connectionId: 'primary', serialNumber: '202609020008', returnReason: '请补充材料',
+      sourceSubmissionId: 'source-submission', connectionId: 'primary', approvalCode: 'approval-code', serialNumber: '202609020008', returnReason: '请补充材料',
     }, actor)).toThrow('当前账号的报销文件总大小不能超过 480 MiB')
     expect(repository.getBatch('over-limit-revision', actor.authUserId)).toBeUndefined()
     expect(repository.getBatchDetail(source.id, actor.authUserId)?.attachments).toHaveLength(1)

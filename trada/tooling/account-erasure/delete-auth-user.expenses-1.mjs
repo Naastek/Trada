@@ -134,6 +134,36 @@ function expensesTargetSnapshot(db, normalized) {
       [normalized],
     ),
     feishuSubmissions: submissionRows,
+    ...(sqliteTableExists(db, 'expenses_submission_files')
+      ? {
+        submissionFiles: sqliteRowsForFingerprint(
+          db,
+          `select * from expenses_submission_files
+           where owner_auth_user_id = ? or batch_id in (
+             select id from expenses_batches where owner_auth_user_id = ?
+           ) order by id`,
+          [normalized, normalized],
+        ),
+      }
+      : {}),
+    ...(sqliteTableExists(db, 'expenses_feishu_revisions')
+      ? {
+        feishuRevisions: sqliteRowsForFingerprint(
+          db,
+          'select * from expenses_feishu_revisions where owner_auth_user_id = ? order by id',
+          [normalized],
+        ),
+      }
+      : {}),
+    ...(sqliteTableExists(db, 'expenses_feishu_user_workflow_defaults')
+      ? {
+        feishuWorkflowDefaults: sqliteRowsForFingerprint(
+          db,
+          'select * from expenses_feishu_user_workflow_defaults where auth_user_id = ? order by connection_id',
+          [normalized],
+        ),
+      }
+      : {}),
     feishuEvents: eventRows,
     feishuEventsV2: eventV2Rows,
   }
@@ -151,6 +181,9 @@ export function expensesTargetFingerprint(
     delete snapshot.feishuConnectionDraftsV2
     delete snapshot.feishuUserDefaults
     delete snapshot.feishuEventsV2
+    delete snapshot.submissionFiles
+    delete snapshot.feishuRevisions
+    delete snapshot.feishuWorkflowDefaults
   }
   return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }

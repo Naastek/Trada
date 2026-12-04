@@ -38,6 +38,8 @@ describe('Expenses app', () => {
     if (url.includes('/audit')) return response(audit)
     if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] } })
     if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 's1', batchId: 'batch-1', batchTitle: '七月报销', status: 'pending', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
+    if (url.endsWith('/history/submissions')) return response({ submissions: [{ id: 's1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'batch-1', batchTitle: '七月报销', submittedBy: { authUserId: 'u-2', displayName: '普通用户', username: 'user2' }, isOwn: true, status: 'pending', archiveStatus: 'retained', serialNumber: '202607220001', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
+    if (url.endsWith('/history/submissions/s1')) return response({ submission: { id: 's1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'batch-1', batchTitle: '七月报销', submittedBy: { authUserId: 'u-2', displayName: '普通用户', username: 'user2' }, isOwn: true, status: 'pending', archiveStatus: 'retained', serialNumber: '202607220001', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }, printableFiles: [{ id: 'approval_form', category: 'approval_form', role: 'approval_form', batchItemId: null, filename: '费用报销审批单.pdf', mediaType: 'application/pdf', sizeBytes: 0, printable: true, available: true, downloadPath: '/api/history/submissions/s1/approval-form.pdf' }], standaloneFiles: [], invoiceFiles: [], invoices: [], printWarnings: [] })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
@@ -64,6 +66,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '审批进展' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '报销历史' })).toBeInTheDocument()
     const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
     expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
     expect(within(primaryNavigation).queryByText('飞书集成')).not.toBeInTheDocument()
@@ -134,22 +137,15 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '审批进展' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('warns before replacing existing workbench batches with a read-only approval', async () => {
+  it('navigates losslessly from approval inbox to reimbursement history detail without clearing workbench drafts', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '审批进展' }))
     fireEvent.click(await screen.findByRole('button', { name: '查看详情' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '用审批记录替换当前工作台？' })
-    expect(within(dialog).getByText('当前工作台中的 1 个报销批次及全部文件会被永久删除。')).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: '清空并打开' }))
-
-    expect(await screen.findByText('正在查看已提交报销')).toBeInTheDocument()
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
-    expect(screen.getByText(/此处仅供核对，不能修改或再次提交。/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上传发票并自动分类' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回审批进展' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '核对并提交飞书报销' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '七月报销 · 归档与打印' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '报销历史' })).toHaveAttribute('aria-current', 'page')
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
   })
 
   it('creates a returned approval revision and keeps its batch selection in the URL', async () => {

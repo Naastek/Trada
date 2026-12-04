@@ -317,6 +317,7 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
     if (batch.status === 'submit_unknown') throw new HttpError(409, '飞书提交结果待确认，请核对回执。')
     if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
     if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
+    if (batch.status === 'pruning') throw new HttpError(409, '该报销批次正在归档清理中。')
     if (batch.status === 'copying') throw new HttpError(409, '退回审批修订正在准备，请稍后重试。')
     if (batch.status === 'resubmit_unknown') throw new HttpError(409, '退回审批的重提结果仍在确认中，当前修改稿已锁定。')
     const deletingItem = db.prepare("select id from expenses_batch_items where batch_id = ? and classification_status = 'deleting' limit 1").get(batchId)
@@ -368,9 +369,9 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
       const addedBytes = allSizes.reduce((sum, size) => sum + size, 0)
       const batchBytes = existingItems.reduce((sum, item) => sum + item.stored_size_bytes, 0) + existingAttachments.reduce((sum, attachment) => sum + attachment.stored_size_bytes, 0)
       if (batchBytes + addedBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
-      const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-      const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-      if (userItemBytes + userAttachmentBytes + addedBytes > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
+      const userItemBytes = (db.prepare("select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+      const userAttachmentBytes = (db.prepare("select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+      if (userItemBytes + userAttachmentBytes + addedBytes > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请清理不需要的草稿后再上传。`)
       const createdAt = now()
       if (uploadItems.length) {
         const uploadSequence = batch.last_upload_sequence + 1

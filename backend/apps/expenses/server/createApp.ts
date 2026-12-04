@@ -28,6 +28,7 @@ import { createBatchUpload,MAX_REQUEST_UPLOAD_BYTES,removeStoredBatchFiles,requi
 import { makeRuleState } from './expensesRuleState.js'
 import { registerExpensesBatchRoutes } from './registerExpensesBatchRoutes.js'
 import { registerExpensesFeishuRoutes } from './registerExpensesFeishuRoutes.js'
+import { registerExpensesHistoryRoutes } from './registerExpensesHistoryRoutes.js'
 import { registerExpensesRuleRoutes } from './registerExpensesRuleRoutes.js'
 
 export { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpensePdf,buildExpenseWorkbook,buildFeishuExpensePdf,createBatchUpload,exportRows,FEISHU_PDF_IMAGE_COMPRESSION,FEISHU_PDF_TARGET_BYTES,formatInvoiceAttachmentsSummary,isPdfMergeableMediaType,MAX_REQUEST_UPLOAD_BYTES,planExpensePdfPagination,planStandaloneInvoiceAttachments,reimbursementDate,storedAttachmentMediaType,storedFilename,validateFeishuMappingTarget } from './expensesFields.js'
@@ -92,6 +93,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const finalizeRuleChange = (actor: AuditActor) => ({ reclassified_items: reclassifyAfterRuleChange(actor) })
 
   const ctx = { requireActor, requireRuleAdministrator, repository, options, storageDir, pdfFontPath, now, batchUpload, attachmentUpload, ruleTestUpload, deleteStoredBatchFiles, readPdfFile, renderPdfPreview, readablePreviewCache, ruleState, userCategoryFolders, finalizeRuleChange, upload }
+  registerExpensesHistoryRoutes(app, ctx)
   registerExpensesRuleRoutes(app, ctx)
   registerExpensesBatchRoutes(app, ctx)
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {

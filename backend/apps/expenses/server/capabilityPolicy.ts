@@ -10,6 +10,8 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
   if (method === 'GET' && ['/identity-connections', '/feishu/status', '/feishu/setup-status', '/feishu/options', '/feishu/targets', '/feishu/oauth/authorize', '/feishu/oauth/callback', '/feishu/receipt-account', '/feishu/workflow-defaults'].includes(path)) return []
   if (method === 'PATCH' && ['/feishu/identity/account', '/feishu/receipt-account', '/feishu/workflow-defaults'].includes(path) || method === 'POST' && path === '/feishu/identity/native-account/sync') return []
   if (method === 'GET' && path === '/feishu/inbox') return ['approvals.view']
+  if (method === 'GET' && path === '/history/submissions') return ['approvals.view']
+  if (method === 'GET' && /^\/history\/submissions\/[^/]+(?:\/(?:approval-form\.pdf|print\.pdf|files\/(?:artifact|invoice|attachment)\/[^/]+))?$/.test(path)) return ['approvals.view', 'batches.view']
   if (method === 'POST' && /^\/feishu\/approvals\/[^/]+\/revision$/.test(path)) return ['approvals.view', 'batches.create']
   if (/^\/batches(?:\/|$)/.test(path)) {
     if (method === 'GET') return /\/export\.(?:xlsx|pdf)$/.test(path) ? ['batches.export'] : ['batches.view']

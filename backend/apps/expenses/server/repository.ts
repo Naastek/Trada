@@ -246,15 +246,15 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const source = requireOwnedBatch(sourceBatchId, actor.authUserId)
         if (source.status !== 'submitted') throw new HttpError(409, '原报销批次尚未提交，不能创建退回修订。')
         if (db.prepare('select 1 from expenses_batches where id = ?').get(revisionBatchId)) throw new HttpError(409, '退回修订批次已存在。')
-        const existingBatchCount = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status <> 'submitted'").get(actor.authUserId) as { count: number }).count
+        const existingBatchCount = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status not in ('submitted', 'pruning')").get(actor.authUserId) as { count: number }).count
         if (existingBatchCount >= MAX_USER_BATCH_COUNT) throw new HttpError(409, `每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请先删除不再需要的草稿。`)
         const sourceItems = readBatchItems(sourceBatchId)
         const sourceAttachments = readBatchAttachments(sourceBatchId).filter((attachment) => attachment.status === 'active')
         const copiedBytes = sourceItems.reduce((total, item) => total + item.stored_size_bytes, 0)
           + sourceAttachments.reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
-        const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(actor.authUserId) as { total_stored_bytes: number }).total_stored_bytes
-        const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(actor.authUserId) as { total_stored_bytes: number }).total_stored_bytes
-        if (userItemBytes + userAttachmentBytes + copiedBytes > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再创建退回修订。`)
+        const userItemBytes = (db.prepare("select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(actor.authUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userAttachmentBytes = (db.prepare("select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(actor.authUserId) as { total_stored_bytes: number }).total_stored_bytes
+        if (userItemBytes + userAttachmentBytes + copiedBytes > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请清理不需要的草稿后再创建退回修订。`)
         const createdAt = now()
         db.prepare(`insert into expenses_batches(
           id,owner_auth_user_id,title,status,pdf_corner_config_json,last_upload_sequence,
@@ -367,7 +367,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         (select count(*) from expenses_batch_items i where i.batch_id=b.id) as item_count,
         (select count(*) from expenses_batch_attachments a where a.batch_id=b.id) as attachment_count
         from expenses_batches b
-        where b.owner_auth_user_id = ? and b.status <> 'submitted'
+        where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')
         order by b.updated_at desc, b.id desc`).all(ownerAuthUserId) as unknown as BatchSummaryRow[]).map(rowToBatchSummary)
     },
     saveInvoiceApprovalGroups(batchId, expectedUpdatedAt, input, actor, selection, allowedCategories) {
@@ -415,6 +415,82 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const items = readBatchItems(id)
       const byId = new Map(items.map((item) => [item.id, item]))
       return { batch: rowToBatch(batch), items: withDuplicateWarningsForExport(items), attachments: readBatchAttachments(id), exceptions: readBatchExceptions(id).map((exception) => rowToBatchException(exception, byId.get(exception.batch_item_id))) }
+    },
+    getHistoryBatchExportDetail(id) {
+      const batch = db.prepare('select * from expenses_batches where id = ?').get(id) as unknown as BatchRow | undefined
+      if (!batch || batch.status === 'pruning') return undefined
+      const items = readBatchItems(id)
+      const byId = new Map(items.map((item) => [item.id, item]))
+      return {
+        batch: rowToBatch(batch),
+        items: withDuplicateWarningsForExport(items),
+        attachments: readBatchAttachments(id),
+        exceptions: readBatchExceptions(id).map((exception) => rowToBatchException(exception, byId.get(exception.batch_item_id))),
+      }
+    },
+    beginSubmissionArchiveBatchPrune(batchIds, ownerAuthUserId) {
+      const uniqueIds = [...new Set(batchIds.filter(Boolean))]
+      if (!uniqueIds.length) return { batchIds: [], storedPaths: [] }
+      let markedIds: string[] = []
+      let storedPaths: string[] = []
+      db.exec('begin immediate')
+      try {
+        const placeholders = uniqueIds.map(() => '?').join(',')
+        const rows = db.prepare(`select id, status from expenses_batches where owner_auth_user_id = ? and id in (${placeholders}) and status in ('submitted', 'pruning')`).all(ownerAuthUserId, ...uniqueIds) as Array<{ id: string; status: string }>
+        markedIds = rows.map((row) => row.id)
+        if (markedIds.length) {
+          const markedPlaceholders = markedIds.map(() => '?').join(',')
+          db.prepare(`update expenses_batches set status = 'pruning', updated_at = ? where owner_auth_user_id = ? and id in (${markedPlaceholders}) and status = 'submitted'`).run(now(), ownerAuthUserId, ...markedIds)
+          const itemPaths = (db.prepare(`select stored_path from expenses_batch_items where batch_id in (${markedPlaceholders})`).all(...markedIds) as Array<{ stored_path: string }>).map((row) => row.stored_path)
+          const attachmentPaths = (db.prepare(`select stored_path from expenses_batch_attachments where batch_id in (${markedPlaceholders})`).all(...markedIds) as Array<{ stored_path: string }>).map((row) => row.stored_path)
+          const hasSubmissionFiles = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_submission_files'").get())
+          const snapshotPaths = hasSubmissionFiles
+            ? (db.prepare(`select stored_path from expenses_submission_files where batch_id in (${markedPlaceholders})`).all(...markedIds) as Array<{ stored_path: string }>).map((row) => row.stored_path)
+            : []
+          storedPaths = [...new Set([...itemPaths, ...attachmentPaths, ...snapshotPaths])]
+        }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return { batchIds: markedIds, storedPaths }
+    },
+    finishSubmissionArchiveBatchPrune(input) {
+      const uniqueIds = [...new Set(input.batchIds.filter(Boolean))]
+      db.exec('begin immediate')
+      try {
+        if (uniqueIds.length) {
+          const placeholders = uniqueIds.map(() => '?').join(',')
+          const confirmedIds = (db.prepare(`select id from expenses_batches where owner_auth_user_id = ? and status = 'pruning' and id in (${placeholders})`).all(input.ownerAuthUserId, ...uniqueIds) as Array<{ id: string }>).map((row) => row.id)
+          if (confirmedIds.length) {
+            const confirmedPlaceholders = confirmedIds.map(() => '?').join(',')
+            db.prepare(`delete from expenses_exceptions where batch_id in (${confirmedPlaceholders})`).run(...confirmedIds)
+            db.prepare(`delete from expenses_batch_items where batch_id in (${confirmedPlaceholders})`).run(...confirmedIds)
+            db.prepare(`delete from expenses_batch_attachments where batch_id in (${confirmedPlaceholders})`).run(...confirmedIds)
+            if (db.prepare("select 1 from sqlite_master where type='table' and name='expenses_submission_files'").get()) {
+              db.prepare(`delete from expenses_submission_files where batch_id in (${confirmedPlaceholders})`).run(...confirmedIds)
+            }
+            db.prepare(`delete from expenses_batches where owner_auth_user_id = ? and status = 'pruning' and id in (${confirmedPlaceholders})`).run(input.ownerAuthUserId, ...confirmedIds)
+          }
+        }
+        if (input.submissionId && input.prunedAt && db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_submissions'").get()) {
+          db.prepare("update expenses_feishu_submissions set detail_pruned_at = ? where id = ? and owner_auth_user_id = ? and detail_pruned_at = ''").run(input.prunedAt, input.submissionId, input.ownerAuthUserId)
+        }
+        if (input.summary) {
+          writeAudit(input.actor ?? { authUserId: input.ownerAuthUserId, displayName: '系统归档清理' }, 'submission_archive_pruned', null, input.summary)
+        }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+    },
+    listPruningBatchCleanupTargets() {
+      const rows = db.prepare("select id, owner_auth_user_id from expenses_batches where status = 'pruning'").all() as Array<{ id: string; owner_auth_user_id: string }>
+      const hasSubmissionFiles = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_submission_files'").get())
+      return rows.map((row) => {
+        const itemPaths = (db.prepare('select stored_path from expenses_batch_items where batch_id = ?').all(row.id) as Array<{ stored_path: string }>).map((entry) => entry.stored_path)
+        const attachmentPaths = (db.prepare('select stored_path from expenses_batch_attachments where batch_id = ?').all(row.id) as Array<{ stored_path: string }>).map((entry) => entry.stored_path)
+        const snapshotPaths = hasSubmissionFiles
+          ? (db.prepare('select stored_path from expenses_submission_files where batch_id = ?').all(row.id) as Array<{ stored_path: string }>).map((entry) => entry.stored_path)
+          : []
+        return { batchId: row.id, ownerAuthUserId: row.owner_auth_user_id, storedPaths: [...new Set([...itemPaths, ...attachmentPaths, ...snapshotPaths])] }
+      })
     },
     refreshBatchItemRecognition(batchId, itemId, input, actor) {
       requireMutableBatch(batchId, actor.authUserId)
@@ -505,7 +581,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       let deletion!: WorkbenchDeletion
       db.exec('begin immediate')
       try {
-        const batches = db.prepare("select * from expenses_batches where owner_auth_user_id = ? and status <> 'submitted' order by created_at, id").all(actor.authUserId) as unknown as BatchRow[]
+        const batches = db.prepare("select * from expenses_batches where owner_auth_user_id = ? and status not in ('submitted', 'pruning') order by created_at, id").all(actor.authUserId) as unknown as BatchRow[]
         if (batches.some((batch) => !['draft', 'deleting'].includes(batch.status))) throw new HttpError(409, '当前工作台有报销批次正在处理或等待重提确认，不能清空。')
         const batchIds = batches.map((batch) => batch.id)
         if (batchIds.length) {
@@ -513,7 +589,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           if (deletingItem) throw new HttpError(409, '当前工作台有发票正在删除，请稍后重试。')
           const deletingAttachment = db.prepare(`select id from expenses_batch_attachments where batch_id in (${batchIds.map(() => '?').join(',')}) and status = 'deleting' limit 1`).get(...batchIds)
           if (deletingAttachment) throw new HttpError(409, '当前工作台有行程单正在删除，请稍后重试。')
-          db.prepare("update expenses_batches set status = 'deleting', updated_at = ? where owner_auth_user_id = ? and status <> 'submitted'").run(now(), actor.authUserId)
+          db.prepare("update expenses_batches set status = 'deleting', updated_at = ? where owner_auth_user_id = ? and status not in ('submitted', 'pruning')").run(now(), actor.authUserId)
         }
         const itemPaths = batchIds.length
           ? (db.prepare(`select stored_path from expenses_batch_items where batch_id in (${batchIds.map(() => '?').join(',')})`).all(...batchIds) as Array<{ stored_path: string }>).map((item) => item.stored_path)
@@ -662,10 +738,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           + readBatchAttachments(batchId).reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
           + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0)
         if (totalStoredBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
-        const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-        const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userItemBytes = (db.prepare("select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userAttachmentBytes = (db.prepare("select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
         const userStoredBytes = userItemBytes + userAttachmentBytes
-        if (userStoredBytes + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
+        if (userStoredBytes + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请清理不需要的草稿后再上传。`)
         const uploadSequence = batch.last_upload_sequence + 1
         const insertItem = db.prepare('insert into expenses_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, recognition_method, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, amount_verification_status, information_confirmed, note, paired_item_id, sort_order, upload_sequence, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         const createdAt = now()
@@ -708,9 +784,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const attachmentBytes = existingAttachments.reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
           + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0)
         if (itemBytes + attachmentBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
-        const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-        const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-        if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
+        const userItemBytes = (db.prepare("select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userAttachmentBytes = (db.prepare("select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请清理不需要的草稿后再上传。`)
         const insert = db.prepare(`insert into expenses_batch_attachments
           (id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
           values(?,?,null,?,?,?,?,?,?, 'active',?,?)`)
@@ -745,9 +821,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const attachmentBytes = existingAttachments.reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
           + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0)
         if (itemBytes + attachmentBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
-        const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-        const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
-        if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
+        const userItemBytes = (db.prepare("select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userAttachmentBytes = (db.prepare("select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ? and b.status not in ('submitted', 'pruning')").get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请清理不需要的草稿后再上传。`)
         const insert = db.prepare(`insert into expenses_batch_attachments
           (id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
           values(?,?,?,?,?,?,?,?,?, 'active',?,?)`)

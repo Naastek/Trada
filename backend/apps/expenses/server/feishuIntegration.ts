@@ -44,8 +44,10 @@ import { creationIdentity,selfBindingCapability } from './feishuIdentityAvailabi
 import { queueLegacyEvent,verifyLegacyEvent } from './feishuLegacyEvent.js'
 import { issueExpensesOauthState,verifyExpensesOauthState,type ExpensesOauthPurpose } from './feishuOauthState.js'
 import { canonicalEventTargets,queueOwnedEvent,queueVerifiedEvent } from './feishuVerifiedEventInbox.js'
+import { resolve } from 'node:path'
 import { HttpError } from './httpError.js'
 import type { PdfExportSettings,Repository } from './repository.js'
+import { SubmissionHistoryService } from './submissionHistory.js'
 
 const CONNECTION_ID = 'primary'
 export const RECEIPT_ACCOUNT_TEMPLATE = '户名：\n收款人账号：\n收款人账号开户行：'
@@ -59,6 +61,10 @@ export class ExpensesFeishuIntegration {
   private readonly ownsConnection: boolean
   private readonly encryptionKey: Buffer
   private readonly activityMetadataCache = new Map<string, { expiresAt: number; value?: ReturnType<typeof activityMetadata>; inFlight?: Promise<ReturnType<typeof activityMetadata>> }>()
+  private runtimeStorageDir?: string
+  private runtimePdfFontPath?: string
+  private runtimeReadPdfFile?: (path: string) => Promise<Buffer>
+  private historyService?: SubmissionHistoryService
   constructor(
     sqlitePathOrDb: string | DatabaseSync,
     private readonly repository: Repository,
@@ -72,6 +78,40 @@ export class ExpensesFeishuIntegration {
     this.encryptionKey = createHash('sha256').update(encryptionSecret).digest()
     initializeFeishuStorage(this.db)
     recoverFeishuState(this.db, this.repository, () => this.timestamp(), (submission, actor) => this.completeSubmissionAudit(submission, actor))
+    if (this.options.storageDir) {
+      void this.history().recoverInterruptedPrunes().catch((error) => {
+        console.error('expenses.archive_prune_startup_recovery_failed', errorText(error))
+      })
+    }
+  }
+  configureHistoryRuntime(runtime: { storageDir?: string; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer> }) {
+    if (runtime.storageDir && !this.options.storageDir) this.runtimeStorageDir = runtime.storageDir
+    if (runtime.pdfFontPath && !this.options.pdfFontPath) this.runtimePdfFontPath = runtime.pdfFontPath
+    if (runtime.readPdfFile && !this.options.readPdfFile) this.runtimeReadPdfFile = runtime.readPdfFile
+    this.historyService = undefined
+    if (this.hasArchiveStorage()) {
+      void this.history().recoverInterruptedPrunes().catch((error) => {
+        console.error('expenses.archive_prune_runtime_recovery_failed', errorText(error))
+      })
+    }
+  }
+  private hasArchiveStorage() {
+    return Boolean(this.options.storageDir ?? this.runtimeStorageDir)
+  }
+  history(): SubmissionHistoryService {
+    if (!this.historyService) {
+      this.historyService = new SubmissionHistoryService({
+        db: this.db,
+        repository: this.repository,
+        api: this.api,
+        storageDir: this.options.storageDir ?? this.runtimeStorageDir ?? resolve(process.cwd(), 'data/uploads'),
+        pdfFontPath: this.options.pdfFontPath ?? this.runtimePdfFontPath ?? resolveDefaultPdfFontPath(),
+        readPdfFile: this.options.readPdfFile ?? this.runtimeReadPdfFile,
+        now: () => this.options.now?.() ?? new Date(),
+        submittedReader: (submission, requireOriginalWorkflow) => this.submittedReader(submission, requireOriginalWorkflow),
+      })
+    }
+    return this.historyService
   }
 
   close() { if (this.ownsConnection) this.db.close() }
@@ -1027,6 +1067,16 @@ export class ExpensesFeishuIntegration {
     let audited = true
     try { this.repository.recordBatchFeishuResubmission(revision.batch_id, actor.authUserId, revision.source_submission_id, revision.instance_code, revision.task_id, actor, connection.id) }
     catch { audited = false }
+    if (this.hasArchiveStorage()) {
+      await this.history().persistSubmissionArchiveArtifacts({
+        submissionId: revision.source_submission_id,
+        batchId: revision.batch_id,
+        ownerAuthUserId: actor.authUserId,
+        actor,
+        detail: revisionDetail,
+        supersededBatchIds: revision.source_batch_id ? [revision.source_batch_id] : [],
+      })
+    }
     return { instanceCode: revision.instance_code, status: 'submitted', duplicate: true, localAuditPending: !audited }
   }
   async reconcileSubmission(batchId: string, actor: ExpensesActor) {
@@ -1051,6 +1101,14 @@ export class ExpensesFeishuIntegration {
       submission.instance_code = instanceCode
     }
     const audited = this.completeSubmissionAudit(submission, actor)
+    if (this.hasArchiveStorage()) {
+      await this.history().persistSubmissionArchiveArtifacts({
+        submissionId: submission.id,
+        batchId: submission.batch_id,
+        ownerAuthUserId: actor.authUserId,
+        actor,
+      })
+    }
     return { status: 'submitted' as const, duplicate: true, instanceCode: submission.instance_code, localAuditPending: !audited }
   }
   async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; definitionFingerprint: string; feishuUserId: string; accountOptionId: string; accountBindingKey: string; reimbursementPurpose?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
@@ -1243,6 +1301,20 @@ export class ExpensesFeishuIntegration {
         try { this.repository.recordBatchFeishuResubmission(batchId, actor.authUserId, revision.source_submission_id, revision.instance_code, revision.task_id, actor, connection.id) }
         catch (error) { audited = false; console.error('expenses.feishu_revision_audit_pending', errorText(error)) }
         if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId)
+        if (this.hasArchiveStorage()) {
+          await this.history().persistSubmissionArchiveArtifacts({
+            submissionId: revision.source_submission_id,
+            batchId,
+            ownerAuthUserId: actor.authUserId,
+            actor,
+            mergedPdfBuffer: pdf,
+            workbookXlsxBuffer: xlsx,
+            detail,
+            exportDate,
+            pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(),
+            supersededBatchIds: revision.source_batch_id ? [revision.source_batch_id] : [],
+          })
+        }
         return { instanceCode: revision.instance_code, status: 'submitted', duplicate: false, localAuditPending: !audited }
       }
       // Persist the uncertainty boundary before sending any create request.
@@ -1260,6 +1332,19 @@ export class ExpensesFeishuIntegration {
       catch (error) { console.error('expenses.feishu_batch_archive_pending', errorText(error)) }
       const audited = this.completeSubmissionAudit(submission!, actor)
       if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId)
+      if (this.hasArchiveStorage()) {
+        await this.history().persistSubmissionArchiveArtifacts({
+          submissionId: submission!.id,
+          batchId,
+          ownerAuthUserId: actor.authUserId,
+          actor,
+          mergedPdfBuffer: pdf,
+          workbookXlsxBuffer: xlsx,
+          detail,
+          exportDate,
+          pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(),
+        })
+      }
       return { instanceCode, status: 'submitted', duplicate: false, localAuditPending: !audited }
     } catch (error) {
       if (revision) {

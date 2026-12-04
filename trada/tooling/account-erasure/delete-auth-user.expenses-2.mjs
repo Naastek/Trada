@@ -300,6 +300,7 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     ...(journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION
       ? ['connectionDraftsV2', 'eventsV2']
       : []),
+    ...(journal.rowRefs.submissionFiles !== undefined ? ['submissionFiles'] : []),
   ]
   for (const refName of arrayRefNames) {
     const refs = journal.rowRefs[refName]
@@ -384,6 +385,7 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
         entry.rowIds.some((rowId) => ![
           ...journal.rowRefs.batchItems,
           ...(journal.rowRefs.batchAttachments ?? []),
+          ...(journal.rowRefs.submissionFiles ?? []),
         ].includes(rowId))
     ) {
       throw new Error('Expenses quarantine journal contains invalid associated row IDs')
@@ -434,9 +436,13 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     associatedRowIds.size !== [
       ...journal.rowRefs.batchItems,
       ...(journal.rowRefs.batchAttachments ?? []),
+      ...(journal.rowRefs.submissionFiles ?? []),
     ].length ||
-    [...journal.rowRefs.batchItems, ...(journal.rowRefs.batchAttachments ?? [])]
-      .some((rowId) => !associatedRowIds.has(rowId))
+    [
+      ...journal.rowRefs.batchItems,
+      ...(journal.rowRefs.batchAttachments ?? []),
+      ...(journal.rowRefs.submissionFiles ?? []),
+    ].some((rowId) => !associatedRowIds.has(rowId))
   ) {
     throw new Error('Expenses quarantine journal file associations do not cover every batch item row')
   }

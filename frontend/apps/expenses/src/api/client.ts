@@ -1,6 +1,6 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { ModuleGrant } from '@trada/shared/moduleAccess'
-import { createBrowserTransport, isReadOnlyPreviewActive, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
+import { createBrowserTransport, isReadOnlyPreviewActive, parseContentDispositionFilename, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
@@ -259,6 +259,134 @@ export function downloadRuleBackup(id: string) {
 
 export function downloadBatchExport(batchId: string, kind: 'xlsx' | 'pdf') {
   return browserTransport.requestBlob(`/api/batches/${encodeURIComponent(batchId)}/export.${kind}`, undefined, '下载失败')
+}
+
+export interface HistoryInvoiceSummary {
+  id: string
+  filename: string
+  category: string | null
+  invoiceDate: string | null
+  invoiceType: string
+  amountCents: number | null
+  taxAmountCents: number | null
+  note: string
+  mediaType: string
+}
+
+export interface HistoryFileEntry {
+  id: string
+  category: 'approval_form' | 'artifact' | 'invoice' | 'attachment'
+  role?: 'merged_pdf' | 'workbook_xlsx' | 'approval_form'
+  batchItemId: string | null
+  filename: string
+  mediaType: string
+  sizeBytes: number
+  printable: boolean
+  available: boolean
+  alreadyInMergedPdf?: boolean
+  standaloneReason?: string
+  downloadPath: string
+  previewPath?: string
+}
+
+export interface HistorySubmissionSummary {
+  id: string
+  connectionId: string
+  connectionName: string
+  batchId: string
+  batchTitle: string
+  submittedBy: { authUserId: string; displayName: string; username: string }
+  isOwn: boolean
+  status: 'pending' | 'returned' | 'approved' | 'rejected' | 'canceled'
+  archiveStatus: 'retained' | 'pruned'
+  serialNumber?: string
+  returnReason?: string
+  totalAmountCents: number
+  invoiceCount: number
+  submittedAt: string
+  statusUpdatedAt: string
+  detailPrunedAt?: string
+}
+
+export interface HistorySubmitterOption {
+  authUserId: string
+  displayName: string
+  username: string
+  count: number
+}
+
+export interface HistorySubmissionDetail {
+  submission: HistorySubmissionSummary
+  printableFiles: HistoryFileEntry[]
+  standaloneFiles: HistoryFileEntry[]
+  invoiceFiles: HistoryFileEntry[]
+  invoices: HistoryInvoiceSummary[]
+  printWarnings: string[]
+}
+
+export function fetchSubmissionHistory(options: { ownerAuthUserId?: string; refresh?: boolean } = {}) {
+  const search = new URLSearchParams()
+  if (options.ownerAuthUserId) search.set('ownerAuthUserId', options.ownerAuthUserId)
+  if (options.refresh) search.set('refresh', '1')
+  const query = search.toString()
+  return requestJson<{ submissions: HistorySubmissionSummary[]; submitters?: HistorySubmitterOption[] }>(
+    `/api/history/submissions${query ? `?${query}` : ''}`,
+  )
+}
+
+export function fetchSubmissionHistoryDetail(submissionId: string) {
+  return requestJson<HistorySubmissionDetail>(`/api/history/submissions/${encodeURIComponent(submissionId)}`)
+}
+
+async function fetchPdfWithWarnings(
+  path: string,
+  fallbackError: string,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; warnings: string[]; filename: string }> {
+  const response = await browserTransport.requestRaw(path, undefined, fallbackError)
+  const rawWarnings = response.headers?.get('X-Expenses-Print-Warnings')
+  let warnings: string[] = []
+  if (rawWarnings) {
+    try {
+      const parsed = JSON.parse(decodeURIComponent(rawWarnings)) as unknown
+      if (Array.isArray(parsed)) {
+        warnings = parsed.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+      }
+    } catch {
+      warnings = []
+    }
+  }
+  const disposition = response.headers?.get('Content-Disposition') ?? null
+  return {
+    blob: await response.blob(),
+    warnings,
+    filename: parseContentDispositionFilename(disposition, fallbackFilename),
+  }
+}
+
+export function fetchHistoryPrintPdf(submissionId: string, options: { includeApprovalForm?: boolean } = {}) {
+  const includeApprovalForm = options.includeApprovalForm ?? true
+  return fetchPdfWithWarnings(
+    `/api/history/submissions/${encodeURIComponent(submissionId)}/print.pdf?includeApprovalForm=${includeApprovalForm ? '1' : '0'}`,
+    '合成一键打印 PDF 失败',
+    '报销合并打印.pdf',
+  )
+}
+
+export function fetchHistoryApprovalPdf(submissionId: string) {
+  return fetchPdfWithWarnings(
+    `/api/history/submissions/${encodeURIComponent(submissionId)}/approval-form.pdf`,
+    '生成飞书审批单 PDF 失败',
+    '费用报销审批单.pdf',
+  )
+}
+
+export function downloadHistoryFile(downloadPath: string, fallbackName: string) {
+  return browserTransport.downloadFile(downloadPath, fallbackName)
+}
+
+export function historyFileUrl(path: string) {
+  return apiUrl(path)
 }
 
 export function refreshPassAuthSession(signal?: AbortSignal) {

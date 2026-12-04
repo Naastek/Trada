@@ -57,7 +57,7 @@ export function createTargetedBatch(db: DatabaseSync, title: string, actor: Audi
   const batch: Batch = { id: randomUUID(), owner_auth_user_id: actor.authUserId, title, status: 'draft', pdf_corner_config: { ...pdfCornerConfig }, feishu_target_connection_id: target?.connectionId ?? '', feishu_target_approval_code: target?.approvalCode ?? '', created_at: createdAt, updated_at: createdAt }
   db.exec('begin immediate')
   try {
-    const count = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status <> 'submitted'").get(actor.authUserId) as { count: number }).count
+    const count = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status not in ('submitted', 'pruning')").get(actor.authUserId) as { count: number }).count
     if (count >= maxBatches) throw new HttpError(409, `每个账号最多保留 ${maxBatches} 个报销批次。请在报销工作台顶部的批次标签页中关闭旧批次后再试。`)
     db.prepare('insert into expenses_batches (id, owner_auth_user_id, title, status, feishu_target_connection_id, feishu_target_approval_code, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run(batch.id, batch.owner_auth_user_id, batch.title, batch.status, batch.feishu_target_connection_id, batch.feishu_target_approval_code, batch.created_at, batch.updated_at)
     callbacks.writeAudit(actor, 'batch_created', null, `创建报销批次：${batch.id}`)

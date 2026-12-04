@@ -862,3 +862,67 @@ test('Expenses rejects an upload inode with a hard link outside the managed dele
   })
 })
 
+test('Expenses backs up and purges archived submission files, revisions, and workflow defaults', async () => {
+  await withTempSqlite('expenses-submission-files.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.exec(`
+      create table expenses_submission_files (
+        id text primary key, submission_id text not null, batch_id text not null,
+        owner_auth_user_id text not null, role text not null, original_filename text not null,
+        stored_path text not null, stored_size_bytes integer not null default 0,
+        media_type text not null, content_sha256 text not null, created_at text not null
+      );
+      create table expenses_feishu_revisions (
+        id text primary key, source_submission_id text not null, batch_id text not null,
+        owner_auth_user_id text not null
+      );
+      create table expenses_feishu_user_workflow_defaults (
+        auth_user_id text not null, connection_id text not null, updated_at text not null default ''
+      );
+    `)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+    db.prepare("insert into expenses_feishu_submissions (id, batch_id, owner_auth_user_id, uuid) values ('sub-target', 'batch-target', ?, 'uuid-target')").run(targetAuthUserId)
+    db.prepare("insert into expenses_feishu_revisions (id, source_submission_id, batch_id, owner_auth_user_id) values ('rev-target', 'sub-target', 'batch-rev', ?)").run(targetAuthUserId)
+    db.prepare("insert into expenses_feishu_user_workflow_defaults (auth_user_id, connection_id) values (?, 'primary')").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const archivePath = path.join(storageDir, 'batch-target', 'archived-merged.pdf')
+    await mkdir(path.dirname(archivePath), { recursive: true })
+    await writeFile(archivePath, 'archived pdf snapshot')
+    const live = new DatabaseSync(sqlitePath)
+    try {
+      live.prepare(`insert into expenses_submission_files (
+        id, submission_id, batch_id, owner_auth_user_id, role, original_filename,
+        stored_path, stored_size_bytes, media_type, content_sha256, created_at
+      ) values ('sub-file-1', 'sub-target', 'batch-target', ?, 'merged_pdf', '报销附件.pdf', ?, 21, 'application/pdf', 'hash', '2026-12-01T00:00:00Z')`)
+        .run(targetAuthUserId, archivePath)
+    } finally {
+      live.close()
+    }
+
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'sub-files-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'sub-files-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath: fileBackupPath })
+
+    const result = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.equal(result.submissionFiles, 1)
+    await assert.rejects(stat(archivePath), /ENOENT/)
+    const after = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(after, 'select count(*) as value from expenses_submission_files'), 0)
+      assert.equal(scalar(after, 'select count(*) as value from expenses_feishu_revisions'), 0)
+      assert.equal(scalar(after, 'select count(*) as value from expenses_feishu_user_workflow_defaults'), 0)
+    } finally {
+      after.close()
+    }
+  })
+})
+

@@ -86,6 +86,22 @@ export function initializeFeishuStorage(db: DatabaseSync) {
         approval_code text not null, instance_code text not null, config_revision text not null,
         payload_sha256 text not null, queue_event_id text not null, received_at text not null
       );
+      create table if not exists expenses_submission_files (
+        id text primary key,
+        submission_id text not null,
+        batch_id text not null,
+        owner_auth_user_id text not null,
+        role text not null check(role in ('merged_pdf', 'workbook_xlsx')),
+        original_filename text not null,
+        stored_path text not null,
+        stored_size_bytes integer not null default 0,
+        media_type text not null,
+        content_sha256 text not null,
+        created_at text not null,
+        unique(batch_id, role)
+      );
+      create index if not exists idx_expenses_submission_files_submission on expenses_submission_files(submission_id, role);
+      create index if not exists idx_expenses_submission_files_owner on expenses_submission_files(owner_auth_user_id);
     `)
     installCredentialArchive(db)
     const connectionColumns = db.prepare('pragma table_info(expenses_feishu_connections)').all() as Array<{ name: string }>
@@ -122,6 +138,7 @@ export function initializeFeishuStorage(db: DatabaseSync) {
     if (!submissionColumns.some((column) => column.name === 'serial_number')) db.exec("alter table expenses_feishu_submissions add column serial_number text not null default ''")
     if (!submissionColumns.some((column) => column.name === 'return_task_id')) db.exec("alter table expenses_feishu_submissions add column return_task_id text not null default ''")
     if (!submissionColumns.some((column) => column.name === 'return_reason')) db.exec("alter table expenses_feishu_submissions add column return_reason text not null default ''")
+    if (!submissionColumns.some((column) => column.name === 'archive_summary_json')) db.exec("alter table expenses_feishu_submissions add column archive_summary_json text not null default ''")
     const revisionColumns = db.prepare('pragma table_info(expenses_feishu_revisions)').all() as Array<{ name: string }>
     if (!revisionColumns.some((column) => column.name === 'source_batch_id')) db.exec("alter table expenses_feishu_revisions add column source_batch_id text not null default ''")
     if (!revisionColumns.some((column) => column.name === 'batch_title')) db.exec("alter table expenses_feishu_revisions add column batch_title text not null default ''")

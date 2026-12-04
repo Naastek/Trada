@@ -98,7 +98,21 @@ export interface FeishuStateRefreshSource {
 }
 
 
-export interface SubmissionRow { approval_code: string; app_id: string; tenant_key: string; id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_revision: number; connection_name: string; feishu_user_id: string; serial_number: string; return_task_id: string; return_reason: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
+export interface SubmissionRow { approval_code: string; app_id: string; tenant_key: string; id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_revision: number; connection_name: string; feishu_user_id: string; serial_number: string; return_task_id: string; return_reason: string; detail_pruned_at?: string; archive_summary_json?: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
+
+export interface SubmissionFileRow {
+  id: string
+  submission_id: string
+  batch_id: string
+  owner_auth_user_id: string
+  role: 'merged_pdf' | 'workbook_xlsx'
+  original_filename: string
+  stored_path: string
+  stored_size_bytes: number
+  media_type: string
+  content_sha256: string
+  created_at: string
+}
 
 export interface RevisionRow { id: string; source_submission_id: string; source_batch_id: string; batch_id: string; owner_auth_user_id: string; connection_id: string; approval_code: string; instance_code: string; task_id: string; feishu_user_id: string; serial_number: string; return_reason: string; batch_updated_at: string; form_sha256: string; batch_title: string; total_amount_cents: number; invoice_count: number; submitted_at: string; status: string; error_message: string; created_at: string; updated_at: string }
 

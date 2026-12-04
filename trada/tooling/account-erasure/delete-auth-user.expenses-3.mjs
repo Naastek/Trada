@@ -14,6 +14,7 @@ import { countExpensesJournalIds, decodeExpensesJournalEnvelope, encodeExpensesJ
 function expensesJournalRowState(db, operation, normalized) {
   const refs = operation.journal.rowRefs
   const batchAttachments = refs.batchAttachments ?? []
+  const submissionFiles = refs.submissionFiles ?? []
   const connectionDraftsV2 = refs.connectionDraftsV2 ?? []
   const eventsV2 = refs.eventsV2 ?? []
   const userDefault = refs.userDefault ?? false
@@ -21,6 +22,7 @@ function expensesJournalRowState(db, operation, normalized) {
     refs.batches.length +
     refs.batchItems.length +
     batchAttachments.length +
+    submissionFiles.length +
     refs.exceptions.length +
     refs.identityConnections.length +
     (refs.connectionDraft ? 1 : 0) +
@@ -37,6 +39,7 @@ function expensesJournalRowState(db, operation, normalized) {
     countExpensesJournalIds(db, 'expenses_batches', 'id', refs.batches) +
     countExpensesJournalIds(db, 'expenses_batch_items', 'id', refs.batchItems) +
     countExpensesJournalIds(db, 'expenses_batch_attachments', 'id', batchAttachments) +
+    countExpensesJournalIds(db, 'expenses_submission_files', 'id', submissionFiles) +
     countExpensesJournalIds(db, 'expenses_exceptions', 'id', refs.exceptions) +
     (refs.identityConnections.length
       ? scalar(
@@ -98,6 +101,13 @@ export function backupExpensesBatchFiles({ sqlitePath, storageDir = path.join(pa
   const source = openExpensesSqlite(sqlitePath, { readOnly: true })
   let storedPaths
   try {
+    const hasSubmissionFiles = sqliteTableExists(source, 'expenses_submission_files')
+    const submissionFileUnion = hasSubmissionFiles
+      ? `union
+        select stored_path from expenses_submission_files where owner_auth_user_id = ? or batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )`
+      : ''
     storedPaths = source.prepare(
       `select distinct stored_path from (
         select stored_path from expenses_batch_items where batch_id in (
@@ -107,8 +117,9 @@ export function backupExpensesBatchFiles({ sqlitePath, storageDir = path.join(pa
         select stored_path from expenses_batch_attachments where batch_id in (
           select id from expenses_batches where owner_auth_user_id = ?
         )
+        ${submissionFileUnion}
       )`,
-    ).all(normalized, normalized).map((row) => row.stored_path)
+    ).all(...(hasSubmissionFiles ? [normalized, normalized, normalized, normalized] : [normalized, normalized])).map((row) => row.stored_path)
   } finally {
     source.close()
   }
@@ -165,6 +176,13 @@ function expensesOwnedStoredPaths(sqlitePath, authUserId) {
   const normalized = normalizeAuthUserId(authUserId)
   const db = openExpensesSqlite(sqlitePath, { readOnly: true })
   try {
+    const hasSubmissionFiles = sqliteTableExists(db, 'expenses_submission_files')
+    const submissionFileUnion = hasSubmissionFiles
+      ? `union
+        select stored_path from expenses_submission_files where owner_auth_user_id = ? or batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )`
+      : ''
     return [...new Set(db.prepare(
       `select stored_path from (
         select stored_path from expenses_batch_items where batch_id in (
@@ -174,8 +192,9 @@ function expensesOwnedStoredPaths(sqlitePath, authUserId) {
         select stored_path from expenses_batch_attachments where batch_id in (
           select id from expenses_batches where owner_auth_user_id = ?
         )
+        ${submissionFileUnion}
       )`,
-    ).all(normalized, normalized).map((row) => row.stored_path))].sort()
+    ).all(...(hasSubmissionFiles ? [normalized, normalized, normalized, normalized] : [normalized, normalized])).map((row) => row.stored_path))].sort()
   } finally {
     db.close()
   }
@@ -189,6 +208,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
   const hasBatches = sqliteTableExists(db, 'expenses_batches')
   const hasBatchItems = sqliteTableExists(db, 'expenses_batch_items')
   const hasBatchAttachments = sqliteTableExists(db, 'expenses_batch_attachments')
+  const hasSubmissionFiles = sqliteTableExists(db, 'expenses_submission_files')
   const hasExceptions = sqliteTableExists(db, 'expenses_exceptions')
   const identityRows = db.prepare(
     `select connection_id, feishu_user_id, native_account_source_instance_code
@@ -225,6 +245,13 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
       select id from expenses_batches where owner_auth_user_id = ?
     ) order by id`).all(normalized)
     : []
+  const submissionFileRows = hasSubmissionFiles
+    ? (hasBatches
+      ? db.prepare(`select id, batch_id, stored_path from expenses_submission_files where owner_auth_user_id = ? or batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        ) order by id`).all(normalized, normalized)
+      : db.prepare('select id, batch_id, stored_path from expenses_submission_files where owner_auth_user_id = ? order by id').all(normalized))
+    : []
   const exceptionRows = hasExceptions
     ? (hasBatches
       ? db.prepare(`select id from expenses_exceptions where resolved_by = ? or batch_id in (
@@ -237,7 +264,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
         select id from expenses_batches where owner_auth_user_id = ?
       ) order by id`).all(normalized)
     : []
-  const batchStoredPaths = [...batchItemRows, ...batchAttachmentRows].map((row) => row.stored_path)
+  const batchStoredPaths = [...batchItemRows, ...batchAttachmentRows, ...submissionFileRows].map((row) => row.stored_path)
   const statuses = batchStoredPaths.map((storedPath) => expensesStorageFileStatus(storageDir, storedPath))
   const hasConnectionDraft = Boolean(db.prepare(
     'select auth_user_id from expenses_feishu_connection_drafts where auth_user_id = ?',
@@ -254,17 +281,20 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
   return {
     batchItemRows,
     batchAttachmentRows,
+    submissionFileRows,
     batchStoredPaths,
     feishuEventIds,
     feishuEventV2Ids,
     hasBatches,
     hasBatchItems,
     hasBatchAttachments,
+    hasSubmissionFiles,
     hasExceptions,
     journalRows: {
       batches: batchRows.map((row) => row.id).sort(),
       batchItems: batchItemRows.map((row) => row.id).sort(),
       batchAttachments: batchAttachmentRows.map((row) => row.id).sort(),
+      ...(submissionFileRows.length ? { submissionFiles: submissionFileRows.map((row) => row.id).sort() } : {}),
       exceptions: deletedExceptionRows.map((row) => row.id).sort(),
       identityConnections: identityRows.map((row) => row.connection_id).sort(),
       connectionDraft: hasConnectionDraft,
@@ -282,6 +312,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
       batches: batchRows.length,
       batchItems: batchItemRows.length,
       batchAttachments: batchAttachmentRows.length,
+      ...(submissionFileRows.length ? { submissionFiles: submissionFileRows.length } : {}),
       batchFiles: new Set(batchStoredPaths).size,
       removableBatchFiles: new Set(batchStoredPaths.filter((_path, index) => statuses[index] === 'removable')).size,
       skippedBatchFiles: new Set(batchStoredPaths.filter((_path, index) => statuses[index] !== 'removable')).size,
@@ -318,6 +349,7 @@ function assertExpensesMetadataMatchesBackup(liveDb, metadataBackupPath, storage
     const ownedStoredPaths = [...new Set([
       ...backupSnapshot.batchItems.map((row) => row.stored_path),
       ...backupSnapshot.batchAttachments.map((row) => row.stored_path),
+      ...(backupSnapshot.submissionFiles ?? []).map((row) => row.stored_path),
     ])]
     const remainingOwnedUploads = ownedStoredPaths.filter(
       (storedPath) => expensesStorageFileStatus(storageDir, storedPath) !== 'missing',

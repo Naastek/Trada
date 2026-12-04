@@ -397,6 +397,29 @@ describe('Workbench', () => {
     expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')
     expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
+    const guideModal = await screen.findByRole('dialog', { name: '提交飞书审批成功' })
+    expect(within(guideModal).getByText('提交成功！待飞书审批流程通过后，请前往左侧菜单「报销历史」找到本次报销记录，一键打印全部审批单与附件。')).toBeInTheDocument()
+    fireEvent.click(within(guideModal).getByRole('button', { name: '我知道了' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '提交飞书审批成功' })).not.toBeInTheDocument())
+  })
+
+  it('navigates to reimbursement history from post-submission guidance modal', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [] }
+    const onNavigateToHistory = vi.fn()
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-guide', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { onNavigateToHistory })
+    await uploadFile()
+
+    fireEvent.click(await screen.findByRole('button', { name: '核对并提交飞书报销' }))
+    await screen.findByRole('heading', { name: '流程信息与发票核对' })
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
+
+    const guideModal = await screen.findByRole('dialog', { name: '提交飞书审批成功' })
+    fireEvent.click(within(guideModal).getByRole('button', { name: '前往报销历史' }))
+    expect(onNavigateToHistory).toHaveBeenCalledTimes(1)
   })
 
   it('submits through the fixed Guanghui workflow with its workflow fields and without a workflow selector', async () => {
