@@ -245,6 +245,7 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     const row = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
       .prepare('select id from expenses_feishu_submissions where instance_code = ?')
       .get(submitted.instanceCode) as { id: string }
+    expect(submitted.submissionId).toBe(row.id)
     return { batchId: batch.id, submissionId: row.id, instanceCode: submitted.instanceCode, itemPath }
   }
 

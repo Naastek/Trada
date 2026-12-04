@@ -397,17 +397,19 @@ describe('Workbench', () => {
     expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')
     expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
-    const guideModal = await screen.findByRole('dialog', { name: '提交飞书审批成功' })
-    expect(within(guideModal).getByText('提交成功！待飞书审批流程通过后，请前往左侧菜单「报销历史」找到本次报销记录，一键打印全部审批单与附件。')).toBeInTheDocument()
-    fireEvent.click(within(guideModal).getByRole('button', { name: '我知道了' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '提交飞书审批成功' })).not.toBeInTheDocument())
+    const guideModal = await screen.findByRole('dialog', { name: '报销已提交至飞书审批' })
+    expect(within(guideModal).getByText('本次报销及全部附件已自动归档保存（每人保留最近 6 笔已提交报销的完整附件）。')).toBeInTheDocument()
+    expect(within(guideModal).getByText(/前往左侧菜单/)).toHaveTextContent('请等待飞书审批流程通过后，前往左侧菜单 「报销处理 → 报销历史」 找到本次报销记录，即可一键打印包含飞书审批单在内的全部附件。')
+    expect(within(guideModal).getByText('审批中也可随时查看已归档附件；如需打印带有完整审批记录的报销单，建议待流程通过后再操作打印。')).toHaveClass('workbench-guide-hint')
+    fireEvent.click(within(guideModal).getByRole('button', { name: '留在工作台' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '报销已提交至飞书审批' })).not.toBeInTheDocument())
   })
 
-  it('navigates to reimbursement history from post-submission guidance modal', async () => {
+  it('navigates to reimbursement history with submissionId from post-submission guidance modal', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [] }
     const onNavigateToHistory = vi.fn()
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-guide', status: 'submitted', duplicate: false, localAuditPending: false })
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-guide', submissionId: 'sub-guide-1', status: 'submitted', duplicate: false, localAuditPending: false })
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { onNavigateToHistory })
     await uploadFile()
 
@@ -417,9 +419,10 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
 
-    const guideModal = await screen.findByRole('dialog', { name: '提交飞书审批成功' })
+    const guideModal = await screen.findByRole('dialog', { name: '报销已提交至飞书审批' })
     fireEvent.click(within(guideModal).getByRole('button', { name: '前往报销历史' }))
     expect(onNavigateToHistory).toHaveBeenCalledTimes(1)
+    expect(onNavigateToHistory).toHaveBeenCalledWith('sub-guide-1')
   })
 
   it('submits through the fixed Guanghui workflow with its workflow fields and without a workflow selector', async () => {
@@ -734,9 +737,10 @@ describe('Workbench', () => {
     setTargets({ connections: [{ id: 'original-connection', name: '原飞书主体', enabled: true }], identities: [{ connectionId: 'original-connection' }], defaultConnectionId: 'primary' })
     api.fetchBatches.mockResolvedValue({ batches: [revisionBatch] })
     api.fetchBatch.mockResolvedValue({ batch: revisionBatch, items: [revisionItem], exceptions: [] })
+    const onNavigateToHistory = vi.fn()
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-revision', status: 'submitted', duplicate: false, localAuditPending: false })
-    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={revisionBatch.id} categories={['交通费', '招待费']} /></ToastProvider>)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-revision', submissionId: 'submission-1', status: 'submitted', duplicate: false, localAuditPending: false })
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={revisionBatch.id} categories={['交通费', '招待费']} onNavigateToHistory={onNavigateToHistory} /></ToastProvider>)
 
     await screen.findByRole('button', { name: '重新提交原飞书审批' })
     expect(document.querySelector('.workbench-revision-banner')).toHaveTextContent('请拆分招待费')
@@ -754,6 +758,33 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认并重新提交原审批' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(revisionBatch.id, { ...preview, connectionId: 'original-connection', reviewedItemIds: [revisionItem.id] }))
     expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    const revisionGuideModal = await screen.findByRole('dialog', { name: '报销已重新提交至飞书审批' })
+    fireEvent.click(within(revisionGuideModal).getByRole('button', { name: '前往报销历史' }))
+    expect(onNavigateToHistory).toHaveBeenCalledWith('submission-1')
+  })
+
+  it('does not open guidance modal when submission fails or remains uncertain', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockRejectedValue(new Error('飞书网络超时'))
+    api.reconcileFeishuSubmission.mockResolvedValue({ status: 'unknown', duplicate: true })
+
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { onNavigateToHistory: vi.fn() })
+    await uploadFile()
+    api.fetchBatch.mockResolvedValue({ batch: { ...batch, status: 'submission_unknown' }, items: [autoItem], exceptions: [] })
+
+    fireEvent.click(await screen.findByRole('button', { name: '核对并提交飞书报销' }))
+    await screen.findByRole('heading', { name: '流程信息与发票核对' })
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
+
+    expect((await screen.findAllByText('提交结果尚未确认，当前批次已锁定。请核对回执，勿重复提交。')).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('dialog', { name: /报销已(重新)?提交至飞书审批/ })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '核对回执' }))
+    expect((await screen.findAllByText('暂未查到审批回执，当前批次仍锁定。请稍后再次核对。')).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('dialog', { name: /报销已(重新)?提交至飞书审批/ })).not.toBeInTheDocument()
   })
 
   it('selects the newest reusable Feishu connect choice and unlocks submission in automatic mode', async () => {

@@ -1077,7 +1077,7 @@ export class ExpensesFeishuIntegration {
         supersededBatchIds: revision.source_batch_id ? [revision.source_batch_id] : [],
       })
     }
-    return { instanceCode: revision.instance_code, status: 'submitted', duplicate: true, localAuditPending: !audited }
+    return { instanceCode: revision.instance_code, submissionId: revision.source_submission_id, status: 'submitted', duplicate: true, localAuditPending: !audited }
   }
   async reconcileSubmission(batchId: string, actor: ExpensesActor) {
     const revision = this.revisionForBatch(batchId, actor); if (revision) this.revisionReader(revision)
@@ -1085,7 +1085,7 @@ export class ExpensesFeishuIntegration {
     if (revision?.status === 'processing') return { status: 'unknown' as const, duplicate: true }
     if (revision?.status === 'submitted') {
       this.repository.recordBatchFeishuResubmission(batchId, actor.authUserId, revision.source_submission_id, revision.instance_code, revision.task_id, actor, revision.connection_id)
-      return { status: 'submitted' as const, duplicate: true, instanceCode: revision.instance_code, localAuditPending: false }
+      return { status: 'submitted' as const, duplicate: true, instanceCode: revision.instance_code, submissionId: revision.source_submission_id, localAuditPending: false }
     }
     const submission = this.db.prepare("select * from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=? and status in ('preparing','processing','unknown','submitted') order by created_at desc limit 1").get(batchId, actor.authUserId) as unknown as SubmissionRow | undefined
     if (!submission) throw new HttpError(404, '未找到待核对的飞书提交')
@@ -1109,7 +1109,7 @@ export class ExpensesFeishuIntegration {
         actor,
       })
     }
-    return { status: 'submitted' as const, duplicate: true, instanceCode: submission.instance_code, localAuditPending: !audited }
+    return { status: 'submitted' as const, duplicate: true, instanceCode: submission.instance_code, submissionId: submission.id, localAuditPending: !audited }
   }
   async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; definitionFingerprint: string; feishuUserId: string; accountOptionId: string; accountBindingKey: string; reimbursementPurpose?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
     const unresolved = this.db.prepare("select id from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=? and status in ('preparing','processing','unknown') limit 1").get(batchId, actor.authUserId)
@@ -1171,7 +1171,7 @@ export class ExpensesFeishuIntegration {
         let audited = true
         try { this.repository.recordBatchFeishuResubmission(batchId, actor.authUserId, revision.source_submission_id, revision.instance_code, revision.task_id, actor, connection.id) }
         catch { audited = false }
-        return { instanceCode: revision.instance_code, status: 'submitted', duplicate: true, localAuditPending: !audited }
+        return { instanceCode: revision.instance_code, submissionId: revision.source_submission_id, status: 'submitted', duplicate: true, localAuditPending: !audited }
       }
       if (revision.status === 'unknown') return this.reconcileRevision(revision, actor)
       if (revision.status === 'processing' || revision.status === 'copying') throw new HttpError(409, '该退回修订正在处理，请勿重复操作')
@@ -1183,7 +1183,7 @@ export class ExpensesFeishuIntegration {
       submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
       if (submission && submission.connection_id !== connection.id) throw new HttpError(409, '该批次提交已锁定到另一飞书连接，请使用原连接重试')
       if (submission && submission.connection_revision !== connection.revision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
-      if (submission?.status === 'submitted') { const audited = this.completeSubmissionAudit(submission, actor); if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId); return { instanceCode: submission.instance_code, status: submission.status, duplicate: true, localAuditPending: !audited } }
+      if (submission?.status === 'submitted') { const audited = this.completeSubmissionAudit(submission, actor); if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId); return { instanceCode: submission.instance_code, submissionId: submission.id, status: submission.status, duplicate: true, localAuditPending: !audited } }
       if (!submission) {
         const timestamp = this.timestamp()
         submission = {
@@ -1315,7 +1315,7 @@ export class ExpensesFeishuIntegration {
             supersededBatchIds: revision.source_batch_id ? [revision.source_batch_id] : [],
           })
         }
-        return { instanceCode: revision.instance_code, status: 'submitted', duplicate: false, localAuditPending: !audited }
+        return { instanceCode: revision.instance_code, submissionId: revision.source_submission_id, status: 'submitted', duplicate: false, localAuditPending: !audited }
       }
       // Persist the uncertainty boundary before sending any create request.
       const currentConnection = this.connection(connection.id)!
@@ -1345,7 +1345,7 @@ export class ExpensesFeishuIntegration {
           pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(),
         })
       }
-      return { instanceCode, status: 'submitted', duplicate: false, localAuditPending: !audited }
+      return { instanceCode, submissionId: submission!.id, status: 'submitted', duplicate: false, localAuditPending: !audited }
     } catch (error) {
       if (revision) {
         const definitelyRejected = error instanceof HttpError && error.status === 409

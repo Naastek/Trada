@@ -1108,6 +1108,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .history-print-confirm-text { margin: 0 0 8px; }
 .history-print-confirm-list { margin: 0 0 14px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--color-text-muted); }
 .history-print-iframe { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; pointer-events: none; }
+.workbench-guide-modal__body { display: flex; flex-direction: column; gap: 10px; line-height: 1.65; }
+.workbench-guide-modal__body p { margin: 0; }
+.workbench-guide-hint { font-size: 12.5px; color: var(--color-text-muted); }
 
 @media (max-width: 767px) {
   .workbench-flow {

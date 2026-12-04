@@ -46,7 +46,7 @@ function findOldestBatch(batches: BatchSummary[]): BatchSummary | null {
     || left.id.localeCompare(right.id))[0] ?? null
 }
 
-export function Workbench({ categories, authUserId = null, isActive = true, syncNonce = 0, activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh, onNavigateToHistory }: { categories: string[]; authUserId?: string | null; currentUserName?: string; isActive?: boolean; syncNonce?: number; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void>; onNavigateToHistory?: () => void }) {
+export function Workbench({ categories, authUserId = null, isActive = true, syncNonce = 0, activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh, onNavigateToHistory }: { categories: string[]; authUserId?: string | null; currentUserName?: string; isActive?: boolean; syncNonce?: number; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void>; onNavigateToHistory?: (submissionId?: string | null) => void }) {
   const submissionStatusId = useId()
   const initialRequestedBatchId = readOnlyApproval?.batchId ?? activeBatchId
   const [initialBatchesCache] = useState(() =>
@@ -138,6 +138,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   const [reconciling, setReconciling] = useState(false)
   const [submittedGuideOpen, setSubmittedGuideOpen] = useState(false)
   const [submittedGuideIsRevision, setSubmittedGuideIsRevision] = useState(false)
+  const [submittedGuideSubmissionId, setSubmittedGuideSubmissionId] = useState<string | null>(null)
   const submissionInFlight = useRef(false)
   const reconciliationInFlight = useRef(false)
   const uncertainSubmissionToast = useRef<string | false>(false)
@@ -1560,6 +1561,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       const successMessage = feishuSubmissionMessage(result, isRevision)
       finishSubmittedBatch(data.batch.id)
       setSubmittedGuideIsRevision(isRevision)
+      setSubmittedGuideSubmissionId(result.submissionId ?? null)
       setSubmittedGuideOpen(true)
       if (toastId) dispatchExpensesToast.update(toastId, successMessage, 'success')
     } catch (cause) {
@@ -1611,6 +1613,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
         const isRevision = Boolean(data.batch.feishuRevision)
         finishSubmittedBatch(data.batch.id)
         setSubmittedGuideIsRevision(isRevision)
+        setSubmittedGuideSubmissionId(result.submissionId ?? null)
         setSubmittedGuideOpen(true)
         dispatchExpensesToast(feishuSubmissionMessage({ ...result, instanceCode: result.instanceCode, localAuditPending: Boolean(result.localAuditPending) }, isRevision), 'success')
       } else {
@@ -2546,25 +2549,32 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     ) : null}
     <Modal
       open={submittedGuideOpen}
-      title={submittedGuideIsRevision ? '重新提交飞书审批成功' : '提交飞书审批成功'}
+      title={submittedGuideIsRevision ? '报销已重新提交至飞书审批' : '报销已提交至飞书审批'}
       onClose={() => setSubmittedGuideOpen(false)}
     >
-      <p>
-        提交成功！待飞书审批流程通过后，请前往左侧菜单「报销历史」找到本次报销记录，一键打印全部审批单与附件。
-      </p>
+      <div className="workbench-guide-modal__body">
+        <p>本次报销及全部附件已自动归档保存（每人保留最近 6 笔已提交报销的完整附件）。</p>
+        <p>
+          <strong>请等待飞书审批流程通过后</strong>，前往左侧菜单 <strong>「报销处理 → 报销历史」</strong> 找到本次报销记录，即可<strong>一键打印</strong>包含飞书审批单在内的全部附件。
+        </p>
+        <p className="workbench-guide-hint">
+          审批中也可随时查看已归档附件；如需打印带有完整审批记录的报销单，建议待流程通过后再操作打印。
+        </p>
+      </div>
       <ModalActions align="end">
         {onNavigateToHistory ? (
           <Button
             variant="primary"
             onClick={() => {
+              const focusSubmissionId = submittedGuideSubmissionId
               setSubmittedGuideOpen(false)
-              onNavigateToHistory()
+              onNavigateToHistory(focusSubmissionId)
             }}
           >
             前往报销历史
           </Button>
         ) : null}
-        <Button onClick={() => setSubmittedGuideOpen(false)}>我知道了</Button>
+        <Button onClick={() => setSubmittedGuideOpen(false)}>留在工作台</Button>
       </ModalActions>
     </Modal>
     {confirmDialog}

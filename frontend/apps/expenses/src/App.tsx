@@ -495,7 +495,10 @@ export default function App() {
                 syncNonce={workbenchSyncNonce}
                 onActiveBatchChange={selectActiveBatch}
                 onDirtyChange={updateWorkbenchDraftDirty}
-                onNavigateToHistory={() => navigateTo('history')}
+                onNavigateToHistory={(submissionId) => {
+                  setHistoryFocusSubmissionId(submissionId ?? null)
+                  navigateTo('history')
+                }}
                 onRefresh={loadState}
               />
             </div>

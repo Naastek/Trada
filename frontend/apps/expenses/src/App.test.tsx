@@ -148,6 +148,41 @@ describe('Expenses app', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
   })
 
+  it('auto-opens the newly submitted reimbursement detail when clicking the guidance modal primary button', async () => {
+    currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const readyItem = { ...persistedBatchDetail.items[0], amount_cents: 12000, amount_verification_status: 'verified' as const, invoice_type: '普通发票' as const, information_confirmed: true, media_type: 'image/jpeg' }
+    const readyBatch = { ...persistedBatch, feishu_target_connection_id: 'primary', feishu_target_approval_code: 'approval-primary' }
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/feishu/status')) return response({ connections: [{ id: 'primary', name: '流程公司飞书', enabled: true, submitMode: 'review' }], identities: [{ connectionId: 'primary', authUserId: 'u-1', feishuUserId: 'fs-1', feishuUserName: '王小明', accountOptionId: 'opt-1', updatedAt: 'now' }], defaultConnectionId: 'primary' })
+      if (url.endsWith('/feishu/targets')) return response({ targets: [{ connectionId: 'primary', connectionName: '流程公司飞书', tenantKey: 'tenant-1', approvalName: '费用报销', approvalCode: 'approval-primary', approvalDefinitionId: 'def-1', connectionRevision: 2, enabled: true, bound: true, selfBindAllowed: true }], defaultConnectionId: 'primary', defaultConnectionResolution: 'saved' })
+      if (url.endsWith('/feishu/receipt-account')) return response({ setting: { value: '户名：王小明\n收款人账号：6222\n收款人账号开户行：工行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } })
+      if (url.includes('/feishu/options')) return response({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [{ value: '交通费', label: '交通费' }] })
+      if (url.endsWith('/batches')) return response({ batches: [readyBatch] })
+      if (url.endsWith(`/batches/${persistedBatch.id}`)) return response({ batch: readyBatch, items: [readyItem], attachments: [], exceptions: [] })
+      if (url.includes('/expense-types')) return response({ categoryOptions: [{ value: '交通费', label: '交通费' }] })
+      if (url.includes('/feishu/preview')) return response({ batchId: readyBatch.id, batchUpdatedAt: readyBatch.updated_at, connectionId: 'primary', connectionName: '流程公司飞书', connectionRevision: 2, reimbursementPerson: '王小明', totalAmountCents: 12000, invoiceCount: 1, summary: '报销人：王小明', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 12000, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'opt-1', accountBindingKey: 'key-1', feishuUserId: 'fs-1', feishuUserName: '王小明', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [], pdfExportSettings: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] }, pdfExportSettingsRevision: 'rev-1', exportDate: '2026-07-24' })
+      if (url.endsWith('/feishu/submit') && init?.method === 'POST') return response({ instanceCode: 'inst-1', submissionId: 's1', status: 'submitted', duplicate: false, localAuditPending: false })
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('tab', { name: /^七月报销/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
+    await screen.findByRole('heading', { name: '流程信息与发票核对' })
+    fireEvent.load(screen.getByRole('img', { name: /发票预览：/ }))
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
+
+    const guideModal = await screen.findByRole('dialog', { name: '报销已提交至飞书审批' })
+    fireEvent.click(within(guideModal).getByRole('button', { name: '前往报销历史' }))
+
+    expect(await screen.findByRole('dialog', { name: '七月报销 · 归档与打印' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '报销历史' })).toHaveAttribute('aria-current', 'page')
+  })
+
   it('creates a returned approval revision and keeps its batch selection in the URL', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     const revisionBatch = { ...persistedBatch, id: 'revision-batch', feishuRevision: { sourceSubmissionId: 'submitted-1', connectionId: 'original-connection', serialNumber: '202601010001', returnReason: '请拆分招待费' } }
