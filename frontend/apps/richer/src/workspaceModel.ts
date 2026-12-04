@@ -45,6 +45,8 @@ export type BusinessLedgerView = "current" | "full_cycle";
 
 export type BusinessMapTab = "overview" | "next" | "outcome" | "contracts" | "orders" | "settlements" | "documents";
 
+export type FinanceSubview = "overview" | "statements" | "invoices" | "payments";
+
 export type GlobalLedgerTab = "contracts" | "orders" | "reconciliation";
 
 export type ContractViewMode = "calendar" | "ledger";

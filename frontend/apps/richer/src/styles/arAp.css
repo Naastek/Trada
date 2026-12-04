@@ -1,0 +1,205 @@
+.richer-arap-currency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+
+.richer-arap-currency-card {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+}
+
+.richer-arap-currency-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.richer-arap-currency-card__code {
+  font-family: var(--font-numeric);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.richer-arap-currency-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 10px 14px;
+}
+
+.richer-arap-split-drawer {
+  width: min(1240px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.richer-arap-split {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.92fr) minmax(380px, 1.08fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.richer-arap-split__preview {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+}
+
+.richer-arap-split__viewer {
+  width: 100%;
+  min-height: 460px;
+  max-height: 70vh;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  object-fit: contain;
+}
+
+.richer-arap-split__viewer-frame {
+  width: 100%;
+  height: 540px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.richer-arap-split__form {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.richer-arap-section-block {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+}
+
+.richer-arap-section-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.richer-arap-section-block__head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.richer-arap-confidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.richer-arap-confidence--low {
+  color: var(--color-warning);
+}
+
+.richer-arap-confidence--high {
+  color: var(--color-ok);
+}
+
+.richer-arap-inline-alert {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 9%, var(--color-surface));
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.richer-arap-inline-alert--warning {
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.richer-arap-inline-alert--info {
+  border-left-color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.richer-arap-code-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+
+.richer-arap-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+  font-size: 13px;
+}
+
+.richer-arap-summary-bar strong {
+  font-family: var(--font-numeric);
+  color: var(--color-heading);
+}
+
+.richer-arap-import-modal {
+  width: min(1120px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.richer-arap-row-error {
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface));
+}
+
+.richer-arap-breakdown-box {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.richer-arap-breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .richer-arap-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .richer-arap-split__preview {
+    position: static;
+  }
+
+  .richer-arap-split__viewer-frame {
+    height: 360px;
+  }
+}

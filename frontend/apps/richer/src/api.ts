@@ -645,6 +645,10 @@ export function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return richerTransport.requestJson<T>(path, init)
 }
 
+export function requestBlob(path: string, init: RequestInit = {}, fallbackMessage = '文件加载失败'): Promise<Blob> {
+  return richerTransport.requestBlob(path, init, fallbackMessage)
+}
+
 function conditionalGet<T>(
   path: string,
   cache: SessionSwrCache<T>,

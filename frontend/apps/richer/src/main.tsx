@@ -10,6 +10,7 @@ import '@trada/ui/motion.css'
 import '@trada/ui/styles.css'
 import '@trada/ui/toast.css'
 import './styles.css'
+import './styles/arAp.css'
 
 installMobileRefresh()
 const previewController = createBrowserPreviewController()

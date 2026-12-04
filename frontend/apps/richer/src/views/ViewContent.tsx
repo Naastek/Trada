@@ -7,7 +7,7 @@ import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatal
 import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
 import { RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
-import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
+import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab, type FinanceSubview } from "../workspaceModel"
 
 const loadContractEditorModal = () =>
   import("../../../../integrations/contractEntry").then((mod) => ({ default: mod.ContractEditorModal }))
@@ -17,8 +17,8 @@ const loadAccessView = () =>
   import("./AccessView").then((mod) => ({ default: mod.AccessView }))
 const loadDealsView = () =>
   import("./DealsView").then((mod) => ({ default: mod.DealsView }))
-const loadFinanceRemindersView = () =>
-  import("./FinanceRemindersView").then((mod) => ({ default: mod.FinanceRemindersView }))
+const loadArApWorkspaceView = () =>
+  import("./arAp/ArApWorkspaceView").then((mod) => ({ default: mod.ArApWorkspaceView }))
 const loadAllocationMatrixView = () =>
   import("./AllocationMatrixView").then((mod) => ({ default: mod.AllocationMatrixView }))
 const loadGlobalLedgerView = () =>
@@ -34,7 +34,7 @@ const ContractEditorModal = lazy(loadContractEditorModal)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const AccessView = lazy(loadAccessView)
 const DealsView = lazy(loadDealsView)
-const FinanceRemindersView = lazy(loadFinanceRemindersView)
+const ArApWorkspaceView = lazy(loadArApWorkspaceView)
 const AllocationMatrixView = lazy(loadAllocationMatrixView)
 const GlobalLedgerView = lazy(loadGlobalLedgerView)
 const FulfillmentCostingView = lazy(loadFulfillmentCostingView)
@@ -47,7 +47,7 @@ export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Prom
   business: { load: loadDealsView, priority: 0 },
   globalLedger: { load: loadGlobalLedgerView, priority: 0 },
   fulfillmentCosting: { load: loadFulfillmentCostingView, priority: 0 },
-  finance: { load: loadFinanceRemindersView, priority: 1 },
+  finance: { load: loadArApWorkspaceView, priority: 1 },
   entry: { load: loadContractEditorModal, priority: 1 },
   access: { load: loadAccessView, priority: 2 },
   settings: { load: loadSettingsView, priority: 2 },
@@ -72,9 +72,11 @@ export function ViewContent({
   businessLedgerView,
   globalLedgerTab,
   contractViewMode,
+  financeSubview,
   onBusinessLedgerViewChange,
   onGlobalLedgerTabChange,
   onContractViewModeChange,
+  onFinanceSubviewChange,
   onNavigate,
   onNavigateToBusinessDeal,
   onNavigateToGlobalLedger,
@@ -93,10 +95,12 @@ export function ViewContent({
   businessLedgerView: BusinessLedgerView
   globalLedgerTab: GlobalLedgerTab
   contractViewMode: ContractViewMode
+  financeSubview: FinanceSubview
   businessMapDealSelected?: boolean
   onBusinessLedgerViewChange: (view: BusinessLedgerView) => void
   onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
+  onFinanceSubviewChange: (subview: FinanceSubview) => void
   onNavigate: (view: View) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab, options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View }) => void
   onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void
@@ -175,12 +179,18 @@ export function ViewContent({
       ) : null}
       {effectiveKeepAliveViews.has("finance") ? (
         <div hidden={view !== "finance"} style={view === "finance" ? undefined : { display: "none" }}>
-          <Page title="财务台账" action={pageActions}>
-            {pageNotices}
-            <Suspense fallback={fallback}>
-              <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
-            </Suspense>
-          </Page>
+          <Suspense fallback={fallback}>
+            <ArApWorkspaceView
+              boot={boot}
+              subview={financeSubview}
+              onSubviewChange={onFinanceSubviewChange}
+              onNavigateToBusinessDeal={onNavigateToBusinessDeal}
+              onOpen={onOpen}
+              onReload={onReload}
+              actions={pageActions}
+              notices={pageNotices}
+            />
+          </Suspense>
         </div>
       ) : null}
       {effectiveKeepAliveViews.has("settings") ? (

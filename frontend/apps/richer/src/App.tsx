@@ -30,7 +30,7 @@ import { inputDraftApi,type InputDraft } from "./inputDraftApi"
 import { notify } from "./toast"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { type Selection } from "./workflowTypes"
-import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
+import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type FinanceSubview, type GlobalLedgerTab, type View } from "./workspaceModel";
 import { RICHER_VIEW_PRELOAD_CONFIG, ViewContent } from "./views/ViewContent";
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from "./shellSessionSnapshot";
 
@@ -47,6 +47,7 @@ type NavigationSubviews = {
   business: BusinessLedgerView;
   globalLedger: GlobalLedgerTab;
   contracts: ContractViewMode;
+  finance: FinanceSubview;
 };
 
 type CompletedDraftDestination =
@@ -98,7 +99,7 @@ const NAV: Array<{
 }> = [
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "allocationMatrix", label: "配货与毛利看板", icon: BarChart3, group: "经营与财务" },
-  { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
+  { view: "finance", label: "应收应付", icon: CalendarClock, group: "经营与财务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "fulfillmentCosting", label: "履约核算", icon: Calculator, group: "合同与业务" },
@@ -115,6 +116,7 @@ const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
   business: "current",
   globalLedger: "contracts",
   contracts: "ledger",
+  finance: "overview",
 };
 
 const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>(["current", "full_cycle"]);
@@ -122,6 +124,8 @@ const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>(["current", "full_cycl
 const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>(["contracts", "orders", "reconciliation"]);
 
 const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
+
+const FINANCE_SUBVIEWS = new Set<FinanceSubview>(["overview", "statements", "invoices", "payments"]);
 
 function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; legacyTasksBookmark: boolean } {
   const params = new URLSearchParams(window.location.search);
@@ -140,11 +144,18 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
       ? "analysis"
     : isFulfillmentBookmark
       ? "fulfillmentCosting"
-    : requestedViewValue === "contracts" || requestedViewValue === "settlements"
+    : requestedViewValue === "settlements"
+      ? "finance"
+    : requestedViewValue === "contracts"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
   const requestedLedgerView = params.get("ledgerView") ?? requestedSubview;
-  const globalLedger = requestedViewValue === "settlements" ? "reconciliation" : requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) && requestedSubview !== "orders" ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
+  const globalLedger = requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) && requestedSubview !== "orders" ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
+  const finance: FinanceSubview = requestedViewValue === "settlements"
+    ? "statements"
+    : FINANCE_SUBVIEWS.has(requestedSubview as FinanceSubview)
+      ? requestedSubview as FinanceSubview
+      : DEFAULT_NAVIGATION_SUBVIEWS.finance;
   return {
     requestedView,
     legacyTasksBookmark,
@@ -156,6 +167,7 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
       contracts: (requestedViewValue === "contracts" || requestedView === "globalLedger" || requestedView === "business") && CONTRACT_VIEW_MODES.has(requestedLedgerView as ContractViewMode)
         ? requestedLedgerView as ContractViewMode
         : DEFAULT_NAVIGATION_SUBVIEWS.contracts,
+      finance,
     },
   };
 }
@@ -166,6 +178,9 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
   if (view === "business") {
     params.set("subview", subviews.business);
     if (params.get("tab") === "contracts") params.set("ledgerView", subviews.contracts);
+  }
+  else if (view === "finance") {
+    params.set("subview", subviews.finance);
   }
   else if (view === "globalLedger") {
     params.delete("subview");
@@ -219,6 +234,7 @@ export default function App() {
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
   const [contractViewMode, setContractViewMode] = useState<ContractViewMode>(initialNavigation.subviews.contracts);
+  const [financeSubview, setFinanceSubview] = useState<FinanceSubview>(initialNavigation.subviews.finance);
   const [businessMapDealSelected, setBusinessMapDealSelected] = useState(() => Boolean(readBusinessMapLocation().dealId));
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -318,7 +334,8 @@ export default function App() {
     business: businessLedgerView,
     globalLedger: globalLedgerTab,
     contracts: contractViewMode,
-  }), [businessLedgerView, contractViewMode, globalLedgerTab]);
+    finance: financeSubview,
+  }), [businessLedgerView, contractViewMode, financeSubview, globalLedgerTab]);
   const confirmFolioExitIfDirty = useCallback(async () => {
     if (!FOLIO_CATALOG_VIEWS.has(view) || !folioWorkspaceDirty) return true;
     return confirmExit({
@@ -391,6 +408,10 @@ export default function App() {
   const changeContractViewMode = useCallback((nextView: ContractViewMode) => {
     setContractViewMode(nextView);
     if (view === "globalLedger" || view === "business") replaceNavigationState(view, { ...navigationSubviews, contracts: nextView });
+  }, [navigationSubviews, view]);
+  const changeFinanceSubview = useCallback((nextSubview: FinanceSubview) => {
+    setFinanceSubview(nextSubview);
+    if (view === "finance") replaceNavigationState("finance", { ...navigationSubviews, finance: nextSubview });
   }, [navigationSubviews, view]);
   const recoverCompletedDraft = useCallback(async (draft: InputDraft) => {
     try {
@@ -702,10 +723,12 @@ export default function App() {
     businessLedgerView={businessLedgerView}
     globalLedgerTab={globalLedgerTab}
     contractViewMode={contractViewMode}
+    financeSubview={financeSubview}
     businessMapDealSelected={businessMapDealSelected}
     onBusinessLedgerViewChange={changeBusinessLedgerView}
     onGlobalLedgerTabChange={changeGlobalLedgerTab}
     onContractViewModeChange={changeContractViewMode}
+    onFinanceSubviewChange={changeFinanceSubview}
     onNavigate={navigateToView}
     onNavigateToBusinessDeal={navigateToBusinessDeal}
     onNavigateToGlobalLedger={navigateToGlobalLedger}

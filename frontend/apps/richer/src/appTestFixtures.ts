@@ -23,12 +23,13 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团/ }))
 }
-export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '收付款提醒' | '业务项目' | '合同归组' | '业务总览' | '合同管理' | '合同台账' | '履约核算' | '基础档案' | '业务地图' | '全局台账') {
+export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '应收应付' | '收付款提醒' | '业务项目' | '合同归组' | '业务总览' | '合同管理' | '合同台账' | '履约核算' | '基础档案' | '业务地图' | '全局台账') {
   const mapped = name === '合同录入与草稿' ? '合同录入'
     : name === '资金与利润' ? '经营透视'
-      : (name === '业务项目' || name === '业务地图' || name === '业务总览') ? '合同归组'
-        : (name === '全局台账' || name === '合同台账') ? '合同管理'
-          : name
+      : name === '收付款提醒' ? '应收应付'
+        : (name === '业务项目' || name === '业务地图' || name === '业务总览') ? '合同归组'
+          : (name === '全局台账' || name === '合同台账') ? '合同管理'
+            : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
 export function openBusinessLedger() {
@@ -257,6 +258,14 @@ const responses: Record<string, unknown> = {
     },
   },
   [`${API}/audit`]: { auditEvents: [{ id: 'a-1', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: 'e-1', reason: 'Richer business operation', createdAt: '2026-08-02T00:00:00Z' }] },
+  [`${API}/ar-ap/overview`]: { asOfDate: '2026-12-04', pendingSubmissionCount: 0, summaryByCurrency: [], reminderItems: [], pendingValuationItems: [] },
+  [`${API}/ar-ap/billable-sources`]: { sources: [] },
+  [`${API}/ar-ap/statements`]: { statements: [] },
+  [`${API}/ar-ap/invoices`]: { invoices: [] },
+  [`${API}/ar-ap/payments`]: { payments: [] },
+  [`${API}/ar-ap/payments?includeOpening=true`]: { payments: [] },
+  [`${API}/ar-ap/invoice-submissions`]: { submissions: [] },
+  [`${API}/ar-ap/opening-imports`]: { batches: [] },
 }
 function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logoutStatus = 200) {
   let draftVersion = 1
