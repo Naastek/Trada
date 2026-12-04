@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { clearAllPactaCaches } from './dataCache'
 import type { PactaBootstrapResponse, PactaContractSummary, PactaDispatchBatch } from './types'
 
 const mockBootstrap: PactaBootstrapResponse = {
@@ -263,9 +264,101 @@ const mockBatches: PactaDispatchBatch[] = [
   },
 ]
 
-function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> = []) {
+interface FetchMockOptions {
+  varianceCandidates?: Array<Record<string, unknown>>
+  savedFreightPayloads?: Array<Record<string, unknown>>
+  createdOtherCostPayloads?: Array<Record<string, unknown>>
+  createdVariancePayloads?: Array<Record<string, unknown>>
+}
+
+function installFetchMock(
+  createdOrderPayloads: Array<Record<string, unknown>> = [],
+  options: FetchMockOptions = {},
+) {
   const dynamicContracts: PactaContractSummary[] = [...mockContracts]
   const dynamicDetails = new Map<string, Record<string, unknown>>()
+  const varianceCandidates = options.varianceCandidates ?? [
+    {
+      fulfillmentLineId: 'line-claim-1',
+      executionId: 'exec-claim-1',
+      dispatchBatchId: 'batch-claim-1',
+      batchCode: 'PD-000099',
+      vehicleGroupCode: 'PV-000099',
+      productName: '紫维艺起酥油',
+      packageUnit: '箱',
+      pickupBoxQty: 100,
+      receivedBoxQty: 92,
+      varianceBoxQty: 8,
+      varianceReason: '外箱破损折损',
+      actualReceivedDate: '2026-06-15',
+      purchaseContractId: 'c-buy-1',
+      purchaseContractNumber: 'FC-000003',
+      saleContractId: 'c-old',
+      saleContractNumber: 'FC-000001',
+      resolvedAmountItemId: null,
+    },
+  ]
+  const vehicleGroups = [
+    {
+      vehicleGroupId: 'vg-1',
+      vehicleGroupCode: 'PV-000001',
+      vehicleNumber: '沪A12345',
+      vehicleType: '9.6米冷藏车',
+      driverName: '李师傅',
+      batchIds: ['b-1'],
+      batchCodes: ['PD-000001'],
+      lineCount: 1,
+      businessDispatchedTonnage: '10.000',
+      businessReceivedTonnage: '10.000',
+      hasAllReceivedTonnage: true,
+      externalSharedTonnage: '0',
+      externalTonnageNote: null,
+      existingFreightOrder: null,
+    },
+  ]
+  const otherCosts = [
+    {
+      id: 'oc-1',
+      dealId: 'deal-1',
+      dealName: '正新薯条业务',
+      contractId: 'c-old',
+      contractNumber: 'FC-000001',
+      costType: 'warehousing',
+      label: '6月上海仓冷藏费',
+      currency: 'CNY',
+      periodStart: '2026-06-01',
+      periodEnd: '2026-06-30',
+      expectedPaymentDate: '2026-07-05',
+      notes: '',
+      estimatedAmount: '1200.00',
+      actualAmount: '0.00',
+      offsetAmount: '0.00',
+      effectiveAmount: '1200.00',
+      status: 'estimated',
+      createdAt: '2026-06-01T00:00:00Z',
+      updatedAt: '2026-06-01T00:00:00Z',
+    },
+  ]
+  const amountItems = [
+    {
+      id: 'amt-1',
+      contractId: 'c-old',
+      contractNumber: 'FC-000001',
+      dealId: 'deal-1',
+      dealName: '正新薯条业务',
+      executionId: null,
+      amountType: 'compensation',
+      financialEffect: 'decrease_receivable',
+      amount: '500.00',
+      currency: 'CNY',
+      occurredOn: '2026-06-12',
+      expectedPaymentDate: '2026-06-20',
+      status: 'expected',
+      reason: '外箱挤压折让',
+      notes: '',
+      createdAt: '2026-06-12T00:00:00Z',
+    },
+  ]
 
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -567,6 +660,65 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
+    if (url.includes('/costs/freight/vehicle-groups/') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      options.savedFreightPayloads?.push(payload)
+      return new Response(JSON.stringify({ vehicleGroup: vehicleGroups[0] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/costs/freight')) {
+      return new Response(
+        JSON.stringify({
+          vehicleGroups,
+          carriers: [{ id: 'carrier-1', name: '顺丰冷运' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/costs/other') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      options.createdOtherCostPayloads?.push(payload)
+      return new Response(JSON.stringify({ item: otherCosts[0] }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/costs/other')) {
+      return new Response(
+        JSON.stringify({
+          items: otherCosts,
+          deals: [{ id: 'deal-1', code: '20260601-ZXJT-001', name: '正新薯条业务' }],
+          contracts: [
+            { id: 'c-old', contractNumber: 'FC-000001', title: '正新销售合同 XS-2026-01', dealId: 'deal-1' },
+            { id: 'c-buy-1', contractNumber: 'FC-000003', title: '南侨上游采购合同 CG-2026-01', dealId: 'deal-1' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/costs/variances') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      options.createdVariancePayloads?.push(payload)
+      return new Response(JSON.stringify({ item: amountItems[0] }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/costs/variances')) {
+      return new Response(
+        JSON.stringify({
+          candidates: varianceCandidates,
+          amountItems,
+          contracts: [
+            { id: 'c-old', contractNumber: 'FC-000001', title: '正新销售合同 XS-2026-01', direction: 'sale' },
+            { id: 'c-buy-1', contractNumber: 'FC-000003', title: '南侨上游采购合同 CG-2026-01', direction: 'purchase' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/trada/passauth/api/')) {
       return new Response(JSON.stringify({ theme: 'turquoise' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -577,11 +729,15 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
 describe('Pacta App workspace', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
+    window.localStorage?.clear?.()
+    clearAllPactaCaches()
     window.history.replaceState(null, '', '/trada/pacta/')
     installFetchMock()
   })
 
   afterEach(() => {
+    window.localStorage?.clear?.()
+    clearAllPactaCaches()
     vi.restoreAllMocks()
   })
 
@@ -667,10 +823,14 @@ describe('Pacta App workspace', () => {
     expect(screen.getByRole('tab', { name: '同步与审计' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '发运章管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '合同归组' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '整车运费' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '业务杂费' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '货损与差额' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '印章与签名' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('费用与票据').length).toBeGreaterThan(0)
+    expect(screen.queryByText('费用与差额')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '费用管理' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /发票提交/ }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: '整车运费' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '业务杂费' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '货损与差额' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '印章与签名' })).not.toBeInTheDocument()
   })
 
   it('mounts the shared 合同录入 page with keep-alive and supports inline contract editing inside detail tab', async () => {
@@ -824,7 +984,7 @@ describe('Pacta App workspace', () => {
     expect((await screen.findAllByText('新建采购框架合同 CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
   })
 
-  it('navigates to 发票提交 from 费用与差额 sidebar group and shows returned badge count', async () => {
+  it('navigates to 发票提交 from 费用与票据 sidebar group and shows returned badge count', async () => {
     const user = userEvent.setup()
     render(<App />)
 
@@ -839,5 +999,104 @@ describe('Pacta App workspace', () => {
     expect(await screen.findByRole('heading', { name: '上传并提交发票' })).toBeInTheDocument()
     expect(await screen.findByText('PI-000009')).toBeInTheDocument()
     expect(window.location.search).toContain('view=invoices')
+  })
+
+  it('switches 费用管理 tabs with URL persistence, shows pending claim badge, and supports unified expense modal mode switching', async () => {
+    const savedFreightPayloads: Array<Record<string, unknown>> = []
+    const createdOtherCostPayloads: Array<Record<string, unknown>> = []
+    vi.restoreAllMocks()
+    installFetchMock([], { savedFreightPayloads, createdOtherCostPayloads })
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: '费用管理' })[0]!)
+
+    // Default tab is 业务费用, URL includes view=costs&tab=expenses
+    expect(await screen.findByRole('tab', { name: '业务费用' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('view=costs')
+    expect(window.location.search).toContain('tab=expenses')
+
+    // Pending badge on 货损与扣款 tab
+    const claimsTab = await screen.findByRole('tab', { name: /货损与扣款/ })
+    expect(within(claimsTab).getByText('待定损货损，1 条待处理')).toBeInTheDocument()
+
+    // Switch subview between 整车运费 and 业务杂费
+    expect(await screen.findByText('PV-000001')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /业务杂费/ }))
+    expect(await screen.findByText('6月上海仓冷藏费')).toBeInTheDocument()
+
+    // Open unified expense entry modal and switch modes
+    await user.click(screen.getByRole('button', { name: '登记费用' }))
+    const expenseDialog = await screen.findByRole('dialog', { name: /登记仓储与业务杂费/ })
+    expect(within(expenseDialog).getByRole('tab', { name: '整车运费（按车分摊）' })).toBeInTheDocument()
+    expect(within(expenseDialog).getByRole('tab', { name: '仓储与业务杂费' })).toBeInTheDocument()
+
+    await user.type(within(expenseDialog).getByLabelText(/费用名称/), '7月装卸人工费')
+    await user.type(within(expenseDialog).getByLabelText(/^金额/), '650')
+    await user.click(within(expenseDialog).getByRole('button', { name: '保存杂费' }))
+
+    await waitFor(() => {
+      expect(createdOtherCostPayloads).toHaveLength(1)
+    })
+    expect(createdOtherCostPayloads[0]).toMatchObject({
+      label: '7月装卸人工费',
+      amount: '650',
+    })
+
+    // Open modal again, switch to 整车运费（按车分摊）, enter amount -> preview & save
+    await user.click(screen.getByRole('button', { name: '登记费用' }))
+    const modal2 = await screen.findByRole('dialog')
+    await user.click(within(modal2).getByRole('tab', { name: '整车运费（按车分摊）' }))
+    await user.type(within(modal2).getByLabelText(/整车运费总额/), '3500')
+    expect(within(modal2).getByText(/3,500\.00/)).toBeInTheDocument()
+    await user.click(within(modal2).getByRole('button', { name: '保存并分摊' }))
+
+    await waitFor(() => {
+      expect(savedFreightPayloads).toHaveLength(1)
+    })
+    expect(savedFreightPayloads[0]).toMatchObject({
+      grossVehicleAmount: '3500',
+      carrierPartyId: 'carrier-1',
+    })
+
+    // Switch to 货损与扣款 tab -> updates URL tab=claims
+    await user.click(screen.getByRole('tab', { name: /货损与扣款/ }))
+    expect(window.location.search).toContain('tab=claims')
+    expect(await screen.findByText('PD-000099')).toBeInTheDocument()
+    expect(screen.getByText('外箱挤压折让')).toBeInTheDocument()
+  })
+
+  it('hides claim pending badge when zero pending items and supports legacy URL redirects including folio-signing-assets fallback', async () => {
+    vi.restoreAllMocks()
+    installFetchMock([], { varianceCandidates: [] })
+
+    // 1. Legacy ?view=folio-signing-assets falls back smoothly to 合同管理
+    window.history.replaceState(null, '', '/trada/pacta/?view=folio-signing-assets')
+    const { unmount } = render(<App />)
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
+    expect(window.location.search).toContain('view=contracts')
+    unmount()
+
+    // 2. Legacy ?view=variances&contractId=c-old lands on 费用管理 -> 货损与扣款 with modal prefilled and 0 badge suppressed
+    clearAllPactaCaches()
+    window.history.replaceState(null, '', '/trada/pacta/?view=variances&contractId=c-old')
+    render(<App />)
+    const claimsTab = await screen.findByRole('tab', { name: /货损与扣款/ })
+    expect(claimsTab).toHaveAttribute('aria-selected', 'true')
+    expect(within(claimsTab).queryByText(/待处理/)).not.toBeInTheDocument()
+    const claimDialog = await screen.findByRole('dialog', { name: '登记货损 / 差额与赔付' })
+    expect(within(claimDialog).getByLabelText(/关联合同/)).toHaveValue('c-old')
+  })
+
+  it('redirects legacy ?view=freight&vehicleGroupId=vg-1 into 费用管理 业务费用 with vehicle freight modal open', async () => {
+    window.history.replaceState(null, '', '/trada/pacta/?view=freight&vehicleGroupId=vg-1')
+    render(<App />)
+
+    expect(await screen.findByRole('tab', { name: '业务费用' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('dialog', { name: '登记整车运费 · PV-000001' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=costs')
+    expect(window.location.search).toContain('tab=expenses')
   })
 })

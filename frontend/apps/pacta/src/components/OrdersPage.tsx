@@ -39,8 +39,11 @@ import type {
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
+import type { VarianceClaimDeepLink } from './CostsVariancesPage'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 import { ReceiptConfirmModal, type ReceiptModalMode, type ReceiptModalTarget } from './ReceiptConfirmModal'
+
+export type OrderVarianceClaimContext = Omit<VarianceClaimDeepLink, 'nonce'>
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type OrderLifecycleFilter = 'active' | 'deleted'
@@ -136,7 +139,7 @@ export function OrdersPage({
   refreshKey?: number
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenDispatchBatch: (batchId: string) => void
-  onOpenVariances?: () => void
+  onOpenVariances?: (claim?: OrderVarianceClaimContext) => void
   onInvoiceSubmitted?: () => void
   onDataChanged: () => void
 }) {
@@ -469,6 +472,37 @@ export function OrdersPage({
     return out
   }, [rows, selectedLineIds])
 
+  const selectedClaimRow = useMemo(() => {
+    if (selectedInvoiceRows.length !== 1) return null
+    const row = selectedInvoiceRows[0]!
+    return row.order.receiptStatus !== 'pending_receipt' ? row : null
+  }, [selectedInvoiceRows])
+
+  const buildVarianceClaimContext = (row: OrderRow): OrderVarianceClaimContext => {
+    const batch = batches.find((b) => b.id === row.order.dispatchBatchId)
+    const line = batch?.lines.find((l) => l.id === row.order.fulfillmentLineId)
+    const purchaseAlloc = line?.allocations.find((a) => a.contractDirection === 'purchase' && a.folioContractId)
+    const saleAlloc = line?.allocations.find((a) => a.contractDirection === 'sale' && a.folioContractId)
+    return {
+      fulfillmentLineId: row.order.fulfillmentLineId,
+      dispatchBatchId: row.order.dispatchBatchId,
+      batchCode: row.order.batchCode,
+      productName: row.order.productName,
+      packageUnit: row.order.packageUnit,
+      contractId: row.contract.contractId,
+      contractDirection: row.order.contractDirection,
+      purchaseContractId:
+        purchaseAlloc?.folioContractId ??
+        (row.order.contractDirection === 'purchase' ? row.contract.contractId : null),
+      saleContractId:
+        saleAlloc?.folioContractId ??
+        (row.order.contractDirection === 'sale' ? row.contract.contractId : null),
+      varianceBoxQty: row.order.varianceBoxQty,
+      varianceReason: row.order.varianceReason,
+      actualReceivedDate: row.order.actualReceivedDate,
+    }
+  }
+
   const openInvoiceModalForOrders = (targetRows: OrderRow[]) => {
     if (targetRows.length === 0) return
     const firstDir = targetRows[0]!.order.contractDirection
@@ -564,6 +598,15 @@ export function OrdersPage({
                   onClick={() => openInvoiceModalForOrders(selectedInvoiceRows)}
                 >
                   提交关联发票 ({selectedInvoiceRows.length})
+                </Button>
+              ) : null}
+              {onOpenVariances && selectedClaimRow ? (
+                <Button
+                  variant="secondary"
+                  icon={<AlertTriangle size={14} aria-hidden="true" />}
+                  onClick={() => onOpenVariances(buildVarianceClaimContext(selectedClaimRow))}
+                >
+                  登记货损赔付
                 </Button>
               ) : null}
               <Button
@@ -847,31 +890,47 @@ export function OrdersPage({
                     onRequestClose={close}
                   />
                 ),
-                render: ({ order, statusKey }) => (
-                  <MicroStatus
-                    tone={
-                      statusKey === 'received'
-                        ? 'ok'
-                        : statusKey === 'partial_return'
-                          ? 'warning'
-                          : statusKey === 'rejected'
-                            ? 'danger'
-                            : statusKey === 'in_transit'
-                              ? 'info'
-                              : 'neutral'
-                    }
-                  >
-                    {statusKey === 'received'
-                      ? '足额实收'
-                      : statusKey === 'partial_return'
-                        ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
-                        : statusKey === 'rejected'
-                          ? '整单拒收'
-                          : statusKey === 'in_transit'
-                            ? '在途待收'
-                            : '待排车'}
-                  </MicroStatus>
-                ),
+                render: (row) => {
+                  const { order, statusKey } = row
+                  const showClaimShortcut =
+                    Boolean(onOpenVariances) &&
+                    (statusKey === 'partial_return' || statusKey === 'rejected')
+                  return (
+                    <div className="pacta-cell-stack">
+                      <MicroStatus
+                        tone={
+                          statusKey === 'received'
+                            ? 'ok'
+                            : statusKey === 'partial_return'
+                              ? 'warning'
+                              : statusKey === 'rejected'
+                                ? 'danger'
+                                : statusKey === 'in_transit'
+                                  ? 'info'
+                                  : 'neutral'
+                        }
+                      >
+                        {statusKey === 'received'
+                          ? '足额实收'
+                          : statusKey === 'partial_return'
+                            ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                            : statusKey === 'rejected'
+                              ? '整单拒收'
+                              : statusKey === 'in_transit'
+                                ? '在途待收'
+                                : '待排车'}
+                      </MicroStatus>
+                      {showClaimShortcut ? (
+                        <TextAction
+                          icon={<AlertTriangle size={12} aria-hidden="true" />}
+                          onClick={() => onOpenVariances?.(buildVarianceClaimContext(row))}
+                        >
+                          登记货损赔付
+                        </TextAction>
+                      ) : null}
+                    </div>
+                  )
+                },
               },
               {
                 key: 'invoiceStatus',
@@ -1135,15 +1194,21 @@ export function OrdersPage({
                         onSelect: () => openReceiptModalForOrder(contract, order, 'edit'),
                       },
                     )
-                    if (
-                      onOpenVariances &&
-                      (statusKey === 'partial_return' || statusKey === 'rejected')
-                    ) {
+                    if (onOpenVariances) {
                       items.push({
                         key: 'variances',
-                        label: '登记货损索赔 / 扣款',
+                        label: '登记货损赔付',
                         icon: <AlertTriangle size={14} aria-hidden="true" />,
-                        onSelect: () => onOpenVariances(),
+                        onSelect: () =>
+                          onOpenVariances(
+                            buildVarianceClaimContext({
+                              contract,
+                              order,
+                              statusKey,
+                              invoiceStatus,
+                              settlementStatus,
+                            }),
+                          ),
                       })
                     }
                   }
@@ -1200,6 +1265,31 @@ export function OrdersPage({
           await loadContracts({ background: true })
           onDataChanged()
         }}
+        onOpenVarianceClaim={
+          onOpenVariances && receiptTarget && receiptTarget.receiptStatus !== 'pending_receipt'
+            ? () => {
+                const matchedRow = rows.find(
+                  (r) =>
+                    r.order.fulfillmentLineId === receiptTarget.fulfillmentLineId &&
+                    r.order.dispatchBatchId === receiptTarget.dispatchBatchId,
+                )
+                setReceiptTarget(null)
+                if (matchedRow) {
+                  onOpenVariances(buildVarianceClaimContext(matchedRow))
+                } else {
+                  onOpenVariances({
+                    fulfillmentLineId: receiptTarget.fulfillmentLineId,
+                    dispatchBatchId: receiptTarget.dispatchBatchId,
+                    batchCode: receiptTarget.batchCode,
+                    productName: receiptTarget.productName,
+                    packageUnit: receiptTarget.packageUnit,
+                    varianceReason: receiptTarget.varianceReason,
+                    actualReceivedDate: receiptTarget.actualReceivedDate,
+                  })
+                }
+              }
+            : undefined
+        }
       />
 
       <Modal

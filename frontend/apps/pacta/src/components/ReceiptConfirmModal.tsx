@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from 'react'
-import { Download, ExternalLink, Eye, EyeOff, FileText, Image, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Download, ExternalLink, Eye, EyeOff, FileText, Image, Trash2, Upload } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { InlineStatus, MicroStatus } from '@trada/ui/states'
@@ -110,11 +110,13 @@ export function ReceiptConfirmModal({
   onClose,
   onSaved,
   onFilesChanged,
+  onOpenVarianceClaim,
 }: {
   target: ReceiptModalTarget | null
   onClose: () => void
   onSaved: () => void | Promise<void>
   onFilesChanged?: () => void | Promise<void>
+  onOpenVarianceClaim?: () => void
 }) {
   const [actionKind, setActionKind] = useState<ReceiptActionKind>('full_receipt')
   const [receivedBoxQty, setReceivedBoxQty] = useState('')
@@ -768,6 +770,15 @@ export function ReceiptConfirmModal({
           </div>
 
           <ModalActions>
+            {onOpenVarianceClaim && target.receiptStatus !== 'pending_receipt' ? (
+              <Button
+                variant="secondary"
+                icon={<AlertTriangle size={14} aria-hidden="true" />}
+                onClick={onOpenVarianceClaim}
+              >
+                登记货损赔付
+              </Button>
+            ) : null}
             <Button onClick={onClose}>关闭</Button>
             {!isFilesOnly ? (
               <Button

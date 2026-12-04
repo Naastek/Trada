@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
-  AlertTriangle,
   BarChart3,
   BookUser,
   Building2,
@@ -13,10 +12,8 @@ import {
   FileText,
   LogOut,
   Package,
-  Receipt,
   Settings,
   SlidersHorizontal,
-  Stamp,
   Users,
   Warehouse,
 } from 'lucide-react'
@@ -62,13 +59,17 @@ import {
   pactaVariancesCache,
 } from './dataCache'
 import type { OpenContractRequest } from './components/ContractsOrdersPage'
+import type {
+  CostsExpenseDeepLink,
+  CostsTab,
+  VarianceClaimDeepLink,
+} from './components/CostsVariancesPage'
 import type { OrderEntryLaunch } from './draftLaunch'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
 
 const loadContractEntryPage = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage }))
 const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace }))
-const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
 const loadAllocationMatrixPage = () => import('./components/AllocationMatrixPage').then((m) => ({ default: m.AllocationMatrixPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
@@ -80,7 +81,6 @@ const loadPreferencesPage = () => import('./components/PreferencesPage').then((m
 
 const ContractEntryPage = lazy(loadContractEntryPage)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
-const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
 const AllocationMatrixPage = lazy(loadAllocationMatrixPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
@@ -96,16 +96,13 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   'contract-entry': { load: loadContractEntryPage, priority: 1 },
   contracts: { load: loadContractsOrdersPage, priority: 1 },
   'allocation-matrix': { load: loadAllocationMatrixPage, priority: 1 },
-  freight: { load: loadCostsVariancesPage, priority: 1 },
-  'other-costs': { load: loadCostsVariancesPage, priority: 1 },
-  variances: { load: loadCostsVariancesPage, priority: 1 },
+  costs: { load: loadCostsVariancesPage, priority: 1 },
   invoices: { load: loadInvoiceSubmissionsPage, priority: 1 },
   'folio-groups': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-counterparties': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-own-entities': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-products': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-locations': { load: loadFolioCatalogWorkspace, priority: 2 },
-  'folio-signing-assets': { load: loadFolioSigningAssetsWorkspace, priority: 2 },
   preferences: { load: loadPreferencesPage, priority: 2 },
   settings: { load: loadPactaSettingsPage, priority: 2 },
 }
@@ -116,16 +113,13 @@ type PactaView =
   | 'allocation-matrix'
   | 'draft'
   | 'orders'
-  | 'freight'
-  | 'other-costs'
-  | 'variances'
+  | 'costs'
   | 'invoices'
   | 'folio-groups'
   | 'folio-counterparties'
   | 'folio-own-entities'
   | 'folio-products'
   | 'folio-locations'
-  | 'folio-signing-assets'
   | 'preferences'
   | 'settings'
 
@@ -140,16 +134,13 @@ const VALID_VIEWS: readonly PactaView[] = [
   'allocation-matrix',
   'draft',
   'orders',
-  'freight',
-  'other-costs',
-  'variances',
+  'costs',
   'invoices',
   'folio-groups',
   'folio-counterparties',
   'folio-own-entities',
   'folio-products',
   'folio-locations',
-  'folio-signing-assets',
   'preferences',
   'settings',
 ]
@@ -168,7 +159,71 @@ function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
   if (value === 'groups' || value === 'contract-groups') return 'contracts'
   if (value === 'dispatch' || value === 'pending') return 'orders'
+  if (value === 'freight' || value === 'other-costs' || value === 'variances') return 'costs'
   return VALID_VIEWS.includes(value as PactaView) ? (value as PactaView) : 'contracts'
+}
+
+function readCostsTabFromLocation(): CostsTab {
+  const params = new URLSearchParams(window.location.search)
+  const rawView = params.get('view')
+  if (rawView === 'variances') return 'claims'
+  if (rawView === 'freight' || rawView === 'other-costs') return 'expenses'
+  return params.get('tab') === 'claims' ? 'claims' : 'expenses'
+}
+
+function readExpenseDeepLinkFromLocation(): CostsExpenseDeepLink | null {
+  const params = new URLSearchParams(window.location.search)
+  const rawView = params.get('view')
+  const vehicleGroupId = params.get('vehicleGroupId')
+  const dealId = params.get('dealId')
+  const contractId = params.get('contractId')
+  if (rawView === 'freight') {
+    return {
+      kind: 'freight',
+      openModal: Boolean(vehicleGroupId),
+      vehicleGroupId,
+      nonce: Date.now() + Math.random(),
+    }
+  }
+  if (rawView === 'other-costs') {
+    return {
+      kind: 'other',
+      openModal: Boolean(dealId || contractId),
+      dealId,
+      contractId,
+      nonce: Date.now() + Math.random(),
+    }
+  }
+  if (rawView === 'costs' && params.get('tab') !== 'claims') {
+    if (vehicleGroupId) {
+      return {
+        kind: 'freight',
+        openModal: true,
+        vehicleGroupId,
+        nonce: Date.now() + Math.random(),
+      }
+    }
+    if (dealId || contractId) {
+      return {
+        kind: 'other',
+        openModal: true,
+        dealId,
+        contractId,
+        nonce: Date.now() + Math.random(),
+      }
+    }
+  }
+  return null
+}
+
+function readVarianceDeepLinkFromLocation(): VarianceClaimDeepLink | null {
+  const params = new URLSearchParams(window.location.search)
+  const rawView = params.get('view')
+  const contractId = params.get('contractId')
+  if ((rawView === 'variances' || (rawView === 'costs' && params.get('tab') === 'claims')) && contractId) {
+    return { contractId, nonce: Date.now() + Math.random() }
+  }
+  return null
 }
 
 function readKindFromLocation(): ContractKindFilter {
@@ -187,6 +242,7 @@ export default function App() {
   const [authStatus, setAuthStatus] = useState(0)
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
+  const [costsTab, setCostsTab] = useState<CostsTab>(readCostsTabFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
   const effectiveVisitedViews = visitedViews.has(view) ? visitedViews : new Set([...visitedViews, view])
   if (!visitedViews.has(view)) {
@@ -211,16 +267,14 @@ export default function App() {
     return editId ? { contractId: editId, editMode: true, nonce: 1 } : null
   })
   const [deepLinkDealId, setDeepLinkDealId] = useState<string | null>(() => {
-    return new URLSearchParams(window.location.search).get('dealId') || null
-  })
-  const [deepLinkVehicleGroupId, setDeepLinkVehicleGroupId] = useState<string | null>(() => {
-    return new URLSearchParams(window.location.search).get('vehicleGroupId') || null
-  })
-  const [deepLinkContractId, setDeepLinkContractId] = useState<string | null>(() => {
     return readViewFromLocation() === 'contracts'
-      ? null
-      : new URLSearchParams(window.location.search).get('contractId') || null
+      ? new URLSearchParams(window.location.search).get('dealId') || null
+      : null
   })
+  const [expenseDeepLink, setExpenseDeepLink] = useState<CostsExpenseDeepLink | null>(readExpenseDeepLinkFromLocation)
+  const [varianceClaimDeepLink, setVarianceClaimDeepLink] = useState<VarianceClaimDeepLink | null>(
+    readVarianceDeepLinkFromLocation,
+  )
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -356,30 +410,55 @@ export default function App() {
       return
     }
     params.set('view', effectiveView)
+    if (effectiveView === 'costs') {
+      params.set('tab', costsTab)
+    } else {
+      params.delete('tab')
+    }
     if (effectiveView === 'contracts' && kindFilter !== 'all') {
       params.set('kind', kindFilter)
     } else {
       params.delete('kind')
     }
     params.delete('editContractId')
-    if (!deepLinkDealId) params.delete('dealId')
-    if (!deepLinkVehicleGroupId) params.delete('vehicleGroupId')
+    const keepCostsDeal = effectiveView === 'costs' && Boolean(expenseDeepLink?.dealId)
+    const keepCostsVehicleGroup = effectiveView === 'costs' && Boolean(expenseDeepLink?.vehicleGroupId)
+    const keepCostsContract =
+      effectiveView === 'costs' &&
+      Boolean(expenseDeepLink?.contractId || varianceClaimDeepLink?.contractId)
+    if (!keepCostsDeal && !(effectiveView === 'contracts' && deepLinkDealId)) {
+      params.delete('dealId')
+    }
+    if (!keepCostsVehicleGroup) {
+      params.delete('vehicleGroupId')
+    }
     if (effectiveView === 'contracts') {
       if (activeContractTabId) params.set('contractId', activeContractTabId)
       else params.delete('contractId')
-    } else if (!deepLinkContractId) {
+    } else if (!keepCostsContract) {
       params.delete('contractId')
     }
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl)
     }
-  }, [view, kindFilter, bootstrap, isAdmin, activeContractTabId, deepLinkDealId, deepLinkVehicleGroupId, deepLinkContractId])
+  }, [
+    view,
+    costsTab,
+    kindFilter,
+    bootstrap,
+    isAdmin,
+    activeContractTabId,
+    deepLinkDealId,
+    expenseDeepLink,
+    varianceClaimDeepLink,
+  ])
 
   useEffect(() => {
     const onPopState = () => {
       const nextView = readViewFromLocation()
       setView(nextView)
+      setCostsTab(readCostsTabFromLocation())
       setKindFilter(readKindFromLocation())
       if (nextView === 'contracts') {
         const params = new URLSearchParams(window.location.search)
@@ -391,6 +470,11 @@ export default function App() {
         if (dealId) {
           setDeepLinkDealId(dealId)
         }
+      } else if (nextView === 'costs') {
+        const nextExpense = readExpenseDeepLinkFromLocation()
+        const nextVariance = readVarianceDeepLinkFromLocation()
+        if (nextExpense) setExpenseDeepLink(nextExpense)
+        if (nextVariance) setVarianceClaimDeepLink(nextVariance)
       }
     }
     window.addEventListener('popstate', onPopState)
@@ -526,16 +610,13 @@ export default function App() {
       'orders',
       'contract-entry',
       'contracts',
-      'freight',
-      'other-costs',
-      'variances',
+      'costs',
       'invoices',
       'folio-groups',
       'folio-counterparties',
       'folio-own-entities',
       'folio-products',
       'folio-locations',
-      'folio-signing-assets',
       'preferences',
       ...(bootstrap?.actor.isPlatformAdmin || bootstrap?.actor.role === 'admin' ? (['settings'] as const) : []),
     ]
@@ -562,12 +643,13 @@ export default function App() {
               await Promise.all([prefetchContracts(), prefetchDeals()])
             },
           }
-        case 'freight':
-          return { ...base, prefetchData: prefetchFreight }
-        case 'other-costs':
-          return { ...base, prefetchData: prefetchOtherCosts }
-        case 'variances':
-          return { ...base, prefetchData: prefetchVariances }
+        case 'costs':
+          return {
+            ...base,
+            prefetchData: async () => {
+              await Promise.all([prefetchFreight(), prefetchOtherCosts(), prefetchVariances()])
+            },
+          }
         case 'folio-groups':
         case 'folio-counterparties':
         case 'folio-own-entities':
@@ -612,7 +694,7 @@ export default function App() {
     const shellGroups = [
       { label: '合同与业务', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同管理', icon: FileCheck2 }] },
       { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }] },
-      { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }, { key: 'invoices', label: '发票提交', icon: FileSpreadsheet }] },
+      { label: '费用与票据', items: [{ key: 'costs', label: '费用管理', icon: Coins }, { key: 'invoices', label: '发票提交', icon: FileSpreadsheet }] },
     ]
     const shellFolioItems = [
       { key: 'folio-groups', label: '往来集团', icon: Users },
@@ -620,7 +702,6 @@ export default function App() {
       { key: 'folio-own-entities', label: '我方主体', icon: Building2 },
       { key: 'folio-products', label: '产品', icon: Package },
       { key: 'folio-locations', label: '仓库', icon: Warehouse },
-      { key: 'folio-signing-assets', label: '印章与签名', icon: Stamp },
     ]
     return renderShellHost(
       shellSnapshot.authUserId,
@@ -719,9 +800,7 @@ export default function App() {
   ]
 
   const costNavItems: NavItem[] = [
-    { key: 'freight', label: '整车运费', icon: Receipt },
-    { key: 'other-costs', label: '业务杂费', icon: Coins },
-    { key: 'variances', label: '货损与差额', icon: AlertTriangle },
+    { key: 'costs', label: '费用管理', icon: Coins },
     {
       key: 'invoices',
       label: '发票提交',
@@ -737,7 +816,6 @@ export default function App() {
     { key: 'folio-own-entities', label: '我方主体', icon: Building2 },
     { key: 'folio-products', label: '产品', icon: Package },
     { key: 'folio-locations', label: '仓库', icon: Warehouse },
-    { key: 'folio-signing-assets', label: '印章与签名', icon: Stamp },
   ]
 
   const systemNavItems: NavItem[] = [
@@ -793,7 +871,7 @@ export default function App() {
       <SidebarNavGroup label="订单与运输">
         {renderDesktopNavItems(fulfillmentNavItems)}
       </SidebarNavGroup>
-      <SidebarNavGroup label="费用与差额">
+      <SidebarNavGroup label="费用与票据">
         {renderDesktopNavItems(costNavItems)}
       </SidebarNavGroup>
       <SidebarFolioGroup label="Folio">
@@ -830,7 +908,7 @@ export default function App() {
       <MobileMenuSection label="订单与运输">
         {renderMobileNavItems(fulfillmentNavItems)}
       </MobileMenuSection>
-      <MobileMenuSection label="费用与差额">
+      <MobileMenuSection label="费用与票据">
         {renderMobileNavItems(costNavItems)}
       </MobileMenuSection>
       <MobileMenuSection label="Folio">
@@ -911,9 +989,15 @@ export default function App() {
                     onActiveContractIdChange={setActiveContractTabId}
                     onKindFilterChange={setKindFilter}
                     onOpenOtherCostsForContract={(contractId, dealId) => {
-                      setDeepLinkContractId(contractId)
-                      setDeepLinkDealId(dealId ?? null)
-                      setView('other-costs')
+                      setCostsTab('expenses')
+                      setExpenseDeepLink({
+                        kind: 'other',
+                        openModal: true,
+                        dealId: dealId ?? null,
+                        contractId,
+                        nonce: Date.now() + Math.random(),
+                      })
+                      setView('costs')
                     }}
                     onOpenDispatchBatch={openDispatchBatch}
                     onLaunchOrderEntry={launchOrderEntry}
@@ -986,7 +1070,14 @@ export default function App() {
                     refreshKey={dataRefreshKey}
                     onLaunchOrderEntry={launchOrderEntry}
                     onOpenDispatchBatch={openDispatchBatch}
-                    onOpenVariances={() => setView('variances')}
+                    onOpenVariances={(claim) => {
+                      setCostsTab('claims')
+                      setVarianceClaimDeepLink({
+                        ...claim,
+                        nonce: Date.now() + Math.random(),
+                      })
+                      setView('costs')
+                    }}
                     onInvoiceSubmitted={() => void refreshReturnedInvoiceCount()}
                     onDataChanged={() => {
                       setDataRefreshKey((k) => k + 1)
@@ -997,26 +1088,21 @@ export default function App() {
               </div>
             ) : null}
 
-            {(['freight', 'other-costs', 'variances'] as const).map((costMode) =>
-              effectiveVisitedViews.has(costMode) ? (
-                <div key={costMode} hidden={view !== costMode} style={view === costMode ? undefined : { display: 'none' }}>
-                  <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-                    <CostsVariancesPage
-                      mode={costMode}
-                      initialVehicleGroupId={deepLinkVehicleGroupId}
-                      initialDealId={deepLinkDealId}
-                      initialContractId={deepLinkContractId}
-                      onClearDeepLink={() => {
-                        setDeepLinkVehicleGroupId(null)
-                        setDeepLinkDealId(null)
-                        setDeepLinkContractId(null)
-                      }}
-                      onDataChanged={() => void loadBootstrap({ background: true })}
-                    />
-                  </Suspense>
-                </div>
-              ) : null,
-            )}
+            {effectiveVisitedViews.has('costs') ? (
+              <div hidden={view !== 'costs'} style={view === 'costs' ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <CostsVariancesPage
+                    activeTab={costsTab}
+                    onTabChange={setCostsTab}
+                    expenseDeepLink={expenseDeepLink}
+                    varianceClaimDeepLink={varianceClaimDeepLink}
+                    onClearExpenseDeepLink={() => setExpenseDeepLink(null)}
+                    onClearVarianceDeepLink={() => setVarianceClaimDeepLink(null)}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
 
             {effectiveVisitedViews.has('invoices') ? (
               <div hidden={view !== 'invoices'} style={view === 'invoices' ? undefined : { display: 'none' }}>
@@ -1041,21 +1127,6 @@ export default function App() {
                     title={mountedFolioCatalog.title}
                     toastEventName={TOAST_EVENT}
                     onRecordMutated={() => void loadBootstrap({ background: true })}
-                  />
-                </Suspense>
-              </div>
-            ) : null}
-
-            {effectiveVisitedViews.has('folio-signing-assets') ? (
-              <div hidden={view !== 'folio-signing-assets'} style={view === 'folio-signing-assets' ? undefined : { display: 'none' }}>
-                <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
-                  <FolioSigningAssetsWorkspace
-                    title="印章与签名"
-                    sourceApp="pacta"
-                    toastEventName={TOAST_EVENT}
-                    onAssetMutated={() => {
-                      void loadBootstrap({ background: true })
-                    }}
                   />
                 </Suspense>
               </div>
