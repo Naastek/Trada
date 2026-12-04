@@ -6,6 +6,7 @@ import { notify } from "./toast";
 export type View =
   | "entry"
   | "analysis"
+  | "allocationMatrix"
   | "finance"
   | "business"
   | "globalLedger"

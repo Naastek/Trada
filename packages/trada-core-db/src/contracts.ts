@@ -1,6 +1,46 @@
 import { randomUUID } from 'node:crypto'
 import pg, { type QueryResultRow } from 'pg'
-import { nextFolioCode, type Queryable } from './sequences.js'
+import {
+  FOLIO_PAYMENT_ANCHORS,
+  FOLIO_SETTLEMENT_CYCLES,
+  type FolioPaymentAnchor,
+  type FolioSettlementCycle,
+} from './reconciliationSchedule.js'
+import { acquireAdvisoryXactLock, ensureContractHierarchyAndM2mSchema, nextFolioCode, type Queryable } from './sequences.js'
+
+export const CONTRACT_HIERARCHY_MAX_DEPTH = 3
+
+export type FolioAddendumMode = 'incremental' | 'override'
+
+export interface ParentTermsFieldResolution<T = unknown> {
+  source: 'parent' | 'self'
+  parentValue: T | null
+  selfDraftValue: T | null
+  effectiveValue: T | null
+}
+
+export interface ParentTermsResolution {
+  parentContractId: string
+  confirmedAt: string
+  confirmedByUserId: string
+  headerResolutions: Record<string, ParentTermsFieldResolution>
+  lineResolutions: Array<{
+    productId: string
+    tierIndex: number
+    fields: Record<string, ParentTermsFieldResolution>
+  }>
+}
+
+export class FolioContractError extends Error {
+  readonly code: string
+  readonly status: number
+  constructor(code: string, message: string, status = 400) {
+    super(message)
+    this.name = 'FolioContractError'
+    this.code = code
+    this.status = status
+  }
+}
 
 // Keep PostgreSQL DATE values as literal YYYY-MM-DD strings so local/UTC
 // timezone conversions can never shift calendar dates backward by 1 day.
@@ -42,6 +82,9 @@ export function folioTradeTermToPriceBasis(term: FolioTradeTerm | string | null 
 export interface FolioContractProductQuota {
   id: string
   productId: string
+  tierIndex: number
+  tierLabel: string | null
+  ratioPercent: number | null
   agreedQuantity: number | null
   agreedUnit: string | null
   unitWeightKg: number | null
@@ -64,7 +107,11 @@ export type PriceFreeFolioContractProductQuota = Omit<
 >
 
 export interface FolioContractProductQuotaInput {
+  id?: string
   productId: string
+  tierIndex?: number
+  tierLabel?: string | null
+  ratioPercent?: number | null
   agreedQuantity?: number | null
   agreedUnit?: string | null
   unitWeightKg?: number | null
@@ -143,6 +190,15 @@ export interface FolioContract {
   productIds: string[]
   productQuotas: FolioContractProductQuota[]
   parentContractId: string | null
+  addendumMode: FolioAddendumMode | null
+  effectiveBoundaryDate: string | null
+  parentTermsResolution: ParentTermsResolution | null
+  amountDiscrepancyConfirmed: boolean
+  amountDiscrepancyNote: string | null
+  settlementCycle: FolioSettlementCycle | null
+  reconciliationDay: number | null
+  reconciliationDaySecondary: number | null
+  paymentAnchor: FolioPaymentAnchor | null
   signedDate: string | null
   effectiveDate: string | null
   expiryDate: string | null
@@ -178,6 +234,13 @@ export type PriceFreeFolioContract = Omit<
   | 'tradeTerm'
   | 'priceBasis'
   | 'paymentDays'
+  | 'parentTermsResolution'
+  | 'amountDiscrepancyConfirmed'
+  | 'amountDiscrepancyNote'
+  | 'settlementCycle'
+  | 'reconciliationDay'
+  | 'reconciliationDaySecondary'
+  | 'paymentAnchor'
   | 'productQuotas'
 > & {
   productQuotas: PriceFreeFolioContractProductQuota[]
@@ -196,6 +259,15 @@ export interface CreateFolioContractInput {
   productIds?: string[]
   productQuotas?: FolioContractProductQuotaInput[]
   parentContractId?: string | null
+  addendumMode?: FolioAddendumMode | null
+  effectiveBoundaryDate?: string | null
+  parentTermsResolution?: ParentTermsResolution | null
+  amountDiscrepancyConfirmed?: boolean
+  amountDiscrepancyNote?: string | null
+  settlementCycle?: FolioSettlementCycle | null
+  reconciliationDay?: number | null
+  reconciliationDaySecondary?: number | null
+  paymentAnchor?: FolioPaymentAnchor | null
   signedDate?: string | null
   effectiveDate?: string | null
   expiryDate?: string | null
@@ -593,6 +665,36 @@ function normalizeCommercialTermsScope(value: string | null | undefined): FolioC
   return value === 'per_product' ? 'per_product' : 'unified'
 }
 
+function normalizeAddendumMode(value: string | null | undefined): FolioAddendumMode | null {
+  return value === 'incremental' || value === 'override' ? value : null
+}
+
+function normalizeSettlementCycle(value: string | null | undefined): FolioSettlementCycle | null {
+  return value && (FOLIO_SETTLEMENT_CYCLES as readonly string[]).includes(value)
+    ? (value as FolioSettlementCycle)
+    : null
+}
+
+function normalizePaymentAnchor(value: string | null | undefined): FolioPaymentAnchor | null {
+  return value && (FOLIO_PAYMENT_ANCHORS as readonly string[]).includes(value)
+    ? (value as FolioPaymentAnchor)
+    : null
+}
+
+function normalizeReconciliationDay(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(num) || num < 1 || num > 31) return null
+  return num
+}
+
+function normalizeRatioPercent(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num <= 0 || num > 100) return null
+  return roundDecimals(num, 4)
+}
+
 export async function getFolioFileById(client: Queryable, fileId: string): Promise<FolioFileRecord | null> {
   const row = (
     await client.query<QueryResultRow & {
@@ -702,49 +804,82 @@ async function syncContractProductQuotas(
     existingQuotas?: FolioContractProductQuota[]
   },
 ): Promise<void> {
-  const existingByProduct = new Map((options.existingQuotas ?? []).map((q) => [q.productId, q]))
-  const quotaInputByProduct = new Map<string, FolioContractProductQuotaInput>()
-  for (const item of options.productQuotas ?? []) {
-    const pid = item.productId?.trim()
+  const existingById = new Map((options.existingQuotas ?? []).map((q) => [q.id, q]))
+  const existingByPair = new Map((options.existingQuotas ?? []).map((q) => [`${q.productId}::${q.tierIndex}`, q]))
+
+  type TargetEntry = {
+    productId: string
+    tierIndex: number
+    input?: FolioContractProductQuotaInput
+    prev?: FolioContractProductQuota
+  }
+
+  const targets: TargetEntry[] = []
+  const seenKeys = new Set<string>()
+  const nextTierIndexByProduct = new Map<string, number>()
+
+  const pushEntry = (productId: string, tierIndex: number, input?: FolioContractProductQuotaInput) => {
+    const key = `${productId}::${tierIndex}`
+    if (seenKeys.has(key)) {
+      const idx = targets.findIndex((t) => t.productId === productId && t.tierIndex === tierIndex)
+      if (idx >= 0 && input) {
+        targets[idx]!.input = input
+      }
+      return
+    }
+    seenKeys.add(key)
+    const prev = (input?.id ? existingById.get(input.id) : undefined) ?? existingByPair.get(key)
+    targets.push({ productId, tierIndex, input, prev })
+    const curNext = nextTierIndexByProduct.get(productId) ?? 0
+    if (tierIndex >= curNext) nextTierIndexByProduct.set(productId, tierIndex + 1)
+  }
+
+  if (!options.replace) {
+    for (const q of options.existingQuotas ?? []) {
+      pushEntry(q.productId, q.tierIndex)
+    }
+  }
+
+  for (const rawItem of options.productQuotas ?? []) {
+    const pid = rawItem.productId?.trim()
     if (!pid) continue
-    quotaInputByProduct.set(pid, { ...item, productId: pid })
+    const tierIndex =
+      rawItem.tierIndex !== undefined && Number.isInteger(rawItem.tierIndex) && rawItem.tierIndex >= 0
+        ? rawItem.tierIndex
+        : options.replace
+          ? (nextTierIndexByProduct.get(pid) ?? 0)
+          : 0
+    pushEntry(pid, tierIndex, { ...rawItem, productId: pid, tierIndex })
   }
 
-  const orderedProductIds: string[] = []
-  const appendUnique = (id: string | null | undefined) => {
-    const trimmed = id?.trim()
-    if (trimmed && !orderedProductIds.includes(trimmed)) orderedProductIds.push(trimmed)
+  for (const rawPid of options.productIds ?? []) {
+    const pid = rawPid?.trim()
+    if (!pid) continue
+    const alreadyHasProduct = targets.some((t) => t.productId === pid)
+    if (!alreadyHasProduct) {
+      pushEntry(pid, 0)
+    }
   }
+
+  const allProductIds = [...new Set(targets.map((t) => t.productId))]
+  const packagingMap = await loadProductPackagingMap(client, allProductIds)
 
   if (options.replace) {
-    for (const pid of options.productIds ?? []) appendUnique(pid)
-    for (const pid of quotaInputByProduct.keys()) appendUnique(pid)
-  } else {
-    for (const q of options.existingQuotas ?? []) appendUnique(q.productId)
-    for (const pid of options.productIds ?? []) appendUnique(pid)
-    for (const pid of quotaInputByProduct.keys()) appendUnique(pid)
-  }
-
-  const packagingMap = await loadProductPackagingMap(client, orderedProductIds)
-
-  if (options.replace) {
-    if (orderedProductIds.length === 0) {
+    if (targets.length === 0) {
       await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [contractId])
       return
     }
-    const placeholders = orderedProductIds.map((_, i) => `$${i + 2}`).join(', ')
-    await client.query(
-      `DELETE FROM folio.contract_products WHERE contract_id = $1 AND product_id NOT IN (${placeholders})`,
-      [contractId, ...orderedProductIds],
-    )
   }
 
-  for (const [sortOrder, productId] of orderedProductIds.entries()) {
-    const prev = existingByProduct.get(productId)
-    const input = quotaInputByProduct.get(productId)
+  const keptIds: string[] = []
+
+  for (const [sortOrder, entry] of targets.entries()) {
+    const { productId, tierIndex, input, prev } = entry
     const pkg = packagingMap.get(productId)
 
-    const id = prev?.id || randomUUID()
+    const id = input?.id?.trim() || prev?.id || randomUUID()
+    keptIds.push(id)
+
     const agreedQuantity =
       input !== undefined
         ? normalizePositiveNumber(input.agreedQuantity)
@@ -765,6 +900,14 @@ async function syncContractProductQuotas(
       input?.quotaDeductionBasis !== undefined
         ? normalizeQuotaDeductionBasis(input.quotaDeductionBasis)
         : (prev?.quotaDeductionBasis ?? 'auto_direction')
+    const tierLabel =
+      input?.tierLabel !== undefined
+        ? (input.tierLabel?.trim() || null)
+        : (prev?.tierLabel ?? null)
+    const ratioPercent =
+      input?.ratioPercent !== undefined
+        ? normalizeRatioPercent(input.ratioPercent)
+        : (prev?.ratioPercent ?? null)
 
     const pricingMode =
       input?.pricingMode !== undefined
@@ -799,63 +942,489 @@ async function syncContractProductQuotas(
         ? normalizePaymentDays(input.paymentDays)
         : (prev?.paymentDays ?? null)
 
+    const existingRow = (
+      await client.query<QueryResultRow & { id: string }>(
+        `SELECT id FROM folio.contract_products WHERE contract_id = $1 AND product_id = $2 AND tier_index = $3 LIMIT 1`,
+        [contractId, productId, tierIndex],
+      )
+    ).rows[0]
+
+    if (existingRow) {
+      const targetId = existingRow.id || id
+      if (targetId !== id) {
+        const kIdx = keptIds.lastIndexOf(id)
+        if (kIdx >= 0) keptIds[kIdx] = targetId
+      }
+      await client.query(
+        `UPDATE folio.contract_products
+         SET id = $4,
+             tier_label = $5,
+             ratio_percent = $6,
+             agreed_quantity = $7,
+             agreed_unit = $8,
+             unit_weight_kg = $9,
+             agreed_qty_ton = $10,
+             quota_deduction_basis = $11,
+             pricing_mode = $12,
+             unit_price = $13,
+             line_total_amount = $14,
+             tax_rate = $15,
+             tax_basis = $16,
+             trade_term = $17,
+             price_basis = $18,
+             payment_days = $19,
+             sort_order = $20
+         WHERE contract_id = $1 AND product_id = $2 AND tier_index = $3`,
+        [
+          contractId,
+          productId,
+          tierIndex,
+          targetId,
+          tierLabel,
+          ratioPercent,
+          agreedQuantity,
+          agreedUnit,
+          unitWeightKg,
+          agreedQtyTon,
+          quotaDeductionBasis,
+          pricingMode,
+          unitPrice,
+          lineTotalAmount,
+          taxRate,
+          taxBasis,
+          tradeTerm,
+          priceBasis,
+          paymentDays,
+          sortOrder,
+        ],
+      )
+    } else {
+      await client.query(
+        `INSERT INTO folio.contract_products (
+          id, contract_id, product_id, tier_index, tier_label, ratio_percent,
+          agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis,
+          pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [
+          id,
+          contractId,
+          productId,
+          tierIndex,
+          tierLabel,
+          ratioPercent,
+          agreedQuantity,
+          agreedUnit,
+          unitWeightKg,
+          agreedQtyTon,
+          quotaDeductionBasis,
+          pricingMode,
+          unitPrice,
+          lineTotalAmount,
+          taxRate,
+          taxBasis,
+          tradeTerm,
+          priceBasis,
+          paymentDays,
+          sortOrder,
+        ],
+      )
+    }
+  }
+
+  if (options.replace && keptIds.length > 0) {
+    const placeholders = keptIds.map((_, i) => `$${i + 2}`).join(', ')
     await client.query(
-      `INSERT INTO folio.contract_products (
-        id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis,
-        pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-      ON CONFLICT (contract_id, product_id) DO UPDATE SET
-        id = COALESCE(folio.contract_products.id, EXCLUDED.id),
-        agreed_quantity = EXCLUDED.agreed_quantity,
-        agreed_unit = EXCLUDED.agreed_unit,
-        unit_weight_kg = EXCLUDED.unit_weight_kg,
-        agreed_qty_ton = EXCLUDED.agreed_qty_ton,
-        quota_deduction_basis = EXCLUDED.quota_deduction_basis,
-        pricing_mode = EXCLUDED.pricing_mode,
-        unit_price = EXCLUDED.unit_price,
-        line_total_amount = EXCLUDED.line_total_amount,
-        tax_rate = EXCLUDED.tax_rate,
-        tax_basis = EXCLUDED.tax_basis,
-        trade_term = EXCLUDED.trade_term,
-        price_basis = EXCLUDED.price_basis,
-        payment_days = EXCLUDED.payment_days,
-        sort_order = EXCLUDED.sort_order`,
-      [
-        id,
-        contractId,
-        productId,
-        agreedQuantity,
-        agreedUnit,
-        unitWeightKg,
-        agreedQtyTon,
-        quotaDeductionBasis,
-        pricingMode,
-        unitPrice,
-        lineTotalAmount,
-        taxRate,
-        taxBasis,
-        tradeTerm,
-        priceBasis,
-        paymentDays,
-        sortOrder,
-      ],
+      `DELETE FROM folio.contract_products WHERE contract_id = $1 AND id NOT IN (${placeholders})`,
+      [contractId, ...keptIds],
     )
   }
 }
 
-async function assertValidParentContract(client: Queryable, parentContractId: string | null | undefined, selfId: string): Promise<void> {
+interface HierarchyNodeRow {
+  id: string
+  code: string
+  title: string
+  contract_kind: FolioContractKind
+  document_nature: FolioDocumentNature
+  parent_contract_id: string | null
+  status: FolioContractStatus
+}
+
+async function loadAncestorChain(client: Queryable, startId: string): Promise<HierarchyNodeRow[]> {
+  // Prefer recursive CTE on PostgreSQL; fall back to bounded iterative traversal on pg-mem
+  try {
+    const rows = (
+      await client.query<QueryResultRow & HierarchyNodeRow & { depth: number }>(
+        `WITH RECURSIVE anc AS (
+           SELECT id, code, title, contract_kind, document_nature, parent_contract_id, status, 1 AS depth
+           FROM folio.contracts
+           WHERE id = $1
+           UNION ALL
+           SELECT c.id, c.code, c.title, c.contract_kind, c.document_nature, c.parent_contract_id, c.status, anc.depth + 1
+           FROM folio.contracts c
+           JOIN anc ON c.id = anc.parent_contract_id
+           WHERE anc.depth < 12
+         )
+         SELECT id, code, title, contract_kind, document_nature, parent_contract_id, status, depth
+         FROM anc
+         ORDER BY depth ASC`,
+        [startId],
+      )
+    ).rows
+    return rows
+  } catch {
+    const chain: HierarchyNodeRow[] = []
+    const visited = new Set<string>()
+    let currId: string | null = startId
+    while (currId && !visited.has(currId) && chain.length < 12) {
+      visited.add(currId)
+      const row: (QueryResultRow & HierarchyNodeRow) | undefined = (
+        await client.query<QueryResultRow & HierarchyNodeRow>(
+          `SELECT id, code, title, contract_kind, document_nature, parent_contract_id, status
+           FROM folio.contracts WHERE id = $1 LIMIT 1`,
+          [currId],
+        )
+      ).rows[0]
+      if (!row) break
+      chain.push(row)
+      currId = row.parent_contract_id
+    }
+    return chain
+  }
+}
+
+async function computeSubtreeHeight(client: Queryable, rootId: string): Promise<number> {
+  // Returns height below rootId (0 if leaf, 1 if has direct children only, etc.)
+  try {
+    const row = (
+      await client.query<QueryResultRow & { max_depth: number | string | null }>(
+        `WITH RECURSIVE sub AS (
+           SELECT id, 0 AS depth
+           FROM folio.contracts
+           WHERE id = $1
+           UNION ALL
+           SELECT c.id, sub.depth + 1
+           FROM folio.contracts c
+           JOIN sub ON c.parent_contract_id = sub.id
+           WHERE c.status <> 'deleted' AND sub.depth < 12
+         )
+         SELECT MAX(depth) AS max_depth FROM sub`,
+        [rootId],
+      )
+    ).rows[0]
+    const n = Number(row?.max_depth ?? 0)
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  } catch {
+    let maxDepth = 0
+    let frontier = [rootId]
+    const visited = new Set<string>([rootId])
+    while (frontier.length > 0 && maxDepth < 12) {
+      const placeholders = frontier.map((_, i) => `$${i + 1}`).join(', ')
+      const children = (
+        await client.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM folio.contracts WHERE parent_contract_id IN (${placeholders}) AND status <> 'deleted'`,
+          frontier,
+        )
+      ).rows
+      const next: string[] = []
+      for (const ch of children) {
+        if (!visited.has(ch.id)) {
+          visited.add(ch.id)
+          next.push(ch.id)
+        }
+      }
+      if (next.length > 0) {
+        maxDepth += 1
+        frontier = next
+      } else {
+        break
+      }
+    }
+    return maxDepth
+  }
+}
+
+async function assertValidParentContract(
+  client: Queryable,
+  parentContractId: string | null | undefined,
+  selfId: string,
+  options: {
+    selfContractKind?: FolioContractKind
+    previousParentContractId?: string | null
+  } = {},
+): Promise<void> {
   if (!parentContractId) return
   if (parentContractId === selfId) {
-    throw new Error('前序合同不能指向自身')
+    throw new FolioContractError('CONTRACT_HIERARCHY_CYCLE_DETECTED', '检测到合同循环嵌套：前序合同不能指向自身', 400)
   }
-  const parentRow = (
-    await client.query<QueryResultRow & { id: string; status: string }>(
-      `SELECT id, status FROM folio.contracts WHERE id = $1 LIMIT 1`,
-      [parentContractId],
-    )
-  ).rows[0]
+
+  // Acquire transaction-scoped advisory lock to prevent concurrent A->B / B->A cycle races
+  await acquireAdvisoryXactLock(client, 'folio:contract-hierarchy')
+
+  const parentAncestors = await loadAncestorChain(client, parentContractId)
+  const parentRow = parentAncestors[0]
   if (!parentRow || parentRow.status === 'deleted') {
-    throw new Error('前序合同不存在或已删除，无法关联')
+    throw new FolioContractError('INVALID_PARENT_CONTRACT', '前序合同不存在或已删除，无法关联', 400)
+  }
+
+  const isReparenting = options.previousParentContractId !== parentContractId
+  if (isReparenting && parentRow.status === 'archived') {
+    throw new FolioContractError(
+      'PARENT_CONTRACT_ARCHIVED',
+      '目标前序合同已归档，不可新挂载下级子单；请先恢复父合同或选择其他进行中合同',
+      400,
+    )
+  }
+
+  if (options.selfContractKind && parentRow.contract_kind !== options.selfContractKind) {
+    throw new FolioContractError(
+      'CONTRACT_HIERARCHY_DIRECTION_MISMATCH',
+      '前序合同与当前合同的业务方向不一致（采购/销售不可跨方向互挂）',
+      400,
+    )
+  }
+
+  // Detect cycle: selfId appears anywhere in ancestors(parent)
+  if (parentAncestors.some((node) => node.id === selfId)) {
+    throw new FolioContractError(
+      'CONTRACT_HIERARCHY_CYCLE_DETECTED',
+      '检测到合同循环嵌套：目标前序合同已是当前合同的下级单据',
+      400,
+    )
+  }
+
+  // Enforce max depth = 3 without hardcoding documentNature roles
+  const subtreeHeight = await computeSubtreeHeight(client, selfId)
+  const resultingDepth = parentAncestors.length + 1 + subtreeHeight
+  if (resultingDepth > CONTRACT_HIERARCHY_MAX_DEPTH) {
+    throw new FolioContractError(
+      'CONTRACT_HIERARCHY_MAX_DEPTH_EXCEEDED',
+      `合同嵌套最多支持 ${CONTRACT_HIERARCHY_MAX_DEPTH} 层，当前挂载将达到第 ${resultingDepth} 层`,
+      400,
+    )
+  }
+}
+
+export interface FolioContractHierarchyPreview {
+  contractId: string | null
+  candidateParentId: string | null
+  ancestors: Array<{
+    id: string
+    code: string
+    title: string
+    contractKind: FolioContractKind
+    documentNature: FolioDocumentNature
+    status: FolioContractStatus
+    depth: number
+  }>
+  resultingDepth: number
+  maxDepth: number
+  canAttach: boolean
+  blockReason: string | null
+  parentContract: FolioContract | null
+}
+
+export async function getContractHierarchyPreview(
+  client: Queryable,
+  options: {
+    contractId?: string | null
+    candidateParentId?: string | null
+    contractKind?: FolioContractKind
+  },
+): Promise<FolioContractHierarchyPreview> {
+  await ensureContractHierarchyAndM2mSchema(client)
+  const selfId = options.contractId ?? null
+  let parentId = options.candidateParentId ?? null
+  let selfKind = options.contractKind
+
+  if (selfId && !parentId) {
+    const selfRow = await getFolioContract(client, selfId)
+    if (selfRow) {
+      parentId = selfRow.parentContractId
+      selfKind = selfKind ?? selfRow.contractKind
+    }
+  }
+
+  if (!parentId) {
+    const subHeight = selfId ? await computeSubtreeHeight(client, selfId) : 0
+    return {
+      contractId: selfId,
+      candidateParentId: null,
+      ancestors: [],
+      resultingDepth: 1 + subHeight,
+      maxDepth: CONTRACT_HIERARCHY_MAX_DEPTH,
+      canAttach: true,
+      blockReason: null,
+      parentContract: null,
+    }
+  }
+
+  const rawChain = await loadAncestorChain(client, parentId)
+  // Reverse so root is depth 1, direct parent is deepest ancestor
+  const orderedAncestors = [...rawChain].reverse().map((n, idx) => ({
+    id: n.id,
+    code: n.code,
+    title: n.title,
+    contractKind: n.contract_kind,
+    documentNature: n.document_nature,
+    status: n.status,
+    depth: idx + 1,
+  }))
+
+  const parentContract = rawChain[0] ? await getFolioContract(client, rawChain[0].id) : null
+  const subHeight = selfId ? await computeSubtreeHeight(client, selfId) : 0
+  const resultingDepth = rawChain.length + 1 + subHeight
+
+  let blockReason: string | null = null
+  if (!rawChain[0] || rawChain[0].status === 'deleted') {
+    blockReason = '前序合同不存在或已删除'
+  } else if (selfId && (parentId === selfId || rawChain.some((n) => n.id === selfId))) {
+    blockReason = '检测到合同循环嵌套：目标前序合同已是当前合同的下级单据'
+  } else if (selfKind && rawChain[0].contract_kind !== selfKind) {
+    blockReason = '前序合同与当前合同方向不一致'
+  } else if (resultingDepth > CONTRACT_HIERARCHY_MAX_DEPTH) {
+    blockReason = `合同嵌套最多支持 ${CONTRACT_HIERARCHY_MAX_DEPTH} 层，当前挂载将达到第 ${resultingDepth} 层`
+  }
+
+  return {
+    contractId: selfId,
+    candidateParentId: parentId,
+    ancestors: orderedAncestors,
+    resultingDepth,
+    maxDepth: CONTRACT_HIERARCHY_MAX_DEPTH,
+    canAttach: blockReason === null,
+    blockReason,
+    parentContract,
+  }
+}
+
+export interface FolioContractArchiveResult {
+  contract: FolioContract
+  archivedChildIds: string[]
+  skippedActiveChildIds: Array<{ id: string; code: string; title: string; reason: string }>
+}
+
+/**
+ * Archives a contract. By default only stops new child attachments (`status = 'archived'`).
+ * When `archiveIdleChildren: true`, also cascades archive to active descendant contracts
+ * that have ZERO in-transit/pending fulfillment batches; active children with ongoing
+ * fulfillment are preserved and reported in `skippedActiveChildIds`.
+ */
+export async function archiveFolioContract(
+  client: Queryable,
+  contractId: string,
+  options: {
+    expectedVersion?: number
+    archiveIdleChildren?: boolean
+    actorAuthUserId: string
+    actorDisplayName?: string | null
+    originApp?: string
+  },
+): Promise<FolioContractArchiveResult> {
+  await ensureContractHierarchyAndM2mSchema(client)
+  const existing = await getFolioContract(client, contractId, { includeDeleted: true, includeExpiredDeleted: true })
+  if (!existing) throw new FolioContractError('NOT_FOUND', '合同不存在', 404)
+  if (existing.status === 'deleted') throw new FolioContractError('INVALID_STATE', '已删除的合同不可归档', 400)
+  if (options.expectedVersion !== undefined && existing.version !== options.expectedVersion) {
+    throw new FolioContractError('VERSION_CONFLICT', '合同已被其他人修改，请刷新后重试', 409)
+  }
+
+  await client.query(
+    `UPDATE folio.contracts SET status = 'archived', version = version + 1, updated_at = now() WHERE id = $1`,
+    [contractId],
+  )
+  await client.query(
+    `INSERT INTO folio.record_changes (
+      id, record_id, kind, code, label, version, action, origin_system, origin_app,
+      actor_auth_user_id, actor_display_name, field_changes, evidence
+    ) VALUES ($1, $2, 'contracts', $3, $4, $5, 'archived', $6, $7, $8, $9, '[]'::jsonb, '{"kind":"local","exactFieldEvidence":true}'::jsonb)`,
+    [
+      randomUUID(),
+      contractId,
+      existing.code,
+      existing.title,
+      existing.version + 1,
+      options.originApp ? 'application' : 'folio',
+      options.originApp ?? null,
+      options.actorAuthUserId,
+      options.actorDisplayName ?? null,
+    ],
+  )
+
+  const archivedChildIds: string[] = []
+  const skippedActiveChildIds: Array<{ id: string; code: string; title: string; reason: string }> = []
+
+  if (options.archiveIdleChildren) {
+    // Collect active descendants (up to depth 3)
+    const descendants: Array<{ id: string; code: string; title: string; version: number }> = []
+    let frontier = [contractId]
+    const visited = new Set<string>([contractId])
+    for (let hop = 0; hop < CONTRACT_HIERARCHY_MAX_DEPTH; hop++) {
+      if (!frontier.length) break
+      const placeholders = frontier.map((_, i) => `$${i + 1}`).join(', ')
+      const children = (
+        await client.query<QueryResultRow & { id: string; code: string; title: string; status: string; version: number }>(
+          `SELECT id, code, title, status, version FROM folio.contracts
+           WHERE parent_contract_id IN (${placeholders}) AND status <> 'deleted'`,
+          frontier,
+        )
+      ).rows
+      const next: string[] = []
+      for (const ch of children) {
+        if (visited.has(ch.id)) continue
+        visited.add(ch.id)
+        next.push(ch.id)
+        if (ch.status === 'active') {
+          descendants.push({ id: ch.id, code: ch.code, title: ch.title, version: Number(ch.version) })
+        }
+      }
+      frontier = next
+    }
+
+    const hasPacta = await client
+      .query(`SELECT 1 FROM pacta.contract_allocations LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+
+    for (const child of descendants) {
+      let hasInTransit = false
+      if (hasPacta) {
+        const res = await client
+          .query(
+            `SELECT 1 FROM pacta.contract_allocations ca
+             JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+             JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             WHERE ca.folio_contract_id = $1
+               AND ca.allocation_status <> 'cancelled'
+               AND db.deleted_at IS NULL
+               AND db.fulfillment_status NOT IN ('received', 'rejected', 'cancelled')
+             LIMIT 1`,
+            [child.id],
+          )
+          .catch(() => ({ rowCount: 0 }))
+        hasInTransit = Boolean(res.rowCount)
+      }
+      if (hasInTransit) {
+        skippedActiveChildIds.push({
+          id: child.id,
+          code: child.code,
+          title: child.title,
+          reason: '存在在途或未完成签收的履约批次，已保留为进行中',
+        })
+      } else {
+        await client.query(
+          `UPDATE folio.contracts SET status = 'archived', version = version + 1, updated_at = now() WHERE id = $1`,
+          [child.id],
+        )
+        archivedChildIds.push(child.id)
+      }
+    }
+  }
+
+  return {
+    contract: (await getFolioContract(client, contractId))!,
+    archivedChildIds,
+    skippedActiveChildIds,
   }
 }
 
@@ -879,6 +1448,7 @@ export async function upsertFolioContractProductQuotas(
 }
 
 export async function createFolioContract(client: Queryable, input: CreateFolioContractInput): Promise<FolioContract> {
+  await ensureContractHierarchyAndM2mSchema(client)
   const id = input.id ?? randomUUID()
   const code = input.code?.trim() || (await nextFolioCode(client, 'contracts'))
   const status: FolioContractLiveStatus = input.status ?? 'active'
@@ -886,9 +1456,12 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
   const counterpartyEntityIds = [...new Set(input.counterpartyEntityIds.filter(Boolean))]
   const productIds = [...new Set((input.productIds ?? []).filter(Boolean))]
   const fileIds = [...new Set((input.fileIds ?? []).filter(Boolean))]
-  const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
+  const currency = input.currency ?? null
 
-  await assertValidParentContract(client, input.parentContractId, id)
+  await assertValidParentContract(client, input.parentContractId, id, {
+    selfContractKind: input.contractKind,
+    previousParentContractId: null,
+  })
   if (input.effectiveDate && input.expiryDate && input.expiryDate < input.effectiveDate) {
     throw new Error('合同到期日不能早于约定生效日')
   }
@@ -898,14 +1471,27 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
   const tradeTerm = normalizeTradeTerm(input.tradeTerm)
   const priceBasis = normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(tradeTerm)
   const paymentDays = normalizePaymentDays(input.paymentDays)
+  const addendumMode = input.documentNature === 'addendum' ? normalizeAddendumMode(input.addendumMode) : null
+  const effectiveBoundaryDate = input.effectiveBoundaryDate ?? null
+  const parentTermsResolution = input.parentContractId ? (input.parentTermsResolution ?? null) : null
+  const amountDiscrepancyConfirmed = Boolean(input.amountDiscrepancyConfirmed)
+  const amountDiscrepancyNote = input.amountDiscrepancyNote?.trim() || null
+  const settlementCycle = normalizeSettlementCycle(input.settlementCycle)
+  const reconciliationDay = normalizeReconciliationDay(input.reconciliationDay)
+  const reconciliationDaySecondary =
+    settlementCycle === 'semi_monthly' ? normalizeReconciliationDay(input.reconciliationDaySecondary) : null
+  const paymentAnchor = normalizePaymentAnchor(input.paymentAnchor)
 
   await client.query(
     `INSERT INTO folio.contracts (
       id, code, title, contract_kind, document_nature,
-      customer_group_id, parent_contract_id, signed_date, effective_date, expiry_date,
+      customer_group_id, parent_contract_id, addendum_mode, effective_boundary_date,
+      parent_terms_resolution, amount_discrepancy_confirmed, amount_discrepancy_note,
+      settlement_cycle, reconciliation_day, reconciliation_day_secondary, payment_anchor,
+      signed_date, effective_date, expiry_date,
       currency, total_amount, commercial_terms_scope, tax_basis, trade_term, price_basis, payment_days,
       status, party_roles_summary, notes, version
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,1)`,
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,1)`,
     [
       id,
       code,
@@ -914,6 +1500,15 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
       input.documentNature,
       input.customerGroupId ?? null,
       input.parentContractId ?? null,
+      addendumMode,
+      effectiveBoundaryDate,
+      parentTermsResolution ? JSON.stringify(parentTermsResolution) : null,
+      amountDiscrepancyConfirmed,
+      amountDiscrepancyNote,
+      settlementCycle,
+      reconciliationDay,
+      reconciliationDaySecondary,
+      paymentAnchor,
       input.signedDate ?? null,
       input.effectiveDate ?? null,
       input.expiryDate ?? null,
@@ -989,6 +1584,15 @@ export interface UpdateFolioContractInput {
   productIds?: string[]
   productQuotas?: FolioContractProductQuotaInput[]
   parentContractId?: string | null
+  addendumMode?: FolioAddendumMode | null
+  effectiveBoundaryDate?: string | null
+  parentTermsResolution?: ParentTermsResolution | null
+  amountDiscrepancyConfirmed?: boolean
+  amountDiscrepancyNote?: string | null
+  settlementCycle?: FolioSettlementCycle | null
+  reconciliationDay?: number | null
+  reconciliationDaySecondary?: number | null
+  paymentAnchor?: FolioPaymentAnchor | null
   signedDate?: string | null
   effectiveDate?: string | null
   expiryDate?: string | null
@@ -1012,17 +1616,21 @@ export async function updateFolioContract(
   id: string,
   input: UpdateFolioContractInput,
 ): Promise<FolioContract> {
+  await ensureContractHierarchyAndM2mSchema(client)
   const existing = await getFolioContract(client, id, { includeDeleted: true, includeExpiredDeleted: true })
   if (!existing) throw new Error('合同不存在')
   if (existing.status === 'deleted') throw new Error('已删除的合同不可编辑，请先恢复后再修改')
   if (existing.version !== input.expectedVersion) throw new Error('合同已被其他人修改，请刷新后重试')
-  await assertValidParentContract(client, input.parentContractId, id)
+  await assertValidParentContract(client, input.parentContractId, id, {
+    selfContractKind: input.contractKind,
+    previousParentContractId: existing.parentContractId,
+  })
   if (input.effectiveDate && input.expiryDate && input.expiryDate < input.effectiveDate) {
     throw new Error('合同到期日不能早于约定生效日')
   }
 
   const nextVersion = existing.version + 1
-  const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
+  const currency = input.currency !== undefined ? (input.currency ?? null) : existing.currency
   const commercialTermsScope =
     input.commercialTermsScope !== undefined
       ? normalizeCommercialTermsScope(input.commercialTermsScope)
@@ -1034,6 +1642,41 @@ export async function updateFolioContract(
       ? (normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(tradeTerm))
       : existing.priceBasis
   const paymentDays = input.paymentDays !== undefined ? normalizePaymentDays(input.paymentDays) : existing.paymentDays
+  const addendumMode =
+    input.documentNature === 'addendum'
+      ? input.addendumMode !== undefined
+        ? normalizeAddendumMode(input.addendumMode)
+        : existing.addendumMode
+      : null
+  const effectiveBoundaryDate =
+    input.effectiveBoundaryDate !== undefined ? (input.effectiveBoundaryDate ?? null) : existing.effectiveBoundaryDate
+  const parentTermsResolution = input.parentContractId
+    ? input.parentTermsResolution !== undefined
+      ? (input.parentTermsResolution ?? null)
+      : existing.parentTermsResolution
+    : null
+  const amountDiscrepancyConfirmed =
+    input.amountDiscrepancyConfirmed !== undefined
+      ? Boolean(input.amountDiscrepancyConfirmed)
+      : existing.amountDiscrepancyConfirmed
+  const amountDiscrepancyNote =
+    input.amountDiscrepancyNote !== undefined
+      ? (input.amountDiscrepancyNote?.trim() || null)
+      : existing.amountDiscrepancyNote
+  const settlementCycle =
+    input.settlementCycle !== undefined ? normalizeSettlementCycle(input.settlementCycle) : existing.settlementCycle
+  const reconciliationDay =
+    input.reconciliationDay !== undefined
+      ? normalizeReconciliationDay(input.reconciliationDay)
+      : existing.reconciliationDay
+  const reconciliationDaySecondary =
+    settlementCycle === 'semi_monthly'
+      ? input.reconciliationDaySecondary !== undefined
+        ? normalizeReconciliationDay(input.reconciliationDaySecondary)
+        : existing.reconciliationDaySecondary
+      : null
+  const paymentAnchor =
+    input.paymentAnchor !== undefined ? normalizePaymentAnchor(input.paymentAnchor) : existing.paymentAnchor
 
   await client.query(
     `UPDATE folio.contracts
@@ -1042,20 +1685,29 @@ export async function updateFolioContract(
          document_nature = $4,
          customer_group_id = $5,
          parent_contract_id = $6,
-         signed_date = $7,
-         effective_date = $8,
-         expiry_date = $9,
-         currency = $10,
-         total_amount = $11,
-         commercial_terms_scope = $12,
-         tax_basis = $13,
-         trade_term = $14,
-         price_basis = $15,
-         payment_days = $16,
-         status = $17,
-         party_roles_summary = $18,
-         notes = $19,
-         version = $20,
+         addendum_mode = $7,
+         effective_boundary_date = $8,
+         parent_terms_resolution = $9::jsonb,
+         amount_discrepancy_confirmed = $10,
+         amount_discrepancy_note = $11,
+         settlement_cycle = $12,
+         reconciliation_day = $13,
+         reconciliation_day_secondary = $14,
+         payment_anchor = $15,
+         signed_date = $16,
+         effective_date = $17,
+         expiry_date = $18,
+         currency = $19,
+         total_amount = $20,
+         commercial_terms_scope = $21,
+         tax_basis = $22,
+         trade_term = $23,
+         price_basis = $24,
+         payment_days = $25,
+         status = $26,
+         party_roles_summary = $27,
+         notes = $28,
+         version = $29,
          updated_at = now()
      WHERE id = $1`,
     [
@@ -1065,6 +1717,15 @@ export async function updateFolioContract(
       input.documentNature,
       input.customerGroupId ?? null,
       input.parentContractId ?? null,
+      addendumMode,
+      effectiveBoundaryDate,
+      parentTermsResolution ? JSON.stringify(parentTermsResolution) : null,
+      amountDiscrepancyConfirmed,
+      amountDiscrepancyNote,
+      settlementCycle,
+      reconciliationDay,
+      reconciliationDaySecondary,
+      paymentAnchor,
       input.signedDate ?? null,
       input.effectiveDate ?? null,
       input.expiryDate ?? null,
@@ -1195,6 +1856,15 @@ export async function listFolioContracts(
       document_nature: FolioDocumentNature
       customer_group_id: string | null
       parent_contract_id: string | null
+      addendum_mode?: string | null
+      effective_boundary_date?: Date | string | null
+      parent_terms_resolution?: ParentTermsResolution | null
+      amount_discrepancy_confirmed?: boolean | null
+      amount_discrepancy_note?: string | null
+      settlement_cycle?: string | null
+      reconciliation_day?: number | string | null
+      reconciliation_day_secondary?: number | string | null
+      payment_anchor?: string | null
       signed_date: Date | string | null
       effective_date: Date | string | null
       expiry_date: Date | string | null
@@ -1248,6 +1918,9 @@ export async function listFolioContracts(
       id: string | null
       contract_id: string
       product_id: string
+      tier_index?: number | string | null
+      tier_label?: string | null
+      ratio_percent?: string | number | null
       agreed_quantity: string | number | null
       agreed_unit: string | null
       unit_weight_kg: string | number | null
@@ -1266,7 +1939,7 @@ export async function listFolioContracts(
       `SELECT *
        FROM folio.contract_products
        WHERE contract_id IN (${inPlaceholders})
-       ORDER BY sort_order ASC, product_id ASC`,
+       ORDER BY sort_order ASC, product_id ASC, tier_index ASC`,
       ids,
     ),
     client.query<QueryResultRow & {
@@ -1320,13 +1993,19 @@ export async function listFolioContracts(
   const productQuotasByContract = new Map<string, FolioContractProductQuota[]>()
   for (const row of productRows.rows) {
     const list = productsByContract.get(row.contract_id) ?? []
-    list.push(row.product_id)
+    if (!list.includes(row.product_id)) {
+      list.push(row.product_id)
+    }
     productsByContract.set(row.contract_id, list)
 
+    const tierIndex = row.tier_index == null ? 0 : Number(row.tier_index)
     const quotas = productQuotasByContract.get(row.contract_id) ?? []
     quotas.push({
-      id: row.id ?? `${row.contract_id}:${row.product_id}`,
+      id: row.id ?? `${row.contract_id}:${row.product_id}:${tierIndex}`,
       productId: row.product_id,
+      tierIndex: Number.isInteger(tierIndex) && tierIndex >= 0 ? tierIndex : 0,
+      tierLabel: row.tier_label ?? null,
+      ratioPercent: row.ratio_percent == null ? null : Number(row.ratio_percent),
       agreedQuantity: row.agreed_quantity == null ? null : Number(row.agreed_quantity),
       agreedUnit: row.agreed_unit ?? null,
       unitWeightKg: row.unit_weight_kg == null ? null : Number(row.unit_weight_kg),
@@ -1389,6 +2068,15 @@ export async function listFolioContracts(
         productIds: productsByContract.get(row.id) ?? [],
         productQuotas: productQuotasByContract.get(row.id) ?? [],
         parentContractId: row.parent_contract_id,
+        addendumMode: normalizeAddendumMode(row.addendum_mode),
+        effectiveBoundaryDate: toDateOnly(row.effective_boundary_date),
+        parentTermsResolution: (row.parent_terms_resolution ?? null) as ParentTermsResolution | null,
+        amountDiscrepancyConfirmed: Boolean(row.amount_discrepancy_confirmed),
+        amountDiscrepancyNote: row.amount_discrepancy_note ?? null,
+        settlementCycle: normalizeSettlementCycle(row.settlement_cycle),
+        reconciliationDay: normalizeReconciliationDay(row.reconciliation_day),
+        reconciliationDaySecondary: normalizeReconciliationDay(row.reconciliation_day_secondary),
+        paymentAnchor: normalizePaymentAnchor(row.payment_anchor),
         signedDate: toDateOnly(row.signed_date),
         effectiveDate: toDateOnly(row.effective_date),
         expiryDate: toDateOnly(row.expiry_date),
@@ -1452,6 +2140,13 @@ export async function listPriceFreeFolioContracts(
       tradeTerm: _tradeTerm,
       priceBasis: _priceBasis,
       paymentDays: _paymentDays,
+      parentTermsResolution: _parentTermsResolution,
+      amountDiscrepancyConfirmed: _amountDiscrepancyConfirmed,
+      amountDiscrepancyNote: _amountDiscrepancyNote,
+      settlementCycle: _settlementCycle,
+      reconciliationDay: _reconciliationDay,
+      reconciliationDaySecondary: _reconciliationDaySecondary,
+      paymentAnchor: _paymentAnchor,
       productQuotas,
       ...rest
     }) => ({

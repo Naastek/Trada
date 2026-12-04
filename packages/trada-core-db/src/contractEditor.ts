@@ -1,10 +1,12 @@
 import type { QueryResultRow } from 'pg'
 import {
+  CONTRACT_HIERARCHY_MAX_DEPTH,
   extractProductPackageUnitFromFields,
   extractProductUnitWeightKgFromFields,
   FOLIO_TRADE_TERMS,
   folioTradeTermToPriceBasis,
   type CreateFolioContractInput,
+  type FolioAddendumMode,
   type FolioCommercialTermsScope,
   type FolioContractKind,
   type FolioContractLiveStatus,
@@ -15,8 +17,15 @@ import {
   type FolioPricingMode,
   type FolioTaxBasis,
   type FolioTradeTerm,
+  type ParentTermsResolution,
   type UpdateFolioContractInput,
 } from './contracts.js'
+import {
+  FOLIO_PAYMENT_ANCHORS,
+  FOLIO_SETTLEMENT_CYCLES,
+  type FolioPaymentAnchor,
+  type FolioSettlementCycle,
+} from './reconciliationSchedule.js'
 import {
   extractFolioProductSpecification,
   folioEntityName,
@@ -58,6 +67,20 @@ export interface ContractEditorProductOption {
   unitWeightKg: number | null
 }
 
+export interface ContractEditorParentOption {
+  id: string
+  code: string
+  title: string
+  contractKind: FolioContractKind
+  documentNature: FolioDocumentNature
+  status: string
+  parentContractId: string | null
+  depth: number
+  maxDepth: number
+  ownEntityIds: string[]
+  counterpartyEntityIds: string[]
+}
+
 export interface ContractEditorCatalogData {
   nextCode: string
   nextSequence: number
@@ -65,6 +88,7 @@ export interface ContractEditorCatalogData {
   groups: ContractEditorGroupOption[]
   entities: ContractEditorEntityOption[]
   products: ContractEditorProductOption[]
+  parentContracts: ContractEditorParentOption[]
 }
 
 export interface ContractRecognitionStatus {
@@ -220,6 +244,16 @@ export interface NormalizedContractEditorPayload {
   partyRolesSummary: string | null
   customerGroupId: string | null
   parentContractId: string | null
+  addendumMode: FolioAddendumMode | null
+  effectiveBoundaryDate: string | null
+  parentTermsResolution: ParentTermsResolution | null
+  amountDiscrepancyConfirmed: boolean
+  amountDiscrepancyNote: string | null
+  settlementCycle: FolioSettlementCycle | null
+  reconciliationDay: number | null
+  reconciliationDaySecondary: number | null
+  paymentAnchor: FolioPaymentAnchor | null
+  recalculateInTransitExecutionIds: string[]
   signedDate: string | null
   effectiveDate: string | null
   expiryDate: string | null
@@ -286,7 +320,84 @@ export function normalizeContractEditorPayload(
   if (currencyRaw && !VALID_CURRENCIES.includes(currencyRaw as FolioCurrency)) {
     throw new ContractEditorValidationError('不支持的币种')
   }
-  const currency = (currencyRaw as FolioCurrency | null) ?? 'CNY'
+  // Never silently coerce missing currency to 'CNY' (TRADA-15 Rule 3.1: distinguish null from explicit values)
+  const currency = (currencyRaw as FolioCurrency | null)
+
+  const parentContractId = optionalString(rawBody.parentContractId, 120)
+  const addendumModeRaw = optionalString(rawBody.addendumMode, 32)
+  let addendumMode: FolioAddendumMode | null = null
+  if (documentNature === 'addendum' && parentContractId) {
+    if (addendumModeRaw !== 'incremental' && addendumModeRaw !== 'override') {
+      throw new ContractEditorValidationError('补充协议关联前序合同时，必须明确选择「增量追加」或「修订覆盖」模式')
+    }
+    addendumMode = addendumModeRaw
+  } else if (addendumModeRaw === 'incremental' || addendumModeRaw === 'override') {
+    addendumMode = documentNature === 'addendum' ? addendumModeRaw : null
+  }
+  const effectiveBoundaryDate = optionalDate(rawBody.effectiveBoundaryDate, '修订生效边界日')
+
+  // Validate optional Copy-on-Confirm parentTermsResolution audit snapshot
+  let parentTermsResolution: ParentTermsResolution | null = null
+  if (parentContractId && rawBody.parentTermsResolution !== null && rawBody.parentTermsResolution !== undefined) {
+    if (!isPlainObject(rawBody.parentTermsResolution)) {
+      throw new ContractEditorValidationError('父子条款冲突确认快照格式无效')
+    }
+    const rawRes = rawBody.parentTermsResolution
+    const headerResolutions = isPlainObject(rawRes.headerResolutions) ? rawRes.headerResolutions : {}
+    for (const [k, entry] of Object.entries(headerResolutions)) {
+      if (!isPlainObject(entry) || (entry.source !== 'parent' && entry.source !== 'self')) {
+        throw new ContractEditorValidationError(`父子条款差异项 ${k} 尚未确认选择「按父合同」或「按本单生效」`)
+      }
+    }
+    const lineResolutions = Array.isArray(rawRes.lineResolutions) ? rawRes.lineResolutions : []
+    for (const lineEntry of lineResolutions) {
+      if (!isPlainObject(lineEntry) || !isPlainObject(lineEntry.fields)) continue
+      for (const [fk, fv] of Object.entries(lineEntry.fields)) {
+        if (!isPlainObject(fv) || (fv.source !== 'parent' && fv.source !== 'self')) {
+          throw new ContractEditorValidationError(`货品行条款差异项 ${fk} 尚未确认选择「按父合同」或「按本单生效」`)
+        }
+      }
+    }
+    parentTermsResolution = {
+      parentContractId: optionalString(rawRes.parentContractId, 120) ?? parentContractId,
+      confirmedAt: optionalString(rawRes.confirmedAt, 64) ?? new Date().toISOString(),
+      confirmedByUserId: optionalString(rawRes.confirmedByUserId, 120) ?? '',
+      headerResolutions: headerResolutions as ParentTermsResolution['headerResolutions'],
+      lineResolutions: lineResolutions as ParentTermsResolution['lineResolutions'],
+    }
+  }
+
+  // Structured reconciliation schedule fields (Rule 5)
+  const settlementCycleRaw = optionalString(rawBody.settlementCycle, 32)
+  const settlementCycle: FolioSettlementCycle | null =
+    settlementCycleRaw && (FOLIO_SETTLEMENT_CYCLES as readonly string[]).includes(settlementCycleRaw)
+      ? (settlementCycleRaw as FolioSettlementCycle)
+      : null
+  if (settlementCycleRaw && !settlementCycle) {
+    throw new ContractEditorValidationError('结算对账周期无效')
+  }
+  const reconciliationDay = optionalNumber(rawBody.reconciliationDay, '主对账日', {
+    integer: true,
+    positive: true,
+    max: settlementCycle === 'weekly' ? 7 : 31,
+  })
+  const reconciliationDaySecondary =
+    settlementCycle === 'semi_monthly'
+      ? optionalNumber(rawBody.reconciliationDaySecondary, '次对账日', { integer: true, positive: true, max: 31 })
+      : null
+  const paymentAnchorRaw = optionalString(rawBody.paymentAnchor, 32)
+  const paymentAnchor: FolioPaymentAnchor | null =
+    paymentAnchorRaw && (FOLIO_PAYMENT_ANCHORS as readonly string[]).includes(paymentAnchorRaw)
+      ? (paymentAnchorRaw as FolioPaymentAnchor)
+      : null
+  if (paymentAnchorRaw && !paymentAnchor) {
+    throw new ContractEditorValidationError('账期起算基准点无效')
+  }
+
+  const recalculateInTransitExecutionIds = stringIdArray(
+    rawBody.recalculateInTransitExecutionIds,
+    '回溯重算在途批次',
+  )
 
   const scopeRaw = optionalString(rawBody.commercialTermsScope, 32)
   const commercialTermsScope: FolioCommercialTermsScope = scopeRaw === 'per_product' ? 'per_product' : 'unified'
@@ -319,16 +430,34 @@ export function normalizeContractEditorPayload(
 
   const productIds: string[] = []
   const productQuotas: FolioContractProductQuotaInput[] = []
-  const seenProducts = new Set<string>()
+  const seenProductTiers = new Set<string>()
+  const nextTierByProduct = new Map<string, number>()
 
   for (const [idx, item] of rawLines.entries()) {
     if (!isPlainObject(item)) throw new ContractEditorValidationError(`第 ${idx + 1} 行产品明细格式无效`)
     const productId = optionalString(item.productId, 120)
     if (!productId) continue
-    if (seenProducts.has(productId)) {
-      throw new ContractEditorValidationError('同一份合同中不能重复添加相同产品，请合并为一行')
+
+    const explicitTierIndex = optionalNumber(item.tierIndex, `第 ${idx + 1} 行档位序号`, {
+      integer: true,
+      nonNegative: true,
+      max: 99,
+    })
+    const tierIndex = explicitTierIndex ?? (nextTierByProduct.get(productId) ?? 0)
+    const tierKey = `${productId}::${tierIndex}`
+    if (seenProductTiers.has(tierKey)) {
+      throw new ContractEditorValidationError('同一份合同的相同产品不能存在重复的价格档位序号')
     }
-    seenProducts.add(productId)
+    seenProductTiers.add(tierKey)
+    nextTierByProduct.set(productId, Math.max(nextTierByProduct.get(productId) ?? 0, tierIndex + 1))
+
+    const tierLabel = optionalString(item.tierLabel, 80)
+    const ratioPercent = optionalNumber(item.ratioPercent, `第 ${idx + 1} 行分配比例`, {
+      positive: true,
+      max: 100,
+      decimals: 4,
+    })
+    const quotaId = optionalString(item.id, 120) ?? undefined
 
     const pricingModeRaw = optionalString(item.pricingMode, 32)
     const pricingMode: FolioPricingMode = pricingModeRaw === 'total_amount' ? 'total_amount' : 'unit_price'
@@ -392,9 +521,13 @@ export function normalizeContractEditorPayload(
         ? item.quotaDeductionBasis
         : 'auto_direction'
 
-    productIds.push(productId)
+    if (!productIds.includes(productId)) productIds.push(productId)
     productQuotas.push({
+      id: quotaId,
       productId,
+      tierIndex,
+      tierLabel,
+      ratioPercent,
       agreedQuantity,
       agreedUnit,
       unitWeightKg,
@@ -410,7 +543,7 @@ export function normalizeContractEditorPayload(
     })
   }
 
-  // Compute total amount from priced lines when not explicitly overridden
+  // Compute total amount from priced lines when not explicitly overridden, and enforce discrepancy confirmation (Rule 4.3)
   const explicitTotal = optionalNumber(rawBody.totalAmount, '合同约定金额', { nonNegative: true, decimals: 2 })
   let computedTotal = 0
   let pricedCount = 0
@@ -421,7 +554,21 @@ export function normalizeContractEditorPayload(
       pricedCount += 1
     }
   }
-  const totalAmount = explicitTotal ?? (pricedCount > 0 ? Math.round((computedTotal + Number.EPSILON) * 100) / 100 : null)
+  const roundedComputedTotal = pricedCount > 0 ? Math.round((computedTotal + Number.EPSILON) * 100) / 100 : null
+  const amountDiscrepancyConfirmed = Boolean(rawBody.amountDiscrepancyConfirmed)
+  const amountDiscrepancyNote = optionalString(rawBody.amountDiscrepancyNote, 300)
+  if (
+    explicitTotal !== null &&
+    roundedComputedTotal !== null &&
+    Math.abs(explicitTotal - roundedComputedTotal) > 0.01 &&
+    !amountDiscrepancyConfirmed
+  ) {
+    const diff = Math.round((explicitTotal - roundedComputedTotal + Number.EPSILON) * 100) / 100
+    throw new ContractEditorValidationError(
+      `合同约定总额（${explicitTotal.toFixed(2)}）与货品明细合计（${roundedComputedTotal.toFixed(2)}）存在差额 ${diff >= 0 ? '+' : ''}${diff.toFixed(2)}，请按明细回填或勾选确认差额无误`,
+    )
+  }
+  const totalAmount = explicitTotal ?? roundedComputedTotal
 
   const resolvedTaxBasis =
     commercialTermsScope === 'per_product' ? consensusValue(productQuotas.map((q) => q.taxBasis)) : headerTaxBasis
@@ -450,7 +597,17 @@ export function normalizeContractEditorPayload(
     counterpartyEntityIds,
     partyRolesSummary: optionalString(rawBody.partyRolesSummary, 500),
     customerGroupId: optionalString(rawBody.customerGroupId, 120),
-    parentContractId: optionalString(rawBody.parentContractId, 120),
+    parentContractId,
+    addendumMode,
+    effectiveBoundaryDate,
+    parentTermsResolution,
+    amountDiscrepancyConfirmed,
+    amountDiscrepancyNote,
+    settlementCycle,
+    reconciliationDay,
+    reconciliationDaySecondary,
+    paymentAnchor,
+    recalculateInTransitExecutionIds,
     signedDate,
     effectiveDate,
     expiryDate,
@@ -484,6 +641,15 @@ export function toCreateFolioContractInput(
     partyRolesSummary: normalized.partyRolesSummary,
     customerGroupId: normalized.customerGroupId,
     parentContractId: normalized.parentContractId,
+    addendumMode: normalized.addendumMode,
+    effectiveBoundaryDate: normalized.effectiveBoundaryDate,
+    parentTermsResolution: normalized.parentTermsResolution,
+    amountDiscrepancyConfirmed: normalized.amountDiscrepancyConfirmed,
+    amountDiscrepancyNote: normalized.amountDiscrepancyNote,
+    settlementCycle: normalized.settlementCycle,
+    reconciliationDay: normalized.reconciliationDay,
+    reconciliationDaySecondary: normalized.reconciliationDaySecondary,
+    paymentAnchor: normalized.paymentAnchor,
     productIds: normalized.productIds,
     productQuotas: normalized.productQuotas,
     signedDate: normalized.signedDate,
@@ -519,6 +685,15 @@ export function toUpdateFolioContractInput(
     partyRolesSummary: normalized.partyRolesSummary,
     customerGroupId: normalized.customerGroupId,
     parentContractId: normalized.parentContractId,
+    addendumMode: normalized.addendumMode,
+    effectiveBoundaryDate: normalized.effectiveBoundaryDate,
+    parentTermsResolution: normalized.parentTermsResolution,
+    amountDiscrepancyConfirmed: normalized.amountDiscrepancyConfirmed,
+    amountDiscrepancyNote: normalized.amountDiscrepancyNote,
+    settlementCycle: normalized.settlementCycle,
+    reconciliationDay: normalized.reconciliationDay,
+    reconciliationDaySecondary: normalized.reconciliationDaySecondary,
+    paymentAnchor: normalized.paymentAnchor,
     productIds: normalized.productIds,
     productQuotas: normalized.productQuotas,
     signedDate: normalized.signedDate,
@@ -541,7 +716,7 @@ export function toUpdateFolioContractInput(
 }
 
 export async function loadContractEditorCatalogData(client: Queryable): Promise<ContractEditorCatalogData> {
-  const [nextPreview, recordsRes] = await Promise.all([
+  const [nextPreview, recordsRes, contractRowsRes, partyRowsRes] = await Promise.all([
     previewNextFolioContractCode(client),
     client.query<QueryResultRow & {
       id: string
@@ -555,6 +730,27 @@ export async function loadContractEditorCatalogData(client: Queryable): Promise<
        WHERE kind IN ('groups', 'entities', 'products')
        ORDER BY code ASC NULLS LAST, id ASC`,
     ),
+    client
+      .query<QueryResultRow & {
+        id: string
+        code: string
+        title: string
+        contract_kind: FolioContractKind
+        document_nature: FolioDocumentNature
+        status: string
+        parent_contract_id: string | null
+      }>(
+        `SELECT id, code, title, contract_kind, document_nature, status, parent_contract_id
+         FROM folio.contracts
+         WHERE status <> 'deleted'
+         ORDER BY updated_at DESC, code DESC`,
+      )
+      .catch(() => ({ rows: [] as Array<QueryResultRow & { id: string; code: string; title: string; contract_kind: FolioContractKind; document_nature: FolioDocumentNature; status: string; parent_contract_id: string | null }> })),
+    client
+      .query<QueryResultRow & { contract_id: string; entity_id: string; party_side: 'own' | 'counterparty' }>(
+        `SELECT contract_id, entity_id, party_side FROM folio.contract_parties ORDER BY sort_order ASC`,
+      )
+      .catch(() => ({ rows: [] as Array<QueryResultRow & { contract_id: string; entity_id: string; party_side: 'own' | 'counterparty' }> })),
   ])
 
   const groups: ContractEditorGroupOption[] = []
@@ -602,6 +798,40 @@ export async function loadContractEditorCatalogData(client: Queryable): Promise<
     }
   }
 
+  const parentById = new Map(contractRowsRes.rows.map((r) => [r.id, r.parent_contract_id]))
+  const depthOf = (id: string): number => {
+    let depth = 1
+    let curr = parentById.get(id) ?? null
+    const seen = new Set<string>([id])
+    while (curr && !seen.has(curr) && depth <= 10) {
+      seen.add(curr)
+      depth += 1
+      curr = parentById.get(curr) ?? null
+    }
+    return depth
+  }
+  const ownByContract = new Map<string, string[]>()
+  const cpByContract = new Map<string, string[]>()
+  for (const pr of partyRowsRes.rows) {
+    const targetMap = pr.party_side === 'own' ? ownByContract : cpByContract
+    const list = targetMap.get(pr.contract_id) ?? []
+    list.push(pr.entity_id)
+    targetMap.set(pr.contract_id, list)
+  }
+  const parentContracts: ContractEditorParentOption[] = contractRowsRes.rows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    title: r.title,
+    contractKind: r.contract_kind,
+    documentNature: r.document_nature,
+    status: r.status,
+    parentContractId: r.parent_contract_id,
+    depth: depthOf(r.id),
+    maxDepth: CONTRACT_HIERARCHY_MAX_DEPTH,
+    ownEntityIds: ownByContract.get(r.id) ?? [],
+    counterpartyEntityIds: cpByContract.get(r.id) ?? [],
+  }))
+
   return {
     nextCode: nextPreview.nextCode,
     nextSequence: nextPreview.nextSequence,
@@ -609,6 +839,7 @@ export async function loadContractEditorCatalogData(client: Queryable): Promise<
     groups,
     entities,
     products,
+    parentContracts,
   }
 }
 

@@ -28,7 +28,7 @@ export function SettlementsView({
   const [businessPortfolioId, setBusinessPortfolioId] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals]);
-  const periods = useMemo(() => boot.settlementPeriods.filter((period) => { const deal = dealsById.get(period.dealId); return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : period.dealId} ${period.periodStart} ${period.periodEnd}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
+  const periods = useMemo(() => boot.settlementPeriods.filter((period) => { const deal = period.dealId ? dealsById.get(period.dealId) : undefined; const contractNo = period.contractId ? boot.legalContracts.find((c) => c.id === period.contractId)?.contractNumber ?? "" : ""; return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : contractNo || "跨归组合同对账"} ${period.periodStart} ${period.periodEnd}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
   return (
     <Stack>
       <Panel title={writable ? "上下游对账规则" : "上下游对账进度"}>
@@ -91,12 +91,15 @@ export function SettlementsView({
               title: "业务",
               width: "wide-content",
               getValue: (row) => {
-                const deal = boot.deals.find((item) => item.id === row.dealId);
-                return deal ? dealBusinessPath(boot, deal) : labelOfDeal(boot.deals, row.dealId);
+                const deal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined;
+                if (deal) return dealBusinessPath(boot, deal);
+                if (row.dealId) return labelOfDeal(boot.deals, row.dealId);
+                return row.contractId ? `跨归组合同 · ${boot.legalContracts.find((c) => c.id === row.contractId)?.contractNumber ?? "合同对账"}` : "跨归组合同对账";
               },
               render: (row) => {
-                const deal = boot.deals.find((item) => item.id === row.dealId);
-                return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "settlements")}>进入业务</TextAction><br /><span className="richer-cell-muted">{row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></> : labelOfDeal(boot.deals, row.dealId);
+                const deal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined;
+                const contractNo = row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）";
+                return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "settlements")}>进入业务</TextAction><br /><span className="richer-cell-muted">{contractNo}</span></> : <><span>跨归组独立对账</span><br /><span className="richer-cell-muted">{contractNo}</span></>;
               },
             },
             {

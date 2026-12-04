@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -72,6 +72,13 @@ export const legalContracts = pgTable('legal_contracts', {
   title: text('title'),
   documentNature: text('document_nature'),
   contractStructure: text('contract_structure').notNull().default('complete'),
+  parentContractId: text('parent_contract_id'),
+  addendumMode: text('addendum_mode'),
+  effectiveBoundaryDate: date('effective_boundary_date'),
+  settlementCycle: text('settlement_cycle'),
+  reconciliationDay: smallint('reconciliation_day'),
+  reconciliationDaySecondary: smallint('reconciliation_day_secondary'),
+  paymentAnchor: text('payment_anchor'),
   currency: text('currency'), quantity: numeric('quantity', { precision: 18, scale: 3 }), quantityUnit: text('quantity_unit'), pricingMode: text('pricing_mode').notNull().default('unit_price'), unitPrice: numeric('unit_price', { precision: 18, scale: 6 }), totalAmount: numeric('total_amount', { precision: 18, scale: 2 }), taxBasis: text('tax_basis'), taxRate: numeric('tax_rate', { precision: 5, scale: 2 }), priceBasis: text('price_basis'), tradeTerm: text('trade_term'), paymentDays: integer('payment_days'), executionStartDate: date('execution_start_date'), executionEndDate: date('execution_end_date'),
   signedDate: date('signed_date'), effectiveDate: date('effective_date'), expiryDate: date('expiry_date'), status: text('status').notNull().default('draft'), currentRevision: integer('current_revision').notNull().default(1), ownerAuthUserId: text('owner_auth_user_id').notNull().default('system'), folioContractId: text('folio_contract_id'), folioCode: text('folio_code'), quotaDeductionBasis: text('quota_deduction_basis').notNull().default('auto_direction'), ...timestamps,
 }, (table) => [uniqueIndex('uq_legal_contracts_folio_contract_id').on(table.folioContractId).where(sql`${table.folioContractId} is not null`), uniqueIndex('uq_legal_contracts_deal_id_id').on(table.dealId, table.id), index('idx_legal_contracts_deal').on(table.dealId), index('idx_legal_contracts_entity').on(table.ownEntityId), index('idx_legal_contracts_party').on(table.partyId), index('idx_legal_contracts_customer_title').on(table.customerTitleId), index('idx_legal_contracts_status').on(table.status), index('idx_legal_contracts_folio_contract').on(table.folioContractId), foreignKey({ name: 'fk_legal_contracts_customer_title_party', columns: [table.customerTitleId, table.partyId], foreignColumns: [customerTitles.id, customerTitles.customerPartyId] }), check('chk_legal_contracts_direction', sql`${table.direction} in ('purchase', 'sale', 'other')`), check('chk_legal_contracts_folio_contract_kind', sql`${table.folioContractKind} is null or ${table.folioContractKind} in ('purchase', 'sale', 'transport', 'tripartite', 'other')`), check('chk_legal_contracts_structure', sql`${table.contractStructure} in ('complete', 'framework')`), check('chk_legal_contracts_document_nature', sql`${table.documentNature} is null or ${table.documentNature} in ('formal', 'framework', 'addendum', 'quotation', 'other')`), check('chk_legal_contracts_status', sql`${table.status} in ('draft', 'effective', 'terminated', 'expired', 'archived')`), check('chk_legal_contracts_customer_title_direction', sql`(${table.direction} <> 'sale' and ${table.customerTitleId} is null) or ${table.direction} = 'sale'`), check('chk_legal_contracts_dates', sql`${table.expiryDate} is null or ${table.effectiveDate} is null or ${table.expiryDate} >= ${table.effectiveDate}`), check('chk_legal_contracts_execution_dates', sql`${table.executionStartDate} is null or ${table.executionEndDate} is null or ${table.executionEndDate} >= ${table.executionStartDate}`), check('chk_legal_contracts_quantity', sql`${table.quantity} is null or ${table.quantity} > 0`), check('chk_legal_contracts_pricing_mode', sql`${table.pricingMode} in ('unit_price', 'total_amount')`), check('chk_legal_contracts_total_amount', sql`${table.totalAmount} is null or ${table.totalAmount} >= 0`), check('chk_legal_contracts_currency', sql`${table.currency} is null or ${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`), check('chk_legal_contracts_tax_basis', sql`${table.taxBasis} is null or ${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`), check('chk_legal_contracts_tax_rate', sql`${table.taxRate} is null or ${table.taxRate} between 0 and 100`), check('chk_legal_contracts_price_basis', sql`${table.priceBasis} is null or ${table.priceBasis} in ('delivered', 'ex_works')`), check('chk_legal_contracts_trade_term', sql`${table.tradeTerm} is null or ${table.tradeTerm} in ('EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP')`), check('chk_legal_contracts_payment_days', sql`${table.paymentDays} is null or ${table.paymentDays} between 0 and 3650`), check('chk_legal_contracts_quota_deduction_basis', sql`${table.quotaDeductionBasis} in ('auto_direction', 'outbound', 'received')`)])
@@ -80,6 +87,10 @@ export const contractLines = pgTable('contract_lines', {
   id: text('id').primaryKey(),
   contractId: text('contract_id').notNull().references(() => legalContracts.id, { onDelete: 'cascade' }),
   productId: text('product_id').notNull().references(() => products.id),
+  folioContractProductId: text('folio_contract_product_id'),
+  tierIndex: integer('tier_index').notNull().default(0),
+  tierLabel: text('tier_label'),
+  ratioPercent: numeric('ratio_percent', { precision: 7, scale: 4 }),
   quantity: numeric('quantity', { precision: 18, scale: 3 }),
   quantityUnit: text('quantity_unit'),
   unitWeightKg: numeric('unit_weight_kg', { precision: 18, scale: 4 }),
@@ -181,8 +192,6 @@ export const contractLinks = pgTable('contract_links', {
   index('idx_contract_links_deal').on(table.dealId),
   index('idx_contract_links_purchase').on(table.purchaseContractId),
   index('idx_contract_links_sale').on(table.saleContractId),
-  foreignKey({ name: 'fk_contract_links_purchase_deal', columns: [table.dealId, table.purchaseContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
-  foreignKey({ name: 'fk_contract_links_sale_deal', columns: [table.dealId, table.saleContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
   check('chk_contract_links_distinct', sql`${table.purchaseContractId} <> ${table.saleContractId}`),
 ])
 
@@ -240,6 +249,18 @@ export const executions = pgTable('executions', {
   pactaFulfillmentLineId: text('pacta_fulfillment_line_id'),
   pactaPurchaseAllocationId: text('pacta_purchase_allocation_id'),
   pactaSaleAllocationId: text('pacta_sale_allocation_id'),
+  purchaseFulfillmentRole: text('purchase_fulfillment_role').notNull().default('direct_fulfillment'),
+  costSourceMode: text('cost_source_mode').notNull().default('contract_tier'),
+  explicitFxRate: numeric('explicit_fx_rate', { precision: 18, scale: 6 }),
+  targetWarehouseFolioId: text('target_warehouse_folio_id'),
+  frozenPurchasePaymentDays: integer('frozen_purchase_payment_days'),
+  frozenSalePaymentDays: integer('frozen_sale_payment_days'),
+  frozenPurchaseSettlementJson: jsonb('frozen_purchase_settlement_json'),
+  frozenSaleSettlementJson: jsonb('frozen_sale_settlement_json'),
+  frozenPurchaseUnitPrice: numeric('frozen_purchase_unit_price', { precision: 18, scale: 6 }),
+  frozenSaleUnitPrice: numeric('frozen_sale_unit_price', { precision: 18, scale: 6 }),
+  overrideRetroactiveAddendumId: text('override_retroactive_addendum_id'),
+  overrideRetroactiveAuthorizedAt: timestamp('override_retroactive_authorized_at', { withTimezone: true }),
   pactaVehicleGroupId: text('pacta_vehicle_group_id'),
   pactaBatchCode: text('pacta_batch_code'),
   pactaVehicleGroupCode: text('pacta_vehicle_group_code'),
@@ -269,8 +290,6 @@ export const executions = pgTable('executions', {
   uniqueIndex('uq_executions_pacta_sync_key').on(table.pactaSyncKey).where(sql`${table.pactaSyncKey} is not null`),
   index('idx_executions_pacta_line').on(table.pactaFulfillmentLineId),
   index('idx_executions_pacta_vehicle_group').on(table.pactaVehicleGroupId),
-  foreignKey({ name: 'fk_executions_purchase_contract_deal', columns: [table.dealId, table.purchaseContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
-  foreignKey({ name: 'fk_executions_sale_contract_deal', columns: [table.dealId, table.saleContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
   foreignKey({ name: 'fk_executions_purchase_revision_contract', columns: [table.purchaseContractId, table.purchaseContractRevisionId], foreignColumns: [legalContractRevisions.contractId, legalContractRevisions.id] }),
   foreignKey({ name: 'fk_executions_sale_revision_contract', columns: [table.saleContractId, table.saleContractRevisionId], foreignColumns: [legalContractRevisions.contractId, legalContractRevisions.id] }),
   check('chk_executions_source', sql`(${table.termsVersionId} is not null and ${table.purchaseContractId} is null and ${table.saleContractId} is null and ${table.purchaseContractRevisionId} is null and ${table.saleContractRevisionId} is null) or (${table.termsVersionId} is null and ${table.purchaseContractId} is not null and ${table.saleContractId} is not null and ${table.purchaseContractRevisionId} is not null and ${table.saleContractRevisionId} is not null) or (${table.pactaFulfillmentLineId} is not null and (${table.purchaseContractId} is not null or ${table.saleContractId} is not null))`),
@@ -327,7 +346,7 @@ export const profitSnapshots = pgTable('profit_snapshots', {
 }, (table) => [uniqueIndex('uq_profit_snapshots_execution_revision').on(table.executionId, table.revision), index('idx_profit_snapshots_execution').on(table.executionId)])
 
 export const settlementPeriods = pgTable('settlement_periods', {
-  id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), legalContractId: text('legal_contract_id').references(() => legalContracts.id), partyId: text('party_id').notNull().references(() => parties.id), direction: text('direction').notNull(), periodStart: date('period_start').notNull(), periodEnd: date('period_end').notNull(), status: text('status').notNull().default('open'), currentRevision: integer('current_revision').notNull().default(0), ...timestamps,
+  id: text('id').primaryKey(), dealId: text('deal_id').references(() => tradeDeals.id), legalContractId: text('legal_contract_id').references(() => legalContracts.id), partyId: text('party_id').notNull().references(() => parties.id), direction: text('direction').notNull(), periodStart: date('period_start').notNull(), periodEnd: date('period_end').notNull(), status: text('status').notNull().default('open'), currentRevision: integer('current_revision').notNull().default(0), ...timestamps,
 }, (table) => [uniqueIndex('uq_settlement_period_contract_identity').on(table.legalContractId, table.periodStart, table.periodEnd).where(sql`${table.legalContractId} is not null`), uniqueIndex('uq_settlement_period_legacy_identity').on(table.dealId, table.direction, table.periodStart, table.periodEnd).where(sql`${table.legalContractId} is null`), index('idx_settlement_periods_deal').on(table.dealId), index('idx_settlement_periods_contract').on(table.legalContractId), index('idx_settlement_periods_party').on(table.partyId), check('chk_settlement_periods_direction', sql`${table.direction} in ('receivable', 'payable')`), check('chk_settlement_periods_dates', sql`${table.periodEnd} >= ${table.periodStart}`), check('chk_settlement_periods_status', sql`${table.status} in ('open', 'under_review', 'confirmed', 'reopened')`)])
 
 export const settlementRevisions = pgTable('settlement_revisions', {
@@ -524,4 +543,26 @@ export const paymentReminderSettlements = pgTable('payment_reminder_settlements'
 }, (table) => [
   index('idx_payment_reminder_settlements_direction').on(table.direction),
   check('chk_payment_reminder_settlements_direction', sql`${table.direction} in ('payable', 'receivable')`),
+])
+
+export const warehousePoolCostLedgers = pgTable('warehouse_pool_cost_ledgers', {
+  id: text('id').primaryKey(),
+  warehouseFolioId: text('warehouse_folio_id').notNull(),
+  productId: text('product_id').notNull(),
+  currency: text('currency').notNull(),
+  taxBasis: text('tax_basis').notNull(),
+  eventType: text('event_type').notNull(),
+  sourceContractId: text('source_contract_id').references(() => legalContracts.id),
+  sourceExecutionId: text('source_execution_id').references(() => executions.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 18, scale: 6 }),
+  totalCost: numeric('total_cost', { precision: 18, scale: 2 }),
+  runningPoolQty: numeric('running_pool_qty', { precision: 18, scale: 3 }).notNull(),
+  runningMwacUnitCost: numeric('running_mwac_unit_cost', { precision: 18, scale: 6 }),
+  occurredOn: date('occurred_on').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('idx_wh_pool_cost_ledgers_bucket').on(table.warehouseFolioId, table.productId, table.currency, table.taxBasis, table.occurredOn, table.createdAt),
+  check('chk_wh_pool_cost_ledgers_tax_basis', sql`${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`),
+  check('chk_wh_pool_cost_ledgers_event_type', sql`${table.eventType} in ('inbound_stockpile', 'outbound_consumption', 'settlement_adjustment')`),
 ])

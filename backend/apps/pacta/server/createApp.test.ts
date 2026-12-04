@@ -1904,4 +1904,172 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
 
     rmSync(storageDir, { recursive: true, force: true })
   })
+
+  it('[Blocker 4 & 6] rejects impossible positive ratio splits with 400, strips all prices from hierarchy-preview, and enforces customer-group & actor RBAC on hierarchy/override/supply-links', async () => {
+    const { pool, store, adminApp, saleOld, otherGroupSale, purchaseContract } = await createTestFixture()
+
+    // Seed an explicit unit price onto saleOld so we prove hierarchy-preview strips it physically!
+    await pool.query(
+      `UPDATE folio.contract_products SET unit_price = 192.5, line_total_amount = 96250, tax_rate = 13 WHERE contract_id = $1`,
+      [saleOld.id],
+    )
+
+    // Create two scoped users:
+    // 1) dispatcher scoped ONLY to grp-zx (has pacta.fulfillment.write)
+    // 2) readonly viewer scoped to grp-zx (NO pacta.fulfillment.write)
+    await request(adminApp)
+      .put('/api/admin/users/disp-zx')
+      .send({
+        username: 'disp_zx',
+        displayName: '正新调度',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+      })
+      .expect(200)
+    await request(adminApp)
+      .put('/api/admin/users/viewer-zx')
+      .send({
+        username: 'viewer_zx',
+        displayName: '正新只读',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+      })
+      .expect(200)
+    await pool.query(
+      `UPDATE pacta.user_profiles SET permission_overrides_json = $2::jsonb WHERE auth_user_id = $1`,
+      ['viewer-zx', JSON.stringify({ allow: [], deny: ['pacta.fulfillment.write'] })],
+    )
+
+    const dispApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'disp-zx',
+        username: 'disp_zx',
+        displayName: '正新调度',
+        isPlatformAdmin: false,
+      },
+    })
+    const viewerApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'viewer-zx',
+        username: 'viewer_zx',
+        displayName: '正新只读',
+        isPlatformAdmin: false,
+      },
+    })
+
+    // [Blocker 4] 2 boxes split into 4 x 25% -> MUST return HTTP 400 (never 1, 1, 1, -1!)
+    const badRatioRes = await request(dispApp)
+      .post('/api/orders/preview-ratio-split')
+      .send({
+        totalQuantity: 2,
+        step: 1,
+        targets: [
+          { key: 'a', ratioPercent: 25 },
+          { key: 'b', ratioPercent: 25 },
+          { key: 'c', ratioPercent: 25 },
+          { key: 'd', ratioPercent: 25 },
+        ],
+      })
+      .expect(400)
+    expect(String(badRatioRes.body.error ?? badRatioRes.body.message ?? '')).toMatch(/不足|拆分/)
+
+    // [Blocker 6A] Authorized hierarchy-preview returns 200 and contains ZERO price/amount/tax/currency keys!
+    const previewRes = await request(dispApp)
+      .get(`/api/contract-editor/contracts/new/hierarchy-preview?candidateParentId=${saleOld.id}&contractKind=sale`)
+      .expect(200)
+    expect(previewRes.body.preview.canAttach).toBe(true)
+    const serializedPreview = JSON.stringify(previewRes.body)
+    for (const forbidden of [
+      '"unitPrice"',
+      '"lineTotalAmount"',
+      '"totalAmount"',
+      '"taxRate"',
+      '"taxBasis"',
+      '"currency"',
+      '"pricingMode"',
+      '192.5',
+      '96250',
+      '96000',
+    ]) {
+      expect(serializedPreview).not.toContain(forbidden)
+    }
+
+    // [Blocker 6B] Cross-customer-group access to hierarchy-preview & override-impact MUST return 403!
+    await request(dispApp)
+      .get(`/api/contract-editor/contracts/${otherGroupSale.id}/hierarchy-preview`)
+      .expect(403)
+    await request(dispApp)
+      .get(`/api/contract-editor/contracts/new/hierarchy-preview?candidateParentId=${otherGroupSale.id}&contractKind=sale`)
+      .expect(403)
+    await request(dispApp)
+      .get(`/api/contract-editor/contracts/${otherGroupSale.id}/override-impact`)
+      .expect(403)
+
+    // [Blocker 6C] Supply-link creation, update & release enforce both actor RBAC and customer-group scope!
+    // Admin creates a supply link on otherGroupSale (grp-other)
+    const adminOtherLink = await request(adminApp)
+      .post('/api/supply-links')
+      .send({
+        purchaseContractId: purchaseContract.id,
+        salesContractId: otherGroupSale.id,
+        productId: 'prod-20',
+        deliveryMode: 'direct_ship',
+        costSourceMode: 'contract_tier',
+        plannedQuantity: 50,
+      })
+      .expect(201)
+    const otherLinkId = adminOtherLink.body.link.id as string
+
+    // Admin creates a supply link on grp-zx
+    const adminZxLink = await request(adminApp)
+      .post('/api/supply-links')
+      .send({
+        purchaseContractId: purchaseContract.id,
+        salesContractId: saleOld.id,
+        productId: 'prod-16',
+        deliveryMode: 'direct_ship',
+        costSourceMode: 'contract_tier',
+        plannedQuantity: 100,
+      })
+      .expect(201)
+    const zxLinkId = adminZxLink.body.link.id as string
+
+    // disp-zx CANNOT create, patch, or delete a supply link touching grp-other -> 403
+    await request(dispApp)
+      .post('/api/supply-links')
+      .send({
+        purchaseContractId: purchaseContract.id,
+        salesContractId: otherGroupSale.id,
+        productId: 'prod-20',
+        deliveryMode: 'direct_ship',
+        costSourceMode: 'contract_tier',
+        plannedQuantity: 20,
+      })
+      .expect(403)
+    await request(dispApp)
+      .patch(`/api/supply-links/${otherLinkId}`)
+      .send({ plannedQuantity: 80 })
+      .expect(403)
+    await request(dispApp)
+      .delete(`/api/supply-links/${otherLinkId}`)
+      .expect(403)
+
+    // Readonly viewer (lacking pacta.fulfillment.write) CANNOT mutate even grp-zx supply links -> 403
+    await request(viewerApp)
+      .patch(`/api/supply-links/${zxLinkId}`)
+      .send({ plannedQuantity: 120 })
+      .expect(403)
+    await request(viewerApp)
+      .delete(`/api/supply-links/${zxLinkId}`)
+      .expect(403)
+
+    // Authorized disp-zx CAN update & release grp-zx supply link -> 200
+    await request(dispApp)
+      .patch(`/api/supply-links/${zxLinkId}`)
+      .send({ plannedQuantity: 120 })
+      .expect(200)
+    await request(dispApp)
+      .delete(`/api/supply-links/${zxLinkId}`)
+      .expect(204)
+  })
 })

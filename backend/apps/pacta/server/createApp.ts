@@ -14,7 +14,7 @@ import type {
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
 import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
-import type { ContractRecognitionClient } from '@trada/core-db'
+import { RatioAllocationError, type ContractRecognitionClient } from '@trada/core-db'
 import {
   requireActor,
   requirePermission,
@@ -1124,10 +1124,104 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  // --- M2M Supply Links, Ratio Split Preview, Stockpile FIFO & Price-Free Allocation Matrix ---
+  app.get('/api/supply-links', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const purchaseContractId = typeof request.query.purchaseContractId === 'string' ? request.query.purchaseContractId : undefined
+      const salesContractId = typeof request.query.salesContractId === 'string' ? request.query.salesContractId : undefined
+      const productId = typeof request.query.productId === 'string' ? request.query.productId : undefined
+      const links = await store.listSupplyLinks(actor, { purchaseContractId, salesContractId, productId })
+      response.json({ links })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/supply-links', async (request, response, next) => {
+    try {
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
+      const link = await store.createSupplyLink(actor, request.body ?? {})
+      response.status(201).json({ link })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/supply-links/:id', async (request, response, next) => {
+    try {
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
+      const link = await store.updateSupplyLink(actor, String(request.params.id), request.body ?? {})
+      response.json({ link })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/supply-links/:id', async (request, response, next) => {
+    try {
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
+      await store.deleteSupplyLink(actor, String(request.params.id))
+      response.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/orders/preview-ratio-split', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const totalQuantity = Number(request.body?.totalQuantity)
+      if (!Number.isFinite(totalQuantity) || totalQuantity <= 0) {
+        throw new HttpError(400, '总数量必须为大于 0 的数字')
+      }
+      const step = request.body?.step != null ? Number(request.body.step) : 1
+      const targets = Array.isArray(request.body?.targets) ? request.body.targets : []
+      const mode = request.body?.mode === 'rebalance_overflow' ? 'rebalance_overflow' : 'by_ratio'
+      const preview = store.previewRatioSplit({ totalQuantity, step, targets, mode })
+      response.json({ preview })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/stockpile-sources', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const productId = typeof request.query.productId === 'string' ? request.query.productId.trim() : ''
+      if (!productId) {
+        throw new HttpError(400, '缺少产品 ID（productId）')
+      }
+      const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId.trim() || null : null
+      const sources = await store.listStockpileFifoSources(actor, { productId, warehouseFolioId: warehouseId })
+      response.json({ sources })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/allocation-matrix', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const perspective = request.query.perspective === 'sales' ? 'sales' : 'purchase'
+      const query = typeof request.query.query === 'string' ? request.query.query : null
+      const productId = typeof request.query.productId === 'string' ? request.query.productId : null
+      const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : null
+      const matrix = await store.getAllocationMatrix(actor, { perspective, query, productId, warehouseId })
+      sendConditionalJson(request, response, matrix, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
     if (error instanceof HttpError) {
       response.status(error.status).json({ error: error.message })
+      return
+    }
+    if (error instanceof RatioAllocationError) {
+      response.status(400).json({ error: error.message, code: error.code })
       return
     }
     const message = error instanceof Error ? error.message : '服务处理失败'

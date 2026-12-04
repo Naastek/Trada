@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   isTonUnit,
+  listActiveOverrideRetroactiveGrants,
   listContractFulfillmentSummaries,
   listRicherFulfillmentFeed,
+  markOverrideRetroactiveGrantsConsumed,
   resolveLocalSourceId,
   type PactaContractFulfillmentProgress,
   type RicherFulfillmentFeedItem,
@@ -49,6 +51,11 @@ import {
   withTransaction,
   type Queryable,
 } from './postgresRepositoryHelpers.js'
+import {
+  previewWarehousePoolOutboundCost,
+  recordWarehousePoolInbound,
+  recordWarehousePoolOutbound,
+} from './warehousePoolCostLedger.js'
 
 const ZERO = DecimalValue.fromUnits(0n)
 
@@ -259,6 +266,7 @@ export function matchContractQuoteForFulfillment(
   boxQuantity: DecimalValue,
   fallbackUnitWeightKg: number | null,
   fallbackPackageUnit: string,
+  preferredFolioContractProductId?: string | null,
 ): MatchedQuoteResult {
   if (contract.status === 'archived') {
     return { matched: false, missingReason: `合同 ${contract.contractNumber} 已归档` }
@@ -270,12 +278,15 @@ export function matchContractQuoteForFulfillment(
     ?? null
 
   const lines = contract.lines ?? []
+  const exactTierLine = preferredFolioContractProductId
+    ? lines.find((line) => line.folioContractProductId === preferredFolioContractProductId && Boolean(lineEffectiveUnitPrice(line))) ?? null
+    : null
   const productLines = localProductId
     ? lines.filter((line) => line.productId === localProductId && Boolean(lineEffectiveUnitPrice(line)))
     : []
 
-  let chosenLine: ContractLine | null = null
-  if (productLines.length > 0) {
+  let chosenLine: ContractLine | null = exactTierLine
+  if (!chosenLine && productLines.length > 0) {
     const activeOnDate = productLines.filter(
       (line) => (!line.validFrom || line.validFrom <= anchorDate) && (!line.validTo || line.validTo >= anchorDate),
     )
@@ -573,13 +584,32 @@ function resolveExecutionDealId(
   purchaseContract: LegalContract | null,
   saleContract: LegalContract | null,
 ): string | null {
+  // M2M decoupling (TRADA-15 Rule 7.2): when purchase and sale belong to different deals
+  // (e.g. shared bulk purchase contract serving multiple customer deals), prefer saleContract.dealId
+  // so cross-deal executions are never silently dropped from reports.
   if (purchaseContract && saleContract) {
     if (purchaseContract.dealId && purchaseContract.dealId === saleContract.dealId) {
       return purchaseContract.dealId
     }
-    return null
+    return saleContract.dealId ?? purchaseContract.dealId ?? null
   }
-  return purchaseContract?.dealId ?? saleContract?.dealId ?? null
+  return saleContract?.dealId ?? purchaseContract?.dealId ?? null
+}
+
+function buildFrozenSettlementSnapshot(
+  contract: LegalContract | null,
+  effectivePaymentDays: number | null,
+): Record<string, unknown> | null {
+  if (!contract) return null
+  return {
+    contractId: contract.id,
+    contractNumber: contract.contractNumber,
+    settlementCycle: contract.settlementCycle ?? null,
+    reconciliationDay: contract.reconciliationDay ?? null,
+    reconciliationDaySecondary: contract.reconciliationDaySecondary ?? null,
+    paymentAnchor: contract.paymentAnchor ?? null,
+    paymentDays: effectivePaymentDays ?? contract.paymentDays ?? null,
+  }
 }
 
 async function isExecutionSettlementLocked(
@@ -810,6 +840,16 @@ export async function syncPactaFulfillmentsWithClient(
       // Skip items whose contracts have not been synced into Richer at all.
       if (!purchaseContract && !saleContract) continue
 
+      // Hard guard (TRADA-15 Rule 2): reject syncing new executions directly onto pure framework contracts
+      // (preserve legacy already-synced rows read-only if they existed pre-migration).
+      const existing = existingBySyncKey.get(unit.syncKey) ?? null
+      if (
+        !existing &&
+        (purchaseContract?.documentNature === 'framework' || saleContract?.documentNature === 'framework')
+      ) {
+        continue
+      }
+
       // RBAC guard for sales actors: only sync units touching at least one contract visible to actor.
       if (!isGlobalReader(actor)) {
         const visibleToSales =
@@ -819,12 +859,39 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       const evaluated = evaluateUnitPricing(unit, purchaseContract, saleContract, localProductId)
+
+      // Pull allocation-level role/cost metadata from pacta.contract_allocations up front so MWAC mode can resolve cost
+      let purchaseRole = 'direct_fulfillment'
+      let costSourceMode = 'contract_tier'
+      let explicitFxRate: string | null = null
+      let targetWhId: string | null = null
+      const metaAllocId = unit.purchaseAllocationId ?? unit.saleAllocationId
+      if (metaAllocId) {
+        const allocMeta = (
+          await client
+            .query<{
+              fulfillment_role?: string | null
+              cost_source_mode?: string | null
+              explicit_fx_rate?: string | null
+              target_warehouse_folio_id?: string | null
+            }>(
+              `select fulfillment_role, cost_source_mode, explicit_fx_rate, target_warehouse_folio_id
+               from pacta.contract_allocations where id = $1 limit 1`,
+              [metaAllocId],
+            )
+            .catch(() => ({ rows: [] }))
+        ).rows[0]
+        if (allocMeta?.fulfillment_role) purchaseRole = allocMeta.fulfillment_role
+        if (allocMeta?.cost_source_mode) costSourceMode = allocMeta.cost_source_mode
+        if (allocMeta?.explicit_fx_rate != null) explicitFxRate = String(allocMeta.explicit_fx_rate)
+        if (allocMeta?.target_warehouse_folio_id) targetWhId = allocMeta.target_warehouse_folio_id
+      }
+
       if (evaluated.missingQuoteDirection || evaluated.hasCurrencyConflict) {
         pendingQuoteCount++
         continue
       }
 
-      const existing = existingBySyncKey.get(unit.syncKey) ?? null
       const contractIds = [purchaseContract?.id, saleContract?.id].filter((id): id is string => Boolean(id))
       if (await isExecutionSettlementLocked(client, existing?.id ?? null, contractIds, evaluated.executionDate)) {
         skippedLockedCount++
@@ -832,7 +899,7 @@ export async function syncPactaFulfillmentsWithClient(
         continue
       }
 
-      const purchaseCostAmount = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.amount : '0.00'
+      let purchaseCostAmount = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.amount : '0.00'
       const revenueAmount = evaluated.saleQuote?.matched ? evaluated.saleQuote.amount : '0.00'
       const taxBasis =
         (evaluated.saleQuote?.matched ? evaluated.saleQuote.taxBasis : null)
@@ -853,6 +920,24 @@ export async function syncPactaFulfillmentsWithClient(
 
       if (!existing) {
         const executionId = randomUUID()
+        const isMwacSaleOutbound =
+          costSourceMode === 'warehouse_pool_mwac' && Boolean(saleContract) && !purchaseContract && Boolean(targetWhId) && Boolean(localProductId)
+        // Preview MWAC outbound cost BEFORE inserting executions; only write FK-linked ledger row AFTER executions exists!
+        if (isMwacSaleOutbound) {
+          const mwacPreview = await previewWarehousePoolOutboundCost(client, {
+            warehouseFolioId: targetWhId!,
+            productId: localProductId!,
+            currency: (saleContract!.currency ?? 'CNY') as Currency,
+            taxBasis,
+            qtyOut: Number(quantityStr),
+          })
+          if (mwacPreview.totalCost === null) {
+            pendingQuoteCount++
+            continue
+          }
+          purchaseCostAmount = mwacPreview.totalCost.toFixed(2)
+        }
+
         await client.query(
           `insert into executions(
             id, deal_id, purchase_contract_id, sale_contract_id,
@@ -918,13 +1003,173 @@ export async function syncPactaFulfillmentsWithClient(
           revision: 1,
         })
         await insertSnapshot(client, snapshot)
+        // Freeze settlement terms, unit prices & M2M role metadata on execution row (Copy-on-Confirm / Execution Freeze)
+        const frozenPurchasePaymentDays =
+          evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.paymentDays : (purchaseContract?.paymentDays ?? null)
+        const frozenSalePaymentDays =
+          evaluated.saleQuote?.matched ? evaluated.saleQuote.paymentDays : (saleContract?.paymentDays ?? null)
+        const frozenPurchaseJson = buildFrozenSettlementSnapshot(purchaseContract, frozenPurchasePaymentDays)
+        const frozenSaleJson = buildFrozenSettlementSnapshot(saleContract, frozenSalePaymentDays)
+        const frozenPurchaseUnitPrice = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.unitPrice : null
+        const frozenSaleUnitPrice = evaluated.saleQuote?.matched ? evaluated.saleQuote.unitPrice : null
+        await client
+          .query(
+            `update executions
+             set purchase_fulfillment_role = $2,
+                 cost_source_mode = $3,
+                 explicit_fx_rate = $4,
+                 target_warehouse_folio_id = $5,
+                 frozen_purchase_payment_days = $6,
+                 frozen_sale_payment_days = $7,
+                 frozen_purchase_settlement_json = $8::jsonb,
+                 frozen_sale_settlement_json = $9::jsonb,
+                 frozen_purchase_unit_price = $10,
+                 frozen_sale_unit_price = $11
+             where id = $1`,
+            [
+              executionId,
+              purchaseRole,
+              costSourceMode,
+              explicitFxRate,
+              targetWhId,
+              frozenPurchasePaymentDays,
+              frozenSalePaymentDays,
+              frozenPurchaseJson ? JSON.stringify(frozenPurchaseJson) : null,
+              frozenSaleJson ? JSON.stringify(frozenSaleJson) : null,
+              frozenPurchaseUnitPrice,
+              frozenSaleUnitPrice,
+            ],
+          )
+          .catch(() => {})
+
+        // Write MWAC outbound consumption ledger AFTER parent execution exists so FK source_execution_id succeeds
+        if (isMwacSaleOutbound) {
+          await recordWarehousePoolOutbound(client, {
+            warehouseFolioId: targetWhId!,
+            productId: localProductId!,
+            executionId,
+            sourceContractId: saleContract!.id,
+            eventDate: evaluated.executionDate,
+            currency: (saleContract!.currency ?? 'CNY') as Currency,
+            taxBasis,
+            qtyOut: Number(quantityStr),
+          })
+        }
+
+        // Stockpile purchase inbound automatically feeds Richer's own warehouse_pool_cost_ledgers (zero invasion to Stoka)
+        if (
+          item.businessType === 'stockpile' &&
+          purchaseContract &&
+          purchaseRole === 'direct_fulfillment' &&
+          targetWhId &&
+          localProductId
+        ) {
+          const unitCostNum = evaluated.purchaseQuote?.matched ? Number(evaluated.purchaseQuote.unitPrice) : null
+          await recordWarehousePoolInbound(client, {
+            warehouseFolioId: targetWhId,
+            productId: localProductId,
+            executionId,
+            sourceContractId: purchaseContract.id,
+            eventDate: evaluated.executionDate,
+            currency: (purchaseContract.currency ?? 'CNY') as Currency,
+            taxBasis,
+            qtyIn: Number(quantityStr),
+            unitCost: unitCostNum !== null && Number.isFinite(unitCostNum) ? unitCostNum : null,
+          })
+        }
+
         await audit(client, actor, 'execution.pacta_synced', 'execution', executionId)
         createdCount++
         executionIds.push(executionId)
         continue
       }
 
-      // Existing synced execution: check if quantities, pricing, stage, or vehicle linkage changed.
+      // Existing synced execution: enforce Execution Freeze on unit prices!
+      // Unchecked in-transit batches MUST preserve their frozen unit price when a parent contract is revised by an override addendum.
+      // Only executions with an explicit persisted grant in `folio.override_retroactive_grants` may recalculate at the new contract price.
+      const activeGrants = await listActiveOverrideRetroactiveGrants(client, [existing.id])
+      const purchaseGrant = purchaseContract?.folioContractId
+        ? activeGrants.find((g) => g.parentContractId === purchaseContract.folioContractId) ?? null
+        : null
+      const saleGrant = saleContract?.folioContractId
+        ? activeGrants.find((g) => g.parentContractId === saleContract.folioContractId) ?? null
+        : null
+
+      const existingQtyDec = DecimalValue.parse(existing.quantity)
+      const fallbackFrozenPurchaseUnit =
+        existing.purchaseContractId && existingQtyDec.isGreaterThan(ZERO) && Number(existing.profitSnapshot.purchaseCostAmount) > 0
+          ? DecimalValue.parse(existing.profitSnapshot.purchaseCostAmount).divide(existingQtyDec).toString(6)
+          : null
+      const fallbackFrozenSaleUnit =
+        existing.saleContractId && existingQtyDec.isGreaterThan(ZERO) && Number(existing.profitSnapshot.revenueAmount) > 0
+          ? DecimalValue.parse(existing.profitSnapshot.revenueAmount).divide(existingQtyDec).toString(6)
+          : null
+
+      const frozenPurchaseUnit = existing.frozenPurchaseUnitPrice ?? fallbackFrozenPurchaseUnit
+      const frozenSaleUnit = existing.frozenSaleUnitPrice ?? fallbackFrozenSaleUnit
+
+      let effectivePurchaseCostAmount = purchaseCostAmount
+      let effectivePurchaseRevisionId = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.revisionId : null
+      let effectivePurchaseLineId = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.lineId : null
+      let nextFrozenPurchaseUnit = frozenPurchaseUnit
+
+      let effectiveRevenueAmount = revenueAmount
+      let effectiveSaleRevisionId = evaluated.saleQuote?.matched ? evaluated.saleQuote.revisionId : null
+      let effectiveSaleLineId = evaluated.saleQuote?.matched ? evaluated.saleQuote.lineId : null
+      let nextFrozenSaleUnit = frozenSaleUnit
+
+      const consumedGrantIds: string[] = []
+      let appliedRetroAddendumId: string | null = existing.overrideRetroactiveAddendumId ?? null
+      let appliedRetroAuthorizedAt: string | null = existing.overrideRetroactiveAuthorizedAt ?? null
+
+      if (evaluated.purchaseQuote?.matched) {
+        const currentPurchaseUnitNorm = DecimalValue.parse(evaluated.purchaseQuote.unitPrice).toString(6)
+        const frozenPurchaseUnitNorm = frozenPurchaseUnit ? DecimalValue.parse(frozenPurchaseUnit).toString(6) : null
+        if (frozenPurchaseUnitNorm && frozenPurchaseUnitNorm !== currentPurchaseUnitNorm) {
+          if (purchaseGrant) {
+            // Explicitly authorized for retroactive recalculation
+            effectivePurchaseCostAmount = evaluated.purchaseQuote.amount
+            nextFrozenPurchaseUnit = currentPurchaseUnitNorm
+            consumedGrantIds.push(purchaseGrant.id)
+            appliedRetroAddendumId = purchaseGrant.addendumContractId
+            appliedRetroAuthorizedAt = purchaseGrant.authorizedAt
+          } else {
+            // NOT checked for retroactive recalculation -> preserve frozen unit price!
+            effectivePurchaseCostAmount = DecimalValue.parse(frozenPurchaseUnitNorm)
+              .multiply(evaluated.purchaseQuote.pricingQty)
+              .toString(2)
+            effectivePurchaseRevisionId = existing.purchaseContractRevisionId
+            effectivePurchaseLineId = existing.purchaseContractLineId ?? effectivePurchaseLineId
+          }
+        } else if (!nextFrozenPurchaseUnit) {
+          nextFrozenPurchaseUnit = currentPurchaseUnitNorm
+        }
+      }
+
+      if (evaluated.saleQuote?.matched) {
+        const currentSaleUnitNorm = DecimalValue.parse(evaluated.saleQuote.unitPrice).toString(6)
+        const frozenSaleUnitNorm = frozenSaleUnit ? DecimalValue.parse(frozenSaleUnit).toString(6) : null
+        if (frozenSaleUnitNorm && frozenSaleUnitNorm !== currentSaleUnitNorm) {
+          if (saleGrant) {
+            // Explicitly authorized for retroactive recalculation
+            effectiveRevenueAmount = evaluated.saleQuote.amount
+            nextFrozenSaleUnit = currentSaleUnitNorm
+            consumedGrantIds.push(saleGrant.id)
+            appliedRetroAddendumId = saleGrant.addendumContractId
+            appliedRetroAuthorizedAt = saleGrant.authorizedAt
+          } else {
+            // NOT checked for retroactive recalculation -> preserve frozen unit price!
+            effectiveRevenueAmount = DecimalValue.parse(frozenSaleUnitNorm)
+              .multiply(evaluated.saleQuote.pricingQty)
+              .toString(2)
+            effectiveSaleRevisionId = existing.saleContractRevisionId
+            effectiveSaleLineId = existing.saleContractLineId ?? effectiveSaleLineId
+          }
+        } else if (!nextFrozenSaleUnit) {
+          nextFrozenSaleUnit = currentSaleUnitNorm
+        }
+      }
+
       const freightAmounts = (
         await client.query<{ amount: string | number }>(
           `select fa.amount from freight_allocations fa
@@ -941,8 +1186,8 @@ export async function syncPactaFulfillmentsWithClient(
         taxBasis,
         quantity: quantityStr,
         committedQuantity: quantityStr,
-        purchaseCostAmount,
-        revenueAmount,
+        purchaseCostAmount: effectivePurchaseCostAmount,
+        revenueAmount: effectiveRevenueAmount,
         purchasePriceBasis,
         salePriceBasis,
         allocatedDirectCostAmount: existing.profitSnapshot.allocatedDirectCostAmount,
@@ -964,7 +1209,7 @@ export async function syncPactaFulfillmentsWithClient(
         && (existing.actualReceivedDate ?? null) === (item.actualReceivedDate ?? null)
         && (existing.dealId ?? null) === dealId
 
-      if (financialUnchanged && metadataUnchanged) {
+      if (financialUnchanged && metadataUnchanged && consumedGrantIds.length === 0) {
         unchangedCount++
         executionIds.push(existing.id)
         continue
@@ -1003,14 +1248,14 @@ export async function syncPactaFulfillmentsWithClient(
           dealId,
           purchaseContract?.id ?? null,
           saleContract?.id ?? null,
-          evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.revisionId : null,
-          evaluated.saleQuote?.matched ? evaluated.saleQuote.revisionId : null,
+          effectivePurchaseRevisionId,
+          effectiveSaleRevisionId,
           item.vehicleGroup?.id ?? null,
           item.batchCode,
           item.vehicleGroup?.code ?? null,
           localProductId,
-          evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.lineId : null,
-          evaluated.saleQuote?.matched ? evaluated.saleQuote.lineId : null,
+          effectivePurchaseLineId,
+          effectiveSaleLineId,
           orderedStr,
           pickupStr,
           receivedStr,
@@ -1027,6 +1272,31 @@ export async function syncPactaFulfillmentsWithClient(
           reference,
         ],
       )
+
+      // Persist updated frozen unit prices & retroactive authorization audit columns when present
+      if (consumedGrantIds.length > 0 || nextFrozenPurchaseUnit !== existing.frozenPurchaseUnitPrice || nextFrozenSaleUnit !== existing.frozenSaleUnitPrice) {
+        await client
+          .query(
+            `update executions
+             set frozen_purchase_unit_price = $2,
+                 frozen_sale_unit_price = $3,
+                 override_retroactive_addendum_id = $4,
+                 override_retroactive_authorized_at = $5
+             where id = $1`,
+            [
+              existing.id,
+              nextFrozenPurchaseUnit,
+              nextFrozenSaleUnit,
+              appliedRetroAddendumId,
+              appliedRetroAuthorizedAt,
+            ],
+          )
+          .catch(() => {})
+      }
+
+      if (consumedGrantIds.length > 0) {
+        await markOverrideRetroactiveGrantsConsumed(client, consumedGrantIds)
+      }
 
       if (!financialUnchanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
         await insertSnapshot(client, nextSnapshot)

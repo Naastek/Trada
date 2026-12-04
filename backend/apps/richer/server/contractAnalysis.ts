@@ -688,10 +688,28 @@ export function buildContractAnalysis(
     const cash = computeCurrencyCash(currency, currencyItems, currencyOtherCosts, currencyFreightOrders)
     const warnings = new Set<string>(cash.warnings)
 
-    const saleRawAmounts = currencyItems.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)
-    const purchaseRawAmounts = currencyItems.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
-    const hasSaleMissing = currencyItems.some(item => item.row.direction === 'sale' && item.rawAmount === null)
-    const hasPurchaseMissing = currencyItems.some(item => item.row.direction === 'purchase' && item.rawAmount === null)
+    // Exclude pure framework contracts (documentNature === 'framework') and override addendums from
+    // executable revenue/purchase sums to strictly eliminate parent-child double counting (TRADA-15 Rule 2.2).
+    const isFrameworkPool = (item: EvaluatedContract) => item.contract.documentNature === 'framework'
+    const isOverrideAddendum = (item: EvaluatedContract) =>
+      item.contract.documentNature === 'addendum' && item.contract.addendumMode === 'override'
+    const executableItems = currencyItems.filter((item) => !isFrameworkPool(item) && !isOverrideAddendum(item))
+    const frameworkItems = currencyItems.filter((item) => isFrameworkPool(item))
+
+    const saleRawAmounts = executableItems.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)
+    const purchaseRawAmounts = executableItems.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
+    const hasSaleMissing = executableItems.some(item => item.row.direction === 'sale' && item.rawAmount === null)
+    const hasPurchaseMissing = executableItems.some(item => item.row.direction === 'purchase' && item.rawAmount === null)
+
+    const frameworkPoolAmounts = frameworkItems.filter(item => item.rawAmount !== null).map(item => item.rawAmount!)
+    const frameworkPoolScale = frameworkPoolAmounts.length > 0 ? sumDecimals(frameworkPoolAmounts) : null
+    const frameworkIdsInCurrency = new Set(frameworkItems.map(item => item.contract.id))
+    const childrenOfFrameworksAmounts = executableItems
+      .filter(item => item.contract.parentContractId && frameworkIdsInCurrency.has(item.contract.parentContractId) && item.rawAmount !== null)
+      .map(item => item.rawAmount!)
+    const frameworkRemainingUnconverted = frameworkPoolScale
+      ? frameworkPoolScale.subtract(sumDecimals(childrenOfFrameworksAmounts))
+      : null
 
     const estimatedRevenue = saleRawAmounts.length > 0 ? sumDecimals(saleRawAmounts) : null
     const estimatedPurchaseCost = purchaseRawAmounts.length > 0 ? sumDecimals(purchaseRawAmounts) : null
@@ -731,6 +749,8 @@ export function buildContractAnalysis(
       estimatedDirectCostAmount: estimatedDirectCost.toString(2),
       estimatedContributionMarginAmount: estimatedMargin?.toString(2) ?? null,
       estimatedContributionMarginRate: estimatedMarginRate,
+      frameworkPoolScaleAmount: frameworkPoolScale?.toString(2) ?? null,
+      frameworkRemainingUnconvertedAmount: frameworkRemainingUnconverted?.toString(2) ?? null,
       cash,
       warnings: [...warnings],
     }

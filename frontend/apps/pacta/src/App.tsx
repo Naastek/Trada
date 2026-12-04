@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   AlertTriangle,
+  BarChart3,
   BookUser,
   Building2,
   ClipboardList,
@@ -66,6 +67,7 @@ const loadContractEntryPage = () => import('../../../integrations/contractEntry'
 const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace }))
 const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
+const loadAllocationMatrixPage = () => import('./components/AllocationMatrixPage').then((m) => ({ default: m.AllocationMatrixPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
 const loadOrdersPage = () => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage }))
 const loadPactaDraftWorkbenchPage = () => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage }))
@@ -76,6 +78,7 @@ const ContractEntryPage = lazy(loadContractEntryPage)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
+const AllocationMatrixPage = lazy(loadAllocationMatrixPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
 const OrdersPage = lazy(loadOrdersPage)
 const PactaDraftWorkbenchPage = lazy(loadPactaDraftWorkbenchPage)
@@ -87,6 +90,7 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   orders: { load: loadOrdersPage, priority: 0 },
   'contract-entry': { load: loadContractEntryPage, priority: 1 },
   contracts: { load: loadContractsOrdersPage, priority: 1 },
+  'allocation-matrix': { load: loadAllocationMatrixPage, priority: 1 },
   freight: { load: loadCostsVariancesPage, priority: 1 },
   'other-costs': { load: loadCostsVariancesPage, priority: 1 },
   variances: { load: loadCostsVariancesPage, priority: 1 },
@@ -103,6 +107,7 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
 type PactaView =
   | 'contract-entry'
   | 'contracts'
+  | 'allocation-matrix'
   | 'draft'
   | 'orders'
   | 'freight'
@@ -125,6 +130,7 @@ const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/
 const VALID_VIEWS: readonly PactaView[] = [
   'contract-entry',
   'contracts',
+  'allocation-matrix',
   'draft',
   'orders',
   'freight',
@@ -675,6 +681,7 @@ export default function App() {
   const contractNavItems: NavItem[] = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
     { key: 'contracts', label: '合同管理', icon: FileCheck2 },
+    { key: 'allocation-matrix', label: '配货看板', icon: BarChart3 },
   ]
 
   const fulfillmentNavItems: NavItem[] = [
@@ -874,6 +881,14 @@ export default function App() {
                     onLaunchOrderEntry={launchOrderEntry}
                     onDataChanged={() => void loadBootstrap({ background: true })}
                   />
+                </Suspense>
+              </div>
+            ) : null}
+
+            {effectiveVisitedViews.has('allocation-matrix') ? (
+              <div hidden={view !== 'allocation-matrix'} style={view === 'allocation-matrix' ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <AllocationMatrixPage />
                 </Suspense>
               </div>
             ) : null}

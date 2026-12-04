@@ -147,6 +147,199 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.trada-contract-entry__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.trada-contract-entry__hierarchy {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__hierarchy-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__sub-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.trada-contract-entry__addendum-box {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-divider);
+}
+
+.trada-contract-entry__addendum-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trada-contract-entry__override-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.trada-contract-entry__override-impact {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface);
+  font-size: 12px;
+}
+
+.trada-contract-entry__override-batches {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__override-batch-row {
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.trada-contract-entry__diff-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__diff-list {
+  display: grid;
+}
+
+.trada-contract-entry__diff-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(180px, 1.4fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.trada-contract-entry__diff-row + .trada-contract-entry__diff-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__diff-row.is-unresolved {
+  background: var(--color-warning-soft);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.trada-contract-entry__diff-label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.trada-contract-entry__diff-label > strong {
+  color: var(--color-heading);
+}
+
+.trada-contract-entry__diff-label > span {
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__diff-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__diff-values strong {
+  color: var(--color-heading);
+}
+
+.trada-contract-entry__line-tier-bar {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(140px, 0.7fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.trada-contract-entry__tier-action {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 6px;
+}
+
+.trada-contract-entry__totals-cluster {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.trada-contract-entry__discrepancy {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-warning-soft);
+  font-size: 12px;
+}
+
+.trada-contract-entry__discrepancy-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trada-contract-entry__discrepancy-confirm {
+  display: grid;
+  gap: 8px;
+}
+
+.trada-contract-entry__schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__schedule-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-brand-strong);
+  font-weight: 500;
+}
+
+.trada-contract-entry__footer-warn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-critical, #b91c1c);
+}
+
 .trada-contract-entry__lines {
   display: grid;
   gap: 10px;

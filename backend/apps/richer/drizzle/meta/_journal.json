@@ -309,6 +309,13 @@
       "when": 1796400000000,
       "tag": "0043_order_recycle_bin_soft_hide",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0044_contract_hierarchy_and_m2m",
+      "breakpoints": true
     }
   ]
 }

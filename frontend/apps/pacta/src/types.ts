@@ -211,6 +211,19 @@ export interface PactaContractSummary {
   customerGroupId: string | null
   customerGroupName: string | null
   parentContractId: string | null
+  addendumMode?: 'incremental' | 'override' | null
+  frameworkRollup?: {
+    isFramework: boolean
+    childCount: number
+    byProduct: Array<{
+      productId: string
+      capQty: number | null
+      committedByChildrenQty: number
+      fulfilledViaChildrenQty: number
+      remainingCapQty: number | null
+      isOverCommitted: boolean
+    }>
+  } | null
   effectiveDate: string | null
   expiryDate: string | null
   createdAt?: string
@@ -640,4 +653,117 @@ export interface PactaContractAmountItemView {
   reason: string
   notes: string
   createdAt: string
+}
+
+export interface PactaSupplyLink {
+  id: string
+  purchaseContractId: string | null
+  purchaseContractProductId: string | null
+  salesContractId: string
+  salesContractProductId: string | null
+  productId: string
+  deliveryMode: 'port_warehouse' | 'direct_ship'
+  targetWarehouseFolioId: string | null
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac'
+  explicitFxRate: number | null
+  plannedQuantity: number | null
+  plannedRatioPercent: number | null
+  status: 'active' | 'released'
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PactaStockpileFifoSource {
+  contractId: string
+  contractCode: string
+  contractTitle: string
+  counterpartyName: string
+  signedDate: string | null
+  effectiveDate: string | null
+  productId: string
+  warehouseFolioId: string | null
+  stockpileInboundQty: number
+  stockpileTracedOutQty: number
+  remainingStockpileQty: number
+  unit: string
+}
+
+export interface PactaAllocationMatrixChildRow {
+  rowKey: string
+  rowType: 'contract_link' | 'warehouse_pool' | 'stockpile_exposure' | 'unmatched_gap'
+  counterpartContractId: string | null
+  counterpartContractCode: string | null
+  counterpartContractTitle: string | null
+  counterpartPartyName: string | null
+  counterpartTierLabel: string | null
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac' | null
+  supplyMode: 'direct_ship' | 'port_warehouse' | null
+  warehouseFolioId: string | null
+  warehouseName: string | null
+  productId: string
+  productName: string
+  unit: string
+  deliveredQty: number
+  reservedPendingQty: number
+  matchedTotalQty: number
+  sharePercent: number | null
+  explicitFxRate: number | null
+}
+
+export interface PactaAllocationMatrixRow {
+  rowKey: string
+  contractId: string
+  contractCode: string
+  contractTitle: string
+  contractKind: 'purchase' | 'sale'
+  documentNature: string
+  parentContractId: string | null
+  counterpartyName: string
+  customerGroupId: string | null
+  productId: string
+  productName: string
+  productSpec: string
+  unit: string
+  unitWeightKg: number | null
+  agreedQty: number | null
+  purchaseUsedQty: number
+  purchasePickedUpQty: number
+  purchasePendingPickupQty: number
+  salesAllocatedQty: number
+  salesDeliveredQty: number
+  salesReservedPendingQty: number
+  unallocatedBalanceQty: number | null
+  isOverAllocated: boolean
+  stockMode: 'port_warehouse' | 'direct_ship'
+  warehouseFolioId: string | null
+  warehouseName: string | null
+  availableStockQtyTon: number | null
+  stockBalanceDate: string | null
+  stockBaselineStatus: 'ok' | 'missing' | 'stale' | 'direct_ship'
+  stockBaselineNote: string | null
+  matchedCoverageRatio: number | null
+  children: PactaAllocationMatrixChildRow[]
+}
+
+export interface PactaAllocationMatrixSummary {
+  perspective: 'purchase' | 'sales'
+  contractProductRowCount: number
+  totalAgreedQty: number
+  openEndedRowCount: number
+  totalPurchaseUsedQty: number
+  totalSalesAllocatedQty: number
+  totalUnallocatedBalanceQty: number
+  overAllocatedRowCount: number
+  deduplicatedAvailableStockTon: number | null
+  deduplicatedWarehouseProductPairs: number
+  stockMissingBaselinePairs: number
+  stockStaleBaselinePairs: number
+  asOfDate: string
+}
+
+export interface PactaAllocationMatrixResult {
+  perspective: 'purchase' | 'sales'
+  summary: PactaAllocationMatrixSummary
+  rows: PactaAllocationMatrixRow[]
 }

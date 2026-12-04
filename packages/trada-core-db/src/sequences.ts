@@ -63,6 +63,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     await ensureContractDraftsSchema(client)
     await ensureContractDeletionSchema(client)
     await ensurePactaCoreSchema(client)
+    await ensureContractHierarchyAndM2mSchema(client)
     await ensureFolioFieldOptionsSchema(client)
     await ensureFolioRoleModelMigrated(client)
     await ensureOriginalContractNumberMerged(client)
@@ -191,18 +192,24 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS folio.contract_products (
-      id text,
+      id text PRIMARY KEY,
       contract_id text NOT NULL REFERENCES folio.contracts(id) ON DELETE CASCADE,
       product_id text NOT NULL REFERENCES folio.records(id),
+      tier_index integer NOT NULL DEFAULT 0 CHECK (tier_index >= 0),
+      tier_label text,
+      ratio_percent numeric(7, 4) CHECK (ratio_percent IS NULL OR (ratio_percent > 0 AND ratio_percent <= 100)),
       agreed_quantity numeric(18, 3) CHECK (agreed_quantity IS NULL OR agreed_quantity > 0),
       agreed_unit text,
       unit_weight_kg numeric(18, 4) CHECK (unit_weight_kg IS NULL OR unit_weight_kg > 0),
       agreed_qty_ton numeric(18, 3) CHECK (agreed_qty_ton IS NULL OR agreed_qty_ton > 0),
       quota_deduction_basis text NOT NULL DEFAULT 'auto_direction' CHECK (quota_deduction_basis IN ('auto_direction', 'outbound', 'received')),
       sort_order integer NOT NULL DEFAULT 0,
-      PRIMARY KEY (contract_id, product_id)
+      UNIQUE (contract_id, product_id, tier_index)
     )
   `)
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_tier ON folio.contract_products (contract_id, product_id, tier_index)`,
+  )
   await client.query(
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_id ON folio.contract_products (id) WHERE id IS NOT NULL`,
   )
@@ -280,6 +287,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   await ensureContractDraftsSchema(client)
   await ensureContractDeletionSchema(client)
   await ensurePactaCoreSchema(client)
+  await ensureContractHierarchyAndM2mSchema(client)
   await ensureFolioFieldOptionsSchema(client)
   await ensureFolioRoleModelMigrated(client)
 }
@@ -736,6 +744,398 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   await ensurePactaReceiptFilesTable(client)
   await ensureOrderDeletionSchema(client)
   await ensurePactaReceiptAdjustmentSchema(client)
+}
+
+/**
+ * Strictly additive, idempotent, reversible migration for TRADA-15/TRADA-17:
+ * - `folio.contracts`: addendum mode, parent terms resolution snapshot, amount discrepancy confirm, structured reconciliation schedule
+ * - `folio.contract_products`: multi-tier pricing (`tier_index`, `tier_label`, `ratio_percent`) + `id` PK + `(contract_id, product_id, tier_index)` unique key
+ * - `folio.contract_supply_links`: many-to-many planned supply reservation links
+ * - `pacta.contract_allocations`: price tier binding, ratio/qty input mode, fulfillment role (`inventory_cost_trace`), cost source mode, explicit FX rate
+ * Compatible with both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensureContractHierarchyAndM2mSchema(client: Queryable): Promise<void> {
+  const hasColumn = async (table: string, col: string) =>
+    client
+      .query(`SELECT ${col} FROM ${table} LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+
+  const addColIfMissing = async (table: string, col: string, ddl: string) => {
+    if (!(await hasColumn(table, col))) {
+      await client.query(ddl).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+    }
+  }
+
+  // 1. folio.contracts new columns (inline CHECK avoided for pg-mem compatibility; constraints added on real PG below)
+  await addColIfMissing('folio.contracts', 'addendum_mode', `ALTER TABLE folio.contracts ADD COLUMN addendum_mode text`)
+  await addColIfMissing('folio.contracts', 'effective_boundary_date', `ALTER TABLE folio.contracts ADD COLUMN effective_boundary_date date`)
+  await addColIfMissing('folio.contracts', 'parent_terms_resolution', `ALTER TABLE folio.contracts ADD COLUMN parent_terms_resolution jsonb`)
+  await addColIfMissing(
+    'folio.contracts',
+    'amount_discrepancy_confirmed',
+    `ALTER TABLE folio.contracts ADD COLUMN amount_discrepancy_confirmed boolean NOT NULL DEFAULT false`,
+  )
+  await addColIfMissing('folio.contracts', 'amount_discrepancy_note', `ALTER TABLE folio.contracts ADD COLUMN amount_discrepancy_note text`)
+  await addColIfMissing('folio.contracts', 'settlement_cycle', `ALTER TABLE folio.contracts ADD COLUMN settlement_cycle text`)
+  await addColIfMissing('folio.contracts', 'reconciliation_day', `ALTER TABLE folio.contracts ADD COLUMN reconciliation_day smallint`)
+  await addColIfMissing(
+    'folio.contracts',
+    'reconciliation_day_secondary',
+    `ALTER TABLE folio.contracts ADD COLUMN reconciliation_day_secondary smallint`,
+  )
+  await addColIfMissing('folio.contracts', 'payment_anchor', `ALTER TABLE folio.contracts ADD COLUMN payment_anchor text`)
+
+  // 2. folio.contract_products multi-tier columns & PK/unique upgrade
+  await addColIfMissing(
+    'folio.contract_products',
+    'tier_index',
+    `ALTER TABLE folio.contract_products ADD COLUMN tier_index integer NOT NULL DEFAULT 0`,
+  )
+  await addColIfMissing('folio.contract_products', 'tier_label', `ALTER TABLE folio.contract_products ADD COLUMN tier_label text`)
+  await addColIfMissing(
+    'folio.contract_products',
+    'ratio_percent',
+    `ALTER TABLE folio.contract_products ADD COLUMN ratio_percent numeric(7, 4)`,
+  )
+
+  // Deterministically backfill missing ids for legacy contract_products rows
+  await client
+    .query(
+      `UPDATE folio.contract_products
+       SET id = 'cprod_' || contract_id || '_' || product_id || '_' || COALESCE(tier_index, 0)
+       WHERE id IS NULL`,
+    )
+    .catch(() => {})
+
+  // Upgrade legacy (contract_id, product_id) PK / unique index to PK(id) + UNIQUE(contract_id, product_id, tier_index) on real PostgreSQL
+  try {
+    const pkRows = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'folio' AND r.relname = 'contract_products' AND c.contype IN ('p', 'u')`,
+      )
+    ).rows
+    let hasIdPk = false
+    let hasTierUnique = false
+    const legacyConstraintsToDrop: string[] = []
+    for (const row of pkRows) {
+      const def = row.condef.replace(/\s+/g, ' ')
+      if (def === 'PRIMARY KEY (id)') {
+        hasIdPk = true
+      } else if (def.includes('tier_index')) {
+        hasTierUnique = true
+      } else if (def.includes('contract_id, product_id') && !def.includes('tier_index')) {
+        legacyConstraintsToDrop.push(row.conname)
+      }
+    }
+
+    const legacyIdx = (
+      await client.query<QueryResultRow & { indexname: string; indexdef: string }>(
+        `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'folio' AND tablename = 'contract_products'`,
+      )
+    ).rows
+    const legacyPairIdx = legacyIdx.find(
+      (i) => i.indexname === 'uq_folio_contract_products_pair' && !i.indexdef.includes('tier_index'),
+    )
+    if (legacyIdx.some((i) => i.indexname === 'uq_folio_contract_products_tier')) {
+      hasTierUnique = true
+    }
+
+    if (!hasIdPk || !hasTierUnique || legacyConstraintsToDrop.length > 0 || legacyPairIdx) {
+      await runAtomicDdl(client, async (tx) => {
+        await tx.query(`ALTER TABLE folio.contract_products ALTER COLUMN id SET NOT NULL`)
+        for (const conname of legacyConstraintsToDrop) {
+          await tx.query(
+            `ALTER TABLE folio.contract_products DROP CONSTRAINT IF EXISTS "${conname.replace(/"/g, '""')}"`,
+          )
+        }
+        if (legacyPairIdx) {
+          await tx.query(`DROP INDEX IF EXISTS folio.uq_folio_contract_products_pair`)
+        }
+        if (!hasIdPk) {
+          await tx.query(`ALTER TABLE folio.contract_products ADD CONSTRAINT folio_contract_products_pkey PRIMARY KEY (id)`)
+        }
+        await tx.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_tier ON folio.contract_products (contract_id, product_id, tier_index)`,
+        )
+      })
+    }
+  } catch (error: unknown) {
+    if (!isPgMemCatalogInspectionUnsupported(error)) {
+      const msg = (error instanceof Error ? error.message : String(error)).toLowerCase()
+      if (!msg.includes('pg_indexes') && !msg.includes('pg_constraint')) {
+        throw error
+      }
+    }
+  }
+
+  // 3. folio.contract_supply_links (many-to-many planned supply reservation)
+  const hasSupplyLinks = await client
+    .query(`SELECT 1 FROM folio.contract_supply_links LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasSupplyLinks) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS folio.contract_supply_links (
+        id text PRIMARY KEY,
+        purchase_contract_id text REFERENCES folio.contracts(id) ON DELETE CASCADE,
+        purchase_contract_product_id text REFERENCES folio.contract_products(id) ON DELETE SET NULL,
+        sales_contract_id text NOT NULL REFERENCES folio.contracts(id) ON DELETE CASCADE,
+        sales_contract_product_id text REFERENCES folio.contract_products(id) ON DELETE SET NULL,
+        product_id text NOT NULL REFERENCES folio.records(id),
+        delivery_mode text NOT NULL DEFAULT 'port_warehouse' CHECK (delivery_mode IN ('port_warehouse', 'direct_ship')),
+        target_warehouse_folio_id text,
+        cost_source_mode text NOT NULL DEFAULT 'contract_tier' CHECK (cost_source_mode IN ('contract_tier', 'warehouse_pool_mwac')),
+        explicit_fx_rate numeric(18, 6) CHECK (explicit_fx_rate IS NULL OR explicit_fx_rate > 0),
+        planned_quantity numeric(18, 4) CHECK (planned_quantity IS NULL OR planned_quantity > 0),
+        planned_unit text,
+        note text,
+        status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released')),
+        created_by text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (
+          (cost_source_mode = 'contract_tier' AND purchase_contract_id IS NOT NULL)
+          OR (cost_source_mode = 'warehouse_pool_mwac' AND target_warehouse_folio_id IS NOT NULL)
+        )
+      )
+    `)
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_contract_supply_links_purchase ON folio.contract_supply_links (purchase_contract_id)`,
+    )
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_contract_supply_links_sales ON folio.contract_supply_links (sales_contract_id)`,
+    )
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_contract_supply_links_product ON folio.contract_supply_links (product_id)`,
+    )
+  }
+
+  // 4. pacta.contract_allocations new columns
+  const hasAllocations = await client
+    .query(`SELECT 1 FROM pacta.contract_allocations LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (hasAllocations) {
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'folio_contract_product_id',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN folio_contract_product_id text`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'input_mode',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN input_mode text NOT NULL DEFAULT 'quantity'`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'input_ratio_percent',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN input_ratio_percent numeric(7, 4)`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'fulfillment_role',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN fulfillment_role text NOT NULL DEFAULT 'direct_fulfillment'`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'cost_source_mode',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN cost_source_mode text NOT NULL DEFAULT 'contract_tier'`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'explicit_fx_rate',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN explicit_fx_rate numeric(18, 6)`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'paired_allocation_id',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN paired_allocation_id text`,
+    )
+    await addColIfMissing(
+      'pacta.contract_allocations',
+      'target_warehouse_folio_id',
+      `ALTER TABLE pacta.contract_allocations ADD COLUMN target_warehouse_folio_id text`,
+    )
+    await client
+      .query(
+        `CREATE INDEX IF NOT EXISTS idx_pacta_allocations_product_tier ON pacta.contract_allocations (folio_contract_product_id)`,
+      )
+      .catch(() => {})
+  }
+
+  // 5. folio.override_retroactive_grants (persists explicitly authorized in-transit execution IDs for override addendums)
+  const hasOverrideGrants = await client
+    .query(`SELECT 1 FROM folio.override_retroactive_grants LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasOverrideGrants) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS folio.override_retroactive_grants (
+        id text PRIMARY KEY,
+        addendum_contract_id text NOT NULL REFERENCES folio.contracts(id) ON DELETE CASCADE,
+        parent_contract_id text NOT NULL REFERENCES folio.contracts(id) ON DELETE CASCADE,
+        execution_id text NOT NULL,
+        authorized_by_auth_user_id text NOT NULL,
+        authorized_at timestamptz NOT NULL DEFAULT now(),
+        consumed_at timestamptz,
+        UNIQUE (addendum_contract_id, execution_id)
+      )
+    `)
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_override_grants_execution ON folio.override_retroactive_grants (execution_id, consumed_at)`,
+    )
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_override_grants_parent ON folio.override_retroactive_grants (parent_contract_id)`,
+    )
+  }
+}
+
+export interface CoreHierarchyRollbackConflict {
+  kind: 'multi_tier_contract_product' | 'active_supply_link' | 'override_addendum'
+  count: number
+  samples: string[]
+  message: string
+}
+
+/**
+ * Inspects whether Core DB data can be safely rolled back to pre-TRADA-17 schema
+ * (composite PK `(contract_id, product_id)` on `folio.contract_products`, no supply links).
+ */
+export async function inspectCoreHierarchyRollbackConflicts(
+  client: Queryable,
+): Promise<CoreHierarchyRollbackConflict[]> {
+  const conflicts: CoreHierarchyRollbackConflict[] = []
+
+  // 1. Multi-tier products on the same (contract_id, product_id) cannot fit into composite PK(contract_id, product_id)
+  const dupRows = (
+    await client
+      .query<QueryResultRow & { contract_id: string; product_id: string; cnt: string | number }>(
+        `SELECT contract_id, product_id, count(*)::int AS cnt
+         FROM folio.contract_products
+         GROUP BY contract_id, product_id
+         HAVING count(*) > 1`,
+      )
+      .catch(() => ({ rows: [] }))
+  ).rows
+  if (dupRows.length > 0) {
+    conflicts.push({
+      kind: 'multi_tier_contract_product',
+      count: dupRows.length,
+      samples: dupRows.slice(0, 10).map((r) => `${r.contract_id}:${r.product_id}(${r.cnt}档)`),
+      message: `存在 ${dupRows.length} 组同合同同产品多价格档位记录，旧版复合主键 (contract_id, product_id) 无法容纳`,
+    })
+  }
+
+  // 2. Non-zero tier_index rows
+  const tierRows = (
+    await client
+      .query<QueryResultRow & { id: string; contract_id: string; product_id: string; tier_index: number }>(
+        `SELECT id, contract_id, product_id, tier_index
+         FROM folio.contract_products
+         WHERE COALESCE(tier_index, 0) > 0`,
+      )
+      .catch(() => ({ rows: [] }))
+  ).rows
+  if (tierRows.length > 0 && dupRows.length === 0) {
+    conflicts.push({
+      kind: 'multi_tier_contract_product',
+      count: tierRows.length,
+      samples: tierRows.slice(0, 10).map((r) => `${r.contract_id}:${r.product_id}#${r.tier_index}`),
+      message: `存在 ${tierRows.length} 条非零价格档位记录（tier_index > 0），回退将丢失分档信息`,
+    })
+  }
+
+  return conflicts
+}
+
+/**
+ * Reversible DOWN procedure for Core DB `ensureContractHierarchyAndM2mSchema`.
+ * Pre-flight checks run FIRST; aborts with explicit conflict list if legacy constraints cannot hold current rows.
+ */
+export async function rollbackContractHierarchyAndM2mSchema(client: Queryable): Promise<void> {
+  const conflicts = await inspectCoreHierarchyRollbackConflicts(client)
+  if (conflicts.length > 0) {
+    const detail = conflicts.map((c) => `${c.message} [${c.samples.join(', ')}]`).join('；')
+    throw new Error(`CORE_ROLLBACK_CONFLICT_DETECTED: ${detail}`)
+  }
+
+  await client.query(`DROP TABLE IF EXISTS folio.override_retroactive_grants`)
+  await client.query(`DROP TABLE IF EXISTS folio.contract_supply_links`)
+
+  // Restore legacy composite PK (contract_id, product_id) on real PG (and clean unique index)
+  await client.query(`DROP INDEX IF EXISTS folio.uq_folio_contract_products_tier`).catch(() => {})
+  try {
+    const pkRows = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'folio' AND r.relname = 'contract_products' AND c.contype = 'p'`,
+      )
+    ).rows
+    const idPk = pkRows.find((r) => r.condef.replace(/\s+/g, ' ') === 'PRIMARY KEY (id)')
+    if (idPk) {
+      await runAtomicDdl(client, async (tx) => {
+        await tx.query(
+          `ALTER TABLE folio.contract_products DROP CONSTRAINT IF EXISTS "${idPk.conname.replace(/"/g, '""')}"`,
+        )
+        await tx.query(
+          `ALTER TABLE folio.contract_products ADD CONSTRAINT folio_contract_products_pkey PRIMARY KEY (contract_id, product_id)`,
+        )
+      })
+    }
+  } catch (error: unknown) {
+    if (!isPgMemCatalogInspectionUnsupported(error)) {
+      const msg = (error instanceof Error ? error.message : String(error)).toLowerCase()
+      if (!msg.includes('pg_constraint')) throw error
+    }
+  }
+  await client
+    .query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_pair ON folio.contract_products (contract_id, product_id)`,
+    )
+    .catch(() => {})
+
+  const dropCol = async (table: string, col: string) => {
+    await client.query(`ALTER TABLE ${table} DROP COLUMN IF EXISTS ${col}`).catch(() => {})
+  }
+  for (const col of ['ratio_percent', 'tier_label', 'tier_index']) {
+    await dropCol('folio.contract_products', col)
+  }
+  for (const col of [
+    'payment_anchor',
+    'reconciliation_day_secondary',
+    'reconciliation_day',
+    'settlement_cycle',
+    'amount_discrepancy_note',
+    'amount_discrepancy_confirmed',
+    'parent_terms_resolution',
+    'effective_boundary_date',
+    'addendum_mode',
+  ]) {
+    await dropCol('folio.contracts', col)
+  }
+  for (const col of [
+    'target_warehouse_folio_id',
+    'paired_allocation_id',
+    'explicit_fx_rate',
+    'cost_source_mode',
+    'fulfillment_role',
+    'input_ratio_percent',
+    'input_mode',
+    'folio_contract_product_id',
+  ]) {
+    await dropCol('pacta.contract_allocations', col)
+  }
 }
 
 function isPgMemCatalogInspectionUnsupported(error: unknown): boolean {
