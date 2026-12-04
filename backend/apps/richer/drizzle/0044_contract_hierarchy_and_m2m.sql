@@ -1,30 +1,19 @@
 -- TRADA-15 / TRADA-17 Step 2.1: Contract Hierarchy, Structured Reconciliation, Multi-tier Lines & M2M Decoupling
 -- Strictly additive & reversible migration.
+-- Full executable DOWN procedure with pre-flight conflict checks lives in:
+--   backend/apps/richer/drizzle/0044_contract_hierarchy_and_m2m.down.sql
 --
--- Reversible DOWN procedure (manual rollback reference):
---   DROP TABLE IF EXISTS "warehouse_pool_cost_ledgers";
---   ALTER TABLE "executions"
---     DROP COLUMN IF EXISTS "frozen_sale_settlement_json",
---     DROP COLUMN IF EXISTS "frozen_purchase_settlement_json",
---     DROP COLUMN IF EXISTS "frozen_sale_payment_days",
---     DROP COLUMN IF EXISTS "frozen_purchase_payment_days",
---     DROP COLUMN IF EXISTS "target_warehouse_folio_id",
---     DROP COLUMN IF EXISTS "explicit_fx_rate",
---     DROP COLUMN IF EXISTS "cost_source_mode",
---     DROP COLUMN IF EXISTS "purchase_fulfillment_role";
---   ALTER TABLE "contract_lines"
---     DROP COLUMN IF EXISTS "ratio_percent",
---     DROP COLUMN IF EXISTS "tier_label",
---     DROP COLUMN IF EXISTS "tier_index",
---     DROP COLUMN IF EXISTS "folio_contract_product_id";
---   ALTER TABLE "legal_contracts"
---     DROP COLUMN IF EXISTS "payment_anchor",
---     DROP COLUMN IF EXISTS "reconciliation_day_secondary",
---     DROP COLUMN IF EXISTS "reconciliation_day",
---     DROP COLUMN IF EXISTS "settlement_cycle",
---     DROP COLUMN IF EXISTS "effective_boundary_date",
---     DROP COLUMN IF EXISTS "addendum_mode",
---     DROP COLUMN IF EXISTS "parent_contract_id";
+-- Rollback pre-flight checks (must abort with explicit conflict list before restoring constraints):
+--   1. executions where deal_id is null or differs from linked purchase/sale legal_contracts.deal_id
+--   2. contract_links where deal_id differs from linked purchase/sale legal_contracts.deal_id
+--   3. settlement_periods where deal_id IS NULL
+--   4. (Core DB) folio.contract_products having multiple tiers per (contract_id, product_id) or tier_index > 0
+--   After pre-flight passes:
+--     - DROP TABLE warehouse_pool_cost_ledgers
+--     - Restore settlement_periods.deal_id SET NOT NULL
+--     - Restore fk_executions_purchase_contract_deal, fk_executions_sale_contract_deal
+--     - Restore fk_contract_links_purchase_deal, fk_contract_links_sale_deal
+--     - DROP added columns on executions, contract_lines, legal_contracts
 
 ALTER TABLE "legal_contracts" ADD COLUMN IF NOT EXISTS "parent_contract_id" text REFERENCES "legal_contracts"("id") ON DELETE SET NULL;
 --> statement-breakpoint
@@ -72,6 +61,14 @@ ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "frozen_purchase_settlement_js
 --> statement-breakpoint
 ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "frozen_sale_settlement_json" jsonb;
 --> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "frozen_purchase_unit_price" numeric(18, 6);
+--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "frozen_sale_unit_price" numeric(18, 6);
+--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "override_retroactive_addendum_id" text;
+--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN IF NOT EXISTS "override_retroactive_authorized_at" timestamp with time zone;
+--> statement-breakpoint
 ALTER TABLE "contract_links" DROP CONSTRAINT IF EXISTS "fk_contract_links_purchase_deal";
 --> statement-breakpoint
 ALTER TABLE "contract_links" DROP CONSTRAINT IF EXISTS "fk_contract_links_sale_deal";
@@ -92,9 +89,10 @@ CREATE TABLE IF NOT EXISTS "warehouse_pool_cost_ledgers" (
   "source_contract_id" text REFERENCES "legal_contracts"("id"),
   "source_execution_id" text REFERENCES "executions"("id"),
   "quantity" numeric(18, 3) NOT NULL,
-  "unit_cost" numeric(18, 4),
+  "unit_cost" numeric(18, 6),
+  "total_cost" numeric(18, 2),
   "running_pool_qty" numeric(18, 3) NOT NULL,
-  "running_mwac_unit_cost" numeric(18, 4),
+  "running_mwac_unit_cost" numeric(18, 6),
   "occurred_on" date NOT NULL,
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -124,6 +122,9 @@ BEGIN
     END IF;
     IF to_regclass('stoka.folio_source_bindings') IS NOT NULL THEN
       EXECUTE 'GRANT SELECT ON stoka.folio_source_bindings TO richer_app';
+    END IF;
+    IF to_regclass('stoka.actual_pickups') IS NOT NULL THEN
+      EXECUTE 'GRANT SELECT ON stoka.actual_pickups TO richer_app';
     END IF;
   END IF;
 END $$;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
 import {
   FolioContractError,
@@ -39,6 +40,84 @@ export interface ParentOverrideImpactReport {
   inTransitUnlockedBatches: OverrideInTransitBatchItem[]
 }
 
+export interface OverrideRetroactiveGrant {
+  id: string
+  addendumContractId: string
+  parentContractId: string
+  executionId: string
+  authorizedByAuthUserId: string
+  authorizedAt: string
+  consumedAt: string | null
+}
+
+function isRelationMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { code?: string; message?: string }
+  if (e.code === '42P01' || e.code === '3F000') return true
+  const msg = String(e.message ?? '').toLowerCase()
+  return (
+    (msg.includes('relation') && msg.includes('does not exist')) ||
+    (msg.includes('schema') && msg.includes('does not exist'))
+  )
+}
+
+function isColumnMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { code?: string; message?: string }
+  if (e.code === '42703') return true
+  const msg = String(e.message ?? '').toLowerCase()
+  return msg.includes('column') && msg.includes('does not exist')
+}
+
+async function tableExists(client: Queryable, schema: string, table: string): Promise<boolean> {
+  const res = await client.query<QueryResultRow & { table_schema: string }>(
+    `SELECT table_schema FROM information_schema.tables WHERE table_name = $1`,
+    [table],
+  )
+  if (res.rows.some((r) => String(r.table_schema) === schema)) return true
+  if (res.rows.length === 0) return false
+  // pg-mem reports non-public tables under table_schema = 'public'; verify exact schema only in that case.
+  if (schema !== 'public' && res.rows.some((r) => String(r.table_schema) === 'public')) {
+    try {
+      await client.query(`SELECT 1 FROM ${schema}.${table} LIMIT 0`)
+      return true
+    } catch (err) {
+      if (isRelationMissingError(err)) return false
+      throw err
+    }
+  }
+  return false
+}
+
+async function columnExists(client: Queryable, schema: string, table: string, column: string): Promise<boolean> {
+  const res = await client.query<QueryResultRow & { table_schema: string }>(
+    `SELECT table_schema FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`,
+    [table, column],
+  )
+  if (res.rows.some((r) => String(r.table_schema) === schema)) return true
+  if (res.rows.length === 0) return false
+  if (schema !== 'public' && res.rows.some((r) => String(r.table_schema) === 'public')) {
+    try {
+      await client.query(`SELECT ${column} FROM ${schema}.${table} LIMIT 0`)
+      return true
+    } catch (err) {
+      if (isColumnMissingError(err) || isRelationMissingError(err)) return false
+      throw err
+    }
+  }
+  return false
+}
+
+function wrapLockCheckError(err: unknown): never {
+  if (err instanceof FolioContractError) throw err
+  const detail = err instanceof Error ? err.message : String(err)
+  throw new FolioContractError(
+    'OVERRIDE_LOCK_CHECK_FAILED',
+    `财务锁账状态核验失败，已中止修订覆盖以防误改已锁账批次（${detail}）`,
+    503,
+  )
+}
+
 async function queryFinanciallyLockedExecutionIds(
   client: Queryable,
   executionIds: string[],
@@ -47,16 +126,13 @@ async function queryFinanciallyLockedExecutionIds(
   const lockedReasons = new Map<string, string>()
   if (!executionIds.length) return lockedReasons
 
-  const hasSettlementPeriods = await client
-    .query(`SELECT 1 FROM settlement_periods LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
+  try {
+    const hasSettlementPeriods = await tableExists(client, 'public', 'settlement_periods')
 
-  if (hasSettlementPeriods) {
-    const placeholders = executionIds.map((_, i) => `$${i + 1}`).join(', ')
-    const lineLocks = (
-      await client
-        .query<QueryResultRow & { execution_id: string }>(
+    if (hasSettlementPeriods) {
+      const placeholders = executionIds.map((_, i) => `$${i + 1}`).join(', ')
+      const lineLocks = (
+        await client.query<QueryResultRow & { execution_id: string }>(
           `SELECT DISTINCT sl.execution_id
            FROM settlement_lines sl
            JOIN settlement_revisions sr ON sr.id = sl.revision_id
@@ -64,61 +140,57 @@ async function queryFinanciallyLockedExecutionIds(
            WHERE sl.execution_id IN (${placeholders}) AND sp.status = 'confirmed'`,
           executionIds,
         )
-        .catch(() => ({ rows: [] as Array<QueryResultRow & { execution_id: string }> }))
-    ).rows
-    for (const row of lineLocks) {
-      lockedReasons.set(String(row.execution_id), '已财务对账确认锁账')
-    }
+      ).rows
+      for (const row of lineLocks) {
+        lockedReasons.set(String(row.execution_id), '已财务对账确认锁账')
+      }
 
-    if (contractId) {
-      const execDates = (
-        await client
-          .query<QueryResultRow & { id: string; execution_date: string | Date }>(
+      if (contractId) {
+        const execDates = (
+          await client.query<QueryResultRow & { id: string; execution_date: string | Date }>(
             `SELECT id, execution_date FROM executions WHERE id IN (${placeholders})`,
             executionIds,
           )
-          .catch(() => ({ rows: [] as Array<QueryResultRow & { id: string; execution_date: string | Date }> }))
-      ).rows
-      for (const ex of execDates) {
-        if (lockedReasons.has(ex.id)) continue
-        const dateStr =
-          ex.execution_date instanceof Date ? ex.execution_date.toISOString().slice(0, 10) : String(ex.execution_date).slice(0, 10)
-        const periodLock = await client
-          .query(
+        ).rows
+        for (const ex of execDates) {
+          if (lockedReasons.has(ex.id)) continue
+          const dateStr =
+            ex.execution_date instanceof Date
+              ? ex.execution_date.toISOString().slice(0, 10)
+              : String(ex.execution_date).slice(0, 10)
+          const periodLock = await client.query(
             `SELECT 1 FROM settlement_periods
              WHERE legal_contract_id = $1 AND status = 'confirmed' AND $2 BETWEEN period_start AND period_end
              LIMIT 1`,
             [contractId, dateStr],
           )
-          .catch(() => ({ rowCount: 0 }))
-        if (periodLock.rowCount) {
-          lockedReasons.set(ex.id, '归属已财务确认锁账期间')
+          if (periodLock.rowCount) {
+            lockedReasons.set(ex.id, '归属已财务确认锁账期间')
+          }
         }
       }
     }
-  }
 
-  const hasReminderSettlements = await client
-    .query(`SELECT 1 FROM payment_reminder_settlements LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
-  if (hasReminderSettlements) {
-    const reminderKeys = executionIds.flatMap((id) => [`exec-pay:${id}`, `exec-rec:${id}`])
-    const keyPh = reminderKeys.map((_, i) => `$${i + 1}`).join(', ')
-    const reminderLocks = (
-      await client
-        .query<QueryResultRow & { reminder_key: string }>(
+    const hasReminderSettlements = await tableExists(client, 'public', 'payment_reminder_settlements')
+    if (hasReminderSettlements) {
+      const reminderKeys = executionIds.flatMap((id) => [`exec-pay:${id}`, `exec-rec:${id}`])
+      const keyPh = reminderKeys.map((_, i) => `$${i + 1}`).join(', ')
+      const reminderLocks = (
+        await client.query<QueryResultRow & { reminder_key: string }>(
           `SELECT reminder_key FROM payment_reminder_settlements WHERE reminder_key IN (${keyPh})`,
           reminderKeys,
         )
-        .catch(() => ({ rows: [] as Array<QueryResultRow & { reminder_key: string }> }))
-    ).rows
-    for (const row of reminderLocks) {
-      const execId = String(row.reminder_key).replace(/^exec-(pay|rec):/, '')
-      if (!lockedReasons.has(execId)) {
-        lockedReasons.set(execId, '已在收付款提醒中人工标记结清')
+      ).rows
+      for (const row of reminderLocks) {
+        const execId = String(row.reminder_key).replace(/^exec-(pay|rec):/, '')
+        if (!lockedReasons.has(execId)) {
+          lockedReasons.set(execId, '已在收付款提醒中人工标记结清')
+        }
       }
     }
+  } catch (err) {
+    // STRICT: NEVER swallow lock-check query failures and return an empty set!
+    wrapLockCheckError(err)
   }
 
   return lockedReasons
@@ -140,27 +212,31 @@ export async function inspectParentOverrideImpact(
     throw new FolioContractError('NOT_FOUND', '前序父合同不存在', 404)
   }
 
-  const hasPacta = await client
-    .query(`SELECT 1 FROM pacta.contract_allocations LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
-
-  const hasRicherExecutions = await client
-    .query(`SELECT 1 FROM executions LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
+  let hasPacta = false
+  let hasRicherExecutions = false
+  try {
+    hasPacta = await tableExists(client, 'pacta', 'contract_allocations')
+    hasRicherExecutions = await tableExists(client, 'public', 'executions')
+  } catch (err) {
+    wrapLockCheckError(err)
+  }
 
   let richerContractId: string | null = null
   if (hasRicherExecutions) {
-    const lcRow = (
-      await client
-        .query<QueryResultRow & { id: string }>(
-          `SELECT id FROM legal_contracts WHERE folio_contract_id = $1 LIMIT 1`,
-          [parentContractId],
-        )
-        .catch(() => ({ rows: [] as Array<QueryResultRow & { id: string }> }))
-    ).rows[0]
-    richerContractId = lcRow?.id ?? null
+    try {
+      const hasLegalContracts = await tableExists(client, 'public', 'legal_contracts')
+      if (hasLegalContracts) {
+        const lcRow = (
+          await client.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM legal_contracts WHERE folio_contract_id = $1 LIMIT 1`,
+            [parentContractId],
+          )
+        ).rows[0]
+        richerContractId = lcRow?.id ?? null
+      }
+    } catch (err) {
+      wrapLockCheckError(err)
+    }
   }
 
   const lockedBatches: OverrideInTransitBatchItem[] = []
@@ -173,6 +249,8 @@ export async function inspectParentOverrideImpact(
     const allocRows = (
       await client.query<
         QueryResultRow & {
+          allocation_id: string
+          contract_direction: 'purchase' | 'sale'
           fulfillment_line_id: string
           dispatch_batch_id: string
           batch_code: string
@@ -186,7 +264,9 @@ export async function inspectParentOverrideImpact(
           fulfillment_role?: string | null
         }
       >(
-        `SELECT ca.fulfillment_line_id,
+        `SELECT ca.id AS allocation_id,
+                ca.contract_direction,
+                ca.fulfillment_line_id,
                 fl.dispatch_batch_id,
                 db.code AS batch_code,
                 ca.product_id,
@@ -209,75 +289,152 @@ export async function inspectParentOverrideImpact(
       )
     ).rows
 
+    interface ExecMeta {
+      id: string
+      fulfillmentLineId: string
+      purchaseAllocationId: string | null
+      saleAllocationId: string | null
+      quantity: number
+    }
+
     const lineIds = [...new Set(allocRows.map((r) => r.fulfillment_line_id))]
-    const execByLineId = new Map<string, string>()
+    const execsByLineId = new Map<string, ExecMeta[]>()
+    const allExecIds: string[] = []
+
     if (hasRicherExecutions && lineIds.length > 0) {
-      const linePh = lineIds.map((_, i) => `$${i + 1}`).join(', ')
-      const execRows = (
-        await client
-          .query<QueryResultRow & { id: string; pacta_fulfillment_line_id: string }>(
-            `SELECT id, pacta_fulfillment_line_id
+      try {
+        const hasExecDeletedAt = await columnExists(client, 'public', 'executions', 'deleted_at')
+        const hasPurchaseAllocCol = await columnExists(client, 'public', 'executions', 'pacta_purchase_allocation_id')
+        const hasSaleAllocCol = await columnExists(client, 'public', 'executions', 'pacta_sale_allocation_id')
+        const linePh = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+        const selectAllocCols = `${hasPurchaseAllocCol ? 'pacta_purchase_allocation_id' : 'NULL::text AS pacta_purchase_allocation_id'}, ${hasSaleAllocCol ? 'pacta_sale_allocation_id' : 'NULL::text AS pacta_sale_allocation_id'}`
+        const execRows = (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              pacta_fulfillment_line_id: string
+              pacta_purchase_allocation_id: string | null
+              pacta_sale_allocation_id: string | null
+              quantity: string | number
+            }
+          >(
+            `SELECT id, pacta_fulfillment_line_id, ${selectAllocCols}, quantity
              FROM executions
-             WHERE pacta_fulfillment_line_id IN (${linePh})
-               AND deleted_at IS NULL`,
+             WHERE pacta_fulfillment_line_id IN (${linePh})${hasExecDeletedAt ? ' AND deleted_at IS NULL' : ''}
+             ORDER BY id ASC`,
             lineIds,
           )
-          .catch(() =>
-            client
-              .query<QueryResultRow & { id: string; pacta_fulfillment_line_id: string }>(
-                `SELECT id, pacta_fulfillment_line_id FROM executions WHERE pacta_fulfillment_line_id IN (${linePh})`,
-                lineIds,
-              )
-              .catch(() => ({ rows: [] as Array<QueryResultRow & { id: string; pacta_fulfillment_line_id: string }> })),
-          )
-      ).rows
-      for (const ex of execRows) {
-        execByLineId.set(String(ex.pacta_fulfillment_line_id), String(ex.id))
+        ).rows
+        for (const ex of execRows) {
+          const lineId = String(ex.pacta_fulfillment_line_id)
+          const meta: ExecMeta = {
+            id: String(ex.id),
+            fulfillmentLineId: lineId,
+            purchaseAllocationId: ex.pacta_purchase_allocation_id ? String(ex.pacta_purchase_allocation_id) : null,
+            saleAllocationId: ex.pacta_sale_allocation_id ? String(ex.pacta_sale_allocation_id) : null,
+            quantity: Number(ex.quantity) || 0,
+          }
+          const list = execsByLineId.get(lineId) ?? []
+          list.push(meta)
+          execsByLineId.set(lineId, list)
+          allExecIds.push(meta.id)
+        }
+      } catch (err) {
+        wrapLockCheckError(err)
       }
     }
 
     const lockedReasons = await queryFinanciallyLockedExecutionIds(
       client,
-      [...new Set(execByLineId.values())],
+      [...new Set(allExecIds)],
       richerContractId,
     )
 
+    const seenExecIds = new Set<string>()
+
     for (const row of allocRows) {
-      const execId = execByLineId.get(row.fulfillment_line_id) ?? null
-      const lockReason = execId ? (lockedReasons.get(execId) ?? null) : null
-      const isLocked = lockReason !== null
-      const effectiveQty =
-        row.receipt_status !== 'pending_receipt'
-          ? Number(row.allocated_received_box_qty ?? row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
-          : row.pickup_status === 'picked_up'
-            ? Number(row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
-            : Number(row.allocated_ordered_box_qty)
+      const pickupDateStr =
+        row.pickup_date instanceof Date
+          ? row.pickup_date.toISOString().slice(0, 10)
+          : typeof row.pickup_date === 'string'
+            ? row.pickup_date.slice(0, 10)
+            : null
 
-      fulfilledQtyByProduct.set(row.product_id, (fulfilledQtyByProduct.get(row.product_id) ?? 0) + effectiveQty)
+      const lineExecs = execsByLineId.get(row.fulfillment_line_id) ?? []
+      // Match ALL executions associated with this allocation (supports 1:N multi-execution splits per fulfillment_line!)
+      const matchedExecs = lineExecs.filter((ex) => {
+        if (row.contract_direction === 'purchase') {
+          return ex.purchaseAllocationId === row.allocation_id || (ex.purchaseAllocationId === null && ex.saleAllocationId === null)
+        }
+        return ex.saleAllocationId === row.allocation_id || (ex.purchaseAllocationId === null && ex.saleAllocationId === null)
+      })
+      const effectiveExecs = matchedExecs.length > 0 ? matchedExecs : lineExecs
 
-      const item: OverrideInTransitBatchItem = {
-        fulfillmentLineId: row.fulfillment_line_id,
-        dispatchBatchId: row.dispatch_batch_id,
-        batchCode: row.batch_code,
-        productId: row.product_id,
-        pickupDate:
-          row.pickup_date instanceof Date
-            ? row.pickup_date.toISOString().slice(0, 10)
-            : typeof row.pickup_date === 'string'
-              ? row.pickup_date.slice(0, 10)
-              : null,
-        allocatedBoxQty: effectiveQty,
-        executionId: execId,
-        isFinanciallyLocked: isLocked,
-        lockReason,
-      }
+      const isDispatched = row.receipt_status !== 'pending_receipt' || row.pickup_status === 'picked_up'
 
-      if (isLocked) {
-        lockedBatches.push(item)
-        lockedQtyByProduct.set(row.product_id, (lockedQtyByProduct.get(row.product_id) ?? 0) + effectiveQty)
-      } else if (row.pickup_status === 'picked_up' || row.receipt_status !== 'pending_receipt') {
-        inTransitUnlockedBatches.push(item)
-        inTransitQtyByProduct.set(row.product_id, (inTransitQtyByProduct.get(row.product_id) ?? 0) + effectiveQty)
+      if (effectiveExecs.length > 0) {
+        for (const ex of effectiveExecs) {
+          if (seenExecIds.has(ex.id)) continue
+          seenExecIds.add(ex.id)
+          const lockReason = lockedReasons.get(ex.id) ?? null
+          const isLocked = lockReason !== null
+          const execQty = ex.quantity > 0
+            ? ex.quantity
+            : Number(row.allocated_received_box_qty ?? row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+
+          fulfilledQtyByProduct.set(row.product_id, (fulfilledQtyByProduct.get(row.product_id) ?? 0) + execQty)
+
+          const item: OverrideInTransitBatchItem = {
+            fulfillmentLineId: row.fulfillment_line_id,
+            dispatchBatchId: row.dispatch_batch_id,
+            batchCode: row.batch_code,
+            productId: row.product_id,
+            pickupDate: pickupDateStr,
+            allocatedBoxQty: execQty,
+            executionId: ex.id,
+            isFinanciallyLocked: isLocked,
+            lockReason,
+          }
+
+          if (isLocked) {
+            lockedBatches.push(item)
+            lockedQtyByProduct.set(row.product_id, (lockedQtyByProduct.get(row.product_id) ?? 0) + execQty)
+          } else if (isDispatched) {
+            inTransitUnlockedBatches.push(item)
+            inTransitQtyByProduct.set(row.product_id, (inTransitQtyByProduct.get(row.product_id) ?? 0) + execQty)
+          }
+        }
+      } else {
+        const committedWatermarkQty =
+          row.receipt_status !== 'pending_receipt'
+            ? Number(row.allocated_received_box_qty ?? row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+            : row.pickup_status === 'picked_up'
+              ? Number(row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+              : Number(row.allocated_ordered_box_qty)
+
+        fulfilledQtyByProduct.set(
+          row.product_id,
+          (fulfilledQtyByProduct.get(row.product_id) ?? 0) + committedWatermarkQty,
+        )
+
+        if (isDispatched && committedWatermarkQty > 0) {
+          const item: OverrideInTransitBatchItem = {
+            fulfillmentLineId: row.fulfillment_line_id,
+            dispatchBatchId: row.dispatch_batch_id,
+            batchCode: row.batch_code,
+            productId: row.product_id,
+            pickupDate: pickupDateStr,
+            allocatedBoxQty: committedWatermarkQty,
+            executionId: null,
+            isFinanciallyLocked: false,
+            lockReason: null,
+          }
+          inTransitUnlockedBatches.push(item)
+          inTransitQtyByProduct.set(
+            row.product_id,
+            (inTransitQtyByProduct.get(row.product_id) ?? 0) + committedWatermarkQty,
+          )
+        }
       }
     }
   }
@@ -475,8 +632,88 @@ export async function applyOverrideAddendumToParent(
   )
   const approvedRetroactiveExecutionIds = requestedRetroIds.filter((id) => allowedUnlockedExecSet.has(id))
 
+  // Persist explicit retroactive recalculation authorizations so Richer resync ONLY recalculates
+  // explicitly approved in-transit executions and preserves frozen unit prices on unchecked ones.
+  if (approvedRetroactiveExecutionIds.length > 0) {
+    const hasGrantTable = await tableExists(client, 'folio', 'override_retroactive_grants')
+    if (hasGrantTable) {
+      for (const execId of approvedRetroactiveExecutionIds) {
+        await client.query(
+          `INSERT INTO folio.override_retroactive_grants (
+             id, addendum_contract_id, parent_contract_id, execution_id, authorized_by_auth_user_id
+           ) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (addendum_contract_id, execution_id) DO NOTHING`,
+          [randomUUID(), addendum.id, parent.id, execId, options.actorAuthUserId],
+        )
+      }
+    }
+  }
+
   return {
     updatedParent,
     approvedRetroactiveExecutionIds,
   }
+}
+
+/**
+ * Lists persisted retroactive override grants for the specified execution IDs (unconsumed or active).
+ */
+export async function listActiveOverrideRetroactiveGrants(
+  client: Queryable,
+  executionIds: string[],
+): Promise<OverrideRetroactiveGrant[]> {
+  if (!executionIds.length) return []
+  const hasGrantTable = await tableExists(client, 'folio', 'override_retroactive_grants')
+  if (!hasGrantTable) return []
+  const ph = executionIds.map((_, i) => `$${i + 1}`).join(', ')
+  const res = await client.query<
+    QueryResultRow & {
+      id: string
+      addendum_contract_id: string
+      parent_contract_id: string
+      execution_id: string
+      authorized_by_auth_user_id: string
+      authorized_at: Date | string
+      consumed_at: Date | string | null
+    }
+  >(
+    `SELECT id, addendum_contract_id, parent_contract_id, execution_id,
+            authorized_by_auth_user_id, authorized_at, consumed_at
+     FROM folio.override_retroactive_grants
+     WHERE execution_id IN (${ph})
+       AND consumed_at IS NULL
+     ORDER BY authorized_at DESC`,
+    executionIds,
+  )
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    addendumContractId: String(r.addendum_contract_id),
+    parentContractId: String(r.parent_contract_id),
+    executionId: String(r.execution_id),
+    authorizedByAuthUserId: String(r.authorized_by_auth_user_id),
+    authorizedAt: r.authorized_at instanceof Date ? r.authorized_at.toISOString() : String(r.authorized_at),
+    consumedAt:
+      r.consumed_at == null
+        ? null
+        : r.consumed_at instanceof Date
+          ? r.consumed_at.toISOString()
+          : String(r.consumed_at),
+  }))
+}
+
+/**
+ * Marks persisted retroactive override grants as consumed after Richer resync applies the new price.
+ */
+export async function markOverrideRetroactiveGrantsConsumed(
+  client: Queryable,
+  grantIds: string[],
+): Promise<void> {
+  if (!grantIds.length) return
+  const hasGrantTable = await tableExists(client, 'folio', 'override_retroactive_grants')
+  if (!hasGrantTable) return
+  const ph = grantIds.map((_, i) => `$${i + 1}`).join(', ')
+  await client.query(
+    `UPDATE folio.override_retroactive_grants SET consumed_at = NOW() WHERE id IN (${ph})`,
+    grantIds,
+  )
 }

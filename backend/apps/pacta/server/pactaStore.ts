@@ -3760,7 +3760,9 @@ export class PactaStore {
   }
 
   private async loadVisibleContractIds(actor: PactaActor): Promise<Set<string> | null> {
-    if (actor.role === 'admin' || actor.customerGroupIds.length === 0) return null
+    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all') || actor.customerGroupIds.length === 0) {
+      return null
+    }
     const contracts = await listPriceFreeFolioContracts(this.pool, {
       status: 'active',
       contractKinds: ['purchase', 'sale'],
@@ -3770,6 +3772,19 @@ export class PactaStore {
         .filter((c) => this.canAccessCustomerGroup(actor, c.customerGroupId))
         .map((c) => c.id),
     )
+  }
+
+  private async ensureActorCanMutateSupplyLink(
+    actor: PactaActor,
+    contractIds: Array<string | null | undefined>,
+  ): Promise<void> {
+    if (!hasPactaPermission(actor, 'pacta.fulfillment.write')) {
+      throw new HttpError(403, '没有配货预占编辑权限')
+    }
+    const uniqueIds = [...new Set(contractIds.filter((id): id is string => Boolean(id && id.trim())))]
+    for (const id of uniqueIds) {
+      await this.ensureAccessibleContract(actor, id)
+    }
   }
 
   async listSupplyLinks(
@@ -3782,7 +3797,9 @@ export class PactaStore {
     ])
     if (!visibleIds) return links
     return links.filter(
-      (l) => visibleIds.has(l.salesContractId) || (l.purchaseContractId ? visibleIds.has(l.purchaseContractId) : false),
+      (l) =>
+        visibleIds.has(l.salesContractId) &&
+        (!l.purchaseContractId || visibleIds.has(l.purchaseContractId)),
     )
   }
 
@@ -3790,12 +3807,18 @@ export class PactaStore {
     actor: PactaActor,
     input: CreateFolioContractSupplyLinkInput,
   ): Promise<FolioContractSupplyLink> {
-    const visibleIds = await this.loadVisibleContractIds(actor)
-    if (visibleIds && !visibleIds.has(input.salesContractId)) {
-      throw new HttpError(403, '无权为该销售合同建立供需预占关系')
-    }
+    await this.ensureActorCanMutateSupplyLink(actor, [input.salesContractId, input.purchaseContractId])
     try {
-      return await createFolioContractSupplyLink(this.pool, input)
+      const created = await createFolioContractSupplyLink(this.pool, {
+        ...input,
+        createdBy: actor.authUserId,
+      })
+      await this.writeAudit(this.pool, actor.authUserId, 'create_supply_link', 'contract_supply_link', created.id, {
+        purchaseContractId: created.purchaseContractId,
+        salesContractId: created.salesContractId,
+        productId: created.productId,
+      }).catch(() => {})
+      return created
     } catch (error) {
       if (error instanceof FolioContractError) {
         throw new HttpError(error.status, error.message)
@@ -3805,12 +3828,23 @@ export class PactaStore {
   }
 
   async updateSupplyLink(
-    _actor: PactaActor,
+    actor: PactaActor,
     id: string,
     patch: Parameters<typeof updateFolioContractSupplyLink>[2],
   ): Promise<FolioContractSupplyLink> {
+    const existingList = await listFolioContractSupplyLinks(this.pool, {})
+    const existing = existingList.find((l) => l.id === id)
+    if (!existing) {
+      throw new HttpError(404, '供需预占记录不存在')
+    }
+    await this.ensureActorCanMutateSupplyLink(actor, [existing.salesContractId, existing.purchaseContractId])
     try {
-      return await updateFolioContractSupplyLink(this.pool, id, patch)
+      const updated = await updateFolioContractSupplyLink(this.pool, id, patch)
+      await this.writeAudit(this.pool, actor.authUserId, 'update_supply_link', 'contract_supply_link', id, {
+        plannedQuantity: updated.plannedQuantity,
+        status: updated.status,
+      }).catch(() => {})
+      return updated
     } catch (error) {
       if (error instanceof FolioContractError) {
         throw new HttpError(error.status, error.message)
@@ -3819,8 +3853,18 @@ export class PactaStore {
     }
   }
 
-  async deleteSupplyLink(_actor: PactaActor, id: string): Promise<void> {
+  async deleteSupplyLink(actor: PactaActor, id: string): Promise<void> {
+    const existingList = await listFolioContractSupplyLinks(this.pool, {})
+    const existing = existingList.find((l) => l.id === id)
+    if (!existing) {
+      throw new HttpError(404, '供需预占记录不存在')
+    }
+    await this.ensureActorCanMutateSupplyLink(actor, [existing.salesContractId, existing.purchaseContractId])
     await releaseFolioContractSupplyLink(this.pool, id)
+    await this.writeAudit(this.pool, actor.authUserId, 'release_supply_link', 'contract_supply_link', id, {
+      salesContractId: existing.salesContractId,
+      purchaseContractId: existing.purchaseContractId,
+    }).catch(() => {})
   }
 
   previewRatioSplit(input: {

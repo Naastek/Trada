@@ -167,19 +167,21 @@ export interface PactaContractProductProgress {
 }
 
 export interface PactaFrameworkRollupProgress {
-  /** Framework own total quantity cap (null for open-ended framework with no cap). */
+  /** Framework own total quantity cap (null for open-ended framework or mixed units without conversion). */
   capQty: number | null
   capUnit: string | null
-  /** Sum of effective contracted quantity across all executable descendant contracts. */
-  committedByChildrenQty: number
-  /** Sum of actually fulfilled quantity across all executable descendant contracts. */
-  fulfilledViaChildrenQty: number
-  fulfilledViaChildrenTon: number
-  /** capQty - committedByChildrenQty; null when open-ended; negative when over-committed. */
+  /** Sum of effective contracted quantity across all executable descendant contracts (null if units cannot be normalized). */
+  committedByChildrenQty: number | null
+  /** Sum of actually fulfilled (picked up / received) quantity across all executable descendant contracts (null if unit conversion missing). */
+  fulfilledViaChildrenQty: number | null
+  fulfilledViaChildrenTon: number | null
+  /** capQty - committedByChildrenQty; null when open-ended or units incomparable; negative when over-committed. */
   remainingUncommittedQty: number | null
   overcommitted: boolean
   isOpenEnded: boolean
   childContractCount: number
+  /** Non-null when child quotas or fulfillment rows use mixed units without conversion weight. */
+  unitMismatchReason?: string | null
 }
 
 export interface PactaReceiptFileSummary {
@@ -1041,8 +1043,42 @@ async function computeContractFulfillmentProgressBatch(
       for (const d of desc) allDescendantIds.add(d.id)
     }
 
-    // Load confirmed direct_fulfillment allocations for descendant contracts
-    const descFulfilledByContract = new Map<string, { boxQty: number; ton: number }>()
+    // Helper: normalize quantity across compatible units (箱 <-> 吨 via unitWeightKg); return null when unknown.
+    const normalizeUnitKind = (unit: string | null | undefined): 'ton' | 'box' | 'other' | null => {
+      if (!unit) return null
+      const trimmed = unit.trim().toLowerCase()
+      if (!trimmed) return null
+      if (isTonUnit(trimmed)) return 'ton'
+      if (['箱', '件', 'box', 'boxes', 'ctn', 'ctns', 'carton', 'cartons'].includes(trimmed)) return 'box'
+      return 'other'
+    }
+    const convertQtyToUnit = (
+      qty: number,
+      fromUnit: string | null | undefined,
+      toUnit: string | null | undefined,
+      unitWeightKg: number | null | undefined,
+    ): number | null => {
+      if (!toUnit) return qty
+      if (!fromUnit) return null
+      if (fromUnit.trim().toLowerCase() === toUnit.trim().toLowerCase()) return qty
+      const fromKind = normalizeUnitKind(fromUnit)
+      const toKind = normalizeUnitKind(toUnit)
+      if (fromKind && toKind && fromKind === toKind && fromKind !== 'other') return qty
+      if (fromKind === 'box' && toKind === 'ton') {
+        return unitWeightKg != null && unitWeightKg > 0 ? round3((qty * unitWeightKg) / 1000) : null
+      }
+      if (fromKind === 'ton' && toKind === 'box') {
+        return unitWeightKg != null && unitWeightKg > 0 ? round3((qty * 1000) / unitWeightKg) : null
+      }
+      return null
+    }
+
+    // Load confirmed direct_fulfillment allocations for descendant contracts.
+    // STRICTLY count only actually dispatched (picked_up) or settled/received allocations — NEVER count pending_pickup ordered qty as fulfilled!
+    const descFulfilledByContract = new Map<
+      string,
+      { boxQty: number; ton: number; hasUnknownTon: boolean; hasUnknownFulfilled: boolean }
+    >()
     if (hasPactaTables && allDescendantIds.size > 0) {
       const descIds = [...allDescendantIds]
       const descPlaceholders = descIds.map((_, i) => `$${i + 1}`).join(', ')
@@ -1082,50 +1118,116 @@ async function computeContractFulfillmentProgressBatch(
         )
       ).rows
       for (const row of descAllocRows) {
-        const prev = descFulfilledByContract.get(row.folio_contract_id) ?? { boxQty: 0, ton: 0 }
+        // Pending pickup (not yet dispatched) MUST NOT be counted as fulfilled.
+        if (row.receipt_status === 'pending_receipt' && row.pickup_status === 'pending_pickup') {
+          continue
+        }
+        const prev = descFulfilledByContract.get(row.folio_contract_id) ?? {
+          boxQty: 0,
+          ton: 0,
+          hasUnknownTon: false,
+          hasUnknownFulfilled: false,
+        }
         const lineWeight = toNum(row.unit_weight_kg)
-        const boxes =
+        const rawBoxes =
           row.receipt_status !== 'pending_receipt'
-            ? Number(row.allocated_received_box_qty ?? row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
-            : Number(row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
-        const ton =
+            ? (row.allocated_received_box_qty ?? row.allocated_pickup_box_qty)
+            : row.allocated_pickup_box_qty
+        if (rawBoxes == null) {
+          // Status says picked_up / received, yet actual qty is missing -> keep unknown rather than fabricating ordered qty.
+          prev.hasUnknownFulfilled = true
+          prev.hasUnknownTon = true
+          descFulfilledByContract.set(row.folio_contract_id, prev)
+          continue
+        }
+        const boxes = Number(rawBoxes)
+        const resolvedTon =
           row.receipt_status !== 'pending_receipt'
-            ? (toNum(row.allocated_received_qty_ton) ?? boxesToTon(boxes, lineWeight) ?? 0)
-            : (toNum(row.allocated_pickup_qty_ton) ?? toNum(row.allocated_ordered_qty_ton) ?? boxesToTon(boxes, lineWeight) ?? 0)
+            ? (toNum(row.allocated_received_qty_ton) ?? boxesToTon(boxes, lineWeight))
+            : (toNum(row.allocated_pickup_qty_ton) ?? boxesToTon(boxes, lineWeight))
         descFulfilledByContract.set(row.folio_contract_id, {
-          boxQty: prev.boxQty + boxes,
-          ton: round3(prev.ton + ton),
+          boxQty: round3(prev.boxQty + boxes),
+          ton: resolvedTon !== null ? round3(prev.ton + resolvedTon) : prev.ton,
+          hasUnknownTon: prev.hasUnknownTon || (boxes > 0 && resolvedTon === null),
+          hasUnknownFulfilled: prev.hasUnknownFulfilled,
         })
       }
     }
 
     for (const fwContract of contracts.filter((c) => c.documentNature === 'framework')) {
       const capQuotas = fwContract.productQuotas.filter((q) => q.agreedQuantity != null)
-      const capUnit = capQuotas[0]?.agreedUnit ?? null
-      const capQty =
-        capQuotas.length > 0
-          ? round3(capQuotas.reduce((acc, q) => acc + (q.agreedQuantity ?? 0), 0))
-          : null
       const desc = descendantMap.get(fwContract.id) ?? []
-      let committedByChildrenQty = 0
-      let fulfilledViaChildrenQty = 0
-      let fulfilledViaChildrenTon = 0
+      // Determine target rollup unit: framework capUnit first, otherwise first child quota unit.
+      const firstChildUnit = desc.flatMap((c) => c.productQuotas).find((q) => q.agreedUnit)?.agreedUnit ?? null
+      const capUnit = capQuotas[0]?.agreedUnit ?? firstChildUnit ?? null
+
+      let capQty: number | null = null
+      let capUnitMismatch: string | null = null
+      if (capQuotas.length > 0) {
+        let capSum = 0
+        for (const q of capQuotas) {
+          const converted = convertQtyToUnit(q.agreedQuantity!, q.agreedUnit, capUnit, q.unitWeightKg)
+          if (converted === null) {
+            capUnitMismatch = `框架额度单位不一致（${q.agreedUnit ?? '未知'} 无法换算为 ${capUnit ?? '未知'}）`
+            break
+          }
+          capSum += converted
+        }
+        capQty = capUnitMismatch ? null : round3(capSum)
+      }
+
+      let committedSum = 0
+      let committedUnknownReason: string | null = capUnitMismatch
+      let fulfilledQtySum = 0
+      let fulfilledQtyUnknown = false
+      let fulfilledTonSum = 0
+      let fulfilledTonUnknown = false
+
+      const capKind = normalizeUnitKind(capUnit)
+
       for (const child of desc) {
         for (const q of child.productQuotas) {
-          if (q.agreedQuantity != null) {
-            committedByChildrenQty += q.agreedQuantity
+          if (q.agreedQuantity != null && !committedUnknownReason) {
+            const converted = convertQtyToUnit(q.agreedQuantity, q.agreedUnit, capUnit, q.unitWeightKg)
+            if (converted === null) {
+              committedUnknownReason = `子单额度单位不一致且缺少换算依据（${q.agreedUnit ?? '未知'} -> ${capUnit ?? '未知'}）`
+            } else {
+              committedSum += converted
+            }
           }
         }
         const f = descFulfilledByContract.get(child.id)
         if (f) {
-          fulfilledViaChildrenQty += isTonUnit(capUnit) ? f.ton : f.boxQty
-          fulfilledViaChildrenTon += f.ton
+          if (f.hasUnknownFulfilled) {
+            fulfilledQtyUnknown = true
+            fulfilledTonUnknown = true
+          } else {
+            if (f.hasUnknownTon) {
+              fulfilledTonUnknown = true
+            } else {
+              fulfilledTonSum += f.ton
+            }
+            if (capKind === 'ton') {
+              if (f.hasUnknownTon) fulfilledQtyUnknown = true
+              else fulfilledQtySum += f.ton
+            } else if (!capKind || capKind === 'box') {
+              fulfilledQtySum += f.boxQty
+            } else {
+              // Framework unit is neither ton nor box -> cannot blindly sum boxes into incompatible unit.
+              fulfilledQtyUnknown = true
+              if (!committedUnknownReason) {
+                committedUnknownReason = `框架单位「${capUnit}」与履约箱数缺少换算依据`
+              }
+            }
+          }
         }
       }
-      committedByChildrenQty = round3(committedByChildrenQty)
-      fulfilledViaChildrenQty = round3(fulfilledViaChildrenQty)
-      fulfilledViaChildrenTon = round3(fulfilledViaChildrenTon)
-      const remainingUncommittedQty = capQty !== null ? round3(capQty - committedByChildrenQty) : null
+
+      const committedByChildrenQty = committedUnknownReason ? null : round3(committedSum)
+      const fulfilledViaChildrenQty = fulfilledQtyUnknown ? null : round3(fulfilledQtySum)
+      const fulfilledViaChildrenTon = fulfilledTonUnknown ? null : round3(fulfilledTonSum)
+      const remainingUncommittedQty =
+        capQty !== null && committedByChildrenQty !== null ? round3(capQty - committedByChildrenQty) : null
       frameworkRollupById.set(fwContract.id, {
         capQty,
         capUnit,
@@ -1134,8 +1236,9 @@ async function computeContractFulfillmentProgressBatch(
         fulfilledViaChildrenTon,
         remainingUncommittedQty,
         overcommitted: remainingUncommittedQty !== null && remainingUncommittedQty < 0,
-        isOpenEnded: capQty === null,
+        isOpenEnded: capQuotas.length === 0,
         childContractCount: desc.length,
+        unitMismatchReason: committedUnknownReason,
       })
     }
   }

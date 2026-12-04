@@ -5,9 +5,12 @@ import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import {
+  applyOverrideAddendumToParent,
   assignPactaDispatchAndPickup,
+  createFolioContract,
   createPactaOrderBatch,
   ensureCoreSchema,
+  listActiveOverrideRetroactiveGrants,
   recordPactaReceipt,
 } from '@trada/core-db'
 import { createApp } from './createApp.js'
@@ -135,6 +138,18 @@ async function createPactaRicherFixture() {
       purchase_price_interval_id text, sale_price_interval_id text,
       pacta_sync_key text, pacta_fulfillment_line_id text,
       pacta_purchase_allocation_id text, pacta_sale_allocation_id text,
+      purchase_fulfillment_role text NOT NULL DEFAULT 'direct_fulfillment',
+      cost_source_mode text NOT NULL DEFAULT 'contract_tier',
+      explicit_fx_rate numeric(18,6),
+      target_warehouse_folio_id text,
+      frozen_purchase_payment_days integer,
+      frozen_sale_payment_days integer,
+      frozen_purchase_settlement_json jsonb,
+      frozen_sale_settlement_json jsonb,
+      frozen_purchase_unit_price numeric(18,6),
+      frozen_sale_unit_price numeric(18,6),
+      override_retroactive_addendum_id text,
+      override_retroactive_authorized_at timestamptz,
       pacta_vehicle_group_id text, pacta_batch_code text, pacta_vehicle_group_code text,
       product_id text, purchase_contract_line_id text, sale_contract_line_id text,
       ordered_quantity numeric(18,3), pickup_quantity numeric(18,3), received_quantity numeric(18,3),
@@ -974,6 +989,172 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       expect(partialLossExec.profitSnapshot.revenueAmount).toBe('9600.00')
       expect(fullLossExec.profitSnapshot.purchaseCostAmount).toBe('8000.00')
       expect(fullLossExec.profitSnapshot.revenueAmount).toBe('0.00')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[Blocker 5] preserves frozen unit prices on unchecked in-transit executions during resync and only recalculates explicitly authorized executions', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-pacta-override-freeze-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+
+      // Create parent purchase + sale contracts in Folio and sync into Richer
+      const folioPurchase = await createFolioContract(pool, {
+        title: '被修订采购父合同',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        customerGroupId: 'f-grp-1',
+        currency: 'CNY',
+        productQuotas: [{ productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitPrice: 80 }],
+      })
+      const folioSale = await createFolioContract(pool, {
+        title: '配套销售合同',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-cust-1'],
+        customerGroupId: 'f-grp-1',
+        currency: 'CNY',
+        productQuotas: [{ productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitPrice: 120 }],
+      })
+
+      await pool.query(
+        `INSERT INTO legal_contracts (
+           id, direction, folio_contract_kind, own_entity_id, party_id, contract_number, title,
+           document_nature, contract_structure, currency, quantity, quantity_unit,
+           pricing_mode, unit_price, tax_basis, tax_rate, price_basis, payment_days,
+           status, current_revision, owner_auth_user_id, folio_contract_id, folio_code
+         ) VALUES
+           ('lc-ov-p', 'purchase', 'purchase', 'own-1', 'sup-1', $1, $2, 'formal', 'complete', 'CNY', 500, '箱', 'unit_price', 80, 'tax_inclusive', 13, 'delivered', 30, 'effective', 1, 'admin-1', $3, $1),
+           ('lc-ov-s', 'sale', 'sale', 'own-1', 'cust-1', $4, $5, 'formal', 'complete', 'CNY', 500, '箱', 'unit_price', 120, 'tax_inclusive', 13, 'delivered', 30, 'effective', 1, 'admin-1', $6, $4)`,
+        [folioPurchase.code, folioPurchase.title, folioPurchase.id, folioSale.code, folioSale.title, folioSale.id],
+      )
+      await pool.query(
+        `INSERT INTO legal_contract_revisions (
+           id, contract_id, revision_number, amendment_type, contract_number, own_entity_id, party_id,
+           currency, quantity, quantity_unit, pricing_mode, unit_price, tax_basis, tax_rate, price_basis, payment_days,
+           status, created_by_auth_user_id
+         ) VALUES
+           ('rev-ov-p-1', 'lc-ov-p', 1, 'initial', $1, 'own-1', 'sup-1', 'CNY', 500, '箱', 'unit_price', 80, 'tax_inclusive', 13, 'delivered', 30, 'effective', 'admin-1'),
+           ('rev-ov-s-1', 'lc-ov-s', 1, 'initial', $2, 'own-1', 'cust-1', 'CNY', 500, '箱', 'unit_price', 120, 'tax_inclusive', 13, 'delivered', 30, 'effective', 'admin-1')`,
+        [folioPurchase.code, folioSale.code],
+      )
+      await pool.query(
+        `INSERT INTO legal_contract_products (contract_id, product_id, sort_order) VALUES ('lc-ov-p', 'prod-1', 0), ('lc-ov-s', 'prod-1', 0);
+         INSERT INTO legal_contract_revision_products (contract_revision_id, product_id, sort_order) VALUES ('rev-ov-p-1', 'prod-1', 0), ('rev-ov-s-1', 'prod-1', 0);`,
+      )
+
+      // Dispatch 2 in-transit batches (100 boxes each) at original purchase price 80
+      const b1 = await createPactaOrderBatch(pool, {
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-01',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: folioPurchase.id, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      const b2 = await createPactaOrderBatch(pool, {
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-02',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: folioPurchase.id, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      await assignPactaDispatchAndPickup(pool, b1.dispatchBatchId, {
+        pickupDate: '2026-07-03',
+        vehicles: [{ vehicleNumber: '沪D10001', lineUpdates: [{ fulfillmentLineId: b1.lineIds[0]!, pickupBoxQty: 100 }] }],
+      })
+      await assignPactaDispatchAndPickup(pool, b2.dispatchBatchId, {
+        pickupDate: '2026-07-04',
+        vehicles: [{ vehicleNumber: '沪D10002', lineUpdates: [{ fulfillmentLineId: b2.lineIds[0]!, pickupBoxQty: 100 }] }],
+      })
+
+      // Initial sync: both executions freeze purchase unitPrice = 80 (cost = 8000.00)
+      await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      const execsInitial = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const exec1 = execsInitial.find((e) => e.pactaFulfillmentLineId === b1.lineIds[0])!
+      const exec2 = execsInitial.find((e) => e.pactaFulfillmentLineId === b2.lineIds[0])!
+      expect(exec1.profitSnapshot.purchaseCostAmount).toBe('8000.00')
+      expect(exec2.profitSnapshot.purchaseCostAmount).toBe('8000.00')
+
+      // Apply override addendum changing purchase price 80 -> 95, checking ONLY exec1 (leaving exec2 unchecked!)
+      const addendum = await createFolioContract(pool, {
+        title: '调价修订协议 80->95',
+        contractKind: 'purchase',
+        documentNature: 'addendum',
+        addendumMode: 'override',
+        parentContractId: folioPurchase.id,
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        customerGroupId: 'f-grp-1',
+        currency: 'CNY',
+        productQuotas: [{ productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitPrice: 95 }],
+      })
+      const applied = await applyOverrideAddendumToParent(pool, addendum, {
+        recalculateExecutionIds: [exec1.id],
+        actorAuthUserId: 'admin-1',
+      })
+      expect(applied.approvedRetroactiveExecutionIds).toEqual([exec1.id])
+
+      // Update Richer's current purchase contract price to 95 (mirroring revised parent contract)
+      await pool.query(`UPDATE legal_contracts SET unit_price = 95, current_revision = 2 WHERE id = 'lc-ov-p'`)
+      await pool.query(
+        `INSERT INTO legal_contract_revisions (
+           id, contract_id, revision_number, amendment_type, contract_number, own_entity_id, party_id,
+           currency, quantity, quantity_unit, pricing_mode, unit_price, tax_basis, tax_rate, price_basis, payment_days,
+           status, created_by_auth_user_id
+         ) VALUES ('rev-ov-p-2', 'lc-ov-p', 2, 'content_update', $1, 'own-1', 'sup-1', 'CNY', 500, '箱', 'unit_price', 95, 'tax_inclusive', 13, 'delivered', 30, 'effective', 'admin-1')`,
+        [folioPurchase.code],
+      )
+
+      // Resync Richer fulfillments!
+      await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      const execsAfter = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const exec1After = execsAfter.find((e) => e.id === exec1.id)!
+      const exec2After = execsAfter.find((e) => e.id === exec2.id)!
+
+      // exec1 (explicitly checked) -> recalculated at new price 95 * 100 = 9500.00!
+      expect(exec1After.profitSnapshot.purchaseCostAmount).toBe('9500.00')
+      expect(exec1After.overrideRetroactiveAddendumId).toBe(addendum.id)
+      // exec2 (NOT checked) -> STRICTLY preserves frozen original unit price 80 * 100 = 8000.00!
+      expect(exec2After.profitSnapshot.purchaseCostAmount).toBe('8000.00')
+
+      // Grant for exec1 is now consumed
+      const remainingGrants = await listActiveOverrideRetroactiveGrants(pool, [exec1.id, exec2.id])
+      expect(remainingGrants).toHaveLength(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

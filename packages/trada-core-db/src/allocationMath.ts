@@ -65,10 +65,24 @@ export function roundToStep(value: number, step: number): number {
   return roundHalfUp(units * step, decimals)
 }
 
+export class RatioAllocationError extends Error {
+  readonly code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'RatioAllocationError'
+    this.code = code
+  }
+}
+
 /**
- * Splits `totalQty` across `rows` by `ratioPercent` with deterministic tail
- * remainder assigned to `tailReceiverIndex` (defaults to the last row).
- * Guarantees `sum(allocatedQty) === totalQty` to the exact step precision.
+ * Splits `totalQty` across `rows` by `ratioPercent` using discrete step units
+ * (Hamilton / Largest Remainder Method with mandatory positive floor per positive-ratio row).
+ *
+ * Financial & operational iron rules:
+ * 1. NEVER produces any negative `allocatedQty` (e.g. splitting 2 boxes across 4 × 25% rows is rejected).
+ * 2. When `totalQty` is insufficient to grant at least 1 positive step to every positive-ratio row,
+ *    explicitly throws `RatioAllocationError` instructing the operator to reduce splits or adjust quantity.
+ * 3. Guarantees `sum(allocatedQty) === totalQty` to the exact step precision.
  */
 export function allocateByRatios(
   totalQty: number,
@@ -80,6 +94,9 @@ export function allocateByRatios(
   } = {},
 ): RatioAllocationComputation {
   const step = options.step ?? resolveQuantityStep(options.unit)
+  if (!Number.isFinite(step) || step <= 0) {
+    throw new RatioAllocationError('INVALID_STEP', '拆分步长必须为大于 0 的数值')
+  }
   const decimals = step < 1 ? Math.max(0, Math.round(-Math.log10(step))) : 0
   const normalizedTotal = roundToStep(Math.max(0, totalQty), step)
 
@@ -94,8 +111,14 @@ export function allocateByRatios(
     }
   }
 
+  for (const row of rows) {
+    if (!Number.isFinite(row.ratioPercent) || row.ratioPercent < 0) {
+      throw new RatioAllocationError('NEGATIVE_RATIO', `拆单比例不能为负数（${row.key}）`)
+    }
+  }
+
   const sumRatioPercent = roundHalfUp(
-    rows.reduce((acc, r) => acc + (Number.isFinite(r.ratioPercent) ? r.ratioPercent : 0), 0),
+    rows.reduce((acc, r) => acc + r.ratioPercent, 0),
     4,
   )
   const ratioBalanced = Math.abs(sumRatioPercent - 100) <= 0.0001
@@ -106,36 +129,88 @@ export function allocateByRatios(
       ? options.tailReceiverIndex
       : rows.length - 1
 
-  const rawRounded: number[] = rows.map((row) => {
-    const exact = (normalizedTotal * row.ratioPercent) / 100
-    return roundToStep(exact, step)
-  })
+  const totalSteps = Math.round(normalizedTotal / step)
+  const positiveIndices = rows
+    .map((r, idx) => (r.ratioPercent > 0 ? idx : -1))
+    .filter((idx) => idx >= 0)
 
-  let sumOthers = 0
-  for (let i = 0; i < rows.length; i++) {
-    if (i === tailIdx) continue
-    sumOthers = roundHalfUp(sumOthers + rawRounded[i]!, decimals)
+  if (positiveIndices.length > 0 && totalSteps < positiveIndices.length) {
+    throw new RatioAllocationError(
+      'INSUFFICIENT_QTY_FOR_POSITIVE_SPLITS',
+      `总数量（${normalizedTotal}）按步长 ${step} 不足以拆分为 ${positiveIndices.length} 条正数落账行（每条至少需 ${step}），请减少拆分条数或调整总数量`,
+    )
   }
 
-  const tailQty = roundHalfUp(normalizedTotal - sumOthers, decimals)
-  const tailExactRounded = rawRounded[tailIdx]!
-  const tailAdjustment = roundHalfUp(tailQty - tailExactRounded, decimals)
+  const exactSteps = rows.map((row) =>
+    sumRatioPercent > 0 ? (totalSteps * row.ratioPercent) / sumRatioPercent : 0,
+  )
+  // Guarantee every positive-ratio row starts with at least 1 step, never negative or 0
+  const allocatedSteps = rows.map((row, idx) =>
+    row.ratioPercent > 0 ? Math.max(1, Math.floor(exactSteps[idx]!)) : 0,
+  )
+
+  let stepSum = allocatedSteps.reduce((acc, s) => acc + s, 0)
+
+  // If guaranteeing floor=1 pushed sum above totalSteps (e.g. extreme tiny ratios), trim from rows with >1 step
+  while (stepSum > totalSteps) {
+    let bestIdx = -1
+    let worstExcess = -Infinity
+    for (const idx of positiveIndices) {
+      if (allocatedSteps[idx]! <= 1) continue
+      const excess = allocatedSteps[idx]! - exactSteps[idx]!
+      if (excess > worstExcess) {
+        worstExcess = excess
+        bestIdx = idx
+      }
+    }
+    if (bestIdx < 0) {
+      throw new RatioAllocationError(
+        'INSUFFICIENT_QTY_FOR_POSITIVE_SPLITS',
+        `总数量（${normalizedTotal}）不足以满足所有拆分行的正数步长要求，请调整拆分方案`,
+      )
+    }
+    allocatedSteps[bestIdx]! -= 1
+    stepSum -= 1
+  }
+
+  // Distribute remaining positive steps by largest remainder (tie-breaking in favor of tailIdx)
+  let remainingSteps = totalSteps - stepSum
+  if (remainingSteps > 0 && positiveIndices.length > 0) {
+    const order = [...positiveIndices].sort((a, b) => {
+      const remA = exactSteps[a]! - allocatedSteps[a]!
+      const remB = exactSteps[b]! - allocatedSteps[b]!
+      if (Math.abs(remB - remA) > 1e-12) return remB - remA
+      if (a === tailIdx) return -1
+      if (b === tailIdx) return 1
+      return a - b
+    })
+    let cursor = 0
+    while (remainingSteps > 0) {
+      const idx = order[cursor % order.length]!
+      allocatedSteps[idx]! += 1
+      remainingSteps -= 1
+      cursor += 1
+    }
+  }
 
   let hasCapacityOverflow = false
   const resultRows: RatioAllocationResultRow[] = rows.map((row, idx) => {
     const isTailReceiver = idx === tailIdx
-    const allocatedQty = isTailReceiver ? tailQty : rawRounded[idx]!
+    const allocatedQty = roundHalfUp(allocatedSteps[idx]! * step, decimals)
+    const exactQty = roundHalfUp((normalizedTotal * row.ratioPercent) / 100, decimals)
+    const tailAdjustment = roundHalfUp(allocatedQty - exactQty, decimals)
     const avail = row.availableQty
     const exceedsAvailable = avail !== null && avail !== undefined && allocatedQty > avail + 1e-9
-    const overflowQty = exceedsAvailable && avail !== null && avail !== undefined
-      ? roundHalfUp(allocatedQty - avail, decimals)
-      : 0
+    const overflowQty =
+      exceedsAvailable && avail !== null && avail !== undefined
+        ? roundHalfUp(allocatedQty - avail, decimals)
+        : 0
     if (exceedsAvailable) hasCapacityOverflow = true
     return {
       key: row.key,
       ratioPercent: roundHalfUp(row.ratioPercent, 4),
       allocatedQty,
-      tailAdjustment: isTailReceiver ? tailAdjustment : 0,
+      tailAdjustment,
       isTailReceiver,
       exceedsAvailable,
       overflowQty,

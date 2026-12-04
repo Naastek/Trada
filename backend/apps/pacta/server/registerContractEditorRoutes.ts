@@ -69,17 +69,78 @@ export function registerPactaContractEditorRoutes(
   const saveFileBytes = (storageKey: string, data: Buffer) => fileStorage.saveFileBytes(storageKey, data)
   const readFileBytes = (storageKey: string): Uint8Array => fileStorage.readFileBytes(storageKey, '合同附件文件不存在')
 
+  /** Strictly strip all price/tax/currency/amount fields from parent contract in Pacta hierarchy preview. */
+  const sanitizeParentContractForPacta = (
+    parent: Awaited<ReturnType<typeof getContractHierarchyPreview>>['parentContract'],
+  ) => {
+    if (!parent) return null
+    return {
+      id: parent.id,
+      code: parent.code,
+      title: parent.title,
+      contractKind: parent.contractKind,
+      documentNature: parent.documentNature,
+      status: parent.status,
+      ownEntityIds: parent.ownEntityIds,
+      counterpartyEntityIds: parent.counterpartyEntityIds,
+      customerGroupId: parent.customerGroupId,
+      parentContractId: parent.parentContractId,
+      addendumMode: parent.addendumMode ?? null,
+      signedDate: parent.signedDate,
+      effectiveDate: parent.effectiveDate,
+      expiryDate: parent.expiryDate,
+      commercialTermsScope: parent.commercialTermsScope,
+      tradeTerm: parent.tradeTerm,
+      priceBasis: parent.priceBasis,
+      paymentDays: parent.paymentDays,
+      settlementCycle: parent.settlementCycle ?? null,
+      reconciliationDay: parent.reconciliationDay ?? null,
+      reconciliationDaySecondary: parent.reconciliationDaySecondary ?? null,
+      paymentAnchor: parent.paymentAnchor ?? null,
+      productIds: parent.productIds,
+      productQuotas: parent.productQuotas.map((q) => ({
+        id: q.id,
+        productId: q.productId,
+        tierIndex: q.tierIndex,
+        tierLabel: q.tierLabel,
+        ratioPercent: q.ratioPercent,
+        agreedQuantity: q.agreedQuantity,
+        agreedUnit: q.agreedUnit,
+        unitWeightKg: q.unitWeightKg,
+        agreedQtyTon: q.agreedQtyTon,
+        quotaDeductionBasis: q.quotaDeductionBasis,
+        tradeTerm: q.tradeTerm,
+        priceBasis: q.priceBasis,
+        paymentDays: q.paymentDays,
+        sortOrder: q.sortOrder,
+      })),
+    }
+  }
+
   app.get('/api/contract-editor/bootstrap', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const actor = requireActor(request as AuthenticatedRequest)
       const [catalogData, recognitionStatus] = await Promise.all([
         loadContractEditorCatalogData(store.pool),
         options.recognitionClient
           ? options.recognitionClient.getStatus()
           : Promise.resolve({ available: false, visionReady: false, provider: 'qwen' as const, model: null }),
       ])
+      // Filter parentContracts by actor customer-group scope
+      const scopedParentContracts = catalogData.parentContracts.length
+        ? (
+            await Promise.all(
+              catalogData.parentContracts.map(async (p) => {
+                const full = await getFolioContract(store.pool, p.id)
+                if (!full) return null
+                return store.canActorAccessCustomerGroup(actor, full.customerGroupId) ? p : null
+              }),
+            )
+          ).filter((p): p is NonNullable<typeof p> => p !== null)
+        : []
       response.set('Cache-Control', 'no-store').json({
         ...catalogData,
+        parentContracts: scopedParentContracts,
         recognition: recognitionStatus,
         permissions: {
           canCreate: true,
@@ -94,7 +155,7 @@ export function registerPactaContractEditorRoutes(
 
   app.get('/api/contract-editor/contracts/:id/hierarchy-preview', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const actor = requireActor(request as AuthenticatedRequest)
       const rawId = String(request.params.id)
       const contractId = rawId === 'new' ? null : rawId
       const candidateParentId =
@@ -105,12 +166,42 @@ export function registerPactaContractEditorRoutes(
         typeof request.query.contractKind === 'string' && request.query.contractKind.trim()
           ? (request.query.contractKind.trim() as FolioContractKind)
           : undefined
+
+      if (contractId) {
+        const self = await getFolioContract(store.pool, contractId)
+        if (!self) throw new HttpError(404, '合同不存在')
+        if (!store.canActorAccessCustomerGroup(actor, self.customerGroupId)) {
+          throw new HttpError(403, '无权访问该客户集团的合同')
+        }
+      }
+      if (candidateParentId) {
+        const candidate = await getFolioContract(store.pool, candidateParentId)
+        if (!candidate) throw new HttpError(404, '目标前序父合同不存在')
+        if (!store.canActorAccessCustomerGroup(actor, candidate.customerGroupId)) {
+          throw new HttpError(403, '无权挂载该客户集团的前序父合同')
+        }
+      }
+
       const preview = await getContractHierarchyPreview(store.pool, {
         contractId,
         candidateParentId,
         contractKind,
       })
-      response.set('Cache-Control', 'no-store').json({ preview })
+
+      // Verify every ancestor is within actor's customer-group scope
+      for (const anc of preview.ancestors) {
+        const ancFull = await getFolioContract(store.pool, anc.id)
+        if (ancFull && !store.canActorAccessCustomerGroup(actor, ancFull.customerGroupId)) {
+          throw new HttpError(403, '无权访问该父合同层级链路')
+        }
+      }
+
+      response.set('Cache-Control', 'no-store').json({
+        preview: {
+          ...preview,
+          parentContract: sanitizeParentContractForPacta(preview.parentContract),
+        },
+      })
     } catch (error) {
       next(error)
     }
@@ -118,8 +209,14 @@ export function registerPactaContractEditorRoutes(
 
   app.get('/api/contract-editor/contracts/:id/override-impact', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
-      const impact = await inspectParentOverrideImpact(store.pool, String(request.params.id))
+      const actor = requireActor(request as AuthenticatedRequest)
+      const parentId = String(request.params.id)
+      const parent = await getFolioContract(store.pool, parentId)
+      if (!parent) throw new HttpError(404, '合同不存在')
+      if (!store.canActorAccessCustomerGroup(actor, parent.customerGroupId)) {
+        throw new HttpError(403, '无权查看该客户集团的修订影响')
+      }
+      const impact = await inspectParentOverrideImpact(store.pool, parentId)
       response.set('Cache-Control', 'no-store').json({ impact })
     } catch (error) {
       try {
@@ -188,6 +285,13 @@ export function registerPactaContractEditorRoutes(
       if (!store.canActorAccessCustomerGroup(actor, normalized.customerGroupId)) {
         throw new HttpError(403, '无权为该客户集团录入合同')
       }
+      if (normalized.parentContractId) {
+        const targetParent = await getFolioContract(store.pool, normalized.parentContractId)
+        if (!targetParent) throw new HttpError(404, '目标前序父合同不存在')
+        if (!store.canActorAccessCustomerGroup(actor, targetParent.customerGroupId)) {
+          throw new HttpError(403, '无权挂载或修订该客户集团的前序父合同')
+        }
+      }
       const client = await store.pool.connect()
       try {
         await client.query('BEGIN')
@@ -244,6 +348,13 @@ export function registerPactaContractEditorRoutes(
       const normalized = normalizeContractEditorPayload(request.body, { requireVersion: true })
       if (!store.canActorAccessCustomerGroup(actor, normalized.customerGroupId)) {
         throw new HttpError(403, '无权将合同归属到该客户集团')
+      }
+      if (normalized.parentContractId) {
+        const targetParent = await getFolioContract(store.pool, normalized.parentContractId)
+        if (!targetParent) throw new HttpError(404, '目标前序父合同不存在')
+        if (!store.canActorAccessCustomerGroup(actor, targetParent.customerGroupId)) {
+          throw new HttpError(403, '无权挂载或修订该客户集团的前序父合同')
+        }
       }
       const client = await store.pool.connect()
       try {

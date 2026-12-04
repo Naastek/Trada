@@ -20,10 +20,16 @@ export interface StokaLiveStockFact {
   folioWarehouseId: string
   folioProductId: string
   warehouseName: string | null
+  /** Live available quantity in tons after replaying post-balance arrivals and net outbound through asOfDate. */
   onHandQtyTon: number | null
   balanceDate: string | null
   baselineStatus: 'ok' | 'missing' | 'stale'
   missingReason: string | null
+  /** Optional replay breakdown for transparency (physical count + arrivals - net outbound). */
+  baselineQtyTon?: number | null
+  arrivalsAfterBalanceTon?: number | null
+  netOutboundAfterBalanceTon?: number | null
+  asOfDate?: string | null
 }
 
 /**
@@ -171,26 +177,60 @@ function parseNum(value: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+function isoDateOnly(val: unknown): string | null {
+  if (!val) return null
+  if (val instanceof Date) {
+    if (!Number.isFinite(val.getTime())) return null
+    const y = val.getFullYear()
+    const m = String(val.getMonth() + 1).padStart(2, '0')
+    const d = String(val.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+  const s = String(val).trim()
+  return s.length >= 10 ? s.slice(0, 10) : null
+}
+
+function resolveTonFromQtyAndWeight(
+  qtyTon: string | number | null | undefined,
+  boxQty: string | number | null | undefined,
+  unitWeightKg: string | number | null | undefined,
+): number | null {
+  if (qtyTon !== null && qtyTon !== undefined && qtyTon !== '') {
+    const t = Number(qtyTon)
+    if (Number.isFinite(t)) return t
+  }
+  if (boxQty !== null && boxQty !== undefined && boxQty !== '') {
+    const b = Number(boxQty)
+    if (Number.isFinite(b) && b === 0) return 0
+    if (Number.isFinite(b) && unitWeightKg !== null && unitWeightKg !== undefined && unitWeightKg !== '') {
+      const w = Number(unitWeightKg)
+      if (Number.isFinite(w) && w > 0) return (b * w) / 1000
+    }
+  }
+  return null
+}
+
 /**
- * Read-only cross-schema query against `stoka.inventories` bridged via `stoka.folio_source_bindings`.
- * Strictly replicates `backend/apps/stoka/server/modules/inventory/inventorySourceSql.ts`:
- *  - `shipment_schedule_snapshots.is_current = true`
- *  - `source_document->>'kind' IN ('web_matrix', 'feishu_sheets')`
- *  - `inventories.status = 'normal'`
- * Never fabricates 0 when baseline is missing, future-dated, or older than 366 days.
+ * Read-only cross-schema query against Stoka's physical inventory baseline (`stoka.inventories`),
+ * replaying post-balance-date arrivals (`stoka.shipment_schedule_lines` & actual Pacta stockpile inbound)
+ * and post-balance-date net outbound (`pacta.fulfillment_lines` port-warehouse dispatches & legacy `stoka.actual_pickups`)
+ * per `(folioWarehouseId, folioProductId)` through `asOfDate` (default Shanghai today).
+ * Strictly zero price / financial fields read or written.
+ * Never fabricates 0 when baseline is missing, future-dated, older than 366 days, or post-balance movement lacks ton conversion.
  */
 export async function loadStokaLiveStockMap(
   client: Queryable,
+  asOfDate?: string | null,
 ): Promise<Map<string, StokaLiveStockFact>> {
   const result = new Map<string, StokaLiveStockFact>()
-  const today = shanghaiTodayIso()
+  const today = (asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(asOfDate) ? asOfDate : shanghaiTodayIso())
 
   let rows: Array<{
     folio_warehouse_id: string
     folio_product_id: string
     warehouse_name: string | null
     on_hand_qty_ton: string | number | null
-    balance_date: string | null
+    balance_date: string | Date | null
   }> = []
 
   try {
@@ -199,14 +239,14 @@ export async function loadStokaLiveStockMap(
       folio_product_id: string
       warehouse_name: string | null
       on_hand_qty_ton: string | number | null
-      balance_date: string | null
+      balance_date: string | Date | null
     }>(
       `SELECT
          wb.folio_record_id AS folio_warehouse_id,
          pb.folio_record_id AS folio_product_id,
          w.warehouse_name AS warehouse_name,
          inv.on_hand_qty_ton AS on_hand_qty_ton,
-         inv.balance_date::text AS balance_date
+         inv.balance_date AS balance_date
        FROM stoka.inventories inv
        JOIN stoka.shipment_schedule_snapshots snap
          ON snap.id = inv.source_snapshot_id
@@ -232,7 +272,7 @@ export async function loadStokaLiveStockMap(
 
   for (const row of rows) {
     const key = `${row.folio_warehouse_id}::${row.folio_product_id}`
-    const balDate = row.balance_date ? String(row.balance_date).slice(0, 10) : null
+    const balDate = isoDateOnly(row.balance_date)
     const rawQty = row.on_hand_qty_ton !== null && row.on_hand_qty_ton !== undefined ? Number(row.on_hand_qty_ton) : null
     if (!balDate || rawQty === null || !Number.isFinite(rawQty)) {
       result.set(key, {
@@ -243,11 +283,15 @@ export async function loadStokaLiveStockMap(
         balanceDate: balDate,
         baselineStatus: 'missing',
         missingReason: '缺少有效盘点基线日期或数量',
+        baselineQtyTon: null,
+        arrivalsAfterBalanceTon: null,
+        netOutboundAfterBalanceTon: null,
+        asOfDate: today,
       })
       continue
     }
     const ageDays = daysBetweenIso(balDate, today)
-    if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > 366) {
+    if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 366) {
       result.set(key, {
         folioWarehouseId: row.folio_warehouse_id,
         folioProductId: row.folio_product_id,
@@ -255,21 +299,284 @@ export async function loadStokaLiveStockMap(
         onHandQtyTon: null,
         balanceDate: balDate,
         baselineStatus: 'stale',
-        missingReason: ageDays < -1 ? `盘点日期异常（${balDate}）` : `盘点基线已超 366 天（${balDate}）`,
+        missingReason: ageDays < 0 ? `盘点日期晚于统计日（${balDate} > ${today}）` : `盘点基线已超 366 天（${balDate}）`,
+        baselineQtyTon: null,
+        arrivalsAfterBalanceTon: null,
+        netOutboundAfterBalanceTon: null,
+        asOfDate: today,
       })
       continue
     }
     const existing = result.get(key)
     const nextQty = existing && existing.onHandQtyTon !== null ? round3(existing.onHandQtyTon + rawQty) : round3(rawQty)
+    const effectiveBalDate = existing?.balanceDate && existing.balanceDate > balDate ? existing.balanceDate : balDate
     result.set(key, {
       folioWarehouseId: row.folio_warehouse_id,
       folioProductId: row.folio_product_id,
       warehouseName: row.warehouse_name ?? existing?.warehouseName ?? null,
       onHandQtyTon: nextQty,
-      balanceDate: balDate,
+      balanceDate: effectiveBalDate,
       baselineStatus: 'ok',
       missingReason: null,
+      baselineQtyTon: nextQty,
+      arrivalsAfterBalanceTon: 0,
+      netOutboundAfterBalanceTon: 0,
+      asOfDate: today,
     })
+  }
+
+  // Only replay movements when we have valid stock baselines
+  const validKeys = new Set<string>()
+  for (const [key, fact] of result) {
+    if (fact.baselineStatus === 'ok' && fact.balanceDate && fact.onHandQtyTon !== null) {
+      validKeys.add(key)
+    }
+  }
+  if (validKeys.size === 0) return result
+
+  // Replay 1: Stoka current weekly shipment schedule arrivals in (balance_date, today]
+  try {
+    const arrivalRows = (
+      await client.query<{
+        folio_warehouse_id: string
+        folio_product_id: string
+        quantity_ton: string | number
+        available_date: string | Date | null
+        delay_days: number | string | null
+      }>(
+        `SELECT
+           wb.folio_record_id AS folio_warehouse_id,
+           pb.folio_record_id AS folio_product_id,
+           line.quantity_ton,
+           line.available_date,
+           COALESCE(line.delay_days, 0) AS delay_days
+         FROM stoka.shipment_schedule_lines line
+         JOIN stoka.shipment_schedule_snapshots snap
+           ON snap.id = line.snapshot_id
+          AND snap.is_current = true
+         JOIN stoka.folio_source_bindings wb
+           ON wb.source_table = 'warehouses'
+          AND wb.source_id = line.target_warehouse_id
+          AND wb.status = 'active'
+         JOIN stoka.folio_source_bindings pb
+           ON pb.source_table = 'products'
+          AND pb.source_id = line.product_id
+          AND pb.status = 'active'`,
+      )
+    ).rows
+    for (const row of arrivalRows) {
+      const key = `${row.folio_warehouse_id}::${row.folio_product_id}`
+      const fact = result.get(key)
+      if (!fact || fact.baselineStatus !== 'ok' || !fact.balanceDate) continue
+      const baseAvail = isoDateOnly(row.available_date)
+      if (!baseAvail) continue
+      const delayDays = Number(row.delay_days ?? 0)
+      const availDate =
+        Number.isFinite(delayDays) && delayDays !== 0
+          ? new Date(Date.parse(`${baseAvail}T00:00:00Z`) + delayDays * 86_400_000).toISOString().slice(0, 10)
+          : baseAvail
+      if (availDate <= fact.balanceDate || availDate > today) continue
+      const qtyTon = Number(row.quantity_ton)
+      if (!Number.isFinite(qtyTon)) continue
+      fact.arrivalsAfterBalanceTon = round3((fact.arrivalsAfterBalanceTon ?? 0) + qtyTon)
+    }
+  } catch {
+    // Table absent in minimal test DB; keep going
+  }
+
+  // Replay 2: Pacta actual stockpile inbound (picked_up / received) in (balance_date, today]
+  try {
+    const stockpileInRows = (
+      await client.query<{
+        warehouse_folio_id: string
+        product_id: string
+        pickup_status: string
+        receipt_status: string
+        allocated_pickup_box_qty: string | number | null
+        allocated_pickup_qty_ton: string | number | null
+        allocated_received_box_qty: string | number | null
+        allocated_received_qty_ton: string | number | null
+        unit_weight_kg: string | number | null
+        product_fields: Record<string, unknown> | null
+        event_date: string | Date | null
+      }>(
+        `SELECT
+           COALESCE(ca.target_warehouse_folio_id, db.ship_from_warehouse_id) AS warehouse_folio_id,
+           fl.product_id,
+           fl.pickup_status,
+           fl.receipt_status,
+           ca.allocated_pickup_box_qty,
+           ca.allocated_pickup_qty_ton,
+           ca.allocated_received_box_qty,
+           ca.allocated_received_qty_ton,
+           fl.unit_weight_kg,
+           pr.fields AS product_fields,
+           COALESCE(db.actual_received_date, db.arrival_date, db.pickup_date) AS event_date
+         FROM pacta.contract_allocations ca
+         JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+         JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+         LEFT JOIN folio.records pr ON pr.id = fl.product_id
+         WHERE db.deleted_at IS NULL
+           AND db.fulfillment_status <> 'cancelled'
+           AND db.business_type = 'stockpile'
+           AND ca.contract_direction = 'purchase'
+           AND ca.allocation_status <> 'cancelled'
+           AND COALESCE(ca.fulfillment_role, 'direct_fulfillment') = 'direct_fulfillment'
+           AND (fl.pickup_status = 'picked_up' OR fl.receipt_status <> 'pending_receipt')`,
+      )
+    ).rows
+    for (const row of stockpileInRows) {
+      if (!row.warehouse_folio_id) continue
+      const key = `${row.warehouse_folio_id}::${row.product_id}`
+      const fact = result.get(key)
+      if (!fact || fact.baselineStatus !== 'ok' || !fact.balanceDate) continue
+      const evDate = isoDateOnly(row.event_date)
+      if (!evDate || evDate <= fact.balanceDate || evDate > today) continue
+      const weightKg = row.unit_weight_kg ?? extractProductUnitWeightKgFromFields(row.product_fields ?? {})
+      const ton =
+        row.receipt_status !== 'pending_receipt'
+          ? resolveTonFromQtyAndWeight(
+              row.allocated_received_qty_ton ?? row.allocated_pickup_qty_ton,
+              row.allocated_received_box_qty ?? row.allocated_pickup_box_qty,
+              weightKg,
+            )
+          : resolveTonFromQtyAndWeight(
+              row.allocated_pickup_qty_ton,
+              row.allocated_pickup_box_qty,
+              weightKg,
+            )
+      if (ton === null) {
+        fact.baselineStatus = 'missing'
+        fact.onHandQtyTon = null
+        fact.missingReason = '盘点日后存在缺少吨数换算依据的备库入库记录'
+        continue
+      }
+      fact.arrivalsAfterBalanceTon = round3((fact.arrivalsAfterBalanceTon ?? 0) + ton)
+    }
+  } catch {
+    // Pacta tables absent in isolated test DB
+  }
+
+  // Replay 3: Pacta actual port-warehouse net outbound (picked_up / received) in (balance_date, today]
+  // Mirrors Stoka's effectiveWarehouseNetOutboundQty: reusable returns net back to warehouse, damaged_loss stays deducted.
+  try {
+    const outboundRows = (
+      await client.query<{
+        warehouse_folio_id: string
+        product_id: string
+        pickup_status: string
+        receipt_status: string
+        return_disposition: string | null
+        pickup_box_qty: string | number | null
+        pickup_qty_ton: string | number | null
+        received_box_qty: string | number | null
+        received_qty_ton: string | number | null
+        unit_weight_kg: string | number | null
+        product_fields: Record<string, unknown> | null
+        deduction_date: string | Date | null
+      }>(
+        `SELECT
+           db.ship_from_warehouse_id AS warehouse_folio_id,
+           fl.product_id,
+           fl.pickup_status,
+           fl.receipt_status,
+           fl.return_disposition,
+           fl.pickup_box_qty,
+           fl.pickup_qty_ton,
+           fl.received_box_qty,
+           fl.received_qty_ton,
+           fl.unit_weight_kg,
+           pr.fields AS product_fields,
+           COALESCE(db.pickup_date, db.shipping_date, db.arrival_date, db.order_date) AS deduction_date
+         FROM pacta.fulfillment_lines fl
+         JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+         LEFT JOIN folio.records pr ON pr.id = fl.product_id
+         WHERE db.deleted_at IS NULL
+           AND db.fulfillment_status <> 'cancelled'
+           AND db.business_type <> 'stockpile'
+           AND db.ship_from_warehouse_kind = 'xsy_port_warehouse'
+           AND db.ship_from_warehouse_id IS NOT NULL
+           AND (fl.pickup_status = 'picked_up' OR fl.receipt_status <> 'pending_receipt')`,
+      )
+    ).rows
+    for (const row of outboundRows) {
+      const key = `${row.warehouse_folio_id}::${row.product_id}`
+      const fact = result.get(key)
+      if (!fact || fact.baselineStatus !== 'ok' || !fact.balanceDate) continue
+      const dedDate = isoDateOnly(row.deduction_date)
+      if (!dedDate || dedDate <= fact.balanceDate || dedDate > today) continue
+      const weightKg = row.unit_weight_kg ?? extractProductUnitWeightKgFromFields(row.product_fields ?? {})
+      const isReusableReturn =
+        row.receipt_status !== 'pending_receipt' &&
+        row.return_disposition === 'reusable' &&
+        (row.received_qty_ton != null || row.received_box_qty != null)
+      const ton = isReusableReturn
+        ? resolveTonFromQtyAndWeight(row.received_qty_ton, row.received_box_qty, weightKg)
+        : resolveTonFromQtyAndWeight(
+            row.pickup_qty_ton ?? row.received_qty_ton,
+            row.pickup_box_qty ?? row.received_box_qty,
+            weightKg,
+          )
+      if (ton === null) {
+        fact.baselineStatus = 'missing'
+        fact.onHandQtyTon = null
+        fact.missingReason = '盘点日后存在缺少吨数换算依据的港口仓出库记录'
+        continue
+      }
+      fact.netOutboundAfterBalanceTon = round3((fact.netOutboundAfterBalanceTon ?? 0) + ton)
+    }
+  } catch {
+    // Pacta tables absent in isolated test DB
+  }
+
+  // Replay 4: Legacy non-Pacta manual Stoka actual pickups in (balance_date, today]
+  try {
+    const legacyPickupRows = (
+      await client.query<{
+        folio_warehouse_id: string
+        folio_product_id: string
+        qty_ton: string | number
+        arrival_date: string | Date | null
+      }>(
+        `SELECT
+           wb.folio_record_id AS folio_warehouse_id,
+           pb.folio_record_id AS folio_product_id,
+           ap.qty_ton,
+           ap.arrival_date
+         FROM stoka.actual_pickups ap
+         JOIN stoka.folio_source_bindings wb
+           ON wb.source_table = 'warehouses'
+          AND wb.source_id = ap.warehouse_id
+          AND wb.status = 'active'
+         JOIN stoka.folio_source_bindings pb
+           ON pb.source_table = 'products'
+          AND pb.source_id = ap.product_id
+          AND pb.status = 'active'
+         WHERE ap.status = 'posted'
+           AND COALESCE(ap.source, 'manual') <> 'pacta'`,
+      )
+    ).rows
+    for (const row of legacyPickupRows) {
+      const key = `${row.folio_warehouse_id}::${row.folio_product_id}`
+      const fact = result.get(key)
+      if (!fact || fact.baselineStatus !== 'ok' || !fact.balanceDate) continue
+      const arrDate = isoDateOnly(row.arrival_date)
+      if (!arrDate || arrDate <= fact.balanceDate || arrDate > today) continue
+      const qtyTon = Number(row.qty_ton)
+      if (!Number.isFinite(qtyTon)) continue
+      fact.netOutboundAfterBalanceTon = round3((fact.netOutboundAfterBalanceTon ?? 0) + qtyTon)
+    }
+  } catch {
+    // Table absent in isolated test DB
+  }
+
+  // Finalize replayed available stock per (warehouse, product)
+  for (const fact of result.values()) {
+    if (fact.baselineStatus === 'ok' && fact.baselineQtyTon != null) {
+      fact.onHandQtyTon = round3(
+        fact.baselineQtyTon + (fact.arrivalsAfterBalanceTon ?? 0) - (fact.netOutboundAfterBalanceTon ?? 0),
+      )
+    }
   }
 
   return result
@@ -284,11 +591,12 @@ export async function buildPriceFreeAllocationMatrix(
     warehouseId?: string | null
     allowedContractIds?: Set<string> | null
     includeFrameworks?: boolean
+    asOfDate?: string | null
   },
 ): Promise<PriceFreeAllocationMatrixResult> {
   const perspective = options.perspective
   const primaryKind: 'purchase' | 'sale' = perspective === 'purchase' ? 'purchase' : 'sale'
-  const today = shanghaiTodayIso()
+  const today = options.asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(options.asOfDate) ? options.asOfDate : shanghaiTodayIso()
 
   // 1. Load active contracts (strictly selecting ZERO price/amount columns!)
   const contractsRes = await client.query<{
@@ -491,9 +799,9 @@ export async function buildPriceFreeAllocationMatrix(
   >()
   const saleDeliveredStats = new Map<
     string, // `${saleContractId}::${productId}`
-    { delivered: number; warehouseIds: Set<string> }
+    { delivered: number; pendingOrder: number; warehouseIds: Set<string> }
   >()
-  // Pair delivered qty: key `${purchaseContractId || 'MWAC:' + whId}::${saleContractId}::${productId}`
+  // Pair delivered/pending qty: key `${purchaseContractId || 'MWAC:' + whId}::${saleContractId}::${productId}`
   const pairDeliveredMap = new Map<
     string,
     {
@@ -506,9 +814,29 @@ export async function buildPriceFreeAllocationMatrix(
       supplyMode: 'direct_ship' | 'port_warehouse'
       warehouseFolioId: string | null
       explicitFxRate: number | null
-      qty: number
+      deliveredQty: number
+      pendingOrderQty: number
     }
   >()
+
+  const isAllocationDispatched = (row: AllocQueryRow): boolean =>
+    row.receipt_status !== 'pending_receipt' || row.pickup_status === 'picked_up'
+
+  const resolveActualDeliveredQty = (row: AllocQueryRow): number => {
+    // STRICT: pending_pickup with pending_receipt has NOT shipped and MUST NOT count as delivered!
+    if (!isAllocationDispatched(row)) return 0
+    if (row.receipt_status !== 'pending_receipt') {
+      if (row.allocated_received_box_qty != null) return parseNum(row.allocated_received_box_qty)
+      if (row.allocated_pickup_box_qty != null) return parseNum(row.allocated_pickup_box_qty)
+      return 0
+    }
+    return row.allocated_pickup_box_qty != null ? parseNum(row.allocated_pickup_box_qty) : 0
+  }
+
+  const resolvePendingOrderQty = (row: AllocQueryRow): number => {
+    if (isAllocationDispatched(row)) return 0
+    return parseNum(row.allocated_ordered_box_qty)
+  }
 
   for (const [, lineAllocs] of allocsByLine) {
     const purchases = lineAllocs.filter((a) => a.contract_direction === 'purchase')
@@ -524,14 +852,17 @@ export async function buildPriceFreeAllocationMatrix(
         stockpileInbound: 0,
         warehouseIds: new Set<string>(),
       }
-      const isPickedUp = p.pickup_status === 'picked_up' || p.allocated_pickup_box_qty != null
-      const qty = isPickedUp
-        ? parseNum(p.allocated_pickup_box_qty ?? p.allocated_ordered_box_qty)
-        : parseNum(p.allocated_ordered_box_qty)
-      if (isPickedUp) st.pickedUp = round3(st.pickedUp + qty)
-      else st.pendingPickup = round3(st.pendingPickup + qty)
-      if (p.business_type === 'stockpile') {
-        st.stockpileInbound = round3(st.stockpileInbound + qty)
+      const dispatched = isAllocationDispatched(p)
+      const actualQty = resolveActualDeliveredQty(p)
+      const pendingQty = resolvePendingOrderQty(p)
+      if (dispatched) {
+        st.pickedUp = round3(st.pickedUp + actualQty)
+        // Only actually picked-up/arrived stockpile counts as port warehouse stockpile inbound
+        if (p.business_type === 'stockpile' && actualQty > 0) {
+          st.stockpileInbound = round3(st.stockpileInbound + actualQty)
+        }
+      } else {
+        st.pendingPickup = round3(st.pendingPickup + pendingQty)
       }
       const whId = p.target_warehouse_folio_id || p.ship_from_warehouse_id || null
       if (whId) st.warehouseIds.add(whId)
@@ -540,35 +871,47 @@ export async function buildPriceFreeAllocationMatrix(
 
     for (const s of sales) {
       const sKey = `${s.folio_contract_id}::${s.product_id}`
-      const st = saleDeliveredStats.get(sKey) ?? { delivered: 0, warehouseIds: new Set<string>() }
-      const sQty = parseNum(
-        s.allocated_received_box_qty ?? s.allocated_pickup_box_qty ?? s.allocated_ordered_box_qty,
-      )
-      st.delivered = round3(st.delivered + sQty)
+      const st = saleDeliveredStats.get(sKey) ?? { delivered: 0, pendingOrder: 0, warehouseIds: new Set<string>() }
+      const deliveredQty = resolveActualDeliveredQty(s)
+      const pendingQty = resolvePendingOrderQty(s)
+      st.delivered = round3(st.delivered + deliveredQty)
+      st.pendingOrder = round3(st.pendingOrder + pendingQty)
       const whId = s.target_warehouse_folio_id || s.ship_from_warehouse_id || null
       if (whId) st.warehouseIds.add(whId)
       saleDeliveredStats.set(sKey, st)
     }
 
-    // Record pairings (purchase <-> sale, or MWAC warehouse <-> sale)
+    // Record pairings (purchase <-> sale, or MWAC warehouse <-> sale), strictly separating delivered vs pending_pickup
     if (sales.length > 0 && purchases.length > 0) {
-      const totalSaleQty = sales.reduce(
-        (acc, s) => acc + parseNum(s.allocated_received_box_qty ?? s.allocated_pickup_box_qty ?? s.allocated_ordered_box_qty),
-        0,
-      )
+      const totalSaleDelivered = sales.reduce((acc, s) => acc + resolveActualDeliveredQty(s), 0)
+      const totalSalePending = sales.reduce((acc, s) => acc + resolvePendingOrderQty(s), 0)
       for (const p of purchases) {
-        const pQty = parseNum(p.allocated_pickup_box_qty ?? p.allocated_ordered_box_qty)
+        const pDelivered = resolveActualDeliveredQty(p)
+        const pPending = resolvePendingOrderQty(p)
         for (const s of sales) {
-          const sQty = parseNum(s.allocated_received_box_qty ?? s.allocated_pickup_box_qty ?? s.allocated_ordered_box_qty)
-          const pairedQty = totalSaleQty > 0 ? round3((pQty * sQty) / totalSaleQty) : round3(Math.min(pQty, sQty))
-          if (pairedQty <= 0) continue
+          const sDelivered = resolveActualDeliveredQty(s)
+          const sPending = resolvePendingOrderQty(s)
+          const pairedDelivered =
+            pDelivered > 0 && sDelivered > 0
+              ? totalSaleDelivered > 0
+                ? round3((pDelivered * sDelivered) / totalSaleDelivered)
+                : round3(Math.min(pDelivered, sDelivered))
+              : 0
+          const pairedPending =
+            pPending > 0 && sPending > 0
+              ? totalSalePending > 0
+                ? round3((pPending * sPending) / totalSalePending)
+                : round3(Math.min(pPending, sPending))
+              : 0
+          if (pairedDelivered <= 0 && pairedPending <= 0) continue
           const whId = p.target_warehouse_folio_id || s.target_warehouse_folio_id || p.ship_from_warehouse_id || null
           const supplyMode: 'direct_ship' | 'port_warehouse' =
             p.fulfillment_role === 'inventory_cost_trace' || whId ? 'port_warehouse' : 'direct_ship'
           const pairKey = `${p.folio_contract_id}::${s.folio_contract_id}::${s.product_id}`
           const cur = pairDeliveredMap.get(pairKey)
           if (cur) {
-            cur.qty = round3(cur.qty + pairedQty)
+            cur.deliveredQty = round3(cur.deliveredQty + pairedDelivered)
+            cur.pendingOrderQty = round3(cur.pendingOrderQty + pairedPending)
           } else {
             pairDeliveredMap.set(pairKey, {
               purchaseContractId: p.folio_contract_id,
@@ -580,7 +923,8 @@ export async function buildPriceFreeAllocationMatrix(
               supplyMode,
               warehouseFolioId: whId,
               explicitFxRate: p.explicit_fx_rate != null ? Number(p.explicit_fx_rate) : null,
-              qty: pairedQty,
+              deliveredQty: pairedDelivered,
+              pendingOrderQty: pairedPending,
             })
           }
         }
@@ -588,13 +932,15 @@ export async function buildPriceFreeAllocationMatrix(
     } else if (sales.length > 0 && purchases.length === 0) {
       for (const s of sales) {
         if (s.cost_source_mode !== 'warehouse_pool_mwac') continue
-        const sQty = parseNum(s.allocated_received_box_qty ?? s.allocated_pickup_box_qty ?? s.allocated_ordered_box_qty)
-        if (sQty <= 0) continue
+        const sDelivered = resolveActualDeliveredQty(s)
+        const sPending = resolvePendingOrderQty(s)
+        if (sDelivered <= 0 && sPending <= 0) continue
         const whId = s.target_warehouse_folio_id || s.ship_from_warehouse_id || null
         const pairKey = `MWAC:${whId ?? 'unknown'}::${s.folio_contract_id}::${s.product_id}`
         const cur = pairDeliveredMap.get(pairKey)
         if (cur) {
-          cur.qty = round3(cur.qty + sQty)
+          cur.deliveredQty = round3(cur.deliveredQty + sDelivered)
+          cur.pendingOrderQty = round3(cur.pendingOrderQty + sPending)
         } else {
           pairDeliveredMap.set(pairKey, {
             purchaseContractId: null,
@@ -606,15 +952,16 @@ export async function buildPriceFreeAllocationMatrix(
             supplyMode: 'port_warehouse',
             warehouseFolioId: whId,
             explicitFxRate: s.explicit_fx_rate != null ? Number(s.explicit_fx_rate) : null,
-            qty: round3(sQty),
+            deliveredQty: round3(sDelivered),
+            pendingOrderQty: round3(sPending),
           })
         }
       }
     }
   }
 
-  // 5. Load live Stoka inventory (read-only cross-schema)
-  const stokaStockMap = await loadStokaLiveStockMap(client)
+  // 5. Load live Stoka inventory (read-only cross-schema, replayed through asOfDate)
+  const stokaStockMap = await loadStokaLiveStockMap(client, today)
 
   // 6. Build rows for requested perspective
   const queryNeedle = options.query?.trim().toLowerCase() ?? ''
@@ -687,9 +1034,11 @@ export async function buildPriceFreeAllocationMatrix(
           ? `MWAC:${link.targetWarehouseFolioId ?? 'unknown'}::${link.salesContractId}::${link.productId}`
           : `${link.purchaseContractId ?? ''}::${link.salesContractId}::${link.productId}`
       matchedPairKeys.add(pairKey)
-      const delivered = pairDeliveredMap.get(pairKey)?.qty ?? 0
+      const pairStat = pairDeliveredMap.get(pairKey)
+      const delivered = pairStat?.deliveredQty ?? 0
+      const pendingOrder = pairStat?.pendingOrderQty ?? 0
       const planned = link.plannedQuantity ?? 0
-      const reservedPending = round3(Math.max(0, planned - delivered))
+      const reservedPending = round3(Math.max(0, planned - delivered, pendingOrder))
       const matchedTotal = round3(delivered + reservedPending)
       totalDelivered = round3(totalDelivered + delivered)
       totalReservedPending = round3(totalReservedPending + reservedPending)
@@ -745,7 +1094,9 @@ export async function buildPriceFreeAllocationMatrix(
 
       const counterpartId = primaryKind === 'purchase' ? pair.saleContractId : pair.purchaseContractId
       const counterpart = counterpartId ? allContractsById.get(counterpartId) ?? null : null
-      totalDelivered = round3(totalDelivered + pair.qty)
+      const pairMatchedTotal = round3(pair.deliveredQty + pair.pendingOrderQty)
+      totalDelivered = round3(totalDelivered + pair.deliveredQty)
+      totalReservedPending = round3(totalReservedPending + pair.pendingOrderQty)
 
       if (pair.supplyMode === 'port_warehouse' || pair.warehouseFolioId) {
         isPortWarehouseMode = true
@@ -770,10 +1121,10 @@ export async function buildPriceFreeAllocationMatrix(
         productId,
         productName: pInfo.name,
         unit,
-        deliveredQty: pair.qty,
-        reservedPendingQty: 0,
-        matchedTotalQty: pair.qty,
-        sharePercent: agreedQty && agreedQty > 0 ? Number(((pair.qty / agreedQty) * 100).toFixed(1)) : null,
+        deliveredQty: pair.deliveredQty,
+        reservedPendingQty: pair.pendingOrderQty,
+        matchedTotalQty: pairMatchedTotal,
+        sharePercent: agreedQty && agreedQty > 0 ? Number(((pairMatchedTotal / agreedQty) * 100).toFixed(1)) : null,
         explicitFxRate: pair.explicitFxRate,
         supplyLinkId: null,
         purchaseFolioContractId: pair.purchaseContractId,
@@ -794,12 +1145,12 @@ export async function buildPriceFreeAllocationMatrix(
 
     if (options.warehouseId && detectedWarehouseId !== options.warehouseId) continue
 
-    const salesAllocatedQty =
-      primaryKind === 'sale'
-        ? round3(Math.max(saleDeliveredStats.get(key)?.delivered ?? 0, totalDelivered) + totalReservedPending)
-        : round3(totalDelivered + totalReservedPending)
+    const saleStat = saleDeliveredStats.get(key)
     const salesDeliveredQty =
-      primaryKind === 'sale' ? round3(Math.max(saleDeliveredStats.get(key)?.delivered ?? 0, totalDelivered)) : totalDelivered
+      primaryKind === 'sale' ? round3(Math.max(saleStat?.delivered ?? 0, totalDelivered)) : totalDelivered
+    const salesReservedPendingQty =
+      primaryKind === 'sale' ? round3(Math.max(saleStat?.pendingOrder ?? 0, totalReservedPending)) : totalReservedPending
+    const salesAllocatedQty = round3(salesDeliveredQty + salesReservedPendingQty)
 
     const committedForBalance =
       primaryKind === 'purchase' ? Math.max(purchaseUsedQty, salesAllocatedQty) : salesAllocatedQty
@@ -890,7 +1241,13 @@ export async function buildPriceFreeAllocationMatrix(
         availableStockQtyTon = fact.onHandQtyTon
         stockBalanceDate = fact.balanceDate
         stockBaselineStatus = 'ok'
-        stockBaselineNote = fact.balanceDate ? `盘点基线 ${fact.balanceDate}` : null
+        const arr = fact.arrivalsAfterBalanceTon ?? 0
+        const out = fact.netOutboundAfterBalanceTon ?? 0
+        stockBaselineNote = fact.balanceDate
+          ? arr !== 0 || out !== 0
+            ? `盘点 ${fact.balanceDate}（${fact.baselineQtyTon ?? fact.onHandQtyTon}t）+ 到仓 ${arr}t - 净出库 ${out}t（截至 ${fact.asOfDate ?? today}）`
+            : `盘点基线 ${fact.balanceDate}（截至 ${fact.asOfDate ?? today} 无新增到仓/出库）`
+          : null
       } else {
         availableStockQtyTon = null
         stockBalanceDate = fact.balanceDate
@@ -925,7 +1282,7 @@ export async function buildPriceFreeAllocationMatrix(
       purchasePendingPickupQty,
       salesAllocatedQty,
       salesDeliveredQty,
-      salesReservedPendingQty: totalReservedPending,
+      salesReservedPendingQty,
       unallocatedBalanceQty,
       isOverAllocated,
       stockMode,
@@ -1011,7 +1368,13 @@ export async function listStockpileFifoSources(
          COALESCE(ca.target_warehouse_folio_id, db.ship_from_warehouse_id) AS warehouse_folio_id,
          ca.fulfillment_role,
          db.business_type,
-         COALESCE(ca.allocated_pickup_box_qty, ca.allocated_ordered_box_qty, 0) AS qty,
+         CASE
+           WHEN fl.receipt_status <> 'pending_receipt'
+             THEN COALESCE(ca.allocated_received_box_qty, ca.allocated_pickup_box_qty, 0)
+           WHEN fl.pickup_status = 'picked_up'
+             THEN COALESCE(ca.allocated_pickup_box_qty, 0)
+           ELSE 0
+         END AS qty,
          fl.package_unit AS unit
        FROM pacta.contract_allocations ca
        JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
@@ -1022,6 +1385,7 @@ export async function listStockpileFifoSources(
          AND db.deleted_at IS NULL
          AND db.fulfillment_status <> 'cancelled'
          AND ca.allocation_status <> 'cancelled'
+         AND (fl.pickup_status = 'picked_up' OR fl.receipt_status <> 'pending_receipt')
          AND c.status = 'active'
          AND c.document_nature <> 'framework'
          AND (db.business_type = 'stockpile' OR ca.fulfillment_role = 'inventory_cost_trace')`,

@@ -14,7 +14,7 @@ import type {
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
 import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
-import type { ContractRecognitionClient } from '@trada/core-db'
+import { RatioAllocationError, type ContractRecognitionClient } from '@trada/core-db'
 import {
   requireActor,
   requirePermission,
@@ -1218,6 +1218,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
     if (error instanceof HttpError) {
       response.status(error.status).json({ error: error.message })
+      return
+    }
+    if (error instanceof RatioAllocationError) {
+      response.status(400).json({ error: error.message, code: error.code })
       return
     }
     const message = error instanceof Error ? error.message : '服务处理失败'

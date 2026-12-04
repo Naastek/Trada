@@ -196,6 +196,7 @@ export async function buildRicherAllocationMatrix(
 
   const contractByFolioId = new Map<string, LegalContract>()
   const contractById = new Map<string, LegalContract>()
+  const contractLineById = new Map<string, ContractLine>()
   const allowedFolioIds = new Set<string>()
   for (const c of contracts) {
     contractById.set(c.id, c)
@@ -203,16 +204,21 @@ export async function buildRicherAllocationMatrix(
       contractByFolioId.set(c.folioContractId, c)
       allowedFolioIds.add(c.folioContractId)
     }
+    for (const line of c.lines ?? []) {
+      contractLineById.set(line.id, line)
+    }
   }
 
-  // Resolve folioProductId -> localProductId via folio_source_bindings if present
+  // Resolve folioProductId <-> localProductId via folio_source_bindings if present
   const localProductByFolioId = new Map<string, string>()
+  const folioProductByLocalId = new Map<string, string>()
   try {
     const bindings = await pool.query<{ source_id: string; folio_record_id: string }>(
       `select source_id, folio_record_id from folio_source_bindings where source_table = 'products' and status = 'active'`,
     )
     for (const b of bindings.rows) {
       localProductByFolioId.set(b.folio_record_id, b.source_id)
+      folioProductByLocalId.set(b.source_id, b.folio_record_id)
     }
   } catch {
     // Fallback when running in memory/isolated test
@@ -227,26 +233,55 @@ export async function buildRicherAllocationMatrix(
     allowedContractIds: isGlobalReader(actor) ? null : allowedFolioIds,
   })
 
-  // 2. Index L2 delivered executions by (purchaseFolioId, saleFolioId, productId)
-  const execBucket = new Map<string, { revenue: number; purchaseCost: number; freightAndDirect: number; count: number }>()
+  // 2. Index L2 delivered executions by exact (pair, folioProductId, purchaseQuotaId, saleQuotaId)
+  // NEVER merge different products under one (purchaseContract, saleContract) pair!
+  interface IndexedExec {
+    id: string
+    pairKey: string
+    folioProductId: string
+    purchaseQuotaId: string | null
+    saleQuotaId: string | null
+    revenue: number
+    purchaseCost: number
+    freightAndDirect: number
+    explicitFxRate: number | null
+  }
+  const execsByPairProduct = new Map<string, IndexedExec[]>()
   for (const exec of executions) {
     const pContract = exec.purchaseContractId ? contractById.get(exec.purchaseContractId) ?? null : null
     const sContract = exec.saleContractId ? contractById.get(exec.saleContractId) ?? null : null
-    const pFolio = pContract?.folioContractId ?? (exec.costSourceMode === 'warehouse_pool_mwac' ? `MWAC:${exec.targetWarehouseFolioId ?? ''}` : '')
+    const pFolio =
+      pContract?.folioContractId ??
+      (exec.costSourceMode === 'warehouse_pool_mwac' ? `MWAC:${exec.targetWarehouseFolioId ?? ''}` : '')
     const sFolio = sContract?.folioContractId ?? ''
     if (!sFolio && !pFolio) continue
-    const key = `${pFolio}::${sFolio}`
-    const cur = execBucket.get(key) ?? { revenue: 0, purchaseCost: 0, freightAndDirect: 0, count: 0 }
-    cur.revenue += Number(exec.profitSnapshot.revenueAmount) || 0
-    cur.purchaseCost += Number(exec.profitSnapshot.purchaseCostAmount) || 0
-    cur.freightAndDirect +=
-      (Number(exec.profitSnapshot.freightCostAmount) || 0) +
-      (Number(exec.profitSnapshot.allocatedDirectCostAmount) || 0)
-    cur.count += 1
-    execBucket.set(key, cur)
+    const pLine = exec.purchaseContractLineId ? contractLineById.get(exec.purchaseContractLineId) ?? null : null
+    const sLine = exec.saleContractLineId ? contractLineById.get(exec.saleContractLineId) ?? null : null
+    const localProdId = exec.productId ?? sLine?.productId ?? pLine?.productId ?? null
+    const folioProductId =
+      (localProdId ? (folioProductByLocalId.get(localProdId) ?? localProdId) : null) ??
+      ''
+    if (!folioProductId) continue
+    const pairKey = `${pFolio}::${sFolio}`
+    const bucketKey = `${pairKey}::${folioProductId}`
+    const list = execsByPairProduct.get(bucketKey) ?? []
+    list.push({
+      id: exec.id,
+      pairKey,
+      folioProductId,
+      purchaseQuotaId: pLine?.folioContractProductId ?? null,
+      saleQuotaId: sLine?.folioContractProductId ?? null,
+      revenue: Number(exec.profitSnapshot.revenueAmount) || 0,
+      purchaseCost: Number(exec.profitSnapshot.purchaseCostAmount) || 0,
+      freightAndDirect:
+        (Number(exec.profitSnapshot.freightCostAmount) || 0) +
+        (Number(exec.profitSnapshot.allocatedDirectCostAmount) || 0),
+      explicitFxRate: exec.explicitFxRate != null ? Number(exec.explicitFxRate) : null,
+    })
+    execsByPairProduct.set(bucketKey, list)
   }
 
-  // 3. Index L3 other costs by (purchaseContractId, saleContractId) & currency
+  // 3. Index L3 other costs by (purchaseFolioId, saleFolioId) & currency
   const otherCostByPair = new Map<string, Map<Currency, number>>()
   for (const oc of otherCosts) {
     const eff = Number(oc.effectiveAmount)
@@ -260,12 +295,165 @@ export async function buildRicherAllocationMatrix(
     otherCostByPair.set(key, cMap)
   }
 
+  // Pre-compute pair-level child allocation plan so:
+  // (a) Each L2 execution is attributed to its exact product/tier slice and never double-counted across siblings.
+  // (b) Each L3 relationship other-cost is allocated ONCE across all slices of that (purchaseFolio, saleFolio) pair.
+  const childPairKeyOf = (child: PriceFreeAllocationChildRow): string =>
+    child.costSourceMode === 'warehouse_pool_mwac'
+      ? `MWAC:${child.warehouseFolioId ?? ''}::${child.saleFolioContractId ?? ''}`
+      : `${child.purchaseFolioContractId ?? ''}::${child.saleFolioContractId ?? ''}`
+
+  interface ChildRef {
+    uid: string
+    pairKey: string
+    child: PriceFreeAllocationChildRow
+  }
+  const allLinkChildRefs: ChildRef[] = []
+  const linkChildrenByPair = new Map<string, ChildRef[]>()
+  const linkChildrenByPairProduct = new Map<string, ChildRef[]>()
+
+  for (const row of baseMatrix.rows) {
+    for (const child of row.children) {
+      if ((child.rowType !== 'contract_link' && child.rowType !== 'warehouse_pool') || child.matchedTotalQty <= 0) {
+        continue
+      }
+      const pairKey = childPairKeyOf(child)
+      const uid = `${row.rowKey}::${child.rowKey}`
+      const ref: ChildRef = { uid, pairKey, child }
+      allLinkChildRefs.push(ref)
+      const pairList = linkChildrenByPair.get(pairKey) ?? []
+      pairList.push(ref)
+      linkChildrenByPair.set(pairKey, pairList)
+      const ppKey = `${pairKey}::${child.productId}`
+      const ppList = linkChildrenByPairProduct.get(ppKey) ?? []
+      ppList.push(ref)
+      linkChildrenByPairProduct.set(ppKey, ppList)
+    }
+  }
+
+  // Allocate executions precisely by product + tier without double-counting
+  const deliveredExecByChildUid = new Map<
+    string,
+    { revenue: number; purchaseCost: number; freightAndDirect: number; count: number; hasExplicitFxRate: boolean }
+  >()
+  for (const [ppKey, childRefs] of linkChildrenByPairProduct) {
+    const candidateExecs = execsByPairProduct.get(ppKey) ?? []
+    if (candidateExecs.length === 0) continue
+
+    const addSlice = (uid: string, ex: IndexedExec, ratio: number) => {
+      const cur = deliveredExecByChildUid.get(uid) ?? {
+        revenue: 0,
+        purchaseCost: 0,
+        freightAndDirect: 0,
+        count: 0,
+        hasExplicitFxRate: false,
+      }
+      cur.revenue = round2(cur.revenue + ex.revenue * ratio)
+      cur.purchaseCost = round2(cur.purchaseCost + ex.purchaseCost * ratio)
+      cur.freightAndDirect = round2(cur.freightAndDirect + ex.freightAndDirect * ratio)
+      cur.count += 1
+      if (ex.explicitFxRate != null) cur.hasExplicitFxRate = true
+      deliveredExecByChildUid.set(uid, cur)
+    }
+
+    for (const ex of candidateExecs) {
+      // 1st priority: exact tier match on purchaseQuotaId & saleQuotaId
+      const exactTierMatches = childRefs.filter((ref) => {
+        const pOk =
+          !ref.child.purchaseFolioContractProductId ||
+          (ex.purchaseQuotaId !== null && ex.purchaseQuotaId === ref.child.purchaseFolioContractProductId)
+        const sOk =
+          !ref.child.saleFolioContractProductId ||
+          (ex.saleQuotaId !== null && ex.saleQuotaId === ref.child.saleFolioContractProductId)
+        const hasAnyTierConstraint = Boolean(
+          ref.child.purchaseFolioContractProductId || ref.child.saleFolioContractProductId,
+        )
+        return hasAnyTierConstraint && pOk && sOk
+      })
+      const targets = exactTierMatches.length > 0 ? exactTierMatches : childRefs
+      if (targets.length === 1) {
+        addSlice(targets[0]!.uid, ex, 1)
+      } else {
+        const totalDeliveredWeight = targets.reduce((acc, r) => acc + Math.max(0, r.child.deliveredQty), 0)
+        const totalMatchedWeight = targets.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty), 0)
+        let remainingRev = ex.revenue
+        let remainingCost = ex.purchaseCost
+        let remainingFreight = ex.freightAndDirect
+        targets.forEach((ref, idx) => {
+          const isLast = idx === targets.length - 1
+          if (isLast) {
+            const cur = deliveredExecByChildUid.get(ref.uid) ?? {
+              revenue: 0,
+              purchaseCost: 0,
+              freightAndDirect: 0,
+              count: 0,
+              hasExplicitFxRate: false,
+            }
+            cur.revenue = round2(cur.revenue + remainingRev)
+            cur.purchaseCost = round2(cur.purchaseCost + remainingCost)
+            cur.freightAndDirect = round2(cur.freightAndDirect + remainingFreight)
+            cur.count += 1
+            if (ex.explicitFxRate != null) cur.hasExplicitFxRate = true
+            deliveredExecByChildUid.set(ref.uid, cur)
+            return
+          }
+          const share =
+            totalDeliveredWeight > 0
+              ? Math.max(0, ref.child.deliveredQty) / totalDeliveredWeight
+              : totalMatchedWeight > 0
+                ? Math.max(0, ref.child.matchedTotalQty) / totalMatchedWeight
+                : 1 / targets.length
+          const revPart = round2(ex.revenue * share)
+          const costPart = round2(ex.purchaseCost * share)
+          const freightPart = round2(ex.freightAndDirect * share)
+          remainingRev = round2(remainingRev - revPart)
+          remainingCost = round2(remainingCost - costPart)
+          remainingFreight = round2(remainingFreight - freightPart)
+          const cur = deliveredExecByChildUid.get(ref.uid) ?? {
+            revenue: 0,
+            purchaseCost: 0,
+            freightAndDirect: 0,
+            count: 0,
+            hasExplicitFxRate: false,
+          }
+          cur.revenue = round2(cur.revenue + revPart)
+          cur.purchaseCost = round2(cur.purchaseCost + costPart)
+          cur.freightAndDirect = round2(cur.freightAndDirect + freightPart)
+          cur.count += 1
+          if (ex.explicitFxRate != null) cur.hasExplicitFxRate = true
+          deliveredExecByChildUid.set(ref.uid, cur)
+        })
+      }
+    }
+  }
+
+  // Allocate relationship-level otherCosts ONCE across all slices of each (purchaseFolio, saleFolio) pair (per currency)
+  const allocatedOtherCostByChildUid = new Map<string, Map<Currency, number>>()
+  for (const [pairKey, pairRefs] of linkChildrenByPair) {
+    const costMap = otherCostByPair.get(pairKey)
+    if (!costMap || costMap.size === 0) continue
+    const totalWeight = pairRefs.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty), 0)
+    for (const [ocCurrency, totalAmt] of costMap) {
+      let remaining = totalAmt
+      pairRefs.forEach((ref, idx) => {
+        const isLast = idx === pairRefs.length - 1
+        const part = isLast
+          ? round2(remaining)
+          : round2(totalAmt * (totalWeight > 0 ? Math.max(0, ref.child.matchedTotalQty) / totalWeight : 1 / pairRefs.length))
+        remaining = round2(remaining - part)
+        const childMap = allocatedOtherCostByChildUid.get(ref.uid) ?? new Map<Currency, number>()
+        childMap.set(ocCurrency, round2((childMap.get(ocCurrency) ?? 0) + part))
+        allocatedOtherCostByChildUid.set(ref.uid, childMap)
+      })
+    }
+  }
+
   // 4. Enrich each row & child with L1/L2/L3 estimated margin while strictly enforcing the 3 financial redlines
   const currencyRollup = new Map<Currency, RicherAllocationCurrencySummary>()
   let pendingMarginRowCount = 0
   let fxBlockedRowCount = 0
 
-  const enrichChild = (child: PriceFreeAllocationChildRow): RicherAllocationMatrixChildRow => {
+  const enrichChild = (rowKey: string, child: PriceFreeAllocationChildRow): RicherAllocationMatrixChildRow => {
     const costSourceLabel =
       child.rowType === 'stockpile_exposure'
         ? '在港备库敞口'
@@ -296,7 +484,7 @@ export async function buildRicherAllocationMatrix(
 
     const pContract = child.purchaseFolioContractId ? contractByFolioId.get(child.purchaseFolioContractId) ?? null : null
     const sContract = child.saleFolioContractId ? contractByFolioId.get(child.saleFolioContractId) ?? null : null
-    const localProdId = localProductByFolioId.get(child.productId) ?? null
+    const localProdId = localProductByFolioId.get(child.productId) ?? child.productId
 
     const salePricing = resolveContractUnitPricing(sContract, child.saleFolioContractProductId, localProdId)
     const purchasePricing =
@@ -322,22 +510,30 @@ export async function buildRicherAllocationMatrix(
             mwacReason: null as string | null,
           }
 
-    // L2 actual delivered snapshot
-    const pairExecKey =
-      child.costSourceMode === 'warehouse_pool_mwac'
-        ? `MWAC:${child.warehouseFolioId ?? ''}::${child.saleFolioContractId ?? ''}`
-        : `${child.purchaseFolioContractId ?? ''}::${child.saleFolioContractId ?? ''}`
-    const deliveredExec = execBucket.get(pairExecKey) ?? null
+    // L2 actual delivered snapshot for THIS exact (pair, product, tier) slice
+    const uid = `${rowKey}::${child.rowKey}`
+    const deliveredExec = deliveredExecByChildUid.get(uid) ?? null
+
+    // Whether contract/MWAC unit pricing is required:
+    // ALWAYS required when reservedPendingQty > 0 (NEVER silently fill 0 for pending portion even if deliveredExec exists!)
+    // Also required when deliveredQty > 0 but no posted L2 execution exists yet.
+    const needsPendingPricing = child.reservedPendingQty > 0
+    const needsDeliveredPricing = child.deliveredQty > 0 && !deliveredExec
+    const needsContractPricing = needsPendingPricing || needsDeliveredPricing
 
     // Redline 1: MWAC missing evidence -> strictly null, NEVER silent 0
-    if (child.costSourceMode === 'warehouse_pool_mwac' && purchasePricing.unitPrice === null && !deliveredExec) {
+    if (child.costSourceMode === 'warehouse_pool_mwac' && purchasePricing.unitPrice === null && needsContractPricing) {
       return {
         ...child,
         saleCurrency: salePricing.currency,
         purchaseCurrency: purchasePricing.currency,
         currency: salePricing.currency,
         estimatedRevenueAmount:
-          salePricing.unitPrice !== null ? round2(child.matchedTotalQty * salePricing.unitPrice) : null,
+          salePricing.unitPrice !== null && !needsDeliveredPricing
+            ? round2((deliveredExec?.revenue ?? 0) + child.reservedPendingQty * salePricing.unitPrice)
+            : salePricing.unitPrice !== null
+              ? round2(child.matchedTotalQty * salePricing.unitPrice)
+              : null,
         estimatedPurchaseCostAmount: null,
         estimatedOtherCostAmount: 0,
         estimatedMarginAmount: null,
@@ -348,11 +544,8 @@ export async function buildRicherAllocationMatrix(
       }
     }
 
-    // Redline 2: Missing unit price or currency on either side -> strictly null
-    if (
-      (salePricing.unitPrice === null || !salePricing.currency) &&
-      !deliveredExec
-    ) {
+    // Redline 2: Missing unit price or currency on either side -> strictly null (NEVER fill pending qty as 0)
+    if (needsContractPricing && (salePricing.unitPrice === null || !salePricing.currency)) {
       return {
         ...child,
         saleCurrency: salePricing.currency,
@@ -360,32 +553,37 @@ export async function buildRicherAllocationMatrix(
         currency: salePricing.currency ?? purchasePricing.currency,
         estimatedRevenueAmount: null,
         estimatedPurchaseCostAmount:
-          purchasePricing.unitPrice !== null ? round2(child.matchedTotalQty * purchasePricing.unitPrice) : null,
+          purchasePricing.unitPrice !== null && !needsDeliveredPricing
+            ? round2((deliveredExec?.purchaseCost ?? 0) + child.reservedPendingQty * purchasePricing.unitPrice)
+            : purchasePricing.unitPrice !== null
+              ? round2(child.matchedTotalQty * purchasePricing.unitPrice)
+              : null,
         estimatedOtherCostAmount: 0,
         estimatedMarginAmount: null,
         estimatedMarginRate: null,
         marginStatus: 'pending_price_or_tax',
-        marginStatusNote: '待补齐销售单价或币种',
+        marginStatusNote: needsPendingPricing && deliveredExec ? '待发预占部分缺少销售单价或币种' : '待补齐销售单价或币种',
         costSourceLabel,
       }
     }
-    if (
-      (purchasePricing.unitPrice === null || !purchasePricing.currency) &&
-      !deliveredExec
-    ) {
+    if (needsContractPricing && (purchasePricing.unitPrice === null || !purchasePricing.currency)) {
       return {
         ...child,
         saleCurrency: salePricing.currency,
         purchaseCurrency: purchasePricing.currency,
         currency: salePricing.currency ?? purchasePricing.currency,
         estimatedRevenueAmount:
-          salePricing.unitPrice !== null ? round2(child.matchedTotalQty * salePricing.unitPrice) : null,
+          salePricing.unitPrice !== null && !needsDeliveredPricing
+            ? round2((deliveredExec?.revenue ?? 0) + child.reservedPendingQty * salePricing.unitPrice)
+            : salePricing.unitPrice !== null
+              ? round2(child.matchedTotalQty * salePricing.unitPrice)
+              : null,
         estimatedPurchaseCostAmount: null,
         estimatedOtherCostAmount: 0,
         estimatedMarginAmount: null,
         estimatedMarginRate: null,
         marginStatus: 'pending_price_or_tax',
-        marginStatusNote: '待补齐采购单价或币种',
+        marginStatusNote: needsPendingPricing && deliveredExec ? '待发预占部分缺少采购单价或币种' : '待补齐采购单价或币种',
         costSourceLabel,
       }
     }
@@ -393,7 +591,8 @@ export async function buildRicherAllocationMatrix(
     // Redline 3: Cross-currency without explicitFxRate -> strictly null, show dual original currencies
     const sCur = salePricing.currency ?? purchasePricing.currency
     const pCur = purchasePricing.currency ?? salePricing.currency
-    if (sCur && pCur && sCur !== pCur && !child.explicitFxRate) {
+    const hasCrossCurrency = Boolean(sCur && pCur && sCur !== pCur)
+    if (hasCrossCurrency && !child.explicitFxRate && (!deliveredExec || !deliveredExec.hasExplicitFxRate || needsPendingPricing)) {
       return {
         ...child,
         saleCurrency: sCur,
@@ -412,10 +611,44 @@ export async function buildRicherAllocationMatrix(
       }
     }
 
-    // Align tax basis when sale & purchase differ
+    // Check relationship-level other costs across ALL currencies (NEVER silently drop foreign-currency costs!)
+    const childOtherCostMap = allocatedOtherCostByChildUid.get(uid) ?? null
+    let pairOtherCostInSaleCur = 0
+    if (childOtherCostMap && childOtherCostMap.size > 0) {
+      const blockedForeignParts: string[] = []
+      for (const [ocCur, ocAmt] of childOtherCostMap) {
+        if (ocAmt === 0) continue
+        if (sCur && ocCur === sCur) {
+          pairOtherCostInSaleCur = round2(pairOtherCostInSaleCur + ocAmt)
+        } else if (pCur && ocCur === pCur && child.explicitFxRate) {
+          pairOtherCostInSaleCur = round2(pairOtherCostInSaleCur + ocAmt * child.explicitFxRate)
+        } else {
+          blockedForeignParts.push(`${ocCur} ${ocAmt.toFixed(2)}`)
+        }
+      }
+      if (blockedForeignParts.length > 0) {
+        return {
+          ...child,
+          saleCurrency: sCur,
+          purchaseCurrency: pCur,
+          currency: null,
+          estimatedRevenueAmount: null,
+          estimatedPurchaseCostAmount: null,
+          estimatedOtherCostAmount: 0,
+          estimatedMarginAmount: null,
+          estimatedMarginRate: null,
+          marginStatus: 'fx_rate_required',
+          marginStatusNote: `存在异币种关系费用待锁汇（${blockedForeignParts.join('、')}，销售币种 ${sCur ?? '未知'}）`,
+          costSourceLabel,
+        }
+      }
+    }
+
+    // Align tax basis when sale & purchase differ (whenever contract pricing is used)
     let alignedSaleUnit = salePricing.unitPrice
     let alignedPurchaseUnit = purchasePricing.unitPrice
     if (
+      needsContractPricing &&
       alignedSaleUnit !== null &&
       alignedPurchaseUnit !== null &&
       salePricing.taxBasis &&
@@ -445,23 +678,22 @@ export async function buildRicherAllocationMatrix(
     }
 
     const fxFactor = sCur && pCur && sCur !== pCur && child.explicitFxRate ? child.explicitFxRate : 1
-    const pendingRev = alignedSaleUnit !== null ? child.reservedPendingQty * alignedSaleUnit : 0
-    const pendingCost = alignedPurchaseUnit !== null ? child.reservedPendingQty * alignedPurchaseUnit * fxFactor : 0
+    const pendingRev = needsPendingPricing ? child.reservedPendingQty * alignedSaleUnit! : 0
+    const pendingCost = needsPendingPricing ? child.reservedPendingQty * alignedPurchaseUnit! * fxFactor : 0
 
     const deliveredRev = deliveredExec
       ? deliveredExec.revenue
-      : alignedSaleUnit !== null
-        ? child.deliveredQty * alignedSaleUnit
+      : child.deliveredQty > 0
+        ? child.deliveredQty * alignedSaleUnit!
         : 0
     const deliveredCost = deliveredExec
       ? deliveredExec.purchaseCost
-      : alignedPurchaseUnit !== null
-        ? child.deliveredQty * alignedPurchaseUnit * fxFactor
+      : child.deliveredQty > 0
+        ? child.deliveredQty * alignedPurchaseUnit! * fxFactor
         : 0
     const deliveredFreightDirect = deliveredExec ? deliveredExec.freightAndDirect : 0
 
-    const pairOtherCost = sCur ? (otherCostByPair.get(pairExecKey)?.get(sCur) ?? 0) : 0
-    const totalOtherCost = round2(deliveredFreightDirect + pairOtherCost)
+    const totalOtherCost = round2(deliveredFreightDirect + pairOtherCostInSaleCur)
     const totalRev = round2(deliveredRev + pendingRev)
     const totalCost = round2(deliveredCost + pendingCost)
     const margin = round2(totalRev - totalCost - totalOtherCost)
@@ -491,7 +723,7 @@ export async function buildRicherAllocationMatrix(
     const hasUnallocatedAmountItems = Boolean(
       primaryContract?.amountItems?.some((ai) => ai.status !== 'paid' && ai.status !== 'received'),
     )
-    const enrichedChildren = row.children.map(enrichChild)
+    const enrichedChildren = row.children.map((child) => enrichChild(row.rowKey, child))
     const linkChildren = enrichedChildren.filter(
       (c) => c.rowType === 'contract_link' || c.rowType === 'warehouse_pool',
     )

@@ -957,6 +957,17 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
           ...(extExec.frozen_sale_payment_days != null ? { frozenSalePaymentDays: Number(extExec.frozen_sale_payment_days) } : {}),
           ...(extExec.frozen_purchase_settlement_json ? { frozenPurchaseSettlementJson: extExec.frozen_purchase_settlement_json as Record<string, unknown> } : {}),
           ...(extExec.frozen_sale_settlement_json ? { frozenSaleSettlementJson: extExec.frozen_sale_settlement_json as Record<string, unknown> } : {}),
+          ...(extExec.frozen_purchase_unit_price != null ? { frozenPurchaseUnitPrice: String(extExec.frozen_purchase_unit_price) } : {}),
+          ...(extExec.frozen_sale_unit_price != null ? { frozenSaleUnitPrice: String(extExec.frozen_sale_unit_price) } : {}),
+          ...(typeof extExec.override_retroactive_addendum_id === 'string' ? { overrideRetroactiveAddendumId: extExec.override_retroactive_addendum_id } : {}),
+          ...(extExec.override_retroactive_authorized_at != null
+            ? {
+                overrideRetroactiveAuthorizedAt:
+                  extExec.override_retroactive_authorized_at instanceof Date
+                    ? extExec.override_retroactive_authorized_at.toISOString()
+                    : String(extExec.override_retroactive_authorized_at),
+              }
+            : {}),
         }
       })(),
       ...(row.pacta_sync_key ? {

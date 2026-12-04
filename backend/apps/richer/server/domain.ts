@@ -493,6 +493,10 @@ export type Execution = {
   frozenSalePaymentDays?: number | null
   frozenPurchaseSettlementJson?: Record<string, unknown> | null
   frozenSaleSettlementJson?: Record<string, unknown> | null
+  frozenPurchaseUnitPrice?: string | null
+  frozenSaleUnitPrice?: string | null
+  overrideRetroactiveAddendumId?: string | null
+  overrideRetroactiveAuthorizedAt?: string | null
   pactaVehicleGroupId?: string | null
   pactaBatchCode?: string | null
   pactaVehicleGroupCode?: string | null
