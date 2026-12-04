@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS "ar_ap_payment_allocations" (
 	"source_type" text,
 	"source_id" text,
 	"target_payment_id" text REFERENCES "ar_ap_payments"("id"),
+	"target_allocation_id" text REFERENCES "ar_ap_payment_allocations"("id"),
 	"transferred_to_allocation_id" text,
 	"explicit_source_breakdown" jsonb,
 	"opening_settlement_status" text DEFAULT 'confirmed' NOT NULL,
@@ -297,6 +298,8 @@ CREATE INDEX IF NOT EXISTS "idx_ar_ap_payment_allocations_payment" ON "ar_ap_pay
 CREATE INDEX IF NOT EXISTS "idx_ar_ap_payment_allocations_invoice" ON "ar_ap_payment_allocations" USING btree ("invoice_id","is_active");
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_ar_ap_payment_allocations_source" ON "ar_ap_payment_allocations" USING btree ("source_type","source_id","is_active");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_ar_ap_payment_allocations_target_alloc" ON "ar_ap_payment_allocations" USING btree ("target_allocation_id","is_active");
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "ar_ap_import_row_identities" (
 	"id" text PRIMARY KEY NOT NULL,

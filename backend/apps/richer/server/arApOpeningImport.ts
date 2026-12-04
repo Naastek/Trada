@@ -19,6 +19,7 @@ import {
   computeInvoiceUniqueKeys,
   normalizeInvoiceNumber,
 } from './arApRepository.js'
+import { getTableColumns } from './arApSourceValuation.js'
 import { nextArApCode } from './arApSchemaBootstrap.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -329,10 +330,8 @@ export class ArApOpeningImportService {
     // Load candidate historical executions with mandatory contract in matching direction (3B!)
     const sourceType: ArApSourceType = input.direction === 'receivable' ? 'execution_sale' : 'execution_purchase'
     const contractCol = input.direction === 'receivable' ? 'sale_contract_id' : 'purchase_contract_id'
-    const hasSoftDeleteExec = await client
-      .query(`SELECT deleted_at FROM executions LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
+    const execCols = await getTableColumns(client, 'public', 'executions')
+    const hasSoftDeleteExec = execCols.has('deleted_at')
 
     const execCandidates = (
       await client.query<
@@ -405,14 +404,17 @@ export class ArApOpeningImportService {
       if (hParsed.error) errors.push(`第 ${r.excelRowNumber} 行开票金额${hParsed.error}`)
       if (iParsed.error) errors.push(`第 ${r.excelRowNumber} 行未开票金额${iParsed.error}`)
 
-      // Reject when BOTH columns on either side are blank (unknown — never fabricate 0!)
-      const paymentSideMissing = fParsed.value === null && gParsed.value === null
-      const invoiceSideMissing = hParsed.value === null && iParsed.value === null
-      if (paymentSideMissing) {
-        errors.push(`第 ${r.excelRowNumber} 行已核销与未核销收付款列均为空，无法确认单据总额（禁止静默补 0）`)
-      }
-      if (invoiceSideMissing) {
-        errors.push(`第 ${r.excelRowNumber} 行开票金额与未开票金额列均为空，无法核对开票口径（禁止静默补 0）`)
+      // P1-2: Blank cells stay unknown (`null`); NEVER silently coerce blank cells to 0!
+      // Require explicit numeric values (explicit `0` / `0.00` is valid and passes normally) so F+G = H+I has complete evidence.
+      const missingCols: string[] = []
+      if (fParsed.value === null && !fParsed.error) missingCols.push(input.direction === 'receivable' ? '已核销收款' : '已核销付款')
+      if (gParsed.value === null && !gParsed.error) missingCols.push(input.direction === 'receivable' ? '未核销收款' : '未核销付款')
+      if (hParsed.value === null && !hParsed.error) missingCols.push('开票金额')
+      if (iParsed.value === null && !iParsed.error) missingCols.push('未开票金额')
+      if (missingCols.length > 0) {
+        errors.push(
+          `第 ${r.excelRowNumber} 行金额列存在空白（${missingCols.join('、')}），空白单元格保持未知且横向勾稽证据不足，请补齐显式数值（确为零请明确填 0）`,
+        )
       }
 
       let effectiveDocTotal: string | null = null
@@ -420,11 +422,11 @@ export class ArApOpeningImportService {
       let effectiveSettled: string | null = null
       let effectiveUnsettled: string | null = null
 
-      if (!paymentSideMissing && !invoiceSideMissing && !fParsed.error && !gParsed.error && !hParsed.error && !iParsed.error) {
-        const fVal = fParsed.value ?? ZERO_DEC
-        const gVal = gParsed.value ?? ZERO_DEC
-        const hVal = hParsed.value ?? ZERO_DEC
-        const iVal = iParsed.value ?? ZERO_DEC
+      if (missingCols.length === 0 && !fParsed.error && !gParsed.error && !hParsed.error && !iParsed.error) {
+        const fVal = fParsed.value!
+        const gVal = gParsed.value!
+        const hVal = hParsed.value!
+        const iVal = iParsed.value!
 
         const fgSum = fVal.add(gVal)
         const hiSum = hVal.add(iVal)
@@ -501,8 +503,13 @@ export class ArApOpeningImportService {
           const refNorm = normalizeText(e.reference || '')
           const batchNorm = normalizeText(e.pacta_batch_code || '')
           const idNorm = normalizeText(e.id)
+          // 3B strict exact normalized doc-number matching only (NEVER substring match like SO-10 -> SO-100!)
           return searchTokens.some(
-            (tok) => tok === refNorm || tok === batchNorm || tok === idNorm || (refNorm && refNorm.includes(tok)),
+            (tok) =>
+              Boolean(tok) &&
+              ((refNorm !== '' && tok === refNorm) ||
+                (batchNorm !== '' && tok === batchNorm) ||
+                tok === idNorm),
           )
         })
 

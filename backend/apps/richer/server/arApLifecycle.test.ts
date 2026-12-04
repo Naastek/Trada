@@ -94,26 +94,29 @@ async function createArApTestEnv() {
     CREATE TABLE contract_lines (
       id text PRIMARY KEY, contract_id text NOT NULL, unit_price numeric(18,6), total_amount numeric(18,2),
       quantity numeric(18,3), quantity_unit text, pricing_mode text, tax_basis text, tax_rate numeric(5,2),
-      payment_days integer, currency text
+      payment_days integer
     );
     CREATE TABLE execution_bases (
-      id text PRIMARY KEY, currency text, quantity numeric(18,3), quantity_unit text,
+      id text PRIMARY KEY, contract_revision_id text, quantity numeric(18,3), quantity_unit text
+    );
+    CREATE TABLE price_intervals (
+      id text PRIMARY KEY, basis_id text NOT NULL, contract_revision_id text, currency text,
+      pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2),
       tax_basis text, tax_rate numeric(5,2), payment_days integer
     );
-    CREATE TABLE price_intervals (id text PRIMARY KEY, basis_id text NOT NULL, unit_price numeric(18,6), total_amount numeric(18,2));
     CREATE TABLE executions (
       id text PRIMARY KEY, deal_id text, purchase_contract_id text, sale_contract_id text,
       purchase_contract_revision_id text, sale_contract_revision_id text,
       purchase_execution_basis_id text, sale_execution_basis_id text,
       purchase_price_interval_id text, sale_price_interval_id text,
       purchase_contract_line_id text, sale_contract_line_id text,
-      pacta_fulfillment_line_id text, pacta_vehicle_group_id text,
-      pacta_batch_code text, pacta_vehicle_group_code text,
+      pacta_fulfillment_line_id text, pacta_purchase_allocation_id text, pacta_sale_allocation_id text,
+      pacta_vehicle_group_id text, pacta_batch_code text, pacta_vehicle_group_code text,
       product_id text, ordered_quantity numeric(18,3), pickup_quantity numeric(18,3),
       received_quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
       settlement_qty_status text, execution_date date NOT NULL, actual_received_date date, pickup_date date,
       quantity numeric(18,3) NOT NULL, reference text NOT NULL DEFAULT '',
-      variance_resolved_amount_item_id text, deleted_at timestamptz
+      variance_resolved_amount_item_id text
     );
     CREATE TABLE profit_snapshots (
       id text PRIMARY KEY, execution_id text NOT NULL, revenue_amount numeric(18,2) NOT NULL,
@@ -123,18 +126,17 @@ async function createArApTestEnv() {
       id text PRIMARY KEY, carrier_party_id text NOT NULL, reference text NOT NULL,
       amount numeric(18,2) NOT NULL, currency text NOT NULL DEFAULT 'CNY', borne_by text NOT NULL DEFAULT 'company',
       expected_payment_date date, pacta_vehicle_group_id text, pacta_vehicle_group_code text,
-      created_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz
+      created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE freight_allocations (id text PRIMARY KEY, freight_order_id text NOT NULL, execution_id text NOT NULL);
     CREATE TABLE contract_amount_items (
       id text PRIMARY KEY, contract_id text NOT NULL, financial_effect text NOT NULL,
       amount numeric(18,2) NOT NULL, currency text NOT NULL, occurred_on date NOT NULL,
-      expected_settlement_date date, reason text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'confirmed',
-      deleted_at timestamptz
+      expected_payment_date date, reason text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'confirmed'
     );
     CREATE TABLE settlement_periods (
-      id text PRIMARY KEY, direction text NOT NULL, legal_contract_id text NOT NULL,
-      period_start date NOT NULL, period_end date NOT NULL, status text NOT NULL
+      id text PRIMARY KEY, direction text NOT NULL CHECK (direction IN ('receivable', 'payable')),
+      legal_contract_id text, period_start date NOT NULL, period_end date NOT NULL, status text NOT NULL
     );
     CREATE TABLE settlement_revisions (id text PRIMARY KEY, period_id text NOT NULL);
     CREATE TABLE settlement_lines (id text PRIMARY KEY, revision_id text NOT NULL, execution_id text NOT NULL);
@@ -206,6 +208,8 @@ describe('Richer AR/AP full lifecycle & Stage 2 redlines', () => {
     const { pool, repo } = await createArApTestEnv()
 
     await pool.query(`
+      UPDATE pacta.fulfillment_lines SET received_box_qty = 90, receipt_status = 'partial_return' WHERE id = 'line-1';
+      UPDATE pacta.fulfillment_lines SET received_box_qty = NULL, receipt_status = 'pending_receipt' WHERE id = 'line-2';
       -- 1) Outbound-basis sale contract with return: picked up 100, received 90 -> billable MUST be 90.00 (NOT profit_snapshot 100.00!)
       INSERT INTO executions (
         id, deal_id, sale_contract_id, pacta_fulfillment_line_id, product_id,
@@ -459,7 +463,7 @@ describe('Richer AR/AP full lifecycle & Stage 2 redlines', () => {
         ('exec-p1', 'deal-1', 'lc-sale-1', 'line-1', 'prod-1', 100, 'actual_received', '2026-08-10', 100, 'ORD-P1'),
         ('exec-legacy', 'deal-1', 'lc-sale-2', 'line-2', 'prod-1', 200, 'actual_received', '2026-08-15', 200, 'ORD-LEG');
       INSERT INTO settlement_periods (id, direction, legal_contract_id, period_start, period_end, status)
-        VALUES ('sp-old', 'sale', 'lc-sale-2', '2026-08-01', '2026-08-31', 'confirmed');
+        VALUES ('sp-old', 'receivable', 'lc-sale-2', '2026-08-01', '2026-08-31', 'confirmed');
       INSERT INTO settlement_revisions (id, period_id) VALUES ('sr-old', 'sp-old');
       INSERT INTO settlement_lines (id, revision_id, execution_id) VALUES ('sl-old', 'sr-old', 'exec-legacy');
     `)
@@ -546,10 +550,29 @@ describe('Richer AR/AP full lifecycle & Stage 2 redlines', () => {
   it('3B & P1-2: blocks unmatched ERP Excel rows, validates F+G=H+I, preserves pending_verification issueDate/totalAmount, blocks reordered duplicates, excludes opening carry-forward from bank flow, and reverts cleanly', async () => {
     const { pool, repo, openingService } = await createArApTestEnv()
 
-    const sampleRows = [
+    // Explicit 0 cells pass F+G=H+I normally; blank cells remain unknown and block submission!
+    const blankRows = [
       [126, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930055', '顺新晖（东莞）供应链管理有限公司', null, 118300, 118300, null, '26312000006285410176', 'SP00004', '牛油', null, null],
-      [127, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930054', '顺新晖（东莞）供应链管理有限公司', 11140, 200000, 211140, null, '26312000006285410176', 'SP00004', '牛油', null, null],
-      [128, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930053', '顺新晖（东莞）供应链管理有限公司', null, 499628.4, 499628.4, null, '26312000006285410176', 'SP00004', '牛油', null, null],
+    ]
+    const blankBuf = await buildExcelBuffer(blankRows)
+    const blankPreview = await openingService.previewImport(financeActor, {
+      direction: 'receivable',
+      ownEntityId: 'own-1',
+      currency: 'CNY',
+      cutoffDate: '2026-10-01',
+      fileName: 'blank-unknown.xlsx',
+      fileBuffer: blankBuf,
+    })
+    expect(blankPreview.canCommit).toBe(false)
+    expect(blankPreview.rows[0]!.settledPaidRaw).toBeNull()
+    expect(blankPreview.rows[0]!.uninvoicedRaw).toBeNull()
+    expect(blankPreview.rows[0]!.effectiveDocTotal).toBeNull()
+    expect(blankPreview.rows[0]!.errors.some((e) => e.includes('空白单元格保持未知'))).toBe(true)
+
+    const sampleRows = [
+      [126, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930055', '顺新晖（东莞）供应链管理有限公司', 0, 118300, 118300, 0, '26312000006285410176', 'SP00004', '牛油', null, null],
+      [127, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930054', '顺新晖（东莞）供应链管理有限公司', 11140, 200000, 211140, 0, '26312000006285410176', 'SP00004', '牛油', null, null],
+      [128, '未收款 > 全部开票', '2026-10-01', 'XSCKD20260930053', '顺新晖（东莞）供应链管理有限公司', 0, 499628.4, 499628.4, 0, '26312000006285410176', 'SP00004', '牛油', null, null],
     ]
     const excelBuf = await buildExcelBuffer(sampleRows)
 
@@ -612,9 +635,9 @@ describe('Richer AR/AP full lifecycle & Stage 2 redlines', () => {
     expect(okPreview.invoiceGroups[0]!.importedAllocatedSum).toBe('829068.40')
     expect(okPreview.invoiceGroups[0]!.issueDateStatus).toBe('pending_verification')
     expect(okPreview.invoiceGroups[0]!.totalAmountStatus).toBe('pending_verification')
-    // Blank cells preserved as null in raw fields
-    expect(okPreview.rows[0]!.settledPaidRaw).toBeNull()
-    expect(okPreview.rows[0]!.uninvoicedRaw).toBeNull()
+    // Explicit 0 cells preserved accurately
+    expect(okPreview.rows[0]!.settledPaidRaw).toBe('0.00')
+    expect(okPreview.rows[0]!.uninvoicedRaw).toBe('0.00')
 
     const committed = await openingService.commitImport(financeActor, {
       idempotencyKey: 'open-commit-1',
@@ -736,12 +759,13 @@ describe('Richer AR/AP full lifecycle & Stage 2 redlines', () => {
       .expect(200)
     const previewJson = JSON.stringify(previewRes.body.preview)
     expect(previewRes.body.preview.invoiceNumber.value).toBe('26312000006285410176')
+    expect(previewRes.body.preview.invoiceNumber.sourceText).toBeNull()
     expect(previewJson).not.toContain('totalAmount')
     expect(previewJson).not.toContain('taxAmount')
     expect(previewJson).not.toContain('829068')
     expect(previewJson).not.toContain('733688')
     expect(previewJson).not.toContain('95379')
-    expect(previewRes.body.preview.warnings).toEqual(['建议核对购销方名称'])
+    expect(previewRes.body.preview.warnings).toEqual([])
 
     // Sales actor without settlements.manage gets 403 on AR/AP write endpoints
     await request(app).post('/api/ar-ap/statements').send({}).expect(403)

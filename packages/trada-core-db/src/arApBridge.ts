@@ -90,22 +90,113 @@ export interface PactaInvoicePreviewRecognitionClient {
   }): Promise<PactaInvoicePreviewPayload>
 }
 
-const AMOUNT_LEAK_RE =
-  /(?:价税合计|税额|不含税|含税金额|总金额|总额|单价|税率|金额|人民币|美元|港币|欧元|CNY|USD|HKD|EUR|RMB|[¥￥$€]|(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})/iu
+const VALID_PREVIEW_INVOICE_KINDS = new Set([
+  'vat_digital_special',
+  'vat_digital_normal',
+  'vat_paper_special',
+  'vat_paper_normal',
+  'overseas_commercial',
+  'other',
+])
 
-function sanitizePreviewField(raw: unknown, maxLen = 200): PactaInvoicePreviewField {
+const PREVIEW_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+const PREVIEW_MODEL_RE = /^[A-Za-z0-9._:/-]{1,80}$/
+
+/**
+ * Zero-tolerance financial/amount leak detector applied to EVERY allowed preview text field value.
+ * Blocks Arabic money literals, Chinese uppercase/lowercase amount expressions (e.g. "应付一百元", "壹仟元整"),
+ * currency names/symbols, and financial/tax labels (e.g. "合计 100.00 元").
+ */
+const AMOUNT_LEAK_RE =
+  /(?:价税合计|合计|小计|总计|税额|不含税|含税|总金额|总额|单价|税率|金额|应付|应收|实付|实收|付款|收款|折扣|尾款|人民币|美元|港币|欧元|CNY|USD|HKD|EUR|RMB|[¥￥$€]|(?:\d{1,3}(?:,\d{3})+|\d+)\.\d+|\d+\s*(?:元|圆|块|角|分)|[零一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟萬億]+\s*(?:元|圆|块|角|分))/iu
+
+function isValidPreviewDate(value: string): boolean {
+  const m = PREVIEW_DATE_RE.exec(value)
+  if (!m) return false
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return (
+    dt.getUTCFullYear() === Number(m[1]) &&
+    dt.getUTCMonth() === Number(m[2]) - 1 &&
+    dt.getUTCDate() === Number(m[3])
+  )
+}
+
+function sanitizePreviewValue(
+  fieldName:
+    | 'invoiceKind'
+    | 'invoiceCode'
+    | 'invoiceNumber'
+    | 'issueDate'
+    | 'sellerName'
+    | 'sellerTaxId'
+    | 'buyerName'
+    | 'buyerTaxId',
+  rawValue: unknown,
+): string | null {
+  if (typeof rawValue !== 'string') return null
+  const originalTrimmed = rawValue.trim()
+  const trimmed = originalTrimmed.normalize('NFKC')
+  if (!trimmed || /[\r\n\t\x00-\x1f]/u.test(trimmed)) return null
+
+  switch (fieldName) {
+    case 'invoiceKind':
+      return VALID_PREVIEW_INVOICE_KINDS.has(trimmed) ? trimmed : null
+    case 'invoiceCode': {
+      const compact = trimmed.replace(/\s+/gu, '')
+      return /^\d{10,12}$/.test(compact) ? compact : null
+    }
+    case 'invoiceNumber': {
+      const compact = trimmed.replace(/\s+/gu, '')
+      if (AMOUNT_LEAK_RE.test(compact)) return null
+      if (/^\d{20}$/.test(compact) || /^\d{8}$/.test(compact) || /^[A-Za-z0-9/_-]{3,40}$/.test(compact)) {
+        return compact
+      }
+      return null
+    }
+    case 'issueDate':
+      return isValidPreviewDate(trimmed) ? trimmed : null
+    case 'sellerTaxId':
+    case 'buyerTaxId': {
+      const compact = trimmed.replace(/\s+/gu, '').toUpperCase()
+      return /^[A-Z0-9-]{8,30}$/.test(compact) ? compact : null
+    }
+    case 'sellerName':
+    case 'buyerName': {
+      if (originalTrimmed.length > 120) return null
+      if (AMOUNT_LEAK_RE.test(trimmed) || AMOUNT_LEAK_RE.test(originalTrimmed)) return null
+      // Preserve authentic full-width company punctuation (e.g. "顺新晖（东莞）...") after NFKC leak check passes
+      return originalTrimmed
+    }
+  }
+}
+
+function sanitizePreviewField(
+  fieldName:
+    | 'invoiceKind'
+    | 'invoiceCode'
+    | 'invoiceNumber'
+    | 'issueDate'
+    | 'sellerName'
+    | 'sellerTaxId'
+    | 'buyerName'
+    | 'buyerTaxId',
+  raw: unknown,
+): PactaInvoicePreviewField {
   const rec = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const value = typeof rec.value === 'string' && rec.value.trim() ? rec.value.trim().slice(0, maxLen) : null
-  const rawSource = typeof rec.sourceText === 'string' && rec.sourceText.trim() ? rec.sourceText.trim().slice(0, 120) : null
-  // Scrub sourceText if it accidentally carries an amount/currency substring
-  const sourceText = rawSource && !AMOUNT_LEAK_RE.test(rawSource) ? rawSource : null
-  const confidence = rec.confidence === 'high' || rec.confidence === 'medium' || rec.confidence === 'low' ? rec.confidence : 'low'
-  return { value, sourceText, confidence }
+  const value = sanitizePreviewValue(fieldName, rec.value)
+  const confidence =
+    value !== null && (rec.confidence === 'high' || rec.confidence === 'medium' || rec.confidence === 'low')
+      ? rec.confidence
+      : 'low'
+  // 1B hard rule: ALWAYS drop raw OCR sourceText evidence to prevent any financial text leakage into Pacta!
+  return { value, sourceText: null, confidence }
 }
 
 /**
  * Strict allowlist sanitizer for 1B Pacta invoice preview payloads.
- * Guarantees zero financial fields (amount/tax/price/currency/items) can ever pass through.
+ * - Strips ALL financial fields (amount/tax/price/currency/items).
+ * - Unconditionally drops arbitrary OCR `warnings` (`[]`) and `sourceText` (`null`).
+ * - Strictly validates every allowed field value against format & amount-leak rules.
  */
 export function sanitizePactaInvoicePreviewPayload(raw: unknown): PactaInvoicePreviewPayload {
   const rec = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
@@ -114,24 +205,22 @@ export function sanitizePactaInvoicePreviewPayload(raw: unknown): PactaInvoicePr
       ? (rec.fields as Record<string, unknown>)
       : rec
 
-  const rawWarnings = Array.isArray(rec.warnings) ? rec.warnings : []
-  const warnings = rawWarnings
-    .filter((w): w is string => typeof w === 'string' && w.trim().length > 0 && !AMOUNT_LEAK_RE.test(w))
-    .map((w) => w.trim().slice(0, 160))
-    .slice(0, 10)
+  const rawModel = typeof rec.model === 'string' ? rec.model.trim() : ''
+  const model = PREVIEW_MODEL_RE.test(rawModel) ? rawModel : 'qwen'
 
   return {
-    invoiceKind: sanitizePreviewField(fields.invoiceKind, 40),
-    invoiceCode: sanitizePreviewField(fields.invoiceCode, 40),
-    invoiceNumber: sanitizePreviewField(fields.invoiceNumber, 64),
-    issueDate: sanitizePreviewField(fields.issueDate, 20),
-    sellerName: sanitizePreviewField(fields.sellerName, 200),
-    sellerTaxId: sanitizePreviewField(fields.sellerTaxId, 64),
-    buyerName: sanitizePreviewField(fields.buyerName, 200),
-    buyerTaxId: sanitizePreviewField(fields.buyerTaxId, 64),
-    warnings,
+    invoiceKind: sanitizePreviewField('invoiceKind', fields.invoiceKind),
+    invoiceCode: sanitizePreviewField('invoiceCode', fields.invoiceCode),
+    invoiceNumber: sanitizePreviewField('invoiceNumber', fields.invoiceNumber),
+    issueDate: sanitizePreviewField('issueDate', fields.issueDate),
+    sellerName: sanitizePreviewField('sellerName', fields.sellerName),
+    sellerTaxId: sanitizePreviewField('sellerTaxId', fields.sellerTaxId),
+    buyerName: sanitizePreviewField('buyerName', fields.buyerName),
+    buyerTaxId: sanitizePreviewField('buyerTaxId', fields.buyerTaxId),
+    // 1B hard rule: ALWAYS discard arbitrary OCR warnings so no prose/amount hints can ever leak to Pacta!
+    warnings: [],
     provider: 'qwen',
-    model: typeof rec.model === 'string' && rec.model.trim() ? rec.model.trim().slice(0, 80) : 'qwen',
+    model,
   }
 }
 

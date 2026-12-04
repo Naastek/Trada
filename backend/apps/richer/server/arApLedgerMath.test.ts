@@ -154,6 +154,7 @@ describe('arApLedgerMath & invoiceRecognition redlines', () => {
     expect(serialized).not.toContain('733688')
     expect(serialized).not.toContain('95379')
     expect(serialized).not.toContain('0.10')
-    expect(pactaPreview.warnings).toContain('扫描件底部略模糊')
+    expect(pactaPreview.warnings).toEqual([])
+    expect(pactaPreview.invoiceNumber.sourceText).toBeNull()
   })
 })

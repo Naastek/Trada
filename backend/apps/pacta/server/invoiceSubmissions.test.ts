@@ -78,18 +78,19 @@ describe('Pacta invoice submissions (P0-1, 1B, 2A, P1-1)', () => {
         return { available: true, provider: 'qwen' as const, model: 'qwen3.8-max' }
       },
       async recognizePreview() {
-        // Even if upstream somehow injected extra amount keys, Pacta sanitizer MUST strip them!
+        // Even if upstream somehow injected extra amount keys, amount strings in company name, or Chinese prose warnings,
+        // 1B sanitizer MUST strip all financial keys, drop ALL warnings & sourceText, and reject polluted values!
         return {
-          invoiceKind: { value: 'vat_digital_special', sourceText: '全电发票', confidence: 'high' as const },
+          invoiceKind: { value: 'vat_digital_special', sourceText: '全电发票 ¥999999.00', confidence: 'high' as const },
           invoiceCode: { value: null, sourceText: null, confidence: 'low' as const },
           invoiceNumber: { value: '26312000006285410176', sourceText: '26312000006285410176', confidence: 'high' as const },
           issueDate: { value: '2026-10-01', sourceText: '2026-10-01', confidence: 'high' as const },
           sellerName: { value: '广荟食品有限公司', sourceText: '广荟食品有限公司', confidence: 'high' as const },
           sellerTaxId: { value: '91310000111111111A', sourceText: null, confidence: 'high' as const },
-          buyerName: { value: 'A客户有限公司', sourceText: 'A客户有限公司', confidence: 'high' as const },
+          buyerName: { value: 'A客户 合计 100.00 元', sourceText: 'A客户 合计 100.00 元', confidence: 'high' as const },
           buyerTaxId: { value: '91441900222222222B', sourceText: null, confidence: 'high' as const },
           totalAmount: { value: '999999.00', sourceText: '¥999999.00', confidence: 'high' },
-          warnings: ['总金额 ¥999999.00', '请确认购方名称'],
+          warnings: ['应付一百元', '总金额 ¥999999.00', '请确认购方名称'],
           provider: 'qwen' as const,
           model: 'qwen3.8-max',
         } as never
@@ -108,16 +109,22 @@ describe('Pacta invoice submissions (P0-1, 1B, 2A, P1-1)', () => {
       },
     })
 
-    // 1B: Preview recognize returns strictly zero financial fields
+    // 1B: Preview recognize returns strictly zero financial fields, drops ALL warnings & sourceText, and scrubs polluted values
     const previewRes = await request(appSalesA)
       .post('/api/invoice-submissions/preview-recognize')
       .send({ base64: TINY_PNG_BASE64, mimeType: 'image/png', fileName: 'fp.png' })
       .expect(200)
     expect(previewRes.body.preview.invoiceNumber.value).toBe('26312000006285410176')
+    expect(previewRes.body.preview.sellerName.value).toBe('广荟食品有限公司')
+    expect(previewRes.body.preview.buyerName.value).toBeNull()
+    expect(previewRes.body.preview.invoiceNumber.sourceText).toBeNull()
+    expect(previewRes.body.preview.invoiceKind.sourceText).toBeNull()
     const previewStr = JSON.stringify(previewRes.body.preview)
     expect(previewStr).not.toContain('totalAmount')
     expect(previewStr).not.toContain('999999')
-    expect(previewRes.body.preview.warnings).toEqual(['请确认购方名称'])
+    expect(previewStr).not.toContain('100.00')
+    expect(previewStr).not.toContain('一百元')
+    expect(previewRes.body.preview.warnings).toEqual([])
 
     // P0-1: Reject linking out-of-scope contract (grp-b) or nonexistent batch
     await request(appSalesA)

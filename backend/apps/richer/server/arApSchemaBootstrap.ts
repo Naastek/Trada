@@ -25,7 +25,7 @@ export async function nextArApCode(client: ArApQueryable, kind: ArApSequenceKind
 
 /**
  * Idempotent AR/AP schema bootstrapper compatible with both PostgreSQL 16+ and pg-mem.
- * Production uses Drizzle migration `0044_ar_ap_full_lifecycle.sql`; this helper guarantees
+ * Production uses Drizzle migration `0045_ar_ap_full_lifecycle.sql`; this helper guarantees
  * isolated test pools and dev instances initialize cleanly without modifying existing tables.
  */
 export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
@@ -286,6 +286,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
       source_type text,
       source_id text,
       target_payment_id text REFERENCES ar_ap_payments(id),
+      target_allocation_id text REFERENCES ar_ap_payment_allocations(id),
       transferred_to_allocation_id text,
       explicit_source_breakdown jsonb,
       opening_settlement_status text NOT NULL DEFAULT 'confirmed' CHECK (opening_settlement_status IN ('confirmed', 'pending_verification')),

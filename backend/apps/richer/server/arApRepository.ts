@@ -27,7 +27,11 @@ import {
   type ArApDirection,
   type ArApSourceType,
 } from './arApLedgerMath.js'
-import { loadBillableSourceValuations, type BillableSourceValuation } from './arApSourceValuation.js'
+import {
+  getTableColumns,
+  loadBillableSourceValuations,
+  type BillableSourceValuation,
+} from './arApSourceValuation.js'
 import { ensureArApSchema, nextArApCode, type ArApQueryable } from './arApSchemaBootstrap.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -405,6 +409,7 @@ export class ArApRepository {
       partyId?: string | null
       currency: ArApCurrency
       contractIds?: string[]
+      executionIds?: string[]
       excludeStatementId?: string | null
       actionLabel?: string
     },
@@ -468,24 +473,25 @@ export class ArApRepository {
       }
     }
 
-    // 2. Check legacy confirmed settlement_periods for matching contracts
+    // 2. Check legacy confirmed settlement_periods using REAL schema direction ('receivable' | 'payable')
+    //    across BOTH linked contracts AND linked executions (covers legacy deal-level periods with NULL legal_contract_id).
+    const spCols = await getTableColumns(client, 'public', 'settlement_periods')
+    if (spCols.size === 0) return
+
     const contractIds = [...new Set((input.contractIds ?? []).filter(Boolean))]
     if (contractIds.length > 0) {
-      const legacyDir = input.direction === 'receivable' ? 'sale' : 'purchase'
       const ph = contractIds.map((_, i) => `$${i + 3}`).join(', ')
       const legacyClosed = (
-        await client
-          .query<QueryResultRow & { id: string; period_start: Date | string; period_end: Date | string }>(
-            `SELECT id, period_start, period_end
-             FROM settlement_periods
-             WHERE direction = $1
-               AND status = 'confirmed'
-               AND $2 BETWEEN period_start AND period_end
-               AND legal_contract_id IN (${ph})
-             LIMIT 1`,
-            [legacyDir, input.effectiveDate, ...contractIds],
-          )
-          .catch(() => ({ rows: [] }))
+        await client.query<QueryResultRow & { id: string; period_start: Date | string; period_end: Date | string }>(
+          `SELECT id, period_start, period_end
+           FROM settlement_periods
+           WHERE direction = $1
+             AND status = 'confirmed'
+             AND $2 BETWEEN period_start AND period_end
+             AND legal_contract_id IN (${ph})
+           LIMIT 1`,
+          [input.direction, input.effectiveDate, ...contractIds],
+        )
       ).rows[0]
       if (legacyClosed) {
         throw new HttpError(
@@ -494,29 +500,110 @@ export class ArApRepository {
         )
       }
     }
+
+    const executionIds = [...new Set((input.executionIds ?? []).filter(Boolean))]
+    if (executionIds.length > 0) {
+      const slCols = await getTableColumns(client, 'public', 'settlement_lines')
+      if (slCols.size > 0) {
+        const ph = executionIds.map((_, i) => `$${i + 3}`).join(', ')
+        const legacyExecClosed = (
+          await client.query<QueryResultRow & { id: string; period_start: Date | string; period_end: Date | string }>(
+            `SELECT sp.id, sp.period_start, sp.period_end
+             FROM settlement_lines sl
+             JOIN settlement_revisions sr ON sr.id = sl.revision_id
+             JOIN settlement_periods sp ON sp.id = sr.period_id
+             WHERE sp.direction = $1
+               AND sp.status = 'confirmed'
+               AND $2 BETWEEN sp.period_start AND sp.period_end
+               AND sl.execution_id IN (${ph})
+             LIMIT 1`,
+            [input.direction, input.effectiveDate, ...executionIds],
+          )
+        ).rows[0]
+        if (legacyExecClosed) {
+          throw new HttpError(
+            409,
+            `${label}的业务生效日（${input.effectiveDate}）落入已确认历史结算期间（${toDateStr(legacyExecClosed.period_start)} 至 ${toDateStr(legacyExecClosed.period_end)}），请先重开对应期间`,
+          )
+        }
+      }
+    }
   }
 
   /**
-   * Resolves all Pacta dispatch_batch_ids corresponding to the given sources and
-   * acquires the shared `pacta:batch-lifecycle:<batchId>` locks (P1-1), then verifies
-   * none of the backing batches were soft-deleted concurrently.
+   * P1-1: Resolves all Pacta dispatch_batch_ids corresponding to the given target sources,
+   * acquires the shared `pacta:batch-lifecycle:<batchId>` locks BEFORE reading live receipt
+   * quantities / valuations / ledger balances, and verifies none of the backing batches were soft-deleted.
    */
-  async lockAndVerifyPactaBatchesForSources(
+  async resolveAndLockPactaBatchesForSources(
     client: ArApQueryable,
-    sources: ReadonlyArray<Pick<BillableSourceValuation, 'sourceType' | 'sourceId' | 'pactaDispatchBatchId'>>,
+    targets: ReadonlyArray<{ sourceType: ArApSourceType; sourceId: string }>,
   ): Promise<void> {
-    const batchIds = [
-      ...new Set(sources.map((s) => s.pactaDispatchBatchId).filter((id): id is string => Boolean(id))),
+    if (targets.length === 0) return
+
+    const batchIdSet = new Set<string>()
+    const execIds = [
+      ...new Set(
+        targets
+          .filter((t) => t.sourceType === 'execution_sale' || t.sourceType === 'execution_purchase')
+          .map((t) => t.sourceId)
+          .filter(Boolean),
+      ),
     ]
+    const freightIds = [
+      ...new Set(
+        targets
+          .filter((t) => t.sourceType === 'freight_order')
+          .map((t) => t.sourceId)
+          .filter(Boolean),
+      ),
+    ]
+
+    if (execIds.length > 0) {
+      const pactaLineCols = await getTableColumns(client, 'pacta', 'fulfillment_lines')
+      if (pactaLineCols.has('dispatch_batch_id')) {
+        const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+        const rows = (
+          await client.query<QueryResultRow & { dispatch_batch_id: string | null }>(
+            `SELECT fl.dispatch_batch_id
+             FROM executions e
+             JOIN pacta.fulfillment_lines fl ON fl.id = e.pacta_fulfillment_line_id
+             WHERE e.id IN (${ph}) AND fl.dispatch_batch_id IS NOT NULL`,
+            execIds,
+          )
+        ).rows
+        for (const r of rows) {
+          if (r.dispatch_batch_id) batchIdSet.add(String(r.dispatch_batch_id))
+        }
+      }
+    }
+
+    if (freightIds.length > 0) {
+      const pactaVgCols = await getTableColumns(client, 'pacta', 'vehicle_groups')
+      if (pactaVgCols.has('dispatch_batch_id')) {
+        const ph = freightIds.map((_, i) => `$${i + 1}`).join(', ')
+        const rows = (
+          await client.query<QueryResultRow & { dispatch_batch_id: string | null }>(
+            `SELECT vg.dispatch_batch_id
+             FROM freight_orders fo
+             JOIN pacta.vehicle_groups vg ON vg.id = fo.pacta_vehicle_group_id
+             WHERE fo.id IN (${ph}) AND vg.dispatch_batch_id IS NOT NULL`,
+            freightIds,
+          )
+        ).rows
+        for (const r of rows) {
+          if (r.dispatch_batch_id) batchIdSet.add(String(r.dispatch_batch_id))
+        }
+      }
+    }
+
+    const batchIds = [...batchIdSet].sort()
     if (batchIds.length === 0) return
 
     await acquireFulfillmentFinanceLocks(client, batchIds)
 
-    const hasPactaBatches = await client
-      .query(`SELECT deleted_at FROM pacta.dispatch_batches LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    if (!hasPactaBatches) return
+    const batchCols = await getTableColumns(client, 'pacta', 'dispatch_batches')
+    if (!batchCols.has('deleted_at')) return
 
     const ph = batchIds.map((_, i) => `$${i + 1}`).join(', ')
     const deletedRows = (
@@ -530,6 +617,42 @@ export class ArApRepository {
         409,
         `关联发运批次 ${deletedRows.map((r) => r.code).join('、')} 已被移入回收站，无法继续财务锁账或核销`,
       )
+    }
+  }
+
+  private async verifyDirectFolioFileForArAp(
+    client: ArApQueryable,
+    actor: RicherActor,
+    folioFileId: string,
+    allowedPurposes: ReadonlyArray<'ar_ap_invoice' | 'ar_ap_payment'>,
+  ): Promise<void> {
+    const fileRow = (
+      await client.query<QueryResultRow & { id: string; asset_purpose: string; owner_auth_user_id: string | null }>(
+        `SELECT id, asset_purpose, owner_auth_user_id FROM folio.files WHERE id = $1`,
+        [folioFileId],
+      )
+    ).rows[0]
+    if (!fileRow) {
+      throw new HttpError(404, '关联的票据/水单原件不存在')
+    }
+    if (!allowedPurposes.includes(fileRow.asset_purpose as 'ar_ap_invoice' | 'ar_ap_payment')) {
+      throw new HttpError(403, '仅允许绑定专用的应收应付票据/水单原件，禁止挂接通用附件或越权文件')
+    }
+    if (!hasRicherGlobalScope(actor)) {
+      if (!fileRow.owner_auth_user_id || !isOwnerVisibleToActor(fileRow.owner_auth_user_id, actor)) {
+        throw new HttpError(403, '无权绑定不属于当前账号数据范围的原件文件')
+      }
+    }
+    // Never allow a direct Richer posting to hijack a file owned by a Pacta submission
+    const pactaSubCols = await getTableColumns(client, 'pacta', 'invoice_submissions')
+    if (pactaSubCols.has('folio_file_id')) {
+      const subRef = await client.query(
+        `SELECT 1 FROM pacta.invoice_submissions WHERE folio_file_id = $1 LIMIT 1`,
+        [folioFileId],
+      )
+      if (subRef.rowCount) {
+        throw new HttpError(403, '该原件属于 Pacta 发票投递单，请通过对应投递单核验入账')
+      }
     }
   }
 
@@ -596,13 +719,15 @@ export class ArApRepository {
           id: string
           invoice_id: string
           invoice_nature: InvoiceNature
+          original_invoice_id: string | null
           issue_date: Date | string | null
           source_type: string | null
           source_id: string | null
           allocated_amount: string
         }
       >(
-        `SELECT a.id, a.invoice_id, i.invoice_nature, i.issue_date, a.source_type, a.source_id, a.allocated_amount
+        `SELECT a.id, a.invoice_id, i.invoice_nature, i.original_invoice_id, i.issue_date,
+                a.source_type, a.source_id, a.allocated_amount
          FROM ar_ap_invoice_allocations a
          JOIN ar_ap_invoices i ON i.id = a.invoice_id
          WHERE a.is_active = true AND i.status <> 'voided' AND a.source_type IS NOT NULL AND a.source_id IS NOT NULL`,
@@ -611,6 +736,7 @@ export class ArApRepository {
 
     const netInvoicedBySource = new Map<string, bigint>()
     const invoiceSourcesMap = new Map<string, Map<string, bigint>>()
+    const redByOrigInvAndSource = new Map<string, bigint>()
     for (const a of invAllocs) {
       const issueStr = toDateStr(a.issue_date)
       if (asOfDate && issueStr && issueStr > asOfDate) continue
@@ -625,61 +751,105 @@ export class ArApRepository {
           invoiceSourcesMap.set(a.invoice_id, invMap)
         }
         invMap.set(sk, (invMap.get(sk) ?? 0n) + amt)
+      } else if (a.invoice_nature === 'red_credit' && a.original_invoice_id && amt < 0n) {
+        const key = `${a.original_invoice_id}::${sk}`
+        redByOrigInvAndSource.set(key, (redByOrigInvAndSource.get(key) ?? 0n) + (-amt))
       }
     }
 
-    // 3. Active payment allocations (direct + invoice + refund) respecting asOfDate
-    const payAllocs = (
-      await client.query<
-        QueryResultRow & {
-          id: string
-          payment_id: string
-          payment_kind: PaymentKind
-          target_kind: string
-          entry_kind: string
-          invoice_id: string | null
-          statement_id: string | null
-          source_type: string | null
-          source_id: string | null
-          transferred_to_allocation_id: string | null
-          explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null
-          allocated_amount: string
-          effective_date: Date | string
-        }
-      >(
-        `SELECT pa.id, pa.payment_id, p.payment_kind, pa.target_kind, pa.entry_kind,
-                pa.invoice_id, pa.statement_id, pa.source_type, pa.source_id,
-                pa.transferred_to_allocation_id, pa.explicit_source_breakdown,
-                pa.allocated_amount, pa.effective_date
-         FROM ar_ap_payment_allocations pa
-         JOIN ar_ap_payments p ON p.id = pa.payment_id
-         WHERE pa.is_active = true AND p.status <> 'voided'`,
-      )
-    ).rows
+    // 3. Payment allocations respecting `asOfDate` & `reverse_effective_date` (P0: next-month reversal NEVER alters prior-month cutoff balance!)
+    const payAllocRows = asOfDate
+      ? (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              payment_id: string
+              payment_kind: PaymentKind
+              target_kind: string
+              entry_kind: string
+              invoice_id: string | null
+              statement_id: string | null
+              source_type: string | null
+              source_id: string | null
+              transferred_to_allocation_id: string | null
+              explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null
+              allocated_amount: string
+              effective_date: Date | string
+            }
+          >(
+            `SELECT pa.id, pa.payment_id, p.payment_kind, pa.target_kind, pa.entry_kind,
+                    pa.invoice_id, pa.statement_id, pa.source_type, pa.source_id,
+                    pa.transferred_to_allocation_id, pa.explicit_source_breakdown,
+                    pa.allocated_amount, pa.effective_date
+             FROM ar_ap_payment_allocations pa
+             JOIN ar_ap_payments p ON p.id = pa.payment_id
+             LEFT JOIN ar_ap_import_batches ib ON ib.id = pa.opening_batch_id
+             WHERE pa.effective_date <= $1
+               AND (ib.id IS NULL OR ib.status <> 'reverted')
+               AND (
+                 (pa.is_active = true AND p.status <> 'voided')
+                 OR (pa.is_active = false AND pa.reverse_effective_date IS NOT NULL AND pa.reverse_effective_date > $1)
+               )`,
+            [asOfDate],
+          )
+        ).rows
+      : (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              payment_id: string
+              payment_kind: PaymentKind
+              target_kind: string
+              entry_kind: string
+              invoice_id: string | null
+              statement_id: string | null
+              source_type: string | null
+              source_id: string | null
+              transferred_to_allocation_id: string | null
+              explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null
+              allocated_amount: string
+              effective_date: Date | string
+            }
+          >(
+            `SELECT pa.id, pa.payment_id, p.payment_kind, pa.target_kind, pa.entry_kind,
+                    pa.invoice_id, pa.statement_id, pa.source_type, pa.source_id,
+                    pa.transferred_to_allocation_id, pa.explicit_source_breakdown,
+                    pa.allocated_amount, pa.effective_date
+             FROM ar_ap_payment_allocations pa
+             JOIN ar_ap_payments p ON p.id = pa.payment_id
+             WHERE pa.is_active = true AND p.status <> 'voided'`,
+          )
+        ).rows
+
+    const activePayAllocIds = new Set(payAllocRows.map((r) => String(r.id)))
 
     const directSettledBySource = new Map<string, bigint>()
     const invoiceSettledBySource = new Map<string, bigint>()
     const refundedBySource = new Map<string, bigint>()
     const linkedPartialBySource = new Set<string>()
 
-    // Track invoice-level implicit (non-explicit) payment totals to distribute proportionally / flag 2A partial
+    // Track per-(invoice, source) explicit payment totals so separate invoices on the SAME order
+    // NEVER subtract each other's settled amounts when computing within-invoice weights!
     const invoiceImplicitPaid = new Map<string, bigint>()
     const invoiceExplicitPaid = new Map<string, bigint>()
+    const explicitPaidByInvAndSource = new Map<string, bigint>()
 
-    for (const pa of payAllocs) {
-      const effDate = toDateStr(pa.effective_date)
-      if (asOfDate && effDate && effDate > asOfDate) continue
+    for (const pa of payAllocRows) {
       const amtUnits = roundToMoney(parseMoney(pa.allocated_amount)).units
 
       if (pa.target_kind === 'source_direct') {
-        // Direct settlement not yet transferred to an invoice
-        if (pa.transferred_to_allocation_id) continue
+        // Skip only if the transferred target invoice allocation is also effective as of this view
+        if (pa.transferred_to_allocation_id && activePayAllocIds.has(String(pa.transferred_to_allocation_id))) {
+          continue
+        }
         if (pa.source_type && pa.source_id) {
           const sk = sourceKey(pa.source_type, pa.source_id)
           directSettledBySource.set(sk, (directSettledBySource.get(sk) ?? 0n) + amtUnits)
         }
       } else if (pa.target_kind === 'statement_direct') {
-        if (pa.transferred_to_allocation_id) continue
+        if (pa.transferred_to_allocation_id && activePayAllocIds.has(String(pa.transferred_to_allocation_id))) {
+          continue
+        }
         if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown)) {
           for (const item of pa.explicit_source_breakdown) {
             const sk = sourceKey(item.sourceType, item.sourceId)
@@ -693,6 +863,8 @@ export class ArApRepository {
           for (const item of pa.explicit_source_breakdown) {
             const sk = sourceKey(item.sourceType, item.sourceId)
             const u = roundToMoney(parseMoney(item.amount)).units
+            const invSrcKey = `${pa.invoice_id}::${sk}`
+            explicitPaidByInvAndSource.set(invSrcKey, (explicitPaidByInvAndSource.get(invSrcKey) ?? 0n) + u)
             invoiceSettledBySource.set(sk, (invoiceSettledBySource.get(sk) ?? 0n) + u)
           }
         } else {
@@ -712,26 +884,31 @@ export class ArApRepository {
       }
     }
 
-    // Distribute implicit invoice payments across invoice's linked sources (2A)
+    // Distribute implicit invoice payments strictly PER (invoice, source), then roll up into each order (2A)
     for (const [invoiceId, implicitUnits] of invoiceImplicitPaid.entries()) {
       if (implicitUnits <= 0n) continue
       const srcMap = invoiceSourcesMap.get(invoiceId)
       if (!srcMap || srcMap.size === 0) continue
 
       const entries = [...srcMap.entries()]
+        .map(([sk, grossUnits]) => {
+          const redUnits = redByOrigInvAndSource.get(`${invoiceId}::${sk}`) ?? 0n
+          const netUnits = grossUnits > redUnits ? grossUnits - redUnits : 0n
+          return [sk, netUnits] as const
+        })
         .filter(([, units]) => units > 0n)
         .sort(([a], [b]) => a.localeCompare(b))
       if (entries.length === 0) continue
 
-      const totalAllocUnits = entries.reduce((sum, [, u]) => sum + u, 0n)
+      const totalNetAllocUnits = entries.reduce((sum, [, u]) => sum + u, 0n)
       const explicitUnits = invoiceExplicitPaid.get(invoiceId) ?? 0n
-      const isFullyCollected = implicitUnits + explicitUnits >= totalAllocUnits
+      const isFullyCollected = implicitUnits + explicitUnits >= totalNetAllocUnits
 
-      // Remaining unallocated-by-explicit portion per source (already-cleared sources get weight 0!)
+      // Remaining unallocated-by-explicit portion STRICTLY WITHIN THIS INVOICE
       const weightRows = entries
-        .map(([sk, allocUnits]) => {
-          const alreadyExplicit = invoiceSettledBySource.get(sk) ?? 0n
-          const remWeight = allocUnits > alreadyExplicit ? allocUnits - alreadyExplicit : 0n
+        .map(([sk, netAllocUnits]) => {
+          const alreadyExplicitOnInv = explicitPaidByInvAndSource.get(`${invoiceId}::${sk}`) ?? 0n
+          const remWeight = netAllocUnits > alreadyExplicitOnInv ? netAllocUnits - alreadyExplicitOnInv : 0n
           return { key: sk, weight: roundToMoney(parseMoney((Number(remWeight) / 1_000_000).toFixed(2))) }
         })
         .filter((r) => r.weight.units > 0n)
@@ -745,7 +922,7 @@ export class ArApRepository {
       for (const [sk, amtStr] of distributed.entries()) {
         const u = roundToMoney(parseMoney(amtStr)).units
         invoiceSettledBySource.set(sk, (invoiceSettledBySource.get(sk) ?? 0n) + u)
-        // 2A: When multi-order invoice is only partially paid without explicit breakdown, all linked sources show partial!
+        // 2A: When multi-order invoice is only partially paid without explicit breakdown, linked sources show partial!
         if (!isFullyCollected) {
           linkedPartialBySource.add(sk)
         }
@@ -823,11 +1000,8 @@ export class ArApRepository {
     targets: ReadonlyArray<{ sourceType: ArApSourceType; sourceId: string }>,
   ): Promise<void> {
     if (targets.length === 0) return
-    const hasProjTable = await client
-      .query(`SELECT 1 FROM pacta.order_finance_status_projections LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    if (!hasProjTable) return
+    const projCols = await getTableColumns(client, 'pacta', 'order_finance_status_projections')
+    if (projCols.size === 0) return
 
     const ledgerMap = await this.computeSourceLedgerMap(client)
 
@@ -1010,25 +1184,75 @@ export class ArApRepository {
       status: string
     }> = []
 
-    const coveredStatementIds = new Set<string>()
-    const coveredSourceKeys = new Set<string>()
+    const sourceByKey = new Map(sources.map((s) => [sourceKey(s.valuation.sourceType, s.valuation.sourceId), s]))
+    // Track per-source unsettled claim already accounted for in Level 1 (invoices) & Level 2 (confirmed statements),
+    // so partially invoiced orders cleanly split into in-invoice + out-of-invoice balances without double-counting or dropping!
+    const coveredUnsettledBySource = new Map<string, bigint>()
+    const fmtUnits = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2))).toString(2)
 
     // Level 1 (highest authority): Unsettled live normal invoices
     for (const inv of invoices) {
       if (inv.status === 'voided' || inv.invoiceNature !== 'normal') continue
-      const rem = parseMoney(inv.remainingAmount)
-      if (rem.units <= 0n) continue
+      const invRem = parseMoney(inv.remainingAmount)
+      if (invRem.units <= 0n) continue
+
+      const linkedSourceAllocs = inv.allocations.filter((a) => a.sourceType && a.sourceId)
+      let effectiveInvUnsettledUnits = invRem.units
+
+      if (linkedSourceAllocs.length > 0) {
+        // Compute each linked source's remaining uncovered claim capacity on this invoice
+        const entries: Array<{ sk: string; capUnits: bigint }> = []
+        let totalCapUnits = 0n
+        for (const a of linkedSourceAllocs) {
+          const sk = sourceKey(a.sourceType!, a.sourceId!)
+          const allocUnits = maxDecimal(ZERO_DEC, roundToMoney(parseMoney(a.allocatedAmount))).units
+          const src = sourceByKey.get(sk)
+          if (src && src.remainingClaimAmount !== null) {
+            const srcRem = maxDecimal(ZERO_DEC, roundToMoney(parseMoney(src.remainingClaimAmount))).units
+            const alreadyCovered = coveredUnsettledBySource.get(sk) ?? 0n
+            const srcUncovered = srcRem > alreadyCovered ? srcRem - alreadyCovered : 0n
+            const cap = allocUnits < srcUncovered ? allocUnits : srcUncovered
+            if (cap > 0n) {
+              entries.push({ sk, capUnits: cap })
+              totalCapUnits += cap
+            }
+          } else {
+            if (allocUnits > 0n) {
+              entries.push({ sk, capUnits: allocUnits })
+              totalCapUnits += allocUnits
+            }
+          }
+        }
+        effectiveInvUnsettledUnits = invRem.units < totalCapUnits ? invRem.units : totalCapUnits
+        if (effectiveInvUnsettledUnits <= 0n) continue
+
+        if (entries.length > 0) {
+          const dist = allocateSignedMoneyByWeights(
+            roundToMoney(parseMoney(fmtUnits(effectiveInvUnsettledUnits))),
+            entries.map((e, idx) => ({
+              key: `${idx}::${e.sk}`,
+              weight: roundToMoney(parseMoney(fmtUnits(e.capUnits))),
+            })),
+          )
+          for (let idx = 0; idx < entries.length; idx += 1) {
+            const e = entries[idx]!
+            const shareUnits = roundToMoney(parseMoney(dist.get(`${idx}::${e.sk}`)!)).units
+            coveredUnsettledBySource.set(e.sk, (coveredUnsettledBySource.get(e.sk) ?? 0n) + shareUnits)
+          }
+        }
+      }
+
       const b = ensureBucket(inv.currency)
       const isOverdue = Boolean(inv.dueDate && inv.dueDate < asOfDate)
       const isDueSoon7d = Boolean(inv.dueDate && inv.dueDate >= asOfDate && inv.dueDate <= dueSoon7Date)
       if (inv.direction === 'receivable') {
-        b.totalRec += rem.units
-        if (isOverdue) b.overdueRec += rem.units
-        if (isDueSoon7d) b.dueSoonRec += rem.units
+        b.totalRec += effectiveInvUnsettledUnits
+        if (isOverdue) b.overdueRec += effectiveInvUnsettledUnits
+        if (isDueSoon7d) b.dueSoonRec += effectiveInvUnsettledUnits
       } else {
-        b.totalPay += rem.units
-        if (isOverdue) b.overduePay += rem.units
-        if (isDueSoon7d) b.dueSoonPay += rem.units
+        b.totalPay += effectiveInvUnsettledUnits
+        if (isOverdue) b.overduePay += effectiveInvUnsettledUnits
+        if (isDueSoon7d) b.dueSoonPay += effectiveInvUnsettledUnits
       }
       reminderItems.push({
         authorityLevel: 'invoice',
@@ -1039,36 +1263,42 @@ export class ArApRepository {
         partyId: inv.partyId,
         currency: inv.currency,
         dueDate: inv.dueDate,
-        remainingAmount: rem.toString(2),
+        remainingAmount: fmtUnits(effectiveInvUnsettledUnits),
         isOverdue,
         isDueSoon7d,
         status: inv.status,
       })
-      for (const a of inv.allocations) {
-        if (a.statementId) coveredStatementIds.add(a.statementId)
-        if (a.sourceType && a.sourceId) coveredSourceKeys.add(sourceKey(a.sourceType, a.sourceId))
-      }
     }
 
-    // Level 2: Confirmed statements with uninvoiced/unsettled balance
+    // Level 2: Confirmed statements' remaining OUT-OF-INVOICE unsettled balance
     for (const st of statements) {
       if (st.status !== 'confirmed' || !st.confirmedGrossAmount) continue
-      const confirmedAmt = parseMoney(st.confirmedGrossAmount)
-      const invAmt = parseMoney(st.invoicedAmount)
-      const setAmt = parseMoney(st.settledAmount)
-      const uninvoicedUnsettled = maxDecimal(ZERO_DEC, confirmedAmt.subtract(maxDecimal(invAmt, setAmt)))
-      if (uninvoicedUnsettled.units <= 0n) continue
+      let stmtOutOfInvoiceUnits = 0n
+      for (const l of st.lines) {
+        const sk = sourceKey(l.sourceType, l.sourceId)
+        const src = sourceByKey.get(sk)
+        if (!src || src.remainingClaimAmount === null) continue
+        const srcRem = maxDecimal(ZERO_DEC, roundToMoney(parseMoney(src.remainingClaimAmount))).units
+        const alreadyCovered = coveredUnsettledBySource.get(sk) ?? 0n
+        const uncovered = srcRem > alreadyCovered ? srcRem - alreadyCovered : 0n
+        if (uncovered > 0n) {
+          stmtOutOfInvoiceUnits += uncovered
+          coveredUnsettledBySource.set(sk, alreadyCovered + uncovered)
+        }
+      }
+      if (stmtOutOfInvoiceUnits <= 0n) continue
+
       const b = ensureBucket(st.currency)
       const isOverdue = Boolean(st.dueDate && st.dueDate < asOfDate)
       const isDueSoon7d = Boolean(st.dueDate && st.dueDate >= asOfDate && st.dueDate <= dueSoon7Date)
       if (st.direction === 'receivable') {
-        b.totalRec += uninvoicedUnsettled.units
-        if (isOverdue) b.overdueRec += uninvoicedUnsettled.units
-        if (isDueSoon7d) b.dueSoonRec += uninvoicedUnsettled.units
+        b.totalRec += stmtOutOfInvoiceUnits
+        if (isOverdue) b.overdueRec += stmtOutOfInvoiceUnits
+        if (isDueSoon7d) b.dueSoonRec += stmtOutOfInvoiceUnits
       } else {
-        b.totalPay += uninvoicedUnsettled.units
-        if (isOverdue) b.overduePay += uninvoicedUnsettled.units
-        if (isDueSoon7d) b.dueSoonPay += uninvoicedUnsettled.units
+        b.totalPay += stmtOutOfInvoiceUnits
+        if (isOverdue) b.overduePay += stmtOutOfInvoiceUnits
+        if (isDueSoon7d) b.dueSoonPay += stmtOutOfInvoiceUnits
       }
       reminderItems.push({
         authorityLevel: 'confirmed_statement',
@@ -1079,39 +1309,38 @@ export class ArApRepository {
         partyId: st.partyId,
         currency: st.currency,
         dueDate: st.dueDate,
-        remainingAmount: uninvoicedUnsettled.toString(2),
+        remainingAmount: fmtUnits(stmtOutOfInvoiceUnits),
         isOverdue,
         isDueSoon7d,
         status: st.status,
       })
-      coveredStatementIds.add(st.id)
     }
 
-    // Level 3: Confirmed-basis unbilled & unreconciled sources
+    // Level 3: Confirmed-basis unbilled / out-of-invoice source balance (never dropped when partially invoiced!)
     const pendingValuationItems: SourceLedgerRow[] = []
     for (const src of sources) {
       if (src.valuation.valuationStatus !== 'ready') {
         pendingValuationItems.push(src)
         continue
       }
-      if (src.statementId && coveredStatementIds.has(src.statementId)) continue
       const sk = sourceKey(src.valuation.sourceType, src.valuation.sourceId)
-      if (coveredSourceKeys.has(sk)) continue
       if (!src.remainingClaimAmount || !src.valuation.currency || !src.valuation.ownEntityId || !src.valuation.partyId) continue
-      const rem = parseMoney(src.remainingClaimAmount)
-      if (rem.units <= 0n) continue
+      const srcRem = maxDecimal(ZERO_DEC, roundToMoney(parseMoney(src.remainingClaimAmount))).units
+      const alreadyCovered = coveredUnsettledBySource.get(sk) ?? 0n
+      const outOfInvoiceUnits = srcRem > alreadyCovered ? srcRem - alreadyCovered : 0n
+      if (outOfInvoiceUnits <= 0n) continue
 
       const b = ensureBucket(src.valuation.currency)
       const isOverdue = Boolean(src.valuation.dueDate && src.valuation.dueDate < asOfDate)
       const isDueSoon7d = Boolean(src.valuation.dueDate && src.valuation.dueDate >= asOfDate && src.valuation.dueDate <= dueSoon7Date)
       if (src.valuation.direction === 'receivable') {
-        b.totalRec += rem.units
-        if (isOverdue) b.overdueRec += rem.units
-        if (isDueSoon7d) b.dueSoonRec += rem.units
+        b.totalRec += outOfInvoiceUnits
+        if (isOverdue) b.overdueRec += outOfInvoiceUnits
+        if (isDueSoon7d) b.dueSoonRec += outOfInvoiceUnits
       } else {
-        b.totalPay += rem.units
-        if (isOverdue) b.overduePay += rem.units
-        if (isDueSoon7d) b.dueSoonPay += rem.units
+        b.totalPay += outOfInvoiceUnits
+        if (isOverdue) b.overduePay += outOfInvoiceUnits
+        if (isDueSoon7d) b.dueSoonPay += outOfInvoiceUnits
       }
       reminderItems.push({
         authorityLevel: 'unbilled_source',
@@ -1122,7 +1351,7 @@ export class ArApRepository {
         partyId: src.valuation.partyId,
         currency: src.valuation.currency,
         dueDate: src.valuation.dueDate,
-        remainingAmount: rem.toString(2),
+        remainingAmount: fmtUnits(outOfInvoiceUnits),
         isOverdue,
         isDueSoon7d,
         status: src.settlementStatus,
@@ -1320,6 +1549,12 @@ export class ArApRepository {
     const statementId = await this.withTransaction(async (client) => {
       await acquireAdvisoryXactLock(client, `ar_ap:${input.ownEntityId}:${input.partyId}:${currency}`)
 
+      // P1-1: Acquire shared `pacta:batch-lifecycle:<batchId>` locks BEFORE reading live receipt quantities & valuations!
+      await this.resolveAndLockPactaBatchesForSources(
+        client,
+        input.lines.map((l) => ({ sourceType: l.sourceType, sourceId: l.sourceId })),
+      )
+
       const valuations = await loadBillableSourceValuations(client, { direction })
       const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
 
@@ -1375,9 +1610,6 @@ export class ArApRepository {
           confirmedAmt: confirmedDec.toString(2),
         })
       }
-
-      // P1-1: Lock Pacta batches before locking sources into reconciliation
-      await this.lockAndVerifyPactaBatchesForSources(client, selectedSources)
 
       const id = randomUUID()
       const code = await nextArApCode(client, 'statement')
@@ -1495,6 +1727,9 @@ export class ArApRepository {
           if (lines.length === 0) throw new HttpError(400, '对账单无明细行，不能确认')
 
           const contractIds = lines.map((l) => l.legal_contract_id).filter((id): id is string => Boolean(id))
+          const executionIds = lines
+            .filter((l) => l.source_type === 'execution_sale' || l.source_type === 'execution_purchase')
+            .map((l) => String(l.source_id))
           await this.assertBusinessDateNotInClosedPeriod(client, {
             effectiveDate: toDateStr(stmt.period_end)!,
             direction: stmt.direction as ArApDirection,
@@ -1502,11 +1737,17 @@ export class ArApRepository {
             partyId: String(stmt.party_id),
             currency: stmt.currency as ArApCurrency,
             contractIds,
+            executionIds,
             excludeStatementId: statementId,
             actionLabel: '对账单确认',
           })
 
-          // Acquire shared Pacta batch lock & re-verify batches are live (P1-1)
+          // P1-1: Acquire shared `pacta:batch-lifecycle:<batchId>` locks BEFORE re-reading live receipt & valuations!
+          await this.resolveAndLockPactaBatchesForSources(
+            client,
+            lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) })),
+          )
+
           const valuations = await loadBillableSourceValuations(client, { direction: stmt.direction as ArApDirection })
           const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
           const linkedVals: BillableSourceValuation[] = []
@@ -1515,14 +1756,24 @@ export class ArApRepository {
           for (const l of lines) {
             const val = valMap.get(sourceKey(String(l.source_type), String(l.source_id)))
             if (!val) throw new HttpError(409, `源单 ${l.source_type}:${l.source_id} 已失效，请重核对账单`)
+            if (val.valuationStatus !== 'ready' || val.billableAmount === null) {
+              throw new HttpError(409, `源单 ${val.reference} 最新核算状态为 ${val.valuationStatus}，请刷新对账单后重新确认`)
+            }
             if (val.legacySettlementConflict) {
               throw new HttpError(409, `源单 ${val.reference} 已进入历史结算期间，禁止重复锁账`)
+            }
+            // P1-1: Detect concurrent receipt/price change committed under Pacta batch lock before our lock acquisition
+            const liveBillable = roundToMoney(parseMoney(val.billableAmount))
+            const draftEstimated = roundToMoney(parseMoney(String(l.system_estimated_amount)))
+            if (liveBillable.units !== draftEstimated.units) {
+              throw new HttpError(
+                409,
+                `源单 ${val.reference} 的最新实收/应结金额已变更（原 ${draftEstimated.toString(2)}，最新 ${liveBillable.toString(2)}），请刷新对账单后重新确认`,
+              )
             }
             linkedVals.push(val)
             totalGross = totalGross.add(roundToMoney(parseMoney(String(l.confirmed_line_amount))))
           }
-
-          await this.lockAndVerifyPactaBatchesForSources(client, linkedVals)
 
           if (totalGross.units < 0n) {
             throw new HttpError(400, '对账单确认总额不能为负数')
@@ -1671,11 +1922,8 @@ export class ArApRepository {
     if (!actor.isPlatformAdmin && !hasRicherPermission(actor, 'settlements.manage') && !hasRicherGlobalScope(actor)) {
       throw new HttpError(403, '没有查看待核验发票队列的权限')
     }
-    const hasTable = await this.pool
-      .query(`SELECT 1 FROM pacta.invoice_submissions LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    if (!hasTable) return []
+    const subCols = await getTableColumns(this.pool, 'pacta', 'invoice_submissions')
+    if (subCols.size === 0) return []
 
     const params: unknown[] = []
     const where = filter.status ? (params.push(filter.status), `WHERE s.status = $1`) : ''
@@ -1710,7 +1958,16 @@ export class ArApRepository {
     const isGlobal = hasRicherGlobalScope(actor)
     const filtered: typeof rows = []
     for (const r of rows) {
-      if (isGlobal || (await this.isSubmissionInRicherObjectScope(actor, String(r.id), String(r.submitted_by_auth_user_id), linksBySub.get(String(r.id)) ?? []))) {
+      if (
+        isGlobal ||
+        (await this.isSubmissionInRicherObjectScope(
+          this.pool,
+          actor,
+          String(r.id),
+          String(r.submitted_by_auth_user_id),
+          linksBySub.get(String(r.id)) ?? [],
+        ))
+      ) {
         filtered.push(r)
       }
     }
@@ -1740,6 +1997,7 @@ export class ArApRepository {
   }
 
   private async isSubmissionInRicherObjectScope(
+    client: ArApQueryable,
     actor: RicherActor,
     _submissionId: string,
     submitterId: string,
@@ -1752,15 +2010,32 @@ export class ArApRepository {
     if (contractIds.length > 0) {
       const ph = contractIds.map((_, i) => `$${i + 1}`).join(', ')
       const owners = (
-        await this.pool
-          .query<QueryResultRow & { owner_auth_user_id: string | null }>(
-            `SELECT COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
-             FROM legal_contracts lc
-             LEFT JOIN trade_deals td ON td.id = lc.deal_id
-             WHERE lc.folio_contract_id IN (${ph})`,
-            contractIds,
-          )
-          .catch(() => ({ rows: [] }))
+        await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+          `SELECT COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
+           FROM legal_contracts lc
+           LEFT JOIN trade_deals td ON td.id = lc.deal_id
+           WHERE lc.folio_contract_id IN (${ph})`,
+          contractIds,
+        )
+      ).rows
+      if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {
+        return true
+      }
+    }
+    // Check if any linked fulfillment_line belongs to actor's visible executions/contracts
+    const lineIds = links.filter((l) => l.linkKind === 'fulfillment_line').map((l) => l.targetId)
+    if (lineIds.length > 0) {
+      const ph = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+      const owners = (
+        await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+          `SELECT COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+           FROM executions e
+           LEFT JOIN trade_deals td ON td.id = e.deal_id
+           LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+           LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+           WHERE e.pacta_fulfillment_line_id IN (${ph})`,
+          lineIds,
+        )
       ).rows
       if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {
         return true
@@ -1789,7 +2064,7 @@ export class ArApRepository {
       )
     ).rows.map((l) => ({ linkKind: String(l.link_kind), targetId: String(l.target_id) }))
 
-    if (!(await this.isSubmissionInRicherObjectScope(actor, submissionId, String(row.submitted_by_auth_user_id), links))) {
+    if (!(await this.isSubmissionInRicherObjectScope(this.pool, actor, submissionId, String(row.submitted_by_auth_user_id), links))) {
       throw new HttpError(403, '该发票投递单不在当前账号的数据范围内')
     }
     return {
@@ -1830,7 +2105,7 @@ export class ArApRepository {
           [submissionId],
         )
       ).rows.map((l) => ({ linkKind: String(l.link_kind), targetId: String(l.target_id) }))
-      if (!(await this.isSubmissionInRicherObjectScope(actor, submissionId, String(sub.submitted_by_auth_user_id), links))) {
+      if (!(await this.isSubmissionInRicherObjectScope(client, actor, submissionId, String(sub.submitted_by_auth_user_id), links))) {
         throw new HttpError(403, '该发票投递单不在当前账号的数据范围内')
       }
 
@@ -1909,36 +2184,47 @@ export class ArApRepository {
       allocsByInv.set(String(a.invoice_id), list)
     }
 
-    // Active red credit offset sums per original_invoice_id
+    // As-of-date settled amounts & red credits (P0: next-month reversal NEVER alters prior-month cutoff balance!)
+    const asOfDate = filter.asOfDate ?? null
+
+    // Active red credit offset sums per original_invoice_id (respecting asOfDate)
     const redOffsetByOrig = new Map<string, bigint>()
     for (const r of rows) {
       if (r.status !== 'voided' && r.invoice_nature === 'red_credit' && r.original_invoice_id && r.total_amount !== null) {
+        if (asOfDate && r.issue_date) {
+          const iss = toDateStr(r.issue_date)
+          if (iss && iss > asOfDate) continue
+        }
         const origId = String(r.original_invoice_id)
         const u = absDecimal(roundToMoney(parseMoney(String(r.total_amount)))).units
         redOffsetByOrig.set(origId, (redOffsetByOrig.get(origId) ?? 0n) + u)
       }
     }
 
-    // As-of-date settled amounts if historical snapshot requested (P1-1: preserve historical cutoff balance!)
-    const asOfDate = filter.asOfDate ?? null
     const asOfSettledByInv = new Map<string, bigint>()
     if (asOfDate) {
       const paRows = (
-        await this.pool.query<QueryResultRow & { invoice_id: string; allocated_amount: string }>(
-          `SELECT pa.invoice_id, pa.allocated_amount
+        await this.pool.query<QueryResultRow & { invoice_id: string; target_kind: string; allocated_amount: string }>(
+          `SELECT pa.invoice_id, pa.target_kind, pa.allocated_amount
            FROM ar_ap_payment_allocations pa
            JOIN ar_ap_payments p ON p.id = pa.payment_id
-           WHERE pa.is_active = true AND p.status <> 'voided'
-             AND pa.target_kind = 'invoice' AND pa.invoice_id IS NOT NULL
-             AND pa.effective_date <= $1`,
+           LEFT JOIN ar_ap_import_batches ib ON ib.id = pa.opening_batch_id
+           WHERE pa.invoice_id IS NOT NULL
+             AND pa.target_kind IN ('invoice', 'payment_refund')
+             AND pa.effective_date <= $1
+             AND (ib.id IS NULL OR ib.status <> 'reverted')
+             AND (
+               (pa.is_active = true AND p.status <> 'voided')
+               OR (pa.is_active = false AND pa.reverse_effective_date IS NOT NULL AND pa.reverse_effective_date > $1)
+             )`,
           [asOfDate],
         )
       ).rows
       for (const pa of paRows) {
-        asOfSettledByInv.set(
-          pa.invoice_id,
-          (asOfSettledByInv.get(pa.invoice_id) ?? 0n) + roundToMoney(parseMoney(pa.allocated_amount)).units,
-        )
+        const u = roundToMoney(parseMoney(pa.allocated_amount)).units
+        const prev = asOfSettledByInv.get(pa.invoice_id) ?? 0n
+        const next = pa.target_kind === 'payment_refund' ? (prev > u ? prev - u : 0n) : prev + u
+        asOfSettledByInv.set(pa.invoice_id, next)
       }
     }
 
@@ -2225,8 +2511,8 @@ export class ArApRepository {
             }
           }
 
-          // Validate Pacta submission if posting from Pacta queue
-          let effectiveFolioFileId = input.folioFileId ?? null
+          // P0-1: Validate Pacta submission object scope inside transaction & lock bound original file ID (never allow override!)
+          let effectiveFolioFileId: string | null = null
           let sourceChannel: 'richer_direct' | 'pacta_submission' = input.sourceChannel ?? 'richer_direct'
           if (input.pactaSubmissionId) {
             sourceChannel = 'pacta_submission'
@@ -2240,10 +2526,53 @@ export class ArApRepository {
             if (sub.status !== 'pending_verification') {
               throw new HttpError(409, '该 Pacta 发票投递单已被处理或撤回，不能重复入账')
             }
-            if (!effectiveFolioFileId) effectiveFolioFileId = String(sub.folio_file_id)
+            const subLinks = (
+              await client.query<QueryResultRow>(
+                `SELECT link_kind, target_id FROM pacta.invoice_submission_links WHERE submission_id = $1`,
+                [input.pactaSubmissionId],
+              )
+            ).rows.map((l) => ({ linkKind: String(l.link_kind), targetId: String(l.target_id) }))
+            if (
+              !(await this.isSubmissionInRicherObjectScope(
+                client,
+                actor,
+                input.pactaSubmissionId,
+                String(sub.submitted_by_auth_user_id),
+                subLinks,
+              ))
+            ) {
+              throw new HttpError(403, '该发票投递单不在当前账号的数据范围内')
+            }
+            const boundFileId = String(sub.folio_file_id)
+            if (input.folioFileId && input.folioFileId !== boundFileId) {
+              throw new HttpError(400, '核验入账 Pacta 发票投递单时必须固定绑定投递原件，禁止外部覆盖原件文件 ID')
+            }
+            effectiveFolioFileId = boundFileId
+          } else if (input.folioFileId) {
+            await this.verifyDirectFolioFileForArAp(client, actor, input.folioFileId, ['ar_ap_invoice'])
+            effectiveFolioFileId = input.folioFileId
           }
 
-          // Compute current source ledger balances
+          // P1-1: Pre-collect target sources & acquire shared `pacta:batch-lifecycle:<batchId>` locks BEFORE reading live receipt/valuations/balances!
+          const prelockTargets: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
+          for (const raw of input.allocations) {
+            if (raw.allocationMode === 'statement_line' && raw.statementId && !raw.sourceId) {
+              const stLines = (
+                await client.query<QueryResultRow>(
+                  `SELECT source_type, source_id FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true`,
+                  [raw.statementId],
+                )
+              ).rows
+              for (const sl of stLines) {
+                prelockTargets.push({ sourceType: sl.source_type as ArApSourceType, sourceId: String(sl.source_id) })
+              }
+            } else if (raw.sourceType && raw.sourceId) {
+              prelockTargets.push({ sourceType: raw.sourceType, sourceId: raw.sourceId })
+            }
+          }
+          await this.resolveAndLockPactaBatchesForSources(client, prelockTargets)
+
+          // Recompute authoritative source ledger balances STRICTLY INSIDE the batch lock!
           const ledgerMap = await this.computeSourceLedgerMap(client, { direction })
 
           // Resolve & validate allocations
@@ -2259,6 +2588,7 @@ export class ArApRepository {
           }> = []
 
           const contractIdsToCheck: string[] = []
+          const executionIdsToCheck: string[] = []
           const affectedVals: BillableSourceValuation[] = []
 
           for (const raw of input.allocations) {
@@ -2308,6 +2638,9 @@ export class ArApRepository {
                 if (!row) continue
                 affectedVals.push(row.valuation)
                 if (row.valuation.legalContractId) contractIdsToCheck.push(row.valuation.legalContractId)
+                if (row.valuation.sourceType === 'execution_sale' || row.valuation.sourceType === 'execution_purchase') {
+                  executionIdsToCheck.push(row.valuation.sourceId)
+                }
                 const weight =
                   invoiceNature === 'normal'
                     ? maxDecimal(ZERO_DEC, parseMoney(row.unbilledAmount ?? '0'))
@@ -2345,6 +2678,9 @@ export class ArApRepository {
               }
               affectedVals.push(row.valuation)
               if (row.valuation.legalContractId) contractIdsToCheck.push(row.valuation.legalContractId)
+              if (row.valuation.sourceType === 'execution_sale' || row.valuation.sourceType === 'execution_purchase') {
+                executionIdsToCheck.push(row.valuation.sourceId)
+              }
               const expAmt = raw.allocatedAmount ? roundToMoney(parseMoney(raw.allocatedAmount, '分摊金额')) : null
               const weight =
                 invoiceNature === 'normal'
@@ -2369,7 +2705,7 @@ export class ArApRepository {
             throw new HttpError(400, '没有可分摊的有效目标源单')
           }
 
-          // P1-1: Validate issueDate not backdated into closed period (excluding statement currently being billed if applicable)
+          // P1-1: Validate issueDate not backdated into closed period (including legacy settlement_periods by contract & execution)
           await this.assertBusinessDateNotInClosedPeriod(client, {
             effectiveDate: issueDate,
             direction,
@@ -2377,11 +2713,9 @@ export class ArApRepository {
             partyId: input.partyId,
             currency,
             contractIds: contractIdsToCheck,
+            executionIds: executionIdsToCheck,
             actionLabel: '发票入账',
           })
-
-          // Lock Pacta batches (P1-1)
-          await this.lockAndVerifyPactaBatchesForSources(client, affectedVals)
 
           // Compute exact allocation amounts (either explicit or deterministic signed weight allocation)
           const useAuto = input.autoAllocateByWeights || resolvedAllocs.some((a) => a.explicitAmount === null)
@@ -2397,8 +2731,9 @@ export class ArApRepository {
             amountsByIndex = resolvedAllocs.map((a) => a.explicitAmount!.toString(2))
           }
 
-          // Validate signs, total sum, and per-source caps
+          // Validate signs, total sum, and per-source cumulative caps
           let sumAllocated = ZERO_DEC
+          const localBilledBySource = new Map<string, bigint>()
           for (let i = 0; i < resolvedAllocs.length; i += 1) {
             const item = resolvedAllocs[i]!
             const amtDec = roundToMoney(parseMoney(amountsByIndex[i]!))
@@ -2413,22 +2748,25 @@ export class ArApRepository {
             if (item.sourceType && item.sourceId) {
               const sk = sourceKey(item.sourceType, item.sourceId)
               const row = ledgerMap.get(sk)!
+              const priorLocal = localBilledBySource.get(sk) ?? 0n
               if (invoiceNature === 'normal') {
                 const unbilled = parseMoney(row.unbilledAmount ?? '0')
-                if (amtDec.units > unbilled.units) {
+                if (priorLocal + amtDec.units > unbilled.units) {
                   throw new HttpError(
                     409,
                     `源单 ${row.valuation.reference} 分摊开票额（${amtDec.toString(2)}）超出其未开票余额（${unbilled.toString(2)}）`,
                   )
                 }
+                localBilledBySource.set(sk, priorLocal + amtDec.units)
               } else if (origSourceRemainingMap) {
                 const origRem = origSourceRemainingMap.get(sk) ?? 0n
-                if (absDecimal(amtDec).units > origRem) {
+                if (priorLocal + absDecimal(amtDec).units > origRem) {
                   throw new HttpError(
                     409,
                     `红字发票在源单 ${row.valuation.reference} 上的冲抵额（${absDecimal(amtDec).toString(2)}）超出原蓝字发票该源单剩余可冲抵额`,
                   )
                 }
+                localBilledBySource.set(sk, priorLocal + absDecimal(amtDec).units)
               }
             }
           }
@@ -2669,12 +3007,20 @@ export class ArApRepository {
       for (const r of oldAdvance) {
         advanceTotal = advanceTotal.add(roundToMoney(parseMoney(String(r.allocated_amount))))
       }
+
+      // P1-1: Acquire shared Pacta batch lock BEFORE computing live ledger balances
+      await this.resolveAndLockPactaBatchesForSources(
+        client,
+        allocations.map((a) => ({ sourceType: a.sourceType, sourceId: a.sourceId })),
+      )
       const ledgerMap = await this.computeSourceLedgerMap(client, { direction: inv.direction as ArApDirection })
 
       let newSum = ZERO_DEC
       const affectedVals: BillableSourceValuation[] = []
+      const localAllocBySource = new Map<string, bigint>()
       for (const a of allocations) {
-        const row = ledgerMap.get(sourceKey(a.sourceType, a.sourceId))
+        const sk = sourceKey(a.sourceType, a.sourceId)
+        const row = ledgerMap.get(sk)
         if (!row) throw new HttpError(404, `目标源单 ${a.sourceType}:${a.sourceId} 不存在`)
         if (
           row.valuation.ownEntityId !== inv.own_entity_id ||
@@ -2686,17 +3032,17 @@ export class ArApRepository {
         const amt = roundToMoney(parseMoney(a.allocatedAmount, '重分摊金额'))
         if (amt.units <= 0n) throw new HttpError(400, '重分摊金额必须大于 0')
         const unbilled = parseMoney(row.unbilledAmount ?? '0')
-        if (amt.units > unbilled.units) {
+        const prior = localAllocBySource.get(sk) ?? 0n
+        if (prior + amt.units > unbilled.units) {
           throw new HttpError(409, `源单 ${row.valuation.reference} 重分摊金额超出其未开票余额`)
         }
+        localAllocBySource.set(sk, prior + amt.units)
         newSum = newSum.add(amt)
         affectedVals.push(row.valuation)
       }
       if (newSum.units !== advanceTotal.units) {
         throw new HttpError(400, `下推重分摊总额（${newSum.toString(2)}）必须等于原预开票分摊总额（${advanceTotal.toString(2)}）`)
       }
-
-      await this.lockAndVerifyPactaBatchesForSources(client, affectedVals)
 
       const firstNewId = randomUUID()
       for (const old of oldAdvance) {
@@ -2761,21 +3107,25 @@ export class ArApRepository {
       )
       if (activeRed.rowCount) throw new HttpError(409, '该蓝字发票已被有效红字发票冲抵，请先作废红字发票')
 
+      const allocs = (
+        await client.query<QueryResultRow>(
+          `SELECT statement_id, source_type, source_id, legal_contract_id FROM ar_ap_invoice_allocations WHERE invoice_id = $1 AND is_active = true`,
+          [invoiceId],
+        )
+      ).rows
+
       await this.assertBusinessDateNotInClosedPeriod(client, {
         effectiveDate: effDate,
         direction: inv.direction as ArApDirection,
         ownEntityId: String(inv.own_entity_id),
         partyId: String(inv.party_id),
         currency: inv.currency as ArApCurrency,
+        contractIds: allocs.map((a) => a.legal_contract_id).filter((id): id is string => Boolean(id)),
+        executionIds: allocs
+          .filter((a) => a.source_type === 'execution_sale' || a.source_type === 'execution_purchase')
+          .map((a) => String(a.source_id)),
         actionLabel: '发票作废',
       })
-
-      const allocs = (
-        await client.query<QueryResultRow>(
-          `SELECT statement_id, source_type, source_id FROM ar_ap_invoice_allocations WHERE invoice_id = $1 AND is_active = true`,
-          [invoiceId],
-        )
-      ).rows
 
       await client.query(
         `UPDATE ar_ap_invoice_allocations SET is_active = false, voided_at = now() WHERE invoice_id = $1 AND is_active = true`,
@@ -2907,6 +3257,7 @@ export class ArApRepository {
             sourceType: a.source_type ? (String(a.source_type) as ArApSourceType) : null,
             sourceId: a.source_id ? String(a.source_id) : null,
             targetPaymentId: a.target_payment_id ? String(a.target_payment_id) : null,
+            targetAllocationId: a.target_allocation_id ? String(a.target_allocation_id) : null,
             transferredToAllocationId: a.transferred_to_allocation_id ? String(a.transferred_to_allocation_id) : null,
             explicitSourceBreakdown: a.explicit_source_breakdown ?? null,
             openingSettlementStatus: String(a.opening_settlement_status ?? 'confirmed'),
@@ -2925,6 +3276,70 @@ export class ArApRepository {
     const found = list.find((p) => p.id === paymentId)
     if (!found) throw new HttpError(404, '收付款流水不存在')
     return found
+  }
+
+  private async collectLegacyScopeIdsForPaymentTargets(
+    client: ArApQueryable,
+    direction: ArApDirection,
+    targets: {
+      prelinkedContractId?: string | null
+      allocations?: ReadonlyArray<PaymentAllocationInput>
+      invoiceIds?: ReadonlyArray<string>
+      sourceDirectTargets?: ReadonlyArray<{ sourceType: string; sourceId: string }>
+    },
+  ): Promise<{ contractIds: string[]; executionIds: string[] }> {
+    const contractSet = new Set<string>()
+    const execSet = new Set<string>()
+    if (targets.prelinkedContractId) contractSet.add(targets.prelinkedContractId)
+
+    const invIds = new Set<string>(targets.invoiceIds ?? [])
+    for (const a of targets.allocations ?? []) {
+      if (a.invoiceId) invIds.add(a.invoiceId)
+      if ((a.sourceType === 'execution_sale' || a.sourceType === 'execution_purchase') && a.sourceId) {
+        execSet.add(a.sourceId)
+      }
+    }
+    for (const s of targets.sourceDirectTargets ?? []) {
+      if ((s.sourceType === 'execution_sale' || s.sourceType === 'execution_purchase') && s.sourceId) {
+        execSet.add(s.sourceId)
+      }
+    }
+
+    if (invIds.size > 0) {
+      const list = [...invIds]
+      const ph = list.map((_, i) => `$${i + 1}`).join(', ')
+      const rows = (
+        await client.query<QueryResultRow>(
+          `SELECT legal_contract_id, source_type, source_id
+           FROM ar_ap_invoice_allocations
+           WHERE invoice_id IN (${ph}) AND is_active = true`,
+          list,
+        )
+      ).rows
+      for (const r of rows) {
+        if (r.legal_contract_id) contractSet.add(String(r.legal_contract_id))
+        if ((r.source_type === 'execution_sale' || r.source_type === 'execution_purchase') && r.source_id) {
+          execSet.add(String(r.source_id))
+        }
+      }
+    }
+
+    if (execSet.size > 0) {
+      const list = [...execSet]
+      const ph = list.map((_, i) => `$${i + 1}`).join(', ')
+      const col = direction === 'receivable' ? 'sale_contract_id' : 'purchase_contract_id'
+      const rows = (
+        await client.query<QueryResultRow>(
+          `SELECT ${col} AS cid FROM executions WHERE id IN (${ph}) AND ${col} IS NOT NULL`,
+          list,
+        )
+      ).rows
+      for (const r of rows) {
+        if (r.cid) contractSet.add(String(r.cid))
+      }
+    }
+
+    return { contractIds: [...contractSet], executionIds: [...execSet] }
   }
 
   async createPayment(actor: RicherActor, input: CreatePaymentInput) {
@@ -2962,7 +3377,19 @@ export class ArApRepository {
         async () => {
           await acquireAdvisoryXactLock(client, `ar_ap:${input.ownEntityId}:${input.partyId}:${currency}`)
 
-          // P1-1: Effective date must NOT be backdated into a closed period.
+          if (input.folioFileId) {
+            await this.verifyDirectFolioFileForArAp(client, actor, input.folioFileId, [
+              'ar_ap_payment',
+              'ar_ap_invoice',
+            ])
+          }
+
+          const legacyScope = await this.collectLegacyScopeIdsForPaymentTargets(client, direction, {
+            prelinkedContractId: input.prelinkedContractId,
+            allocations: input.allocations,
+          })
+
+          // P1-1: Effective date must NOT be backdated into a closed period (new statements OR legacy settlement_periods).
           // NOTE: Paying an older invoice using a CURRENT (open) paymentDate is ALLOWED!
           await this.assertBusinessDateNotInClosedPeriod(client, {
             effectiveDate: paymentDate,
@@ -2970,7 +3397,8 @@ export class ArApRepository {
             ownEntityId: input.ownEntityId,
             partyId: input.partyId,
             currency,
-            contractIds: input.prelinkedContractId ? [input.prelinkedContractId] : [],
+            contractIds: legacyScope.contractIds,
+            executionIds: legacyScope.executionIds,
             actionLabel: paymentKind === 'refund' ? '退款登记' : '收付款登记',
           })
 
@@ -2992,7 +3420,7 @@ export class ArApRepository {
           const paymentId = randomUUID()
           const code = await nextArApCode(client, 'payment')
 
-          // Branch A: Refund against an existing payment (P0-3: explicit refund direction, cap, and allocation logic)
+          // Branch A: Refund against an existing payment (P0-3: strict per-allocation cap & exact original order attribution!)
           if (paymentKind === 'refund') {
             if (!input.originalPaymentId) {
               throw new HttpError(400, '退款流水必须指定原收付款流水（originalPaymentId）')
@@ -3050,7 +3478,7 @@ export class ArApRepository {
 
             const affectedSources: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
             if (input.refundTargetAllocationId) {
-              // Refunding an already-settled allocation -> reduce invoice/source settled amount!
+              // Refunding an already-settled allocation -> cap strictly by THAT allocation record & reverse along its exact order split!
               const targetAlloc = (
                 await client.query<QueryResultRow>(
                   `SELECT * FROM ar_ap_payment_allocations WHERE id = $1 AND payment_id = $2 AND is_active = true FOR UPDATE`,
@@ -3058,17 +3486,45 @@ export class ArApRepository {
                 )
               ).rows[0]
               if (!targetAlloc) throw new HttpError(404, '指定退款的原核销记录不存在或已反核销')
+              if (targetAlloc.target_kind === 'payment_refund') {
+                throw new HttpError(400, '不能对退款记录再次发起退款')
+              }
+
+              // Re-check closed period against the target allocation's actual contracts/executions
+              const refundLegacyScope = await this.collectLegacyScopeIdsForPaymentTargets(client, direction, {
+                invoiceIds: targetAlloc.invoice_id ? [String(targetAlloc.invoice_id)] : [],
+                sourceDirectTargets:
+                  targetAlloc.source_type && targetAlloc.source_id
+                    ? [{ sourceType: String(targetAlloc.source_type), sourceId: String(targetAlloc.source_id) }]
+                    : [],
+              })
+              if (refundLegacyScope.contractIds.length > 0 || refundLegacyScope.executionIds.length > 0) {
+                await this.assertBusinessDateNotInClosedPeriod(client, {
+                  effectiveDate: paymentDate,
+                  direction,
+                  ownEntityId: input.ownEntityId,
+                  partyId: input.partyId,
+                  currency,
+                  contractIds: refundLegacyScope.contractIds,
+                  executionIds: refundLegacyScope.executionIds,
+                  actionLabel: '退款登记',
+                })
+              }
+
+              // Strict cap by `target_allocation_id` (NEVER conflate multiple allocations on the same invoice/source!)
               const priorRefundRows = (
-                await client.query<QueryResultRow & { invoice_id: string | null; source_id: string | null; allocated_amount: string }>(
-                  `SELECT invoice_id, source_id, allocated_amount FROM ar_ap_payment_allocations
-                   WHERE target_kind = 'payment_refund' AND target_payment_id = $1 AND is_active = true`,
-                  [input.originalPaymentId],
+                await client.query<
+                  QueryResultRow & {
+                    allocated_amount: string
+                    explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null
+                  }
+                >(
+                  `SELECT allocated_amount, explicit_source_breakdown
+                   FROM ar_ap_payment_allocations
+                   WHERE target_kind = 'payment_refund' AND target_allocation_id = $1 AND is_active = true`,
+                  [targetAlloc.id],
                 )
-              ).rows.filter(
-                (r) =>
-                  (r.invoice_id ?? null) === (targetAlloc.invoice_id ?? null) &&
-                  (r.source_id ?? null) === (targetAlloc.source_id ?? null),
-              )
+              ).rows
               const priorRefundsOnAlloc = priorRefundRows.reduce(
                 (s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))),
                 ZERO_DEC,
@@ -3078,12 +3534,65 @@ export class ArApRepository {
                 throw new HttpError(409, `退款金额超出该笔已核销记录可退上限（${allocCap.toString(2)}）`)
               }
 
-              // Derive explicit source breakdown for refund deduction
+              // Track already-refunded amounts per source on this specific target allocation
+              const priorRefundedBySk = new Map<string, bigint>()
+              for (const pr of priorRefundRows) {
+                if (Array.isArray(pr.explicit_source_breakdown)) {
+                  for (const b of pr.explicit_source_breakdown) {
+                    const sk = sourceKey(b.sourceType, b.sourceId)
+                    priorRefundedBySk.set(sk, (priorRefundedBySk.get(sk) ?? 0n) + roundToMoney(parseMoney(b.amount)).units)
+                  }
+                }
+              }
+
+              // P0-3: Derive refund breakdown strictly along the original allocation's ACTUAL order attribution!
               let refundBreakdown: ExplicitSourceBreakdownItem[] | null = null
-              if (targetAlloc.source_type && targetAlloc.source_id) {
-                refundBreakdown = [{ sourceType: targetAlloc.source_type as ArApSourceType, sourceId: String(targetAlloc.source_id), amount: totalDec.toString(2) }]
-                affectedSources.push({ sourceType: targetAlloc.source_type as ArApSourceType, sourceId: String(targetAlloc.source_id) })
+              const origExplicit = Array.isArray(targetAlloc.explicit_source_breakdown)
+                ? (targetAlloc.explicit_source_breakdown as ExplicitSourceBreakdownItem[])
+                : null
+
+              if (origExplicit && origExplicit.length > 0) {
+                // Case 1: Original allocation explicitly cleared designated orders (e.g. only Order A on A+B combined invoice)
+                // -> Refund MUST only reverse those exact orders (never leak refund onto Order B)!
+                const origBySk = new Map<string, { sourceType: ArApSourceType; sourceId: string; units: bigint }>()
+                for (const item of origExplicit) {
+                  const sk = sourceKey(item.sourceType, item.sourceId)
+                  const u = roundToMoney(parseMoney(item.amount)).units
+                  const existing = origBySk.get(sk)
+                  if (existing) existing.units += u
+                  else origBySk.set(sk, { sourceType: item.sourceType, sourceId: item.sourceId, units: u })
+                }
+                const weightRows: Array<{ key: string; sourceType: ArApSourceType; sourceId: string; weight: ReturnType<typeof parseMoney> }> = []
+                for (const [sk, entry] of [...origBySk.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+                  const prevRef = priorRefundedBySk.get(sk) ?? 0n
+                  const rem = entry.units > prevRef ? entry.units - prevRef : 0n
+                  if (rem > 0n) {
+                    weightRows.push({
+                      key: sk,
+                      sourceType: entry.sourceType,
+                      sourceId: entry.sourceId,
+                      weight: roundToMoney(parseMoney((Number(rem) / 1_000_000).toFixed(2))),
+                    })
+                  }
+                }
+                if (weightRows.length > 0) {
+                  const dist = allocateSignedMoneyByWeights(
+                    totalDec,
+                    weightRows.map((w) => ({ key: w.key, weight: w.weight })),
+                  )
+                  refundBreakdown = weightRows.map((w) => {
+                    affectedSources.push({ sourceType: w.sourceType, sourceId: w.sourceId })
+                    return { sourceType: w.sourceType, sourceId: w.sourceId, amount: dist.get(w.key)! }
+                  })
+                }
+              } else if (targetAlloc.source_type && targetAlloc.source_id) {
+                // Case 2: Direct source settlement
+                const st = targetAlloc.source_type as ArApSourceType
+                const sid = String(targetAlloc.source_id)
+                refundBreakdown = [{ sourceType: st, sourceId: sid, amount: totalDec.toString(2) }]
+                affectedSources.push({ sourceType: st, sourceId: sid })
               } else if (targetAlloc.invoice_id) {
+                // Case 3: Implicit invoice settlement -> distribute proportionally across this invoice's non-explicit remaining source weights
                 const invAllocs = (
                   await client.query<QueryResultRow>(
                     `SELECT source_type, source_id, allocated_amount FROM ar_ap_invoice_allocations
@@ -3091,19 +3600,55 @@ export class ArApRepository {
                     [targetAlloc.invoice_id],
                   )
                 ).rows
-                if (invAllocs.length > 0) {
+                const explicitOnInvRows = (
+                  await client.query<QueryResultRow & { explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null }>(
+                    `SELECT explicit_source_breakdown FROM ar_ap_payment_allocations
+                     WHERE invoice_id = $1 AND target_kind = 'invoice' AND is_active = true AND explicit_source_breakdown IS NOT NULL`,
+                    [targetAlloc.invoice_id],
+                  )
+                ).rows
+                const explicitOnInvBySk = new Map<string, bigint>()
+                for (const er of explicitOnInvRows) {
+                  if (Array.isArray(er.explicit_source_breakdown)) {
+                    for (const b of er.explicit_source_breakdown) {
+                      const sk = sourceKey(b.sourceType, b.sourceId)
+                      explicitOnInvBySk.set(sk, (explicitOnInvBySk.get(sk) ?? 0n) + roundToMoney(parseMoney(b.amount)).units)
+                    }
+                  }
+                }
+                const invSrcUnits = new Map<string, { sourceType: ArApSourceType; sourceId: string; units: bigint }>()
+                for (const ia of invAllocs) {
+                  const st = ia.source_type as ArApSourceType
+                  const sid = String(ia.source_id)
+                  const sk = sourceKey(st, sid)
+                  const u = absDecimal(roundToMoney(parseMoney(String(ia.allocated_amount)))).units
+                  const cur = invSrcUnits.get(sk)
+                  if (cur) cur.units += u
+                  else invSrcUnits.set(sk, { sourceType: st, sourceId: sid, units: u })
+                }
+                const weightRows: Array<{ key: string; sourceType: ArApSourceType; sourceId: string; weight: ReturnType<typeof parseMoney> }> = []
+                for (const [sk, entry] of [...invSrcUnits.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+                  const expUsed = explicitOnInvBySk.get(sk) ?? 0n
+                  const netForImplicit = entry.units > expUsed ? entry.units - expUsed : 0n
+                  const prevRef = priorRefundedBySk.get(sk) ?? 0n
+                  const rem = netForImplicit > prevRef ? netForImplicit - prevRef : 0n
+                  if (rem > 0n) {
+                    weightRows.push({
+                      key: sk,
+                      sourceType: entry.sourceType,
+                      sourceId: entry.sourceId,
+                      weight: roundToMoney(parseMoney((Number(rem) / 1_000_000).toFixed(2))),
+                    })
+                  }
+                }
+                if (weightRows.length > 0) {
                   const dist = allocateSignedMoneyByWeights(
                     totalDec,
-                    invAllocs.map((ia) => ({
-                      key: sourceKey(String(ia.source_type), String(ia.source_id)),
-                      weight: absDecimal(roundToMoney(parseMoney(String(ia.allocated_amount)))),
-                    })),
+                    weightRows.map((w) => ({ key: w.key, weight: w.weight })),
                   )
-                  refundBreakdown = invAllocs.map((ia) => {
-                    const st = ia.source_type as ArApSourceType
-                    const sid = String(ia.source_id)
-                    affectedSources.push({ sourceType: st, sourceId: sid })
-                    return { sourceType: st, sourceId: sid, amount: dist.get(sourceKey(st, sid))! }
+                  refundBreakdown = weightRows.map((w) => {
+                    affectedSources.push({ sourceType: w.sourceType, sourceId: w.sourceId })
+                    return { sourceType: w.sourceType, sourceId: w.sourceId, amount: dist.get(w.key)! }
                   })
                 }
               }
@@ -3111,9 +3656,9 @@ export class ArApRepository {
               await client.query(
                 `INSERT INTO ar_ap_payment_allocations (
                    id, payment_id, target_kind, entry_kind, invoice_id, source_type, source_id,
-                   target_payment_id, explicit_source_breakdown, allocated_amount, effective_date,
-                   is_active, allocated_by_auth_user_id
-                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,$4,$5,$6,$7::jsonb,$8,$9,true,$10)`,
+                   target_payment_id, target_allocation_id, explicit_source_breakdown, allocated_amount,
+                   effective_date, is_active, allocated_by_auth_user_id
+                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,$4,$5,$6,$7,$8::jsonb,$9,$10,true,$11)`,
                 [
                   randomUUID(),
                   paymentId,
@@ -3121,6 +3666,7 @@ export class ArApRepository {
                   targetAlloc.source_type,
                   targetAlloc.source_id,
                   input.originalPaymentId,
+                  targetAlloc.id,
                   refundBreakdown ? JSON.stringify(refundBreakdown) : null,
                   totalDec.toString(2),
                   paymentDate,
@@ -3151,9 +3697,9 @@ export class ArApRepository {
               }
               await client.query(
                 `INSERT INTO ar_ap_payment_allocations (
-                   id, payment_id, target_kind, entry_kind, target_payment_id,
+                   id, payment_id, target_kind, entry_kind, target_payment_id, target_allocation_id,
                    allocated_amount, effective_date, is_active, allocated_by_auth_user_id
-                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,$4,$5,true,$6)`,
+                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,NULL,$4,$5,true,$6)`,
                 [randomUUID(), paymentId, input.originalPaymentId, totalDec.toString(2), paymentDate, actor.authUserId],
               )
               await client.query(
@@ -3242,12 +3788,19 @@ export class ArApRepository {
           const effDate = input.effectiveDate ? assertDate(input.effectiveDate, '核销生效日') : toDateStr(payment.payment_date)!
           await acquireAdvisoryXactLock(client, `ar_ap:${payment.own_entity_id}:${payment.party_id}:${payment.currency}`)
 
+          const legacyScope = await this.collectLegacyScopeIdsForPaymentTargets(client, payment.direction as ArApDirection, {
+            prelinkedContractId: payment.prelinked_contract_id ? String(payment.prelinked_contract_id) : null,
+            allocations: input.allocations,
+          })
+
           await this.assertBusinessDateNotInClosedPeriod(client, {
             effectiveDate: effDate,
             direction: payment.direction as ArApDirection,
             ownEntityId: String(payment.own_entity_id),
             partyId: String(payment.party_id),
             currency: payment.currency as ArApCurrency,
+            contractIds: legacyScope.contractIds,
+            executionIds: legacyScope.executionIds,
             actionLabel: '挂账对冲核销',
           })
 
@@ -3287,6 +3840,9 @@ export class ArApRepository {
     // Lock target invoices in ascending ID order to prevent deadlocks
     const invoiceIds = [...new Set(allocations.map((a) => a.invoiceId).filter((id): id is string => Boolean(id)))].sort()
     const lockedInvoices = new Map<string, QueryResultRow>()
+    const invAllocsByInvoice = new Map<string, QueryResultRow[]>()
+    const prelockTargets: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
+
     for (const invId of invoiceIds) {
       const inv = (
         await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1 FOR UPDATE`, [invId])
@@ -3298,13 +3854,39 @@ export class ArApRepository {
         throw new HttpError(409, `发票 ${inv.code} 的方向、我方主体、往来主体或币种与收付款流水不一致`)
       }
       lockedInvoices.set(invId, inv)
+      const invAllocs = (
+        await client.query<QueryResultRow>(
+          `SELECT statement_id, source_type, source_id, allocated_amount
+           FROM ar_ap_invoice_allocations
+           WHERE invoice_id = $1 AND is_active = true`,
+          [invId],
+        )
+      ).rows
+      invAllocsByInvoice.set(invId, invAllocs)
+      for (const ia of invAllocs) {
+        if (ia.source_type && ia.source_id) {
+          prelockTargets.push({ sourceType: ia.source_type as ArApSourceType, sourceId: String(ia.source_id) })
+        }
+      }
     }
+    for (const a of allocations) {
+      if (a.targetKind === 'source_direct' && a.sourceType && a.sourceId) {
+        prelockTargets.push({ sourceType: a.sourceType, sourceId: a.sourceId })
+      }
+    }
+
+    // P1-1: Acquire shared Pacta batch lock BEFORE computing live ledger balances!
+    await this.resolveAndLockPactaBatchesForSources(client, prelockTargets)
 
     const ledgerMap = await this.computeSourceLedgerMap(client, { direction })
     const affectedSources: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
     const affectedStatementIds = new Set<string>()
     const affectedInvoiceIds = new Set<string>()
+    // P0-3: Real-time cumulative consumption trackers per invoice AND per source across all lines in this request!
+    const localInvoiceConsumed = new Map<string, bigint>()
     const localSourceConsumed = new Map<string, bigint>()
+    const localInvSourceExplicitConsumed = new Map<string, bigint>()
+    const unitsToDec = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2)))
 
     for (const item of allocations) {
       const amtDec = roundToMoney(parseMoney(item.allocatedAmount, '核销金额'))
@@ -3327,18 +3909,13 @@ export class ArApRepository {
         ).rows
         const redAbs = redRows.reduce((s, r) => s.add(absDecimal(roundToMoney(parseMoney(r.total_amount)))), ZERO_DEC)
         const invEffectiveNet = maxDecimal(ZERO_DEC, baseTotal.subtract(redAbs))
-        const invSettled = roundToMoney(parseMoney(String(inv.settled_amount ?? '0')))
+        // Include BOTH already-persisted settled_amount AND earlier lines in THIS same payment request pointing to THIS invoice!
+        const priorInvConsumed = localInvoiceConsumed.get(item.invoiceId) ?? 0n
+        const invSettledEffective = roundToMoney(parseMoney(String(inv.settled_amount ?? '0'))).add(
+          unitsToDec(priorInvConsumed),
+        )
 
-        // Fetch linked source allocations on this invoice to enforce P0-3 unified claim cap
-        const invAllocs = (
-          await client.query<QueryResultRow>(
-            `SELECT statement_id, source_type, source_id, allocated_amount
-             FROM ar_ap_invoice_allocations
-             WHERE invoice_id = $1 AND is_active = true`,
-            [item.invoiceId],
-          )
-        ).rows
-
+        const invAllocs = invAllocsByInvoice.get(item.invoiceId) ?? []
         const linkedSourceInfos = invAllocs
           .filter((ia) => ia.source_type && ia.source_id)
           .map((ia) => {
@@ -3349,33 +3926,34 @@ export class ArApRepository {
             if (sRow?.remainingClaimAmount !== null && sRow?.remainingClaimAmount !== undefined) {
               const remDec = maxDecimal(
                 ZERO_DEC,
-                roundToMoney(parseMoney(sRow.remainingClaimAmount)).subtract(
-                  roundToMoney(parseMoney((Number(priorConsumed) / 1_000_000).toFixed(2))),
-                ),
+                roundToMoney(parseMoney(sRow.remainingClaimAmount)).subtract(unitsToDec(priorConsumed)),
               )
               remStr = remDec.toString(2)
             }
+            const allocUnits = roundToMoney(parseMoney(String(ia.allocated_amount))).units
+            const priorInvSrcExp = localInvSourceExplicitConsumed.get(`${item.invoiceId}::${sk}`) ?? 0n
+            const effectiveAllocUnits = allocUnits > priorInvSrcExp ? allocUnits - priorInvSrcExp : 0n
             return {
               sourceKey: sk,
               sourceType: ia.source_type as ArApSourceType,
               sourceId: String(ia.source_id),
               statementId: ia.statement_id ? String(ia.statement_id) : null,
-              invoiceAllocatedAmount: roundToMoney(parseMoney(String(ia.allocated_amount))).toString(2),
+              invoiceAllocatedAmount: unitsToDec(effectiveAllocUnits).toString(2),
               sourceRemainingClaim: remStr,
             }
           })
 
-        // P0-3: Enforce BOTH invoice remaining balance AND unified remaining claim across linked sources!
+        // P0-3: Enforce BOTH real-time invoice remaining balance AND unified remaining claim across linked sources!
         const capInfo = computeMaxAdditionalInvoiceSettlement({
           invoiceEffectiveNetAmount: invEffectiveNet.toString(2),
-          invoiceSettledAmount: invSettled.toString(2),
+          invoiceSettledAmount: invSettledEffective.toString(2),
           linkedSources: linkedSourceInfos,
         })
         const maxCollectible = parseMoney(capInfo.maxCollectible)
         if (amtDec.units > maxCollectible.units) {
           throw new HttpError(
             409,
-            `发票 ${inv.code} 本次核销金额（${amtDec.toString(2)}）超出可收付上限（${maxCollectible.toString(2)}；已扣除同源单既有的直结/预收款）`,
+            `发票 ${inv.code} 本次核销金额（${amtDec.toString(2)}）超出可收付上限（${maxCollectible.toString(2)}；已扣除同票及同源单既有的核销与直结）`,
           )
         }
 
@@ -3383,6 +3961,7 @@ export class ArApRepository {
         let validatedBreakdown: ExplicitSourceBreakdownItem[] | null = null
         if (item.explicitSourceBreakdown && item.explicitSourceBreakdown.length > 0) {
           const linkedBySk = new Map(linkedSourceInfos.map((l) => [l.sourceKey, l]))
+          const breakdownConsumedBySk = new Map<string, bigint>()
           let bSum = ZERO_DEC
           validatedBreakdown = []
           for (const bItem of item.explicitSourceBreakdown) {
@@ -3393,20 +3972,49 @@ export class ArApRepository {
             }
             const bAmt = roundToMoney(parseMoney(bItem.amount, '按单指定核销额'))
             if (bAmt.units <= 0n) throw new HttpError(400, '按单指定核销额必须大于 0')
+            const alreadyInBreakdown = breakdownConsumedBySk.get(sk) ?? 0n
             if (linked.sourceRemainingClaim !== null) {
               const sRem = parseMoney(linked.sourceRemainingClaim)
-              if (bAmt.units > sRem.units) {
+              if (alreadyInBreakdown + bAmt.units > sRem.units) {
                 throw new HttpError(409, `按单指定核销额（${bAmt.toString(2)}）超出该订单剩余债权（${sRem.toString(2)}）`)
               }
             }
+            const invAllocRem = parseMoney(linked.invoiceAllocatedAmount)
+            if (alreadyInBreakdown + bAmt.units > invAllocRem.units) {
+              throw new HttpError(409, `按单指定核销额（${bAmt.toString(2)}）超出该订单在本发票上的可核销分摊额（${invAllocRem.toString(2)}）`)
+            }
+            breakdownConsumedBySk.set(sk, alreadyInBreakdown + bAmt.units)
             bSum = bSum.add(bAmt)
-            localSourceConsumed.set(sk, (localSourceConsumed.get(sk) ?? 0n) + bAmt.units)
             validatedBreakdown.push({ sourceType: bItem.sourceType, sourceId: bItem.sourceId, amount: bAmt.toString(2) })
           }
           if (bSum.units !== amtDec.units) {
             throw new HttpError(400, `按单指定核销合计（${bSum.toString(2)}）必须等于该发票本次核销总额（${amtDec.toString(2)}）`)
           }
+          for (const [sk, u] of breakdownConsumedBySk.entries()) {
+            localSourceConsumed.set(sk, (localSourceConsumed.get(sk) ?? 0n) + u)
+            const invSrcKey = `${item.invoiceId}::${sk}`
+            localInvSourceExplicitConsumed.set(invSrcKey, (localInvSourceExplicitConsumed.get(invSrcKey) ?? 0n) + u)
+          }
+        } else if (linkedSourceInfos.length > 0) {
+          // Implicit invoice settlement: deduct proportional share from localSourceConsumed so subsequent lines in the SAME request cannot exceed source claim!
+          const weightRows = linkedSourceInfos
+            .map((l) => {
+              const allocDec = parseMoney(l.invoiceAllocatedAmount)
+              const remCap = l.sourceRemainingClaim !== null ? minDecimal(allocDec, parseMoney(l.sourceRemainingClaim)) : allocDec
+              return { key: l.sourceKey, weight: remCap }
+            })
+            .filter((w) => w.weight.units > 0n)
+          if (weightRows.length > 0) {
+            const dist = allocateSignedMoneyByWeights(amtDec, weightRows)
+            for (const [sk, shareStr] of dist.entries()) {
+              const u = roundToMoney(parseMoney(shareStr)).units
+              localSourceConsumed.set(sk, (localSourceConsumed.get(sk) ?? 0n) + u)
+            }
+          }
         }
+
+        // Update real-time invoice consumption tracker immediately!
+        localInvoiceConsumed.set(item.invoiceId, priorInvConsumed + amtDec.units)
 
         await client.query(
           `INSERT INTO ar_ap_payment_allocations (
@@ -3450,9 +4058,7 @@ export class ArApRepository {
         const priorConsumed = localSourceConsumed.get(sk) ?? 0n
         const remaining = maxDecimal(
           ZERO_DEC,
-          parseMoney(sRow.remainingClaimAmount).subtract(
-            roundToMoney(parseMoney((Number(priorConsumed) / 1_000_000).toFixed(2))),
-          ),
+          parseMoney(sRow.remainingClaimAmount).subtract(unitsToDec(priorConsumed)),
         )
         if (amtDec.units > remaining.units) {
           throw new HttpError(
@@ -3460,8 +4066,6 @@ export class ArApRepository {
             `源单 ${sRow.valuation.reference} 直结核销金额（${amtDec.toString(2)}）超出其剩余债权（${remaining.toString(2)}）`,
           )
         }
-
-        await this.lockAndVerifyPactaBatchesForSources(client, [sRow.valuation])
 
         await client.query(
           `INSERT INTO ar_ap_payment_allocations (
@@ -3524,13 +4128,24 @@ export class ArApRepository {
 
       await acquireAdvisoryXactLock(client, `ar_ap:${payment.own_entity_id}:${payment.party_id}:${payment.currency}`)
 
-      // P1-1: Block backdating reversal into a closed period!
+      const legacyScope = await this.collectLegacyScopeIdsForPaymentTargets(client, payment.direction as ArApDirection, {
+        prelinkedContractId: payment.prelinked_contract_id ? String(payment.prelinked_contract_id) : null,
+        invoiceIds: alloc.invoice_id ? [String(alloc.invoice_id)] : [],
+        sourceDirectTargets:
+          alloc.source_type && alloc.source_id
+            ? [{ sourceType: String(alloc.source_type), sourceId: String(alloc.source_id) }]
+            : [],
+      })
+
+      // P1-1: Block backdating reversal into a closed period (new statements OR legacy settlement_periods)!
       await this.assertBusinessDateNotInClosedPeriod(client, {
         effectiveDate: effDate,
         direction: payment.direction as ArApDirection,
         ownEntityId: String(payment.own_entity_id),
         partyId: String(payment.party_id),
         currency: payment.currency as ArApCurrency,
+        contractIds: legacyScope.contractIds,
+        executionIds: legacyScope.executionIds,
         actionLabel: '反核销',
       })
 
@@ -3711,8 +4326,8 @@ export class ArApRepository {
       )
     ).rows
     const refundRows = (
-      await client.query<QueryResultRow & { allocated_amount: string }>(
-        `SELECT pa.allocated_amount
+      await client.query<QueryResultRow & { allocated_amount: string; target_allocation_id: string | null }>(
+        `SELECT pa.allocated_amount, pa.target_allocation_id
          FROM ar_ap_payment_allocations pa
          JOIN ar_ap_payments p ON p.id = pa.payment_id
          WHERE pa.target_payment_id = $1 AND pa.target_kind = 'payment_refund' AND pa.is_active = true AND p.status <> 'voided'`,
@@ -3723,7 +4338,10 @@ export class ArApRepository {
     const total = roundToMoney(parseMoney(String(payment.total_amount)))
     const grossAlloc = allocRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
     const refunded = refundRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
-    const effectiveAlloc = minDecimal(total, grossAlloc)
+    const refundedFromAllocated = refundRows
+      .filter((r) => Boolean(r.target_allocation_id))
+      .reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
+    const effectiveAlloc = minDecimal(total, maxDecimal(ZERO_DEC, grossAlloc.subtract(refundedFromAllocated)))
     const used = effectiveAlloc.add(refunded)
 
     const nextStatus = used.units <= 0n ? 'unallocated' : used.units >= total.units ? 'allocated' : 'partially_allocated'

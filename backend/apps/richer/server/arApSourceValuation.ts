@@ -57,6 +57,43 @@ export interface BillableSourceValuation {
   legacySettlementPeriodId: string | null
 }
 
+/**
+ * Transaction-safe schema introspection helper using `pg_catalog` (fallback `information_schema`).
+ * Works identically on real PostgreSQL 16+ (including cross-schema `pacta.*` tables) AND pg-mem,
+ * while NEVER issuing failing SQL probes inside a PostgreSQL transaction (prevents 25P02 aborted TX).
+ */
+export async function getTableColumns(
+  client: Queryable,
+  schema: string,
+  table: string,
+): Promise<Set<string>> {
+  const rows = (
+    await client.query<QueryResultRow & { column_name: string }>(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2`,
+      [schema, table],
+    )
+  ).rows
+  if (rows.length > 0) {
+    return new Set(rows.map((r) => String(r.column_name)))
+  }
+  if (schema !== 'public') {
+    // Fallback for pg-mem, which reports non-public schema tables under table_schema = 'public' in information_schema.columns.
+    // Safe on real PostgreSQL (zero errors, never aborts transactions) since pacta/folio table names do not collide with public tables.
+    const fallbackRows = (
+      await client.query<QueryResultRow & { column_name: string }>(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_name = $1`,
+        [table],
+      )
+    ).rows
+    return new Set(fallbackRows.map((r) => String(r.column_name)))
+  }
+  return new Set()
+}
+
 function toDateStr(value: Date | string | null | undefined): string | null {
   if (!value) return null
   if (value instanceof Date) return value.toISOString().slice(0, 10)
@@ -142,19 +179,37 @@ interface ContractLinePricingRow {
   tax_basis: string | null
   tax_rate: string | null
   payment_days: number | null
-  currency: string | null
-}
-
-interface PriceIntervalRow {
-  id: string
-  unit_price: string | null
-  total_amount: string | null
-  basis_id: string
 }
 
 interface ExecutionBasisRow {
   id: string
+  contract_revision_id: string | null
+  quantity: string | null
+  quantity_unit: string | null
+}
+
+interface PriceIntervalRow {
+  id: string
+  basis_id: string
+  contract_revision_id: string | null
   currency: string | null
+  pricing_mode: string | null
+  unit_price: string | null
+  total_amount: string | null
+  tax_basis: string | null
+  tax_rate: string | null
+  payment_days: number | null
+}
+
+interface ContractRevisionPricingRow {
+  id: string
+  own_entity_id: string | null
+  party_id: string | null
+  customer_title_id: string | null
+  currency: string | null
+  pricing_mode: string | null
+  unit_price: string | null
+  total_amount: string | null
   quantity: string | null
   quantity_unit: string | null
   tax_basis: string | null
@@ -176,6 +231,8 @@ interface ExecutionRow {
   purchase_contract_line_id: string | null
   sale_contract_line_id: string | null
   pacta_fulfillment_line_id: string | null
+  pacta_purchase_allocation_id: string | null
+  pacta_sale_allocation_id: string | null
   pacta_vehicle_group_id: string | null
   pacta_batch_code: string | null
   pacta_vehicle_group_code: string | null
@@ -195,6 +252,12 @@ interface ExecutionRow {
   variance_resolved_amount_item_id: string | null
   pacta_return_disposition: string | null
   pacta_dispatch_batch_id: string | null
+  pacta_receipt_status: string | null
+  pacta_received_box_qty: string | number | null
+  pacta_pickup_box_qty: string | number | null
+  pacta_sale_received_box_qty: string | number | null
+  pacta_purchase_pickup_box_qty: string | number | null
+  pacta_purchase_received_box_qty: string | number | null
 }
 
 function evaluateExecutionSide(input: {
@@ -204,20 +267,7 @@ function evaluateExecutionSide(input: {
   contractLine: ContractLinePricingRow | null
   basis: ExecutionBasisRow | null
   interval: PriceIntervalRow | null
-  revision: {
-    own_entity_id: string | null
-    party_id: string | null
-    customer_title_id: string | null
-    currency: string | null
-    pricing_mode: string | null
-    unit_price: string | null
-    total_amount: string | null
-    quantity: string | null
-    quantity_unit: string | null
-    tax_basis: string | null
-    tax_rate: string | null
-    payment_days: number | null
-  } | null
+  revision: ContractRevisionPricingRow | null
   legacyConflictPeriodId: string | null
 }): BillableSourceValuation {
   const { exec, direction, contract, contractLine, basis, interval, revision, legacyConflictPeriodId } = input
@@ -226,14 +276,19 @@ function evaluateExecutionSide(input: {
   const ownEntityId = revision?.own_entity_id ?? contract.own_entity_id ?? null
   const partyId = revision?.party_id ?? contract.party_id ?? null
   const customerTitleId = revision?.customer_title_id ?? contract.customer_title_id ?? null
-  const currencyRaw = contractLine?.currency ?? basis?.currency ?? revision?.currency ?? contract.currency ?? null
+
+  // Real schema hierarchy: price_intervals -> legal_contract_revisions -> legal_contracts
+  // (contract_lines and execution_bases do NOT have a currency column; execution_bases does NOT have tax/payment_days columns)
+  const currencyRaw = interval?.currency ?? revision?.currency ?? contract.currency ?? null
   const currency = isCurrency(currencyRaw) ? currencyRaw : null
-  const taxBasisRaw = contractLine?.tax_basis ?? basis?.tax_basis ?? revision?.tax_basis ?? contract.tax_basis ?? null
+  const taxBasisRaw = interval?.tax_basis ?? contractLine?.tax_basis ?? revision?.tax_basis ?? contract.tax_basis ?? null
   const taxBasis =
     taxBasisRaw === 'tax_inclusive' || taxBasisRaw === 'tax_exclusive' ? taxBasisRaw : null
-  const taxRate = toDecStr(contractLine?.tax_rate ?? basis?.tax_rate ?? revision?.tax_rate ?? contract.tax_rate ?? null)
+  const taxRate = toDecStr(
+    interval?.tax_rate ?? contractLine?.tax_rate ?? revision?.tax_rate ?? contract.tax_rate ?? null,
+  )
   const paymentDays =
-    contractLine?.payment_days ?? basis?.payment_days ?? revision?.payment_days ?? contract.payment_days ?? null
+    interval?.payment_days ?? contractLine?.payment_days ?? revision?.payment_days ?? contract.payment_days ?? null
   const contractUnit =
     contractLine?.quantity_unit ?? basis?.quantity_unit ?? revision?.quantity_unit ?? contract.quantity_unit ?? exec.quantity_unit ?? null
   const ownerAuthUserId = contract.owner_auth_user_id ?? contract.deal_owner_auth_user_id ?? null
@@ -286,37 +341,51 @@ function evaluateExecutionSide(input: {
     return { ...base, valuationStatus: 'pending_currency', valuationNote: '合同缺少结算币种，待补齐' }
   }
 
-  // P0-2: Determine confirmed settlement quantity strictly by direction & actual confirmation evidence.
-  // Never treat estimated in-transit ordered quantity as confirmed receivable!
+  // P0-2 & P1-1: Determine confirmed settlement quantity strictly by direction & live confirmation evidence.
+  // When backed by Pacta (`pacta_fulfillment_line_id`), prefer live `pacta.fulfillment_lines` / `pacta.contract_allocations`
+  // quantities read inside the shared `pacta:batch-lifecycle:<batchId>` lock so concurrent receipt corrections take effect immediately.
   let confirmedBoxQty: DecimalValue | null = null
   const isPactaBacked = Boolean(exec.pacta_fulfillment_line_id)
+  const hasLivePactaReceipt = isPactaBacked && exec.pacta_receipt_status !== null
+  const isReceiptConfirmed = hasLivePactaReceipt
+    ? exec.pacta_receipt_status !== 'pending_receipt'
+    : exec.settlement_qty_status === 'actual_received'
+
   if (direction === 'receivable') {
     if (isPactaBacked) {
-      if (exec.settlement_qty_status !== 'actual_received' || exec.received_quantity === null) {
+      const liveReceivedRaw = hasLivePactaReceipt
+        ? exec.pacta_sale_received_box_qty ?? exec.pacta_received_box_qty ?? exec.received_quantity
+        : exec.received_quantity
+      if (!isReceiptConfirmed || liveReceivedRaw === null || liveReceivedRaw === undefined) {
         return {
           ...base,
           valuationStatus: 'pending_receipt',
           valuationNote: '销售单尚在途未签收，缺少客户实收确认依据，暂不生成确认应收金额',
         }
       }
-      confirmedBoxQty = parseOptionalDec(exec.received_quantity, { nonNegative: true })
+      confirmedBoxQty = parseOptionalDec(liveReceivedRaw, { nonNegative: true })
     } else {
-      // Legacy manual Richer execution: received_quantity if recorded, else posted execution quantity
       confirmedBoxQty = parseOptionalDec(exec.received_quantity ?? exec.quantity, { nonNegative: true })
     }
   } else {
     // Payable (purchase side)
     if (isPactaBacked) {
-      const pickupQty = parseOptionalDec(exec.pickup_quantity, { nonNegative: true })
-      const receivedQty = parseOptionalDec(exec.received_quantity, { nonNegative: true })
+      const livePickupRaw = hasLivePactaReceipt
+        ? exec.pacta_purchase_pickup_box_qty ?? exec.pacta_pickup_box_qty ?? exec.pickup_quantity
+        : exec.pickup_quantity
+      const liveReceivedRaw = hasLivePactaReceipt
+        ? exec.pacta_purchase_received_box_qty ?? exec.pacta_received_box_qty ?? exec.received_quantity
+        : exec.received_quantity
+      const pickupQty = parseOptionalDec(livePickupRaw, { nonNegative: true })
+      const receivedQty = parseOptionalDec(liveReceivedRaw, { nonNegative: true })
       const purchaseBasis = contract.quota_deduction_basis ?? 'auto_direction'
 
-      if (exec.settlement_qty_status === 'actual_received' && exec.pacta_return_disposition === 'damaged_loss') {
+      if (isReceiptConfirmed && exec.pacta_return_disposition === 'damaged_loss') {
         confirmedBoxQty = pickupQty
-      } else if (exec.settlement_qty_status === 'actual_received' && exec.pacta_return_disposition === 'reusable') {
+      } else if (isReceiptConfirmed && exec.pacta_return_disposition === 'reusable') {
         confirmedBoxQty = receivedQty
       } else if (purchaseBasis === 'received') {
-        if (exec.settlement_qty_status !== 'actual_received' || receivedQty === null) {
+        if (!isReceiptConfirmed || receivedQty === null) {
           return {
             ...base,
             valuationStatus: 'pending_receipt',
@@ -357,7 +426,6 @@ function evaluateExecutionSide(input: {
     }
   }
 
-  // Zero received quantity (e.g. full rejection / full reusable return): legitimate confirmed 0.00 settlement
   const unitPriceStr = toDecStr(
     interval?.unit_price ??
       contractLine?.unit_price ??
@@ -433,9 +501,9 @@ function evaluateExecutionSide(input: {
 }
 
 /**
- * P0-2: Evaluates all live billable AR/AP sources directly from contract versions,
- * confirmed receipt/pickup quantities, tax basis/rate, freight orders, other costs,
- * and contract amount items — NEVER using profit_snapshots as tax-inclusive AR/AP amounts.
+ * P0-2: Evaluates all live billable AR/AP sources directly from real migrated schema tables
+ * (contract versions, price intervals, live Pacta receipt quantities, tax basis/rate, freight orders,
+ * and contract amount items) — NEVER reading `profit_snapshots` and NEVER swallowing schema SQL errors.
  */
 export async function loadBillableSourceValuations(
   client: Queryable,
@@ -450,14 +518,17 @@ export async function loadBillableSourceValuations(
 ): Promise<BillableSourceValuation[]> {
   const results: BillableSourceValuation[] = []
 
-  const hasSoftDeleteExec = await client
-    .query(`SELECT deleted_at FROM executions LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
-  const hasPactaLines = await client
-    .query(`SELECT return_disposition, dispatch_batch_id FROM pacta.fulfillment_lines LIMIT 0`)
-    .then(() => true)
-    .catch(() => false)
+  const execCols = await getTableColumns(client, 'public', 'executions')
+  const pactaLineCols = await getTableColumns(client, 'pacta', 'fulfillment_lines')
+  const pactaAllocCols = await getTableColumns(client, 'pacta', 'contract_allocations')
+  const hasSoftDeleteExec = execCols.has('deleted_at')
+  const hasPactaLines = pactaLineCols.has('dispatch_batch_id') && pactaLineCols.has('return_disposition')
+  const hasPactaAllocs =
+    hasPactaLines &&
+    execCols.has('pacta_sale_allocation_id') &&
+    execCols.has('pacta_purchase_allocation_id') &&
+    pactaAllocCols.has('allocated_received_box_qty') &&
+    pactaAllocCols.has('allocated_pickup_box_qty')
 
   // Track contract_amount_items already reflected by execution received quantity variance (prevent double deduction!)
   const reflectedAmountItemIds = new Set<string>()
@@ -468,7 +539,7 @@ export async function loadBillableSourceValuations(
     filter.sourceType === 'execution_sale' ||
     filter.sourceType === 'execution_purchase'
 
-  if (needExecutions) {
+  if (needExecutions && execCols.size > 0) {
     const execRows = (
       await client.query<QueryResultRow & ExecutionRow>(
         `SELECT e.id, e.deal_id, e.purchase_contract_id, e.sale_contract_id,
@@ -476,17 +547,43 @@ export async function loadBillableSourceValuations(
                 e.purchase_execution_basis_id, e.sale_execution_basis_id,
                 e.purchase_price_interval_id, e.sale_price_interval_id,
                 e.purchase_contract_line_id, e.sale_contract_line_id,
-                e.pacta_fulfillment_line_id, e.pacta_vehicle_group_id,
+                e.pacta_fulfillment_line_id,
+                ${execCols.has('pacta_purchase_allocation_id') ? 'e.pacta_purchase_allocation_id' : 'NULL AS pacta_purchase_allocation_id'},
+                ${execCols.has('pacta_sale_allocation_id') ? 'e.pacta_sale_allocation_id' : 'NULL AS pacta_sale_allocation_id'},
+                e.pacta_vehicle_group_id,
                 e.pacta_batch_code, e.pacta_vehicle_group_code,
                 e.product_id, p.name AS product_name,
                 e.ordered_quantity, e.pickup_quantity, e.received_quantity,
                 e.quantity_unit, e.unit_weight_kg, e.settlement_qty_status,
                 e.execution_date, e.actual_received_date, e.pickup_date,
                 e.quantity, e.reference, e.variance_resolved_amount_item_id,
-                ${hasPactaLines ? 'fl.return_disposition AS pacta_return_disposition, fl.dispatch_batch_id AS pacta_dispatch_batch_id' : 'NULL AS pacta_return_disposition, NULL AS pacta_dispatch_batch_id'}
+                ${
+                  hasPactaLines
+                    ? `fl.return_disposition AS pacta_return_disposition,
+                       fl.dispatch_batch_id AS pacta_dispatch_batch_id,
+                       fl.receipt_status AS pacta_receipt_status,
+                       fl.received_box_qty AS pacta_received_box_qty,
+                       fl.pickup_box_qty AS pacta_pickup_box_qty`
+                    : `NULL AS pacta_return_disposition,
+                       NULL AS pacta_dispatch_batch_id,
+                       NULL AS pacta_receipt_status,
+                       NULL AS pacta_received_box_qty,
+                       NULL AS pacta_pickup_box_qty`
+                },
+                ${
+                  hasPactaAllocs
+                    ? `psa.allocated_received_box_qty AS pacta_sale_received_box_qty,
+                       ppa.allocated_pickup_box_qty AS pacta_purchase_pickup_box_qty,
+                       ppa.allocated_received_box_qty AS pacta_purchase_received_box_qty`
+                    : `NULL AS pacta_sale_received_box_qty,
+                       NULL AS pacta_purchase_pickup_box_qty,
+                       NULL AS pacta_purchase_received_box_qty`
+                }
          FROM executions e
          LEFT JOIN products p ON p.id = e.product_id
          ${hasPactaLines ? 'LEFT JOIN pacta.fulfillment_lines fl ON fl.id = e.pacta_fulfillment_line_id' : ''}
+         ${hasPactaAllocs ? 'LEFT JOIN pacta.contract_allocations psa ON psa.id = e.pacta_sale_allocation_id' : ''}
+         ${hasPactaAllocs ? 'LEFT JOIN pacta.contract_allocations ppa ON ppa.id = e.pacta_purchase_allocation_id' : ''}
          ${hasSoftDeleteExec ? 'WHERE e.deleted_at IS NULL' : ''}`,
       )
     ).rows
@@ -510,98 +607,111 @@ export async function loadBillableSourceValuations(
     ).rows
     const contractMap = new Map(contractRows.map((c) => [c.contract_id, c]))
 
-    const revisionRows = (
-      await client
-        .query<
-          QueryResultRow & {
-            id: string
-            own_entity_id: string | null
-            party_id: string | null
-            customer_title_id: string | null
-            currency: string | null
-            pricing_mode: string | null
-            unit_price: string | null
-            total_amount: string | null
-            quantity: string | null
-            quantity_unit: string | null
-            tax_basis: string | null
-            tax_rate: string | null
-            payment_days: number | null
-          }
-        >(
-          `SELECT id, own_entity_id, party_id, customer_title_id, currency,
-                  pricing_mode, unit_price, total_amount, quantity, quantity_unit,
-                  tax_basis, tax_rate, payment_days
-           FROM legal_contract_revisions`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
+    const revCols = await getTableColumns(client, 'public', 'legal_contract_revisions')
+    const revisionRows =
+      revCols.size > 0
+        ? (
+            await client.query<QueryResultRow & ContractRevisionPricingRow>(
+              `SELECT id, own_entity_id, party_id, customer_title_id, currency,
+                      pricing_mode, unit_price, total_amount, quantity, quantity_unit,
+                      tax_basis, tax_rate, payment_days
+               FROM legal_contract_revisions`,
+            )
+          ).rows
+        : []
     const revisionMap = new Map(revisionRows.map((r) => [r.id, r]))
 
-    const lineRows = (
-      await client
-        .query<QueryResultRow & ContractLinePricingRow>(
-          `SELECT id, contract_id, unit_price, total_amount, quantity, quantity_unit,
-                  pricing_mode, tax_basis, tax_rate, payment_days, currency
-           FROM contract_lines`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
+    const lineCols = await getTableColumns(client, 'public', 'contract_lines')
+    const lineRows =
+      lineCols.size > 0
+        ? (
+            await client.query<QueryResultRow & ContractLinePricingRow>(
+              `SELECT id, contract_id, unit_price, total_amount, quantity, quantity_unit,
+                      pricing_mode, tax_basis, tax_rate, payment_days
+               FROM contract_lines`,
+            )
+          ).rows
+        : []
     const lineMap = new Map(lineRows.map((l) => [l.id, l]))
 
-    const basisRows = (
-      await client
-        .query<QueryResultRow & ExecutionBasisRow>(
-          `SELECT id, currency, quantity, quantity_unit, tax_basis, tax_rate, payment_days
-           FROM execution_bases`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
+    const basisCols = await getTableColumns(client, 'public', 'execution_bases')
+    const basisRows =
+      basisCols.size > 0
+        ? (
+            await client.query<QueryResultRow & ExecutionBasisRow>(
+              `SELECT id, contract_revision_id, quantity, quantity_unit
+               FROM execution_bases`,
+            )
+          ).rows
+        : []
     const basisMap = new Map(basisRows.map((b) => [b.id, b]))
 
-    const intervalRows = (
-      await client
-        .query<QueryResultRow & PriceIntervalRow>(
-          `SELECT id, unit_price, total_amount, basis_id FROM price_intervals`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
+    const intervalCols = await getTableColumns(client, 'public', 'price_intervals')
+    const intervalRows =
+      intervalCols.size > 0
+        ? (
+            await client.query<QueryResultRow & PriceIntervalRow>(
+              `SELECT id, basis_id, contract_revision_id, currency, pricing_mode,
+                      unit_price, total_amount, tax_basis, tax_rate, payment_days
+               FROM price_intervals`,
+            )
+          ).rows
+        : []
     const intervalMap = new Map(intervalRows.map((i) => [i.id, i]))
 
-    // P1-1: Legacy settlement_periods conflict lookup by (execution_id, direction) or (legal_contract_id, date window)
+    // P1-1: Legacy settlement_periods conflict lookup using REAL schema direction values ('receivable' | 'payable')
     const legacyLineConflict = new Map<string, string>()
-    const legacyPeriods = (
-      await client
-        .query<QueryResultRow & { id: string; direction: string; legal_contract_id: string; period_start: Date | string; period_end: Date | string }>(
-          `SELECT id, direction, legal_contract_id, period_start, period_end
-           FROM settlement_periods
-           WHERE status IN ('confirmed', 'under_review')`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
-    const legacyLineRows = (
-      await client
-        .query<QueryResultRow & { execution_id: string; direction: string; period_id: string }>(
-          `SELECT sl.execution_id, sp.direction, sp.id AS period_id
-           FROM settlement_lines sl
-           JOIN settlement_revisions sr ON sr.id = sl.revision_id
-           JOIN settlement_periods sp ON sp.id = sr.period_id
-           WHERE sp.status IN ('confirmed', 'under_review')`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
+    const spCols = await getTableColumns(client, 'public', 'settlement_periods')
+    const slCols = await getTableColumns(client, 'public', 'settlement_lines')
+    const legacyPeriods =
+      spCols.size > 0
+        ? (
+            await client.query<
+              QueryResultRow & {
+                id: string
+                direction: string
+                legal_contract_id: string | null
+                period_start: Date | string
+                period_end: Date | string
+              }
+            >(
+              `SELECT id, direction, legal_contract_id, period_start, period_end
+               FROM settlement_periods
+               WHERE status IN ('confirmed', 'under_review')`,
+            )
+          ).rows
+        : []
+
+    const legacyLineRows =
+      spCols.size > 0 && slCols.size > 0
+        ? (
+            await client.query<QueryResultRow & { execution_id: string; direction: string; period_id: string }>(
+              `SELECT sl.execution_id, sp.direction, sp.id AS period_id
+               FROM settlement_lines sl
+               JOIN settlement_revisions sr ON sr.id = sl.revision_id
+               JOIN settlement_periods sp ON sp.id = sr.period_id
+               WHERE sp.status IN ('confirmed', 'under_review')`,
+            )
+          ).rows
+        : []
+
     for (const row of legacyLineRows) {
-      const dir: ArApDirection = row.direction === 'sale' ? 'receivable' : 'payable'
-      legacyLineConflict.set(`${dir}:${row.execution_id}`, row.period_id)
+      if (row.direction === 'receivable' || row.direction === 'payable') {
+        legacyLineConflict.set(`${row.direction}:${row.execution_id}`, row.period_id)
+      }
     }
 
-    const findLegacyPeriodConflict = (execId: string, contractId: string, direction: ArApDirection, execDate: string | null) => {
+    const findLegacyPeriodConflict = (
+      execId: string,
+      contractId: string,
+      direction: ArApDirection,
+      execDate: string | null,
+    ) => {
       const direct = legacyLineConflict.get(`${direction}:${execId}`)
       if (direct) return direct
       if (!execDate) return null
-      const legacyDir = direction === 'receivable' ? 'sale' : 'purchase'
       for (const sp of legacyPeriods) {
-        if (sp.legal_contract_id === contractId && sp.direction === legacyDir) {
+        if (sp.legal_contract_id === contractId && sp.direction === direction) {
           const ps = toDateStr(sp.period_start)
           const pe = toDateStr(sp.period_end)
           if (ps && pe && execDate >= ps && execDate <= pe) return sp.id
@@ -622,14 +732,22 @@ export async function loadBillableSourceValuations(
       ) {
         const saleContract = contractMap.get(exec.sale_contract_id)
         if (saleContract) {
+          const saleInterval = exec.sale_price_interval_id ? intervalMap.get(exec.sale_price_interval_id) ?? null : null
+          const saleBasis = exec.sale_execution_basis_id
+            ? basisMap.get(exec.sale_execution_basis_id) ?? null
+            : saleInterval?.basis_id
+              ? basisMap.get(saleInterval.basis_id) ?? null
+              : null
+          const saleRevisionId =
+            exec.sale_contract_revision_id ?? saleInterval?.contract_revision_id ?? saleBasis?.contract_revision_id ?? null
           const val = evaluateExecutionSide({
             exec,
             direction: 'receivable',
             contract: saleContract,
             contractLine: exec.sale_contract_line_id ? lineMap.get(exec.sale_contract_line_id) ?? null : null,
-            basis: exec.sale_execution_basis_id ? basisMap.get(exec.sale_execution_basis_id) ?? null : null,
-            interval: exec.sale_price_interval_id ? intervalMap.get(exec.sale_price_interval_id) ?? null : null,
-            revision: exec.sale_contract_revision_id ? revisionMap.get(exec.sale_contract_revision_id) ?? null : null,
+            basis: saleBasis,
+            interval: saleInterval,
+            revision: saleRevisionId ? revisionMap.get(saleRevisionId) ?? null : null,
             legacyConflictPeriodId: findLegacyPeriodConflict(exec.id, saleContract.contract_id, 'receivable', execDateStr),
           })
           results.push(val)
@@ -644,14 +762,27 @@ export async function loadBillableSourceValuations(
       ) {
         const purchaseContract = contractMap.get(exec.purchase_contract_id)
         if (purchaseContract) {
+          const purchaseInterval = exec.purchase_price_interval_id
+            ? intervalMap.get(exec.purchase_price_interval_id) ?? null
+            : null
+          const purchaseBasis = exec.purchase_execution_basis_id
+            ? basisMap.get(exec.purchase_execution_basis_id) ?? null
+            : purchaseInterval?.basis_id
+              ? basisMap.get(purchaseInterval.basis_id) ?? null
+              : null
+          const purchaseRevisionId =
+            exec.purchase_contract_revision_id ??
+            purchaseInterval?.contract_revision_id ??
+            purchaseBasis?.contract_revision_id ??
+            null
           const val = evaluateExecutionSide({
             exec,
             direction: 'payable',
             contract: purchaseContract,
             contractLine: exec.purchase_contract_line_id ? lineMap.get(exec.purchase_contract_line_id) ?? null : null,
-            basis: exec.purchase_execution_basis_id ? basisMap.get(exec.purchase_execution_basis_id) ?? null : null,
-            interval: exec.purchase_price_interval_id ? intervalMap.get(exec.purchase_price_interval_id) ?? null : null,
-            revision: exec.purchase_contract_revision_id ? revisionMap.get(exec.purchase_contract_revision_id) ?? null : null,
+            basis: purchaseBasis,
+            interval: purchaseInterval,
+            revision: purchaseRevisionId ? revisionMap.get(purchaseRevisionId) ?? null : null,
             legacyConflictPeriodId: findLegacyPeriodConflict(exec.id, purchaseContract.contract_id, 'payable', execDateStr),
           })
           results.push(val)
@@ -665,17 +796,13 @@ export async function loadBillableSourceValuations(
     (!filter.direction || filter.direction === 'payable') &&
     (!filter.sourceType || filter.sourceType === 'freight_order')
   ) {
-    const hasSoftDeleteFreight = await client
-      .query(`SELECT deleted_at FROM freight_orders LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    const hasPactaVg = await client
-      .query(`SELECT dispatch_batch_id FROM pacta.vehicle_groups LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    const freightRows = (
-      await client
-        .query<
+    const freightCols = await getTableColumns(client, 'public', 'freight_orders')
+    if (freightCols.size > 0) {
+      const hasSoftDeleteFreight = freightCols.has('deleted_at')
+      const pactaVgCols = await getTableColumns(client, 'pacta', 'vehicle_groups')
+      const hasPactaVg = pactaVgCols.has('dispatch_batch_id')
+      const freightRows = (
+        await client.query<
           QueryResultRow & {
             id: string
             carrier_party_id: string
@@ -698,94 +825,100 @@ export async function loadBillableSourceValuations(
            ${hasPactaVg ? 'LEFT JOIN pacta.vehicle_groups vg ON vg.id = fo.pacta_vehicle_group_id' : ''}
            WHERE fo.borne_by = 'company' ${hasSoftDeleteFreight ? 'AND fo.deleted_at IS NULL' : ''}`,
         )
-        .catch(() => ({ rows: [] }))
-    ).rows
+      ).rows
 
-    // Derive own_entity_id & owner_auth_user_id from freight_allocations -> executions -> contracts
-    const freightMeta = new Map<string, { ownEntityIds: Set<string>; dealId: string | null; ownerAuthUserId: string | null }>()
-    const allocRows = (
-      await client
-        .query<QueryResultRow & { freight_order_id: string; own_entity_id: string | null; deal_id: string | null; owner_auth_user_id: string | null }>(
-          `SELECT fa.freight_order_id,
-                  COALESCE(sc.own_entity_id, pc.own_entity_id) AS own_entity_id,
-                  e.deal_id,
-                  COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
-           FROM freight_allocations fa
-           JOIN executions e ON e.id = fa.execution_id
-           LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
-           LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
-           LEFT JOIN trade_deals td ON td.id = e.deal_id`,
-        )
-        .catch(() => ({ rows: [] }))
-    ).rows
-    for (const r of allocRows) {
-      let entry = freightMeta.get(r.freight_order_id)
-      if (!entry) {
-        entry = { ownEntityIds: new Set(), dealId: r.deal_id, ownerAuthUserId: r.owner_auth_user_id }
-        freightMeta.set(r.freight_order_id, entry)
+      const freightMeta = new Map<string, { ownEntityIds: Set<string>; dealId: string | null; ownerAuthUserId: string | null }>()
+      const faCols = await getTableColumns(client, 'public', 'freight_allocations')
+      const allocRows =
+        faCols.size > 0
+          ? (
+              await client.query<
+                QueryResultRow & {
+                  freight_order_id: string
+                  own_entity_id: string | null
+                  deal_id: string | null
+                  owner_auth_user_id: string | null
+                }
+              >(
+                `SELECT fa.freight_order_id,
+                        COALESCE(sc.own_entity_id, pc.own_entity_id) AS own_entity_id,
+                        e.deal_id,
+                        COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+                 FROM freight_allocations fa
+                 JOIN executions e ON e.id = fa.execution_id
+                 LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+                 LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+                 LEFT JOIN trade_deals td ON td.id = e.deal_id`,
+              )
+            ).rows
+          : []
+      for (const r of allocRows) {
+        let entry = freightMeta.get(r.freight_order_id)
+        if (!entry) {
+          entry = { ownEntityIds: new Set(), dealId: r.deal_id, ownerAuthUserId: r.owner_auth_user_id }
+          freightMeta.set(r.freight_order_id, entry)
+        }
+        if (r.own_entity_id) entry.ownEntityIds.add(r.own_entity_id)
+        if (!entry.dealId && r.deal_id) entry.dealId = r.deal_id
+        if (!entry.ownerAuthUserId && r.owner_auth_user_id) entry.ownerAuthUserId = r.owner_auth_user_id
       }
-      if (r.own_entity_id) entry.ownEntityIds.add(r.own_entity_id)
-      if (!entry.dealId && r.deal_id) entry.dealId = r.deal_id
-      if (!entry.ownerAuthUserId && r.owner_auth_user_id) entry.ownerAuthUserId = r.owner_auth_user_id
-    }
 
-    for (const fo of freightRows) {
-      if (filter.sourceIds && !filter.sourceIds.includes(fo.id)) continue
-      const meta = freightMeta.get(fo.id)
-      const ownEntityId = meta && meta.ownEntityIds.size === 1 ? [...meta.ownEntityIds][0]! : null
-      const currency = isCurrency(fo.currency) ? fo.currency : null
-      const amount = roundToMoney(DecimalValue.parse(toDecStr(fo.amount) ?? '0', { nonNegative: true }))
-      const valuationStatus: BillableValuationStatus = !ownEntityId
-        ? 'pending_own_entity'
-        : !currency
-          ? 'pending_currency'
-          : 'ready'
+      for (const fo of freightRows) {
+        if (filter.sourceIds && !filter.sourceIds.includes(fo.id)) continue
+        const meta = freightMeta.get(fo.id)
+        const ownEntityId = meta && meta.ownEntityIds.size === 1 ? [...meta.ownEntityIds][0]! : null
+        const currency = isCurrency(fo.currency) ? fo.currency : null
+        const amount = roundToMoney(DecimalValue.parse(toDecStr(fo.amount) ?? '0', { nonNegative: true }))
+        const valuationStatus: BillableValuationStatus = !ownEntityId
+          ? 'pending_own_entity'
+          : !currency
+            ? 'pending_currency'
+            : 'ready'
 
-      results.push({
-        sourceType: 'freight_order',
-        sourceId: fo.id,
-        direction: 'payable',
-        ownEntityId,
-        partyId: fo.carrier_party_id,
-        customerTitleId: null,
-        currency,
-        legalContractId: null,
-        folioContractId: null,
-        dealId: meta?.dealId ?? null,
-        ownerAuthUserId: meta?.ownerAuthUserId ?? null,
-        sourceDate: toDateStr(fo.created_at),
-        dueDate: toDateStr(fo.expected_payment_date),
-        dueDateBasis: fo.expected_payment_date ? 'freight_expected_payment_date' : null,
-        reference: fo.reference || fo.pacta_vehicle_group_code || fo.id.slice(0, 8),
-        productName: '整车运费',
-        billableAmount: valuationStatus === 'ready' ? amount.toString(2) : null,
-        taxExclusiveAmount: null,
-        taxAmount: null,
-        taxBasis: 'tax_inclusive',
-        taxRate: null,
-        settledQuantity: null,
-        quantityUnit: null,
-        unitPrice: null,
-        valuationStatus,
-        valuationNote: !ownEntityId ? '运费单未唯一关联我方主体，待补齐' : null,
-        pactaFulfillmentLineId: null,
-        pactaVehicleGroupId: fo.pacta_vehicle_group_id,
-        pactaDispatchBatchId: fo.pacta_dispatch_batch_id,
-        legacySettlementConflict: false,
-        legacySettlementPeriodId: null,
-      })
+        results.push({
+          sourceType: 'freight_order',
+          sourceId: fo.id,
+          direction: 'payable',
+          ownEntityId,
+          partyId: fo.carrier_party_id,
+          customerTitleId: null,
+          currency,
+          legalContractId: null,
+          folioContractId: null,
+          dealId: meta?.dealId ?? null,
+          ownerAuthUserId: meta?.ownerAuthUserId ?? null,
+          sourceDate: toDateStr(fo.created_at),
+          dueDate: toDateStr(fo.expected_payment_date),
+          dueDateBasis: fo.expected_payment_date ? 'freight_expected_payment_date' : null,
+          reference: fo.reference || fo.pacta_vehicle_group_code || fo.id.slice(0, 8),
+          productName: '整车运费',
+          billableAmount: valuationStatus === 'ready' ? amount.toString(2) : null,
+          taxExclusiveAmount: null,
+          taxAmount: null,
+          taxBasis: 'tax_inclusive',
+          taxRate: null,
+          settledQuantity: null,
+          quantityUnit: null,
+          unitPrice: null,
+          valuationStatus,
+          valuationNote: !ownEntityId ? '运费单未唯一关联我方主体，待补齐' : null,
+          pactaFulfillmentLineId: null,
+          pactaVehicleGroupId: fo.pacta_vehicle_group_id,
+          pactaDispatchBatchId: fo.pacta_dispatch_batch_id,
+          legacySettlementConflict: false,
+          legacySettlementPeriodId: null,
+        })
+      }
     }
   }
 
   // 3. Contract amount items (receivable / payable adjustments, excluding variance items already deducted via execution qty)
   if (!filter.sourceType || filter.sourceType === 'contract_amount_item') {
-    const hasSoftDeleteItems = await client
-      .query(`SELECT deleted_at FROM contract_amount_items LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-    const itemRows = (
-      await client
-        .query<
+    const itemCols = await getTableColumns(client, 'public', 'contract_amount_items')
+    if (itemCols.size > 0) {
+      const hasSoftDeleteItems = itemCols.has('deleted_at')
+      const itemRows = (
+        await client.query<
           QueryResultRow & {
             id: string
             contract_id: string
@@ -799,7 +932,7 @@ export async function loadBillableSourceValuations(
             amount: string
             currency: string
             occurred_on: Date | string
-            expected_settlement_date: Date | string | null
+            expected_payment_date: Date | string | null
             reason: string
             status: string
           }
@@ -808,64 +941,64 @@ export async function loadBillableSourceValuations(
                   lc.own_entity_id, lc.party_id, lc.customer_title_id,
                   COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id,
                   cai.financial_effect, cai.amount, cai.currency,
-                  cai.occurred_on, cai.expected_settlement_date, cai.reason, cai.status
+                  cai.occurred_on, cai.expected_payment_date, cai.reason, cai.status
            FROM contract_amount_items cai
            JOIN legal_contracts lc ON lc.id = cai.contract_id
            LEFT JOIN trade_deals td ON td.id = lc.deal_id
-           WHERE cai.status <> 'cancelled' ${hasSoftDeleteItems ? 'AND cai.deleted_at IS NULL' : ''}`,
+           ${hasSoftDeleteItems ? 'WHERE cai.deleted_at IS NULL' : ''}`,
         )
-        .catch(() => ({ rows: [] }))
-    ).rows
+      ).rows
 
-    for (const item of itemRows) {
-      if (filter.sourceIds && !filter.sourceIds.includes(item.id)) continue
-      // P0-2: Never double-deduct returns/damage already reflected in execution received quantity!
-      if (reflectedAmountItemIds.has(item.id)) continue
+      for (const item of itemRows) {
+        if (filter.sourceIds && !filter.sourceIds.includes(item.id)) continue
+        // P0-2: Never double-deduct returns/damage already reflected in execution received quantity!
+        if (reflectedAmountItemIds.has(item.id)) continue
 
-      const isReceivable =
-        item.financial_effect === 'increase_receivable' || item.financial_effect === 'decrease_receivable'
-      const direction: ArApDirection = isReceivable ? 'receivable' : 'payable'
-      if (filter.direction && filter.direction !== direction) continue
+        const isReceivable =
+          item.financial_effect === 'increase_receivable' || item.financial_effect === 'decrease_receivable'
+        const direction: ArApDirection = isReceivable ? 'receivable' : 'payable'
+        if (filter.direction && filter.direction !== direction) continue
 
-      const isDecrease =
-        item.financial_effect === 'decrease_receivable' || item.financial_effect === 'decrease_payable'
-      const raw = roundToMoney(DecimalValue.parse(toDecStr(item.amount) ?? '0', { nonNegative: true }))
-      const signed = isDecrease ? ZERO_DEC.subtract(raw) : raw
-      const currency = isCurrency(item.currency) ? item.currency : null
+        const isDecrease =
+          item.financial_effect === 'decrease_receivable' || item.financial_effect === 'decrease_payable'
+        const raw = roundToMoney(DecimalValue.parse(toDecStr(item.amount) ?? '0', { nonNegative: true }))
+        const signed = isDecrease ? ZERO_DEC.subtract(raw) : raw
+        const currency = isCurrency(item.currency) ? item.currency : null
 
-      results.push({
-        sourceType: 'contract_amount_item',
-        sourceId: item.id,
-        direction,
-        ownEntityId: item.own_entity_id,
-        partyId: item.party_id,
-        customerTitleId: item.customer_title_id,
-        currency,
-        legalContractId: item.contract_id,
-        folioContractId: item.folio_contract_id,
-        dealId: item.deal_id,
-        ownerAuthUserId: item.owner_auth_user_id,
-        sourceDate: toDateStr(item.occurred_on),
-        dueDate: toDateStr(item.expected_settlement_date),
-        dueDateBasis: item.expected_settlement_date ? 'contract_amount_expected_date' : null,
-        reference: item.reason || item.id.slice(0, 8),
-        productName: '合同增减项',
-        billableAmount: item.own_entity_id && currency ? signed.toString(2) : null,
-        taxExclusiveAmount: null,
-        taxAmount: null,
-        taxBasis: 'tax_inclusive',
-        taxRate: null,
-        settledQuantity: null,
-        quantityUnit: null,
-        unitPrice: null,
-        valuationStatus: !item.own_entity_id ? 'pending_own_entity' : !currency ? 'pending_currency' : 'ready',
-        valuationNote: !item.own_entity_id ? '合同缺少我方主体，待补齐' : null,
-        pactaFulfillmentLineId: null,
-        pactaVehicleGroupId: null,
-        pactaDispatchBatchId: null,
-        legacySettlementConflict: false,
-        legacySettlementPeriodId: null,
-      })
+        results.push({
+          sourceType: 'contract_amount_item',
+          sourceId: item.id,
+          direction,
+          ownEntityId: item.own_entity_id,
+          partyId: item.party_id,
+          customerTitleId: item.customer_title_id,
+          currency,
+          legalContractId: item.contract_id,
+          folioContractId: item.folio_contract_id,
+          dealId: item.deal_id,
+          ownerAuthUserId: item.owner_auth_user_id,
+          sourceDate: toDateStr(item.occurred_on),
+          dueDate: toDateStr(item.expected_payment_date),
+          dueDateBasis: item.expected_payment_date ? 'contract_amount_expected_date' : null,
+          reference: item.reason || item.id.slice(0, 8),
+          productName: '合同增减项',
+          billableAmount: item.own_entity_id && currency ? signed.toString(2) : null,
+          taxExclusiveAmount: null,
+          taxAmount: null,
+          taxBasis: 'tax_inclusive',
+          taxRate: null,
+          settledQuantity: null,
+          quantityUnit: null,
+          unitPrice: null,
+          valuationStatus: !item.own_entity_id ? 'pending_own_entity' : !currency ? 'pending_currency' : 'ready',
+          valuationNote: !item.own_entity_id ? '合同缺少我方主体，待补齐' : null,
+          pactaFulfillmentLineId: null,
+          pactaVehicleGroupId: null,
+          pactaDispatchBatchId: null,
+          legacySettlementConflict: false,
+          legacySettlementPeriodId: null,
+        })
+      }
     }
   }
 

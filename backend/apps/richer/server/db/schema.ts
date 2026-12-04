@@ -793,6 +793,7 @@ export const arApPaymentAllocations = pgTable('ar_ap_payment_allocations', {
   sourceType: text('source_type'),
   sourceId: text('source_id'),
   targetPaymentId: text('target_payment_id').references(() => arApPayments.id),
+  targetAllocationId: text('target_allocation_id'),
   transferredToAllocationId: text('transferred_to_allocation_id'),
   explicitSourceBreakdown: jsonb('explicit_source_breakdown').$type<Array<{ sourceType: string; sourceId: string; amount: string }> | null>(),
   openingSettlementStatus: text('opening_settlement_status').notNull().default('confirmed'),
