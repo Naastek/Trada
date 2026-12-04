@@ -35,12 +35,6 @@ describe('PassAuth module-access request seam', () => {
     })
   })
 
-  it('forwards ButterCheck through the same authenticated module boundary', async () => {
-    const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-butter', username: 'checker', displayName: '核对员', isPlatformAdmin: false, moduleKey: 'buttercheck' as const }))
-    await authenticatePassAuthModuleRequest({ cookieHeader: 'passauth_session=butter-session', moduleKey: 'buttercheck', appLabel: '为了黄油！', platformAuthMode: 'required', verifyPlatformAccess, createHttpError: (status, message) => new HttpError(status, message) })
-    expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'buttercheck', sessionToken: 'butter-session', debugToken: undefined })
-  })
-
   it('forwards Label through the same authenticated module boundary', async () => {
     const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-label', username: 'operator', displayName: '标签操作员', isPlatformAdmin: false, moduleKey: 'label' as const }))
     await authenticatePassAuthModuleRequest({ cookieHeader: 'passauth_session=label-session', moduleKey: 'label', appLabel: 'Label 标签', platformAuthMode: 'required', verifyPlatformAccess, createHttpError: (status, message) => new HttpError(status, message) })

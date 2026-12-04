@@ -90,14 +90,6 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     dataBoundaryHint: '测算记录严格按本人隔离，系统管理员亦不读取他人私人测算记录。',
   },
   {
-    key: 'buttercheck',
-    label: getTradaApp('buttercheck').label,
-    cn: '为了黄油！',
-    paradigm: 'capability',
-    category: '效率工具',
-    dataBoundaryHint: '核对任务仅存于当前登录会话内存，不跨人或跨会话共享，退出后自动清空。',
-  },
-  {
     key: 'label',
     label: getTradaApp('label').label,
     cn: '标签',
@@ -122,7 +114,6 @@ export const CAPABILITY_APP_KEYS: readonly CapabilityApp[] = [
   'folio',
   'expenses',
   'calculator',
-  'buttercheck',
   'label',
 ]
 

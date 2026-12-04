@@ -178,11 +178,11 @@ function mockFetchForAdmin() {
     const url = (typeof input === 'string' ? input : input.toString()).split('?')[0]
     const method = init?.method ?? 'GET'
 
-    const capabilityMatch = /^\/api\/passauth\/accounts\/([^/]+)\/capabilities\/(folio|expenses|calculator|buttercheck|label)$/.exec(url)
+    const capabilityMatch = /^\/api\/passauth\/accounts\/([^/]+)\/capabilities\/(folio|expenses|calculator|label)$/.exec(url)
     if (capabilityMatch && method === 'GET') {
       const key = capabilityMatch[2]
       const admin = capabilityMatch[1] === 'auth-user-admin'
-      const label = key === 'folio' ? 'Folio' : key === 'buttercheck' ? '为了黄油！' : key
+      const label = key === 'folio' ? 'Folio' : key
       return jsonResponse({ permissions: { catalog: [{ key: 'view', label: '查看资料', group: '功能' }], defaultPermissionKeys: ['view'], effectivePermissionKeys: ['view'], deniedKeys: [], version: 0, locked: admin }, accessStatus: { moduleKey: key, grantEnabled: admin, profileLinked: true, localStatus: 'active', canOpen: admin, blockingReason: admin ? null : `${label} 共享访问开关未打开` } })
     }
 
@@ -524,14 +524,6 @@ function mockFetchForAdmin() {
           canOpen: false,
           blockingReason: 'Folio 共享访问开关未打开',
         },
-        buttercheck: {
-          moduleKey: 'buttercheck',
-          grantEnabled: false,
-          profileLinked: true,
-          localStatus: 'active',
-          canOpen: false,
-          blockingReason: '为了黄油！ 共享访问开关未打开',
-        },
       })
     }
 
@@ -579,14 +571,6 @@ function mockFetchForAdmin() {
         },
         folio: {
           moduleKey: 'folio',
-          grantEnabled: true,
-          profileLinked: true,
-          localStatus: 'active',
-          canOpen: true,
-          blockingReason: null,
-        },
-        buttercheck: {
-          moduleKey: 'buttercheck',
           grantEnabled: true,
           profileLinked: true,
           localStatus: 'active',

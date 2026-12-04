@@ -50,8 +50,6 @@ export function parseArgs(argv) {
     labelRequired: true,
     folioSqlite: process.env.TRADA_FOLIO_SQLITE_PATH || '',
     folioRequired: true,
-    buttercheckSqlite: process.env.TRADA_BUTTERCHECK_SQLITE_PATH || '',
-    buttercheckRequired: true,
     expensesStorageDir: process.env.EXPENSES_STORAGE_DIR || path.join(
       path.dirname(defaultExpensesSqlite),
       'uploads',
@@ -94,8 +92,6 @@ export function parseArgs(argv) {
       options.labelRequired = true
     } else if (arg === '--folio-sqlite') {
       options.folioSqlite = next(); options.folioRequired = true
-    } else if (arg === '--buttercheck-sqlite') {
-      options.buttercheckSqlite = next(); options.buttercheckRequired = true
     } else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -111,7 +107,7 @@ export function parseArgs(argv) {
     options.expensesStorageDir = path.join(path.dirname(options.expensesSqlite), 'uploads')
   }
   options.authUserId = normalizeAuthUserId(options.authUserId)
-  for (const app of ['folio', 'buttercheck']) {
+  for (const app of ['folio']) {
     if (!options[`${app}Sqlite`] || !path.isAbsolute(options[`${app}Sqlite`])) throw new Error(`${app} requires an explicit absolute --${app}-sqlite path`)
   }
   if (!options.labelSqlite || !path.isAbsolute(options.labelSqlite)) {

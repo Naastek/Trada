@@ -7,7 +7,7 @@ import { createFormDeskDesignModeFetch } from '../../../../../frontend/apps/form
 import { createStokaDesignModeFetch } from '../../../../../frontend/apps/stoka/src/designMode.ts'
 import { createSealDesignModeFetch } from '../../../../../frontend/apps/seal/src/designMode.ts'
 import { createExpensesDesignModeFetch } from '../../../../../frontend/apps/expenses/src/designMode.ts'
-const modules=['formdesk','stoka','seal','expenses','richer','calculator','folio','buttercheck','label']
+const modules=['formdesk','stoka','seal','expenses','richer','calculator','folio','label']
 const actor={authUserId:'identity-qa',username:'identity-qa',displayName:'身份入口验收',isPlatformAdmin:false,role:'sales',canEdit:false}
 const account={...actor,id:actor.authUserId,status:'active',mustChangePassword:false,platformRoleLabel:'验收账号',grants:modules.map(moduleKey=>({moduleKey,enabled:true}))}
 const preview=(active:boolean)=>({actor:{accountId:active?'identity-admin':actor.authUserId,username:actor.username,displayName:actor.displayName},canStart:false,invalid:false,context:active?{id:'identity-preview',actor:{accountId:'identity-admin',username:'identity-admin',displayName:'验收管理员',isPlatformAdmin:true},target:{accountId:'identity-target',username:'identity-target',displayName:'验收目标用户'},readOnly:true,expiresAt:new Date(Date.now()+600000).toISOString()}:null,accounts:[],modules})
@@ -31,7 +31,7 @@ export async function replay(run: any) {
  const suite={suite:'identity',expectedCases:apps.length*4,limitations:[
   'All APIs are synthetic. No real login, OAuth, backend RBAC, account switching, binding/revoke write, or live deployment proof.',
   'Seal initial bootstrap has existing first-bind choices already skipped; the original pending state blocks navigation in a pre-existing modal.',
-  'Calculator queries receive synthetic 503, and Buttercheck expiry DELETE receives synthetic 405. This is identity entry coverage, not full business-workbench acceptance.',
+  'Calculator queries receive synthetic 503. This is identity entry coverage, not full business-workbench acceptance.',
   'Chromium only, widths 1366/390, reduced motion; no physical touch device or additional browser.',
  ]}
  run.report.suites.push(suite)
@@ -58,14 +58,11 @@ export async function replay(run: any) {
      if(req.method()==='GET'&&path.endsWith('/passauth/feishu-identities'))return failIdentity?fulfill({message:'synthetic expired session'},401):fulfill(status)
      if(req.method()==='GET'&&path.endsWith('/identity-connections'))return fulfill({enabled:true,connections:path.startsWith('/trada/seal/') ? [{...status.connections[0],selfBindAllowed:true}] : []})
      if(req.method()!=='GET'){
-      if(app==='buttercheck'&&path==='/trada/buttercheck/api/session/start'&&req.method()==='POST')return fulfill({actor,tasks:[],sessionGeneration:1})
-      if(app==='buttercheck'&&path==='/trada/buttercheck/api/session'&&req.method()==='DELETE'&&failIdentity){expectedError(405);return fulfill({message:'No real session cleanup in synthetic acceptance'},405)}
       if(app==='calculator'&&path==='/trada/calculator/api/calculate'&&req.method()==='POST'){expectedError(503);return fulfill({message:'Synthetic calculator query disabled outside identity scope'},503)}
       return false
      }
      if(app==='richer'&&path.startsWith('/trada/richer/api/')){const suffix=path.slice('/trada/richer/api/'.length);if(suffix in rich)return fulfill(rich[suffix])}
      if(app==='calculator'&&path==='/trada/calculator/api/bootstrap')return fulfill({actor,calculations:[]})
-     if(app==='buttercheck'&&path==='/trada/buttercheck/api/bootstrap')return fulfill({actor,tasks:[],sessionGeneration:1})
      if(app==='label'){
       if(path==='/trada/label/api/bootstrap')return fulfill({actor})
       if(path==='/trada/label/api/template')return fulfill({template:null,version:0})

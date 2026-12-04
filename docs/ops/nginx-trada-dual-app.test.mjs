@@ -116,7 +116,6 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/label/'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/trada/buttercheck/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/pacta/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
@@ -166,7 +165,6 @@ test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/richer/'), /try_files\s+\/richer\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/calculator/'), /try_files\s+\/calculator\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/label/'), /try_files\s+\/label\/index\.html\s+=404;/)
-  assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/pacta/'), /try_files\s+\/pacta\/index\.html\s+=404;/)
 })
 
@@ -187,7 +185,6 @@ test('Trada public routes are isolated under the /trada shared-server prefix', (
   assert.match(locationBlock('/trada/richer'), /return\s+308\s+\/trada\/richer\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/label'), /return\s+308\s+\/trada\/label\/\$is_args\$args;/)
-  assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/pacta'), /return\s+308\s+\/trada\/pacta\/\$is_args\$args;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/formdesk\s+\{/)
@@ -374,18 +371,12 @@ test('Label routes proxy only its public API and reject internal paths', () => {
   }
 })
 
-test('ButterCheck routes bound uploads to its memory-only API and serve independent static identity', () => {
-  assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
-  const api = locationBlock('/trada/buttercheck/api/')
-  assert.match(api, /client_max_body_size\s+52m;/)
-  assert.match(api, /proxy_read_timeout\s+180s;/)
-  assert.match(api, /proxy_send_timeout\s+180s;/)
-  assert.match(api, /proxy_request_buffering\s+off;/)
-  assert.match(api, /proxy_buffering\s+off;/)
-  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8798\/api\//)
-  assert.ok(api.indexOf('proxy_cookie_path /buttercheck /trada/buttercheck;') < api.indexOf('proxy_cookie_path / /trada/buttercheck;'))
-  assert.match(locationBlock('/trada/buttercheck/assets/'), /rewrite\s+\^\/trada\/buttercheck\/\(assets\/\.\*\)\$\s+\/buttercheck\/\$1\s+break;/)
-  assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
+test('retired application paths are absent so requests fall through to /trada/ 404', () => {
+  assert.doesNotMatch(config, /\/trada\/buttercheck/)
+  assert.doesNotMatch(config, /127\.0\.0\.1:8798/)
+  const fallback = config.match(/location \/trada\/ \{[^}]*\}/)?.[0]
+  assert.ok(fallback)
+  assert.match(fallback, /return\s+404;/)
 })
 
 test('Pacta routes proxy its dedicated API and reject internal paths', () => {

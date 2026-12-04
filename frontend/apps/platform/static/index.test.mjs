@@ -291,7 +291,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
       `${option.key} must appear in the authenticated root switcher`,
     )
   }
-  assert.match(html, /href="\/trada\/buttercheck\/"[\s\S]*?<strong>为了黄油！<\/strong>[\s\S]*?<span>Buttercheck<\/span>/)
+  assert.doesNotMatch(html, /\/trada\/buttercheck\//)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
@@ -363,7 +363,7 @@ test('shared App switch derives identity and direct paths from runtime-enabled m
   assert.match(uiAppSwitch, /href: app\.publicBasePath/)
   assert.match(uiAppSwitch, /label: app\.label/)
   assert.match(uiAppSwitch, /description: app\.chineseName/)
-  assert.doesNotMatch(uiAppSwitch, /presentation\.label|presentation\.description|label:\s*'为了黄油！'/)
+  assert.doesNotMatch(uiAppSwitch, /presentation\.label|presentation\.description/)
   assert.match(uiAppSwitch, /APP_SWITCH_PRESENTATION[\s\S]*satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>/)
   assert.doesNotMatch(uiAppSwitch, /TRADA_DEPLOY_BASE_PATHS/)
   assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)

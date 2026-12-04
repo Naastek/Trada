@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 10 个业务 App（共 11 个运行中应用），共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React、Vite、Express 和 Drizzle，要求 Node.js `>=22.16.0`。
+Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 9 个业务 App（共 10 个运行中应用），共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React、Vite、Express 和 Drizzle，要求 Node.js `>=22.16.0`。
 
 应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准；全站唯一业务定名与禁用旧词见 [CONTEXT.md](CONTEXT.md)。未知工作区路径统一返回 404。历史变更通过 Git 记录追溯，线上版本以实际发布状态为准。
 
@@ -17,7 +17,6 @@ Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 10 个业务 
 | Expenses | 报销 | 发票识别与复核、报销批次、规则、广荟食品飞书审批、导出与审计 | 独立 SQLite 与 App 文件 | [前端](frontend/apps/expenses/) / [后端](backend/apps/expenses/) |
 | Calculator | 盈利测算 | 盈利测算与按账号保存的命名记录 | 独立 SQLite | [前端](frontend/apps/calculator/) / [后端](backend/apps/calculator/) |
 | Folio | 资料 | 往来集团、主体、产品、规格、库存仓/客户地点、印章与签名等全站共同资料 | Core PostgreSQL（`folio.*`）与附件存储 | [前端](frontend/apps/folio/) / [后端](backend/apps/folio/) |
-| Buttercheck | 为了黄油！ | 临时送货资料识别、证据查看与核对 | 任务材料仅在已认证会话内存；权限覆盖与审计独立 SQLite | [前端](frontend/apps/buttercheck/) / [后端](backend/apps/buttercheck/) |
 | Label | 标签 | 样品标签模板、Folio 主体与联系人只读目录、A4 编辑与打印 | 独立 SQLite，模板按账号隔离 | [前端](frontend/apps/label/) / [后端](backend/apps/label/) |
 
 普通用户通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通；系统管理员可访问全部 App 并按各应用管理员生效（账号停用、会话失效和强制改密门禁仍然适用）。各应用的细分功能权限与数据范围由各应用自有表持久化并在服务端强制校验，PassAuth 通过岗位模板与内部管理接口统一编排，已取消子软件内固定角色单选。
@@ -60,7 +59,6 @@ npm run dev:expenses
 | Richer | `npm run dev:richer` | http://127.0.0.1:5180 | `8795` |
 | Calculator | `npm run dev:calculator` | http://127.0.0.1:5181 | `8796` |
 | Folio | `npm run dev:folio` | http://127.0.0.1:5182 | `8797` |
-| Buttercheck | `npm run dev:buttercheck` | http://127.0.0.1:5183 | `8798` |
 | Label | `npm run dev:label` | http://127.0.0.1:5184 | `8799` |
 | Pacta | `npm run dev:pacta` | http://127.0.0.1:5185 | `8800` |
 
@@ -85,7 +83,7 @@ npm run check:boundaries
 
 `frontend/apps/<app>/` 与 `backend/apps/<app>/` 拥有各自业务、数据、文件、权限、审计和备份。跨 App 交互除 Core PG 经由 `@trada/core-db` 的显式只读/同库事务契约外，均走明确 HTTP 契约，禁止直接导入其他 App 的内部实现。
 
-[公共层](trada/README.md) 集中 `trada/foundation/`、`trada/design-system/`、`trada/tooling/` 和当前规范。FormDesk 专属解析留在 `packages/formdesk-domain/`；通用文字提取留在 `packages/document-text/`，由 Expenses 与 Buttercheck 消费；飞书个人身份留在独立的 `packages/feishu-identity/` SQLite，由 PassAuth 托管接口。身份共享不改变 App grant、业务权限、审批和收款配置的归属。
+[公共层](trada/README.md) 集中 `trada/foundation/`、`trada/design-system/`、`trada/tooling/` 和当前规范。FormDesk 专属解析留在 `packages/formdesk-domain/`；通用文字提取留在 `packages/document-text/`，由 Expenses 消费；飞书个人身份留在独立的 `packages/feishu-identity/` SQLite，由 PassAuth 托管接口。身份共享不改变 App grant、业务权限、审批和收款配置的归属。
 
 真实密码、token、密钥、证书、生产连接串、真实 `.env`、数据库、备份、上传、日志、`.private/` 与 `.codex-local/` 不进入 Git。`.env.example` 可作为占位模板；`.env.production` 必须逐项确认没有敏感值。服务器资料只保存在 [AGENTS 指定的仓库外目录](AGENTS.md#硬约束违反会损坏数据或生产)，不要复制到项目文档或提交中。
 

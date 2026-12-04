@@ -24,7 +24,6 @@ describe('runtime topology defaults', () => {
       calculator: 8796,
       passauth: 5176,
       folio: 8797,
-      buttercheck: 8798,
       label: 8799,
       pacta: 8800,
     })
@@ -40,7 +39,6 @@ describe('runtime topology defaults', () => {
       calculator: '/trada/calculator/',
       passauth: '/trada/passauth/',
       folio: '/trada/folio/',
-      buttercheck: '/trada/buttercheck/',
       label: '/trada/label/',
       pacta: '/trada/pacta/',
     })
@@ -53,7 +51,6 @@ describe('runtime topology defaults', () => {
       calculator: '/trada/calculator/api',
       passauth: '/trada/passauth/api',
       folio: '/trada/folio/api',
-      buttercheck: '/trada/buttercheck/api',
       label: '/trada/label/api',
       pacta: '/trada/pacta/api',
     })
@@ -65,7 +62,6 @@ describe('runtime topology defaults', () => {
     expect(defaultViteApiProxyTarget('calculator')).toBe('http://127.0.0.1:8796')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultViteApiProxyTarget('folio')).toBe('http://127.0.0.1:8797')
-    expect(defaultViteApiProxyTarget('buttercheck')).toBe('http://127.0.0.1:8798')
     expect(defaultViteApiProxyTarget('label')).toBe('http://127.0.0.1:8799')
     expect(defaultViteApiProxyTarget('pacta')).toBe('http://127.0.0.1:8800')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')

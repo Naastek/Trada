@@ -27,7 +27,6 @@
 | Richer | `backend/apps/richer/server/index.ts`：停止 HTTP 接收 → `pool.end` → finally 退出 | `finally` 直接退出，不传播 `pool.end` 错误 |
 | Calculator | `backend/apps/calculator/server/index.ts`：停止 HTTP 接收 → 关闭 SQLite 仓储 → 退出 | 无跨 App 后台任务 |
 | Folio | `backend/apps/folio/server/index.ts` 清除订阅/事件/投影 timer，停止 HTTP，关闭 inbox，再停止同步并运行投影，finally 关闭仓储 | `finally` 直接退出，不保证全部在途任务已排空 |
-| Buttercheck | `backend/apps/buttercheck/server/index.ts` 停止 HTTP 后关闭内存仓储、清空证据并退出 | 未显式等待识别队列排空；会话资料不进入持久化备份 |
 | Label | `backend/apps/label/server/index.ts` 停止 HTTP 后关闭本地 SQLite 仓储并退出 | 模板属于 Label，Folio 资料由 Folio 管理 |
 
 修改任一退出行为时，由该 App 补充连接排空、任务终态和失败传播测试。

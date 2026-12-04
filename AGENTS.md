@@ -4,11 +4,11 @@ Trada 的 agent 约定唯一来源。这里只放**保护数据和生产**的硬
 
 ## 项目概览
 
-Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label、Pacta。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。
+Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Label、Pacta。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。
 
 App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（`runtimeEnabled` 表示在运行）。
 
-技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta（及 FormDesk 主档只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite（Buttercheck 业务态仅存会话内存）。
+技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta（及 FormDesk 主档只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite。
 
 ## 文档入口
 
@@ -80,7 +80,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 ## 常用命令
 
 ```bash
-npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / buttercheck / label / pacta
+npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / label / pacta
 npm run test / lint / build
 npm run verify:affected -- --base <sha>  # 按改动范围验证
 npm run verify:release                   # 发布前：受影响验证，传 -- --base <sha>

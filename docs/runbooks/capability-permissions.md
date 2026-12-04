@@ -4,11 +4,10 @@
 
 ## 持久化与凭据
 
-Expenses、Calculator、Folio、Label 在各自数据库新增 `<app>_capability_overrides` 和 `<app>_capability_audit`。Buttercheck 使用 `/var/lib/buttercheck/buttercheck-permissions.sqlite`，只持久化权限，不持久化任务材料。普通用户无覆盖时保留原能力；平台管理员不可单独取消功能权限。
+Expenses、Calculator、Folio、Label 在各自数据库新增 `<app>_capability_overrides` 和 `<app>_capability_audit`（Folio 位于 Core PostgreSQL `folio` schema）。普通用户无覆盖时保留原能力；平台管理员不可单独取消功能权限。
 
 正式部署为五个服务配置独占的 `capabilities/internal.env`，从 PassAuth 环境提取通过强度校验的 `TRADA_INTERNAL_TOKEN`；轮换需走正式发布流程，不能只改一个服务。
 
-Buttercheck 首次初始化由正式发布入口明确执行；应用正常启动不会创建缺失的生产权限库。后续发布前在线备份权限库，运行时检查固定数据库路径及文件身份。回滚仍保留权限库与备份，不能删除它恢复默认放行。
 
 ## 主机每日备份前置条件
 
@@ -18,7 +17,7 @@ Buttercheck 首次初始化由正式发布入口明确执行；应用正常启�
 
 ## 账号删除兼容
 
-`trada/tooling/account-erasure/delete-auth-user.mjs` 的 Folio 与 Buttercheck 路径必须通过 `--folio-sqlite`、`--buttercheck-sqlite` 或对应 `TRADA_FOLIO_SQLITE_PATH`、`TRADA_BUTTERCHECK_SQLITE_PATH` 显式提供绝对路径。工具先冻结目标账号并验证在线备份，再删除该账号权限覆盖；权限审计的操作者与目标按既有 pseudonym 规则匿名化，保留审计事件。只有审计、没有覆盖记录的账号同样处理。不得为验证功能而删除正式账号。
+`trada/tooling/account-erasure/delete-auth-user.mjs` 的 Folio 路径必须通过 `--folio-sqlite` 或 `TRADA_FOLIO_SQLITE_PATH` 显式提供绝对路径。工具先冻结目标账号并验证在线备份，再删除该账号权限覆盖；权限审计的操作者与目标按既有 pseudonym 规则匿名化，保留审计事件。只有审计、没有覆盖记录的账号同样处理。不得为验证功能而删除正式账号。
 
 ## 管理员自验
 

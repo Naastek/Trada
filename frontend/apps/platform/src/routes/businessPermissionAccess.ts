@@ -6,7 +6,6 @@ export function moduleData<T>(result: BusinessPermissions[keyof BusinessPermissi
 }
 
 export function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
-  if (moduleKey === 'buttercheck') return '仅当前登录会话的核对任务，不跨会话共享'
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
   if (moduleKey === 'folio') return '共享资料；新增、编辑资料及联系人按功能权限控制'
   if (moduleKey === 'label') return '仅本人保存的标签模板，平台管理员也不例外'

@@ -55,8 +55,8 @@ export const APP_OWNED_PACKAGES = Object.freeze([
     root: 'packages/document-text',
     role: 'backend-shared',
     frontendApps: Object.freeze([]),
-    backendApps: Object.freeze(['expenses', 'buttercheck']),
-    consumers: Object.freeze(['backend/apps/expenses', 'backend/apps/buttercheck']),
+    backendApps: Object.freeze(['expenses']),
+    consumers: Object.freeze(['backend/apps/expenses']),
     hasSchemaMigrations: false,
   }),
   Object.freeze({

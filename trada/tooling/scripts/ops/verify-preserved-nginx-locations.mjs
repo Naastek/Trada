@@ -301,11 +301,12 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
 
   for (const liveNode of liveNodes) {
     const liveManaged = isManagedLocationNode(liveNode)
-    // A terminal rejection has no application handler or preserved structure.
-    // Retiring such a leaf must not force obsolete route names to live forever.
-    if (!preserveExisting && allowAdditionsHere && liveManaged && liveNode.children?.length === 1 &&
-      liveNode.children[0].children === null &&
-      liveNode.children[0].headerTokens.join(' ') === 'return 404' &&
+    // Retiring a Trada-managed public leaf location under /trada/ is allowed when
+    // it has no preserved non-Trada nested structure and the terminal /trada/ 404
+    // fallback remains intact in candidateNodes.
+    if (!preserveExisting && allowAdditionsHere && liveManaged &&
+      isTradaPublicLocation(liveNode.headerTokens) &&
+      projectedManagedDescendant(liveNode) === null &&
       liveNode.headerTokens.some(token => token.includes('/trada/')) &&
       candidateNodes.some(node => node.headerTokens.join(' ') === 'location /trada/' &&
         node.children?.length === 1 && node.children[0].children === null &&

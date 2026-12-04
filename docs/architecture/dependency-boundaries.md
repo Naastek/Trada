@@ -19,7 +19,7 @@ backend/apps/*
   -> trada/foundation/contracts, if present
   -> app-local shared/contracts
 
-backend/apps/expenses and backend/apps/buttercheck
+backend/apps/expenses
   -> packages/document-text for business-neutral PDF/image text extraction
 
 backend/apps/platform, backend/apps/seal, and backend/apps/expenses
@@ -44,7 +44,7 @@ packages/document-text
   -> no frontend/apps/* or backend/apps/* source/package dependency
   -> no invoice classification, contract fields, App permissions, persistence, provider credentials, or workflow policy
 
-Its only permitted App consumers are Expenses invoice OCR and ButterCheck immediate evidence. They share bounded bytes, MIME, processing limits and original-image coordinate evidence; document field interpretation/comparison, sessions/permissions, storage and audit remain App-owned. The boundary test rejects every other consumer; if either permitted adapter is removed, retain this invariant and its deletion regression, and remove the package if both are removed.
+Its only permitted App consumer is Expenses invoice OCR. It owns bounded bytes, MIME, processing limits and original-image coordinate evidence; document field interpretation/comparison, sessions/permissions, storage and audit remain App-owned. The boundary test rejects every other consumer; remove the package if the Expenses adapter is removed.
 
 trada/design-system
   -> no frontend/apps/* or backend/apps/*

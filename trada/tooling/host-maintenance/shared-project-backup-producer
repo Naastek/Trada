@@ -332,7 +332,7 @@ backup_trada() {
      grep -qx "feishu_identity_state=$identity_state" "$latest_target/metadata.env" &&
      grep -qx 'policy_version=6' "$latest_target/metadata.env" &&
      grep -qx 'expenses_attachments=excluded' "$latest_target/metadata.env" &&
-     [[ -f "$latest_target/$richer_component_name/database.dump" && -f "$latest_target/folio-attachments.tar.gz" && -f "$latest_target/seal-files.tar" && -f "$latest_target/buttercheck.sqlite" ]]; then
+     [[ -f "$latest_target/$richer_component_name/database.dump" && -f "$latest_target/folio-attachments.tar.gz" && -f "$latest_target/seal-files.tar" ]]; then
     release_identity_lifecycle_lock
     flock -u 8
     exec 8>&-
@@ -376,7 +376,6 @@ backup_trada() {
   node "$helper" sqlite --source /var/lib/expenses/expenses.sqlite --destination "$stage/expenses.sqlite" --database-identity expenses --required-table custom_rule_categories >/dev/null
   node "$helper" sqlite --source /var/lib/calculator/calculator.sqlite --destination "$stage/calculator.sqlite" --database-identity calculator --required-table calculator_saved_calculations >/dev/null
   node "$helper" sqlite --source /var/lib/label/label.sqlite --destination "$stage/label.sqlite" --database-identity label --required-table label_user_templates >/dev/null
-  node "$helper" sqlite --source /var/lib/buttercheck/buttercheck-permissions.sqlite --destination "$stage/buttercheck.sqlite" --database-identity buttercheck --required-table buttercheck_capability_overrides >/dev/null
 
   # Policy v6: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer + pacta schemas)
   # lives in trada-richer-daily-YYYYMMDD/database.dump without duplicating it to top-level core.dump.
@@ -413,10 +412,10 @@ backup_trada() {
     [[ "$(stat -c '%d:%i' /var/lib/passauth/feishu-identity.sqlite)" == "$identity_source_identity" ]] ||
       fail 'Feishu identity SQLite source changed identity during daily backup'
   fi
-  local components='passauth,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
-  local checksum_files=(passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite label.sqlite buttercheck.sqlite)
+  local components='passauth,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+  local checksum_files=(passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite label.sqlite)
   if [[ "$identity_state" != disabled-uninitialized ]]; then
-    components='passauth,feishu-identity,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+    components='passauth,feishu-identity,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
     checksum_files+=(feishu-identity.sqlite .feishu-identity-initialized.json)
   fi
   printf 'policy_version=6\nproject=trada\nkind=daily\nretention_key=trada:daily:%s\ncreated_at=%s\nsource_release=%s\ncomponents=%s\nfeishu_identity_state=%s\nexpenses_attachments=excluded\n' \

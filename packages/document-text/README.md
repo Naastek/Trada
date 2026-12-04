@@ -7,7 +7,6 @@ Its shared invariant is deliberately narrow: validate the supported document kin
 The two long-lived adapters for this seam are deliberately scoped:
 
 - Expenses uses `recognizeChinesePage` for invoice OCR while retaining its own invoice classification, railway-ticket rules, Poppler rendering, queue limits, and error mapping.
-- ButterCheck uses `extractDocumentEvidence` to present document evidence before its own field comparisons.
 
 ```ts
 const evidence = await extractDocumentEvidence({ data, mimeType: 'application/pdf', maxPages: 8 })
@@ -26,4 +25,4 @@ Evidence extraction uses the package's existing bounded queue, per-PDF worker ti
 
 `extractDocumentEvidence`, `extractDocumentText`, and `recognizeDocumentRegion` accept an optional `AbortSignal`. Cancellation terminates active PDF workers and resets active OCR workers before the queued job is released, returning `DocumentTextError` with code `cancelled`.
 
-The package must not own application routes, authentication, authorization, storage, invoice rules, ButterCheck matching rules, contract rules, database access, AI recognition, or audit behavior. It does not infer, normalize into business identities, or decide a comparison from OCR text. Richer sends contract page images directly to Qwen and must not depend on this package as an OCR fallback. If both Expenses and ButterCheck adapters are removed, delete this package instead of preserving a zero-consumer shared seam.
+The package must not own application routes, authentication, authorization, storage, invoice rules, contract rules, database access, AI recognition, or audit behavior. It does not infer, normalize into business identities, or decide a comparison from OCR text. Richer sends contract page images directly to Qwen and must not depend on this package as an OCR fallback. If the Expenses adapter is removed, delete this package instead of preserving a zero-consumer shared seam.

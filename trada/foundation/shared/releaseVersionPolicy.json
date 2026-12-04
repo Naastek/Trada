@@ -77,8 +77,7 @@
       "stoka"
     ],
     "packages/document-text/": [
-      "expenses",
-      "buttercheck"
+      "expenses"
     ],
     "packages/feishu-identity/": [
       "passauth",
@@ -111,14 +110,12 @@
     "trada/foundation/contracts/src/formdesk.ts": [],
     "trada/foundation/contracts/src/stoka.ts": [],
     "trada/foundation/backend-kit/src/capabilityPermissions.ts": [
-      "buttercheck",
       "calculator",
       "expenses",
       "folio",
       "label"
     ],
     "trada/foundation/backend-kit/src/httpError.ts": [
-      "buttercheck",
       "calculator",
       "expenses",
       "folio",
@@ -135,12 +132,10 @@
       "richer",
       "calculator",
       "folio",
-      "buttercheck",
       "label",
       "pacta"
     ],
     "trada/design-system/src/table.tsx": [
-      "buttercheck",
       "expenses",
       "folio",
       "formdesk",
@@ -152,7 +147,6 @@
       "stoka"
     ],
     "trada/design-system/src/table/": [
-      "buttercheck",
       "expenses",
       "folio",
       "formdesk",
@@ -164,7 +158,6 @@
       "stoka"
     ],
     "trada/design-system/src/chunkPreload.ts": [
-      "buttercheck",
       "expenses",
       "folio",
       "formdesk",
@@ -195,7 +188,6 @@
       "stoka"
     ],
     "trada/design-system/src/dynamicSummary.tsx": [
-      "buttercheck",
       "expenses",
       "passauth",
       "richer",
@@ -211,7 +203,6 @@
       "richer"
     ],
     "trada/design-system/src/evidence.tsx": [
-      "buttercheck",
       "expenses"
     ],
     "trada/design-system/src/radio.tsx": [
@@ -270,11 +261,6 @@
     },
     "folio": {
       "version": "1.79.0",
-      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
-      "lastChangedAt": "2026-12-01T10:04:34Z"
-    },
-    "buttercheck": {
-      "version": "1.56.0",
       "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
       "lastChangedAt": "2026-12-01T10:04:34Z"
     },

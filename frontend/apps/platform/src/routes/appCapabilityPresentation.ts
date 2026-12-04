@@ -25,11 +25,6 @@ export const DERIVED_APP_CAPABILITIES = {
     { label: '编辑、保存标签模板', scope: '仅本人模板，管理员也不例外' },
     { label: '打印标签、另存 PDF', scope: '打印前核验资料版本及会话' },
   ],
-  buttercheck: [
-    { label: '创建核对任务、上传识别材料及查看证据', scope: '仅当前登录会话' },
-    { label: '重试识别、关联纠错、忽略问题', scope: '仅当前登录会话' },
-    { label: '确认、完成核对及清空会话', scope: '不跨会话共享；退出、过期或重启后清除' },
-  ],
 } satisfies Record<string, Array<{ label: string; scope: string; admin?: boolean }>>
 
 export type DerivedAppKey = keyof typeof DERIVED_APP_CAPABILITIES

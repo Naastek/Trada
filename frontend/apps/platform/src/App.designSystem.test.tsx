@@ -95,9 +95,7 @@ describe('PassAuth UI', () => {
   it('uses manifest brand names in business-permission product positions', () => {
     expect(businessPermissionSource).toContain("getTradaApp('folio').label")
     expect(businessPermissionSource).toContain("getTradaApp('richer').label")
-    expect(businessPermissionSource).toContain("getTradaApp('buttercheck').label")
     expect(businessPermissionSource).not.toContain('moduleLabel="资料中心"')
-    expect(businessPermissionSource).not.toContain('moduleLabel="为了黄油！"')
   })
 
   it('supports the unified desktop sidebar collapse control for PassAuth', async () => {

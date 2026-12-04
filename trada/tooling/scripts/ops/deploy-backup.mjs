@@ -3,7 +3,7 @@
  * Single-pass consistent database snapshot backup for Trada deployments.
  * - frontend mode: 0 backups
  * - app mode: only affected app SQLite(s) and/or a single Core PG dump
- * - full mode: all 8 SQLite databases via node:sqlite online backup() + 1 Core PG pg_dump -Fc
+ * - full mode: all 7 SQLite databases via node:sqlite online backup() + 1 Core PG pg_dump -Fc
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -33,7 +33,6 @@ export function defaultSqlitePaths(env = process.env) {
     seal: env.TRADA_SEAL_SQLITE_PATH || '/var/lib/seal/seal.sqlite',
     expenses: env.TRADA_EXPENSES_SQLITE_PATH || '/var/lib/expenses/expenses.sqlite',
     calculator: env.TRADA_CALCULATOR_SQLITE_PATH || '/var/lib/calculator/calculator.sqlite',
-    buttercheck: env.TRADA_BUTTERCHECK_SQLITE_PATH || '/var/lib/buttercheck/buttercheck-permissions.sqlite',
     label: env.TRADA_LABEL_SQLITE_PATH || '/var/lib/label/label.sqlite',
   }
 }

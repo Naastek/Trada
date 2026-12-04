@@ -25,7 +25,7 @@ describe('preview guard before application handler', () => {
     await expect(authenticatePassAuthModuleRequest({ ...options, requestMethod, authorizePreviewRead })).rejects.toMatchObject({ status: 403 })
     expect(authorizePreviewRead).not.toHaveBeenCalled()
   })
-  it.each(['seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'] as const)('denies unclassified reads in %s', async (moduleKey) => {
+  it.each(['seal', 'expenses', 'richer', 'calculator', 'folio', 'label', 'pacta'] as const)('denies unclassified reads in %s', async (moduleKey) => {
     await expect(authenticatePassAuthModuleRequest({ ...options, moduleKey, requestMethod: 'GET',
       verifyPlatformAccess: async () => ({ accountId: 'target', username: 'target', moduleKey, readonlyPreview }),
     })).rejects.toMatchObject({ status: 403 })

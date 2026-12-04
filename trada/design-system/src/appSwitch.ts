@@ -33,7 +33,6 @@ type AppSwitchPresentation = {
 const APP_SWITCH_PRESENTATION = {
   formdesk: { category: 'tools', order: 10 },
   calculator: { category: 'tools', order: 20 },
-  buttercheck: { category: 'tools', order: 30 },
   label: { category: 'tools', order: 40 },
   expenses: { category: 'workflows', order: 50 },
   seal: { category: 'workflows', order: 60 },

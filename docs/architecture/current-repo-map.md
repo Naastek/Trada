@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with eleven runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |
@@ -14,7 +14,6 @@ Trada is an npm workspaces monorepo with eleven runtime-enabled frontend/backend
 | Richer | `frontend/apps/richer` | `backend/apps/richer` | Core PostgreSQL (`public.*` + same-DB `folio.*` writes) and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
 | Calculator | `frontend/apps/calculator` | `backend/apps/calculator` | Independent SQLite; saved profitability calculations scoped to the authenticated account |
 | Folio | `frontend/apps/folio` | `backend/apps/folio` | Core PostgreSQL (`folio.*` schema) and app-local attachments; shared master data, entities, products, contacts, and audit history |
-| Buttercheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Session memory for delivery evidence and reconciliation; separate SQLite for permission overrides/audit only, no persistent evidence archive |
 | Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
 | Pacta | `frontend/apps/pacta` | `backend/apps/pacta` | Core PostgreSQL (`pacta.*` schema + `folio.*` reads/writes); contract performance, deliveries, collections, invoices, and reconciliation |
 
@@ -72,12 +71,6 @@ Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `l
 - Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
 - Owns: master-data lists, search/filter URL state, details, local selections, source and sync status, and permission presentation.
 - The backend runtime mode determines which mutations are available. A frontend build does not activate read-model mode or retire the legacy writer.
-
-### `frontend/apps/buttercheck`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
-- Owns: temporary evidence intake, automatic comparison, original evidence navigation, and session workspace state.
-- Must not persist source material, recognition results, or business archives in browser storage.
 
 ### `frontend/apps/label`
 
@@ -142,12 +135,6 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Runtime data: Core PostgreSQL (`folio.*` schema managed via `@trada/core-db`) and app-local attachments (`FOLIO_STORAGE_DIR`); shared master records, contacts, capability overrides, and audit.
 - Serves business consumers directly through `@trada/core-db` (Folio/Richer/Stoka/FormDesk) and serves Label through the internal `/internal/label/catalog` HTTP contract.
 
-### `backend/apps/buttercheck`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, and `server/repository.ts`.
-- Runtime data: bounded, authenticated-session memory for tasks, source documents, recognition jobs, and evidence. Logout, expiry, or restart clears the workspace.
-- Uses `@trada/document-text` for generic extraction. Buttercheck owns field parsing, comparison, generation/revision checks, and session isolation; it has no persistent business database.
-
 ### `backend/apps/label`
 
 - Entry points: `server/index.ts`, `server/createApp.ts`, and `server/repository.ts`.
@@ -174,7 +161,7 @@ Owns only proven backend transport invariants with at least two long-lived adapt
 
 ### `packages/document-text`
 
-Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Its two long-lived adapters are Expenses invoice OCR and ButterCheck immediate evidence; Richer contract recognition does not use this package. It accepts bounded document bytes, MIME type, and processing limits and returns text plus extraction evidence in original-image coordinates. Invoice classification, railway-ticket recovery, ButterCheck field parsing/comparison, sessions/permissions, persistence, audit and provider credentials remain app-local. The byte/MIME/limit/coordinate invariant survives deletion of either adapter; delete this package if both adapters are removed.
+Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Its active adapter is Expenses invoice OCR; Richer contract recognition does not use this package. It accepts bounded document bytes, MIME type, and processing limits and returns text plus extraction evidence in original-image coordinates. Invoice classification, railway-ticket recovery, sessions/permissions, persistence, audit and provider credentials remain app-local. Delete this package if the Expenses adapter is removed.
 
 ### `packages/formdesk-domain`
 
@@ -202,7 +189,6 @@ frontend/apps/formdesk -> packages/formdesk-domain
 
 backend/apps/* -> trada/foundation/backend-kit (only admitted transport seams)
 backend/apps/expenses -> packages/document-text
-backend/apps/buttercheck -> packages/document-text
 backend/apps/* -> trada/foundation/shared
 backend/apps/* -> trada/foundation/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain

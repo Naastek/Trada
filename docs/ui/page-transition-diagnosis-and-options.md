@@ -1,7 +1,7 @@
 # Trada 页面与跨软件切换「一道加载 + 整页突现」全站诊断与丝滑过渡方案比选
 
 > **任务性质**：只读源码审计、构建产物实测与架构比选报告（未改动任何线上或本地业务代码）。
-> **覆盖范围**：`@trada/ui` 共享设计系统底座、4 个跨应用业务集成模块（`folioCatalog`、`contractEntry`、`logisticsDraftWorkbench`、`logisticsDocumentPreview`）、`docs/ops/nginx-trada-dual-app.conf` 网关交付配置，以及全部 11 款运行中前端应用（`PassAuth/Overview`、`FormDesk`、`Stoka`、`Pacta`、`Richer`、`Folio`、`Seal`、`Expenses`、`Label`、`Calculator`、`Buttercheck`）。
+> **覆盖范围**：`@trada/ui` 共享设计系统底座、4 个跨应用业务集成模块（`folioCatalog`、`contractEntry`、`logisticsDraftWorkbench`、`logisticsDocumentPreview`）、`docs/ops/nginx-trada-dual-app.conf` 网关交付配置，以及全部 10 款运行中前端应用（`PassAuth/Overview`、`FormDesk`、`Stoka`、`Pacta`、`Richer`、`Folio`、`Seal`、`Expenses`、`Label`、`Calculator`）。
 
 ---
 
@@ -63,7 +63,7 @@ flowchart LR
    - 同时，[trada-ui-design-system.md](trada-ui-design-system.md#L204) 规范要求路由懒加载使用 `.trada-route-loading`，但**全站 11 个应用无一使用 `.trada-route-loading`**，全部传了 `<LoadingState>`。
 2. **`ContentRefreshTransition` 局部加载连坐机制与 `700ms` 慢速退化**
    - 位置：[motion.tsx](../../trada/design-system/src/motion.tsx#L38-L91)、[motion.tsx](../../trada/design-system/src/motion.tsx#L176-L247)、[motion.css](../../trada/design-system/src/motion.css#L1-L165)。
-   - 机制一（局部连坐）：`VIEW_LOADING_PLACEHOLDER_SELECTOR` 包含 `.loading-state:not(.loading-state--inline)`。只要页面角落里有一个次要子面板（如 `PassAuth` 账号页底部的「信任设备」面板、`Calculator` 右下角的「盈利结果」面板、`Buttercheck` 单张「原件截图」）渲染了默认块级 `<LoadingState>`，**整张页面的入场过渡就会被挂起（`pendingRevealRef = true`）**，等局部接口返回时才对早已渲染好的整页突然重播一次全局动画。
+   - 机制一（局部连坐）：`VIEW_LOADING_PLACEHOLDER_SELECTOR` 包含 `.loading-state:not(.loading-state--inline)`。只要页面角落里有一个次要子面板（如 `PassAuth` 账号页底部的「信任设备」面板、`Calculator` 右下角的「盈利结果」面板）渲染了默认块级 `<LoadingState>`，**整张页面的入场过渡就会被挂起（`pendingRevealRef = true`）**，等局部接口返回时才对早已渲染好的整页突然重播一次全局动画。
    - 机制二（`180ms` 退化 + `700ms` 拖沓）：等待超过 `LOADING_SETTLE_FADE_THRESHOLD_MS = 180ms` 后切换为 `settledFade = true`，叠加 `TRADA_MOTION_DURATION_MS.page = 700ms`（`workspaceTabs.tsx` 更是设为 `860ms` + `28px` 位移），导致慢页面在加载结束后还要经历漫长的 `0 -> 1` 透明度爬坡；而全站 **11 个应用全部漏传 `transitionIndex`**，上下切菜单永远单向 `translateX(32px)`。
 3. **`visitedViews` 放在 `useEffect` 注册导致首访两帧错位（`Pacta` / `Richer` / `Folio` 共性 Bug）**
    - 位置：[motion.tsx](../../trada/design-system/src/motion.tsx#L82-L91) 配合 [pacta/src/App.tsx](../../frontend/apps/pacta/src/App.tsx#L226-L233)、[richer/src/views/ViewContent.tsx](../../frontend/apps/richer/src/views/ViewContent.tsx#L109-L118)、[folio/src/App.tsx](../../frontend/apps/folio/src/App.tsx#L295-L303)。
@@ -86,7 +86,6 @@ flowchart LR
 | **Seal**（用印） | 否（同步 `setActiveView`） | 仅 `assets` 保活；**`WorkbenchView` 切走即销毁 PDF 实例** | 6 个视图/弹窗全 `lazy` | 漏 `transitionIndex` / `ready` | **全部菜单零 `prefetchData`** | ① **`PdfWorkspace` 串行离屏渲染完所有页才一次性 `replaceChildren` 突现整份 PDF**（切走再回重头渲染）；② `FeishuBatch` 缓存为死代码，每次开单异步顶出批次栏致画布下跳；③ `assets` 首访必冷加载 |
 | **Label**（标签） | 单菜单（切样品同步 `setActiveIndex`） | 单主视图 | **唯一主界面 `LabelWorkspaceContent` 被设为 `lazy`** | **粒度绑错：`transitionKey={String(activeIndex)}` 包裹整页** | 仅预热弹窗 chunk，零 `prefetchData` | ① **在 A4 纸上每点选一张不同样品卡，整张页面连同工具栏和 A4 预览重播 `700ms` 横滑**；② `/catalog` 晚于 `/template` 返回导致首屏短暂误闪红色 `sourceError` 报错条 |
 | **Calculator**（盈利测算） | 否（同步 `setSelectedId`） | 单主视图 | **唯一主界面 `CalculatorPageContent` 被设为 `lazy`** | **粒度绑错：`transitionKey={selectedId ?? 'new'}` 包裹整页** | **完全未接入 `useIdleChunkPreload`** | ① 切历史记录或点“新建测算”令全部 5 个表单面板整体重播 `700ms` 动画；② 点“新建测算”置 `result=null` 渲染块级 `<LoadingState>` + `180ms` 防抖计算，连坐挂起整页过渡；③ `?record=` 热缓存先闪 `'new'` 再跳目标记录 |
-| **Buttercheck**（为了黄油！） | 单菜单（切批次同步 `setBatchId`） | 单主视图 | **唯一主界面 `ButtercheckMainContent` 及内部 2 子块均为 `lazy`** | **粒度绑错：`transitionKey={'${task?.id}:${batch?.id}'}` 包裹整页** | 仅挂载后预热 2 个子 chunk | ① 上传建单、轮询首次出批次、下拉切换批次触发 **3 次整页重播动画**；② **`EvidenceImage` 无会话内存 Blob 缓存**，切批次或切“全部/仅看异常”每次重拉全部截图并渲染块级 `<LoadingState>` 连坐挂起整页 |
 
 ---
 
@@ -141,7 +140,7 @@ sequenceDiagram
 | **③ 头部阻塞脚本与主题闪变** | [theme-boot.ts](../../trada/tooling/config-presets/theme-boot.ts#L7-L22) 在 `<head>` 顶部注入同步外部脚本 `/trada/<app>/assets/theme-boot.<hash>.js`，且写死 `dataset.theme="turquoise"` | **视觉闪变**：非默认松石绿（如靛蓝、赭石、石墨）账号每次跨软件跳转，首帧先闪回松石绿底色与侧栏色，等 React 挂载 `AccountThemeProvider` 读完缓存才跳回本人主题 |
 | **④ View Transition 快照抢跑（最致命闪断源）** | [motion.css](../../trada/design-system/src/motion.css#L57-L78) 启用 `@view-transition { navigation: auto; }` 并为 `.app-shell > .sidebar` 设 `view-transition-name: trada-sidebar`；但构建后 `<body>` 仅有空 `<div id="root"></div>`，入口 `<script type="module">` 不阻塞首次渲染 | **核心闪断源（占“整页突现感”50% 以上）**：CSS 下载完立即触发 `pagereveal` 捕获新快照，此时 `#root` 为空、`.sidebar` 尚未创建，导致本应稳住不动的深色侧栏与旧页一起消失露出底色，随后 React 挂载时整套侧栏与主区再硬生生弹回 |
 | **⑤ 壳层快照残缺与二次卸载重建** | ① `PassAuth` 与 `FormDesk` 完全无 `shellSessionSnapshot`（整屏 `<FullscreenState loading>`）；② `Stoka`（[App.tsx](../../frontend/apps/stoka/src/App.tsx#L1047)）与 `Folio`（[App.tsx](../../frontend/apps/folio/src/App.tsx#L1033)）骨架侧栏传空 `<nav />`；③ `Seal` 骨架侧栏硬编码菜单，飞书模式下菜单消失/改名并强切视图；④ **`Stoka`（`L1040` vs `L1077`）与 `Expenses`（`L464` vs `L491`）在骨架态漏包外层 Provider，导致 `loading` 结束时整棵 `AppShell` 被卸载重建** | **中~高视觉抖动**：冷业务缓存跨软件切入时，侧栏先空白或显示残缺假菜单，几百毫秒后菜单项与角标突然蹦出；`Stoka` / `Expenses` 更会因 `AppShell` 重建把 [motion.css](../../trada/design-system/src/motion.css#L93-L100) 的 **700ms 壳层淡入 + 700ms `32px` 舞台滑入连播两遍** |
-| **⑥ 业务 Bootstrap 与多级串行瀑布** | ① 6 个应用自建 `sessionDataCache.ts` 强绑 `30 分钟` `shellSnapshot`，过期即丢弃本地缓存；② `Stoka` 冷进经历 `/api/me` -> SSE `'ready'` -> 9 路 `useAppData` -> 子页矩阵接口 **4 级串行**；③ `Label`（`/bootstrap` -> `/template` -> `lazy` 主页）与 `Buttercheck`（`/bootstrap` -> `POST /session/start` -> `lazy` 主页）经历 **3 级串行**；④ 后端超 `3s` 未访问触发 `/internal/passauth/module-access/<app>` 跨进程校验，`Pacta`/`Richer` 的 `304` 仍先跑完整库查询再算哈希 | **高耗时损耗（冷切额外增加 `250~900ms` 等待）**：原本可以并行的请求被代码门控拆成 3~4 棒接力，每一棒交接都伴随一次 Loading 切换或二次挂载 |
+| **⑥ 业务 Bootstrap 与多级串行瀑布** | ① 多个应用自建 `sessionDataCache.ts` 强绑 `30 分钟` `shellSnapshot`，过期即丢弃本地缓存；② `Stoka` 冷进经历 `/api/me` -> SSE `'ready'` -> 9 路 `useAppData` -> 子页矩阵接口 **4 级串行**；③ `Label`（`/bootstrap` -> `/template` -> `lazy` 主页）经历 **3 级串行**；④ 后端超 `3s` 未访问触发 `/internal/passauth/module-access/<app>` 跨进程校验，`Pacta`/`Richer` 的 `304` 仍先跑完整库查询再算哈希 | **高耗时损耗（冷切额外增加 `250~900ms` 等待）**：原本可以并行的请求被代码门控拆成 3~4 棒接力，每一棒交接都伴随一次 Loading 切换或二次挂载 |
 
 ---
 
@@ -153,7 +152,6 @@ sequenceDiagram
 |---|---:|---:|---:|---:|---|
 | `platform`（PassAuth + 门户） | `351.7 KB` / `107.4 KB` | `466.4 KB` / `103.3 KB` | 19 | `613.8 KB` / `190.7 KB` | 基准壳层体积（含 React 19 + `@trada/ui`） |
 | `pacta`（合同履约） | `366.1 KB` / `110.0 KB` | `431.3 KB` / `98.2 KB` | 28 | `1,238.5 KB` / `368.6 KB` | 拆分较均衡 |
-| `buttercheck`（为了黄油！） | `388.8 KB` / `118.1 KB` | `405.3 KB` / `94.1 KB` | 5 | `457.1 KB` / `141.3 KB` | 唯一主页 `36.5 KB`（`12.6 KB gz`）拆成 `lazy` 反增一次瀑布 |
 | `seal`（用印） | `388.8 KB` / `118.9 KB` | `440.2 KB` / `99.7 KB` | 15 | `3,203.7 KB` / `772.9 KB` | `pdfjs-dist` 已独立拆块 |
 | `calculator`（盈利测算） | `395.7 KB` / `120.1 KB` | **`403.2 KB` / `93.7 KB`** | 3 | `407.8 KB` / `124.0 KB` | **唯一主页仅 `12.3 KB`（`4.1 KB gz`）却拆成 `lazy`**；CSS 高达 `403 KB` |
 | `richer`（管理会计） | `401.2 KB` / `121.4 KB` | `460.9 KB` / `101.5 KB` | 31 | `1,273.0 KB` / `381.0 KB` | `ViewContent.tsx` 动静混引告警 |
@@ -187,11 +185,11 @@ sequenceDiagram
      - 修复 `Richer`（`ViewContent`）与 `Folio`（`FolioCatalogTable` / `FolioLocationTable`）动静混引及漏包 `<Suspense>` 问题（首屏核心视图改为直接静态引入）；
      - 修复 `FormDesk` 的 `currentUser.id` 与 `authUserId` 错位自毁缓存 Bug，并补齐 `shellSessionSnapshot`；
      - 接通“只写不读”缓存：`Expenses` `Workbench` 初始化读取本地批次缓存、`Richer` `FulfillmentCostingView` 初始化读取 `richerFulfillmentOverviewCache`、`Seal` 启用 `FeishuBatch` 缓存、`folioCatalog` 弹窗读取已有缓存；
-     - 修正 `Label`（点选样品）、`Calculator`（切记录）、`Buttercheck`（建单/切批次）将局部状态绑在整页 `ContentRefreshTransition` 上的问题；
+     - 修正 `Label`（点选样品）、`Calculator`（切记录）将局部状态绑在整页 `ContentRefreshTransition` 上的问题；
      - 收紧 `motion.tsx` 的 `VIEW_LOADING_PLACEHOLDER_SELECTOR`，仅拦截页面级 `loading-state--page` / `.trada-route-loading` / `[data-trada-view-loading="true"]`，不再因角落局部块级 `<LoadingState>` 连坐挂起整页过渡。
 - **跨软件（MPA）切换改造项**：
   1. **在 `@trada/ui` 内置跨应用真实 JS/CSS 预取**：将 `TradaOverviewPage.tsx` 的 HTML 解析与 `script`/`style` `<link rel="prefetch">` 下沉为 `AppSwitchMenu` / `MobileAppSwitch` 内置能力（悬停 `60ms` 或按下指针即把目标应用的 `index.js` 和 `index.css` 拉入 HTTP 强缓存）；移除静态门户 `install.js` 点击卡片时的串行复核阻塞。
-  2. **统一骨架态与正式态 `AppShell` 组件树深度**：对齐 `Stoka`、`Expenses` 等外层 Provider 包装，消除 `loading` 结束时整棵 `AppShell` 卸载重挂载重播动画；取消 `Calculator`、`Label`、`Buttercheck` 对唯一主页面的冗余 `React.lazy`。
+  2. **统一骨架态与正式态 `AppShell` 组件树深度**：对齐 `Stoka`、`Expenses` 等外层 Provider 包装，消除 `loading` 结束时整棵 `AppShell` 卸载重挂载重播动画；取消 `Calculator`、`Label` 对唯一主页面的冗余 `React.lazy`。
 - **遗留短板**：
   - `Stoka` 的 8 个业务矩阵页、`PassAuth`、`contractEntry` 等未缓存页面切走再切回仍需重新拉接口等待；
   - 跨软件切换时，浏览器 `@view-transition` 依然会在 React 执行前抓到空 `<div id="root">`，桌面深色侧栏仍有一次“消失再浮现”的断层感。
@@ -204,7 +202,7 @@ sequenceDiagram
 
 - **同软件内切菜单升级项（在方案一基础上）**：
   1. **收口全站 `createSessionSwrCache` 并补齐核心无缓存页面**：
-     - 将 `Stoka`、`Expenses`、`Seal`、`Label`、`Calculator`、`Buttercheck` 各自维护的 30 分钟短命缓存统一迁移至 `@trada/ui/sessionDataCache`（享 7 天 `last-user` 安全兜底、ETag `304` 条件更新、退出/401 统一擦除与只读模拟自动旁路）；
+     - 将 `Stoka`、`Expenses`、`Seal`、`Label`、`Calculator` 各自维护的 30 分钟短命缓存统一迁移至 `@trada/ui/sessionDataCache`（享 7 天 `last-user` 安全兜底、ETag `304` 条件更新、退出/401 统一擦除与只读模拟自动旁路）；
      - 为 **`Stoka` 8 大业务视图**（全盘矩阵、总览看板、供需快照、缺口清单、计划分析、动态库存、库存船期矩阵、客户计划矩阵，收到 `STOKA_DATA_CHANGED_EVENT` SSE 事件时精准失效刷新）、**`PassAuth`**（`/auth/me`、信任设备、登录审计）以及 **`contractEntry`**（合同录入工作区与弹窗元数据）补齐 SWR 缓存与侧栏 `hoverIntent` `prefetchData`；
      - 解除 `Stoka` 首屏 `useAppData` 对 SSE `'ready'` 的串行门控（改为 `/api/me`、首屏矩阵接口与 SSE 建连三路并行）；`Seal` `PdfWorkspace` 改为**第 1 页渲染完立即上屏**、后续页面流式追加，并对 `WorkbenchView` 做切页保活。
   2. **冷缓存首访体验分级（告别“白屏 -> 转圈 -> 突现”）**：
@@ -257,7 +255,7 @@ sequenceDiagram
 1. **第一阶段：共享动效归位、全站 `startTransition` 与 6 类核心缺陷清零（立竿见影止血）**
    - 将 `@trada/ui` 切页/切标签动效从 `700ms / 32px` 归位至规范 `240~280ms / 12px`，收紧 `ContentRefreshTransition` 加载选择器避免局部面板连坐，补齐侧栏菜单 `transitionIndex`；
    - 全站 11 个应用菜单切换统一接入 `startTransition`；
-   - 修复 `Pacta`/`Richer`/`Folio` 的 `visitedViews` `useEffect` 错帧 Bug、修复 `Richer`/`Folio` 动静混引与漏 `<Suspense>`、修复 `FormDesk` ID 错位自毁缓存 Bug、接通 `Expenses`/`Richer`/`Seal`/`folioCatalog` 已写未读的本地缓存、修正 `Label`/`Calculator`/`Buttercheck` 过渡粒度并移除唯一主页冗余 `React.lazy`。
+   - 修复 `Pacta`/`Richer`/`Folio` 的 `visitedViews` `useEffect` 错帧 Bug、修复 `Richer`/`Folio` 动静混引与漏 `<Suspense>`、修复 `FormDesk` ID 错位自毁缓存 Bug、接通 `Expenses`/`Richer`/`Seal`/`folioCatalog` 已写未读的本地缓存、修正 `Label`/`Calculator` 过渡粒度并移除唯一主页冗余 `React.lazy`。
 2. **第二阶段：跨软件 MPA 丝滑化（侧栏 JS/CSS 真实预取 + 静态壳层锚定 `@view-transition` + 抽离 `206 KB` 共享字体 CSS）**
    - 在 `@trada/ui` `AppSwitchMenu` / `MobileAppSwitch` 内置目标应用 HTML 解析与 `script`/`style` 预取，去掉静态门户 `install.js` 点击阻塞复核；
    - 升级构建期 `theme-boot` 插件：在各应用 `#root` 预置对齐 `trada-sidebar` 的极简静态壳层底板、同步还原已缓存可信主题色与侧栏菜单快照，对齐 `Stoka`/`Expenses` 加载前后 Provider 层级避免 `AppShell` 二次重建；

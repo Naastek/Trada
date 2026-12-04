@@ -141,7 +141,7 @@ describe('browser transport', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'internal stack trace' }), { status: 500 }))
     const transport = createBrowserTransport({
-      apiBasePath: '/trada/buttercheck/api',
+      apiBasePath: '/trada/label/api',
       pathMode: 'relative',
       fetchImpl,
       ignoreErrorBodyOn5xx: true,
@@ -151,7 +151,7 @@ describe('browser transport', () => {
     })
 
     await expect(transport.requestJson<{ ok: boolean }>('/bootstrap')).resolves.toEqual({ ok: true })
-    expect(fetchImpl).toHaveBeenNthCalledWith(1, '/trada/buttercheck/api/bootstrap', expect.anything())
+    expect(fetchImpl).toHaveBeenNthCalledWith(1, '/trada/label/api/bootstrap', expect.anything())
     expect(new Headers((fetchImpl.mock.calls[0]?.[1] as RequestInit).headers).get('x-custom-gen')).toBe('7')
     expect(transport.apiUrl('/trada/passauth/api/auth/me')).toBe('/trada/passauth/api/auth/me')
 

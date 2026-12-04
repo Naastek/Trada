@@ -259,7 +259,6 @@ const MODULE_PROFILE_STRATEGIES = {
   richer: 'richer',
   calculator: 'profileless',
   folio: 'profileless',
-  buttercheck: 'profileless',
   label: 'profileless',
   pacta: 'pacta',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>

@@ -115,11 +115,6 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/ButtercheckMainContent.tsx",
-          "import": "@trada/ui/format"
-        },
-        {
           "app": "calculator",
           "source": "frontend/apps/calculator/src/CalculatorPageContent.tsx",
           "import": "@trada/ui/format"
@@ -644,13 +639,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/appSwitch"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/appSwitch"
         }
       ],
@@ -834,13 +829,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/controls"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/controls"
         }
       ],
@@ -1076,13 +1071,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/states"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/states"
         }
       ],
@@ -1291,13 +1286,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/shell"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/shell"
         }
       ],
@@ -1375,13 +1370,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/authScreens"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/authScreens"
         }
       ],
@@ -1426,13 +1421,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/App.tsx",
           "import": "@trada/ui/sessionGuard"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/App.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/App.tsx",
           "import": "@trada/ui/sessionGuard"
         }
       ],
@@ -1589,13 +1584,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/main.tsx",
           "import": "@trada/ui/toast"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/toast"
         }
       ],
@@ -1622,13 +1617,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/main.tsx",
           "import": "@trada/ui/toast.css"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/toast.css"
         }
       ],
@@ -1655,13 +1650,13 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/main.tsx",
           "import": "@trada/ui/motion.css"
         },
         {
-          "app": "calculator",
-          "source": "frontend/apps/calculator/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/motion.css"
         }
       ],
@@ -1691,11 +1686,6 @@
       "members": [],
       "requiresTwoAdapters": false,
       "adapters": [
-        {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
-          "import": "@trada/ui/styles.css"
-        },
         {
           "app": "calculator",
           "source": "frontend/apps/calculator/src/main.tsx",
@@ -1770,11 +1760,6 @@
       "requiresTwoAdapters": false,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
-          "import": "@trada/ui/styles.css"
-        },
-        {
           "app": "calculator",
           "source": "frontend/apps/calculator/src/main.tsx",
           "import": "@trada/ui/styles.css"
@@ -1847,8 +1832,8 @@
           "import": "@trada/ui/styles.css"
         },
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/styles.css"
         }
       ],
@@ -1880,8 +1865,8 @@
           "import": "@trada/ui/styles.css"
         },
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/styles.css"
         }
       ],
@@ -1913,8 +1898,8 @@
           "import": "@trada/ui/styles.css"
         },
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
+          "app": "label",
+          "source": "frontend/apps/label/src/main.tsx",
           "import": "@trada/ui/styles.css"
         }
       ],
@@ -2018,11 +2003,6 @@
       "requiresTwoAdapters": false,
       "adapters": [
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/main.tsx",
-          "import": "@trada/ui/styles.css"
-        },
-        {
           "app": "calculator",
           "source": "frontend/apps/calculator/src/main.tsx",
           "import": "@trada/ui/styles.css"
@@ -2109,11 +2089,6 @@
           "import": "../../../integrations/themePreference"
         },
         {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
-          "import": "../../../integrations/themePreference"
-        },
-        {
           "app": "label",
           "source": "frontend/apps/label/src/App.tsx",
           "import": "../../../integrations/themePreference"
@@ -2169,16 +2144,11 @@
           ]
         }
       ],
-      "requiresTwoAdapters": true,
+      "requiresTwoAdapters": false,
       "adapters": [
         {
           "app": "expenses",
           "source": "frontend/apps/expenses/src/components/InvoicePdfReview.tsx",
-          "import": "@trada/ui/evidence"
-        },
-        {
-          "app": "buttercheck",
-          "source": "frontend/apps/buttercheck/src/App.tsx",
           "import": "@trada/ui/evidence"
         }
       ],
@@ -16672,150 +16642,6 @@
           "folio-tasks",
           "folio-embedded"
         ]
-      }
-    },
-    {
-      "app": "buttercheck",
-      "owner": "frontend/apps/buttercheck",
-      "entry": "frontend/apps/buttercheck/src/App.tsx",
-      "urlState": [
-        "task",
-        "batch"
-      ],
-      "task": "资料输入/上传 → 识别 → 核对差异 → 重置",
-      "disposition": "converge",
-      "runtimeEvidence": "pending",
-      "unknowns": [
-        "当前版本真实角色/安全本地数据/完整任务未验",
-        "窄屏/键盘/减少动效/读屏/布局未测"
-      ],
-      "pages": [
-        {
-          "id": "buttercheck-workspace",
-          "urlState": "task=:taskId&batch=:batchId",
-          "entry": "frontend/apps/buttercheck/src/App.tsx",
-          "owner": "frontend/apps/buttercheck",
-          "states": [
-            "normal",
-            "empty",
-            "loading",
-            "error",
-            "401",
-            "403",
-            "readonly"
-          ],
-          "disposition": "converge",
-          "runtimeEvidence": "unverified",
-          "evidence": [
-            {
-              "kind": "source",
-              "path": "frontend/apps/buttercheck/src/App.tsx",
-              "sha256": "2cfbc2a631204f6c080cd665f73742e1c865e51f2ccfac93c076224960001718"
-            },
-            {
-              "kind": "test",
-              "path": "frontend/apps/buttercheck/src/App.test.tsx",
-              "sha256": "b221cb4969d5576e0a953b44e7696e461f415549398aea45cc39a7764144da61"
-            }
-          ],
-          "urlProof": [
-            {
-              "location": "query",
-              "key": "task",
-              "value": ":taskId",
-              "kind": "dynamic",
-              "source": "frontend/apps/buttercheck/src/App.tsx",
-              "anchors": [
-                "new URLSearchParams(window.location.search).get('task')"
-              ],
-              "limits": "当前bootstrap/startSession可见任务ID；刷新或bfcache可能开始新会话并清除",
-              "optional": true
-            },
-            {
-              "location": "query",
-              "key": "batch",
-              "value": ":batchId",
-              "kind": "dynamic",
-              "source": "frontend/apps/buttercheck/src/App.tsx",
-              "anchors": [
-                "new URLSearchParams(window.location.search).get('batch')"
-              ],
-              "limits": "必须属于当前task.batches，否则回退异常/首批次",
-              "optional": true
-            }
-          ],
-          "unknowns": [
-            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
-            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
-            "tab参数明确清除，不是合法页面入口；附件预览仅内存/blob，不生成历史URL",
-            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
-          ],
-          "archetype": "workspace",
-          "surface": "form",
-          "listGroup": null,
-          "columns": [
-            "identity",
-            "note",
-            "status"
-          ],
-          "columnBindings": [
-            {
-              "table": "attachment-links",
-              "key": "th@12:1",
-              "label": "资料",
-              "semantic": "identity",
-              "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
-              "sourceSha256": "09a89d02541640080e350a7793b96fa346d6bf66d2dfdeb446c7a2d1451c50ed",
-              "line": 12,
-              "kind": "th-position"
-            },
-            {
-              "table": "attachment-links",
-              "key": "th@12:2",
-              "label": "提供字段",
-              "semantic": "note",
-              "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
-              "sourceSha256": "09a89d02541640080e350a7793b96fa346d6bf66d2dfdeb446c7a2d1451c50ed",
-              "line": 12,
-              "kind": "th-position"
-            },
-            {
-              "table": "attachment-links",
-              "key": "th@12:3",
-              "label": "原文",
-              "semantic": "note",
-              "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
-              "sourceSha256": "09a89d02541640080e350a7793b96fa346d6bf66d2dfdeb446c7a2d1451c50ed",
-              "line": 12,
-              "kind": "th-position"
-            },
-            {
-              "table": "attachment-links",
-              "key": "th@12:4",
-              "label": "关联资料",
-              "semantic": "identity",
-              "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
-              "sourceSha256": "09a89d02541640080e350a7793b96fa346d6bf66d2dfdeb446c7a2d1451c50ed",
-              "line": 12,
-              "kind": "th-position"
-            },
-            {
-              "table": "attachment-links",
-              "key": "th@12:5",
-              "label": "核对情况",
-              "semantic": "status",
-              "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
-              "sourceSha256": "09a89d02541640080e350a7793b96fa346d6bf66d2dfdeb446c7a2d1451c50ed",
-              "line": 12,
-              "kind": "th-position"
-            }
-          ]
-        }
-      ],
-      "listApplicability": {
-        "status": "none",
-        "basis": "Buttercheck App.tsx 的 task/batch 进入核对工作区；AttachmentOverview.tsx 的附件关联表是工作区内嵌证据表，不是独立清单路由",
-        "pageIds": []
       }
     },
     {

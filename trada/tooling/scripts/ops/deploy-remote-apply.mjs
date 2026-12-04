@@ -44,7 +44,6 @@ export const SYSTEMD_SERVICES = Object.freeze({
   richer: { unit: 'trada-richer.service', port: 8795, subdir: 'backend/apps/richer' },
   calculator: { unit: 'calculator.service', port: 8796, subdir: '' },
   folio: { unit: 'trada-folio.service', port: 8797, subdir: '' },
-  buttercheck: { unit: 'trada-buttercheck.service', port: 8798, subdir: '' },
   label: { unit: 'trada-label.service', port: 8799, subdir: '' },
   pacta: { unit: 'trada-pacta.service', port: 8800, subdir: '' },
 })
@@ -72,7 +71,6 @@ export function defaultWebRoots(env = {}) {
     richer: env.TRADA_RICHER_WEB_ROOT || '/var/www/richer',
     calculator: env.TRADA_CALCULATOR_WEB_ROOT || '/var/www/calculator',
     folio: env.TRADA_FOLIO_WEB_ROOT || '/var/www/folio',
-    buttercheck: env.TRADA_BUTTERCHECK_WEB_ROOT || '/var/www/buttercheck',
     label: env.TRADA_LABEL_WEB_ROOT || '/var/www/label',
     pacta: env.TRADA_PACTA_WEB_ROOT || '/var/www/pacta',
   }

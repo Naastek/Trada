@@ -253,14 +253,6 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Folio 共享访问开关未打开',
       },
-      buttercheck: {
-        moduleKey: 'buttercheck',
-        grantEnabled: false,
-        profileLinked: true,
-        localStatus: 'active',
-        canOpen: false,
-        blockingReason: 'Buttercheck 共享访问开关未打开',
-      },
       label: {
         moduleKey: 'label',
         grantEnabled: false,
@@ -494,14 +486,6 @@ describe('PassAuth account administration API', () => {
         localStatus: 'active',
         canOpen: false,
         blockingReason: 'Folio 共享访问开关未打开',
-      },
-      buttercheck: {
-        moduleKey: 'buttercheck',
-        grantEnabled: false,
-        profileLinked: true,
-        localStatus: 'active',
-        canOpen: false,
-        blockingReason: 'Buttercheck 共享访问开关未打开',
       },
       label: {
         moduleKey: 'label',

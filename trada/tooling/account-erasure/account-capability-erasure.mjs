@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { securePrivateDirectory, writePrivateFileAtomic } from './backup-integrity.mjs'
 
-const APPS = ['folio', 'expenses', 'calculator', 'label', 'buttercheck']
+const APPS = ['folio', 'expenses', 'calculator', 'label']
 const COLUMNS = { overrides: ['auth_user_id', 'denied_keys_json', 'version', 'updated_at'], audit: ['id', 'actor_auth_user_id', 'target_auth_user_id', 'action', 'version', 'created_at'] }
 const digest = value => createHash('sha256').update(value).digest('hex')
 export function validateCapabilityTables(db, app) {

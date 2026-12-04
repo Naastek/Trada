@@ -15,7 +15,7 @@ const fixtures: string[] = []
 after(async () => { await Promise.all(fixtures.map((root) => rm(root, { recursive: true, force: true }))) })
 
 test('all runtime Apps use one hashed classic script at their manifest base path', () => {
-  assert.equal(RUNTIME_ENABLED_APPS.length, 11)
+  assert.equal(RUNTIME_ENABLED_APPS.length, 10)
   const hash = createHash('sha256').update(THEME_BOOT_SOURCE).digest('hex').slice(0, 12)
   assert.equal(themeBootAssetName(), `assets/theme-boot.${hash}.js`)
   assert.notEqual(themeBootAssetName(`${THEME_BOOT_SOURCE}// changed\n`), themeBootAssetName())

@@ -67,7 +67,7 @@ export type RicherLocalStatusDto = 'active' | 'inactive'
 export type SealLocalStatusDto = 'active' | 'inactive'
 export type PactaRoleDto = 'admin' | 'dispatcher'
 
-export type CapabilityAppDto = 'folio' | 'expenses' | 'calculator' | 'buttercheck' | 'label'
+export type CapabilityAppDto = 'folio' | 'expenses' | 'calculator' | 'label'
 
 export type CapabilityCatalogItemDto = {
   key: string

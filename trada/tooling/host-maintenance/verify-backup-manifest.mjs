@@ -117,7 +117,7 @@ function keysExactly(object, expected) {
     Object.keys(object).sort().join(',') === [...expected].sort().join(',')
 }
 
-const V3_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label', 'core-pg']
+const V3_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'core-pg']
 
 function verifyTradaV3(root, manifest, releaseId) {
   if (!keysExactly(manifest, ['schemaVersion', 'operation', 'createdAt', 'artifacts']) ||
@@ -335,8 +335,11 @@ const dailyV6BaseFiles = [
 ]
 const dailyBaseComponents = 'passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
+// Historical v5 and pre-retirement v6 daily component lists (kept for verifying 14-day historical snapshots).
 const dailyV5BaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyV5IdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV6NoButtercheckBaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV6NoButtercheckIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyStates = new Set(['disabled-uninitialized', 'disabled-existing', 'enabled-existing'])
 
 function privateText(filePath, label) {
@@ -374,12 +377,23 @@ function parseDailyMetadata(text, date) {
     fail('Trada policy daily metadata identity mismatch')
   }
   const hasIdentity = metadata.feishu_identity_state !== 'disabled-uninitialized'
-  if (policyVersion === '5' || policyVersion === '6') {
+  if (policyVersion === '5') {
     const expectedV5 = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
     if (metadata.components !== expectedV5) {
-      fail(`Trada policy v${policyVersion} daily component list is inconsistent with identity state`)
+      fail('Trada policy v5 daily component list is inconsistent with identity state')
     }
-    return { policyVersion: Number(policyVersion), hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+    return { policyVersion: 5, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+  }
+  if (policyVersion === '6') {
+    const legacyV6 = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
+    const currentV6 = hasIdentity ? dailyV6NoButtercheckIdentityComponents : dailyV6NoButtercheckBaseComponents
+    if (metadata.components === legacyV6) {
+      return { policyVersion: 6, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+    }
+    if (metadata.components === currentV6) {
+      return { policyVersion: 6, hasIdentity, hasCapabilities: false, textOnly, state: metadata.feishu_identity_state }
+    }
+    fail('Trada policy v6 daily component list is inconsistent with identity state')
   }
   const hasCapabilities = metadata.components === (hasIdentity ? dailyIdentityComponents : dailyBaseComponents).replace(',label,', ',label,buttercheck,')
   if (!hasCapabilities && metadata.components !== (hasIdentity ? dailyIdentityComponents : dailyBaseComponents)) {

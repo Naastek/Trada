@@ -5,14 +5,14 @@ type SharedToolAppEntry = Extract<(typeof TRADA_APP_MANIFEST)[number], {
 export type SharedToolKey = SharedToolAppEntry['key'];
 export declare const SHARED_TOOL_KEYS: readonly SharedToolKey[];
 export type RuntimeAppKey = AppKey;
-export declare const TRADA_LOCAL_PORTS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "buttercheck" | "label" | "pacta", 5176 | 8791 | 3000 | 8792 | 8794 | 8795 | 8796 | 8797 | 8798 | 8799 | 8800>>;
+export declare const TRADA_LOCAL_PORTS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "label" | "pacta", 5176 | 8791 | 3000 | 8792 | 8794 | 8795 | 8796 | 8797 | 8799 | 8800>>;
 export declare const TRADA_FRONTEND_DEV_PORTS: Readonly<Record<AppKey, number>>;
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
 export declare const TRADA_PUBLIC_ROOT_WITH_SLASH = "/trada/";
 export declare const TRADA_LOGIN_PATH = "/trada/login";
 export declare const TRADA_ACCOUNT_CENTER_PATH = "/trada/account-center";
-export declare const TRADA_DEPLOY_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "buttercheck" | "label" | "pacta", "/trada/passauth/" | "/trada/formdesk/" | "/trada/stoka/" | "/trada/seal/" | "/trada/expenses/" | "/trada/richer/" | "/trada/calculator/" | "/trada/folio/" | "/trada/buttercheck/" | "/trada/label/" | "/trada/pacta/">>;
-export declare const TRADA_API_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "buttercheck" | "label" | "pacta", "/trada/passauth/api" | "/trada/formdesk/api" | "/trada/stoka/api" | "/trada/seal/api" | "/trada/expenses/api" | "/trada/richer/api" | "/trada/calculator/api" | "/trada/folio/api" | "/trada/buttercheck/api" | "/trada/label/api" | "/trada/pacta/api">>;
+export declare const TRADA_DEPLOY_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "label" | "pacta", "/trada/passauth/" | "/trada/formdesk/" | "/trada/stoka/" | "/trada/seal/" | "/trada/expenses/" | "/trada/richer/" | "/trada/calculator/" | "/trada/folio/" | "/trada/label/" | "/trada/pacta/">>;
+export declare const TRADA_API_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "label" | "pacta", "/trada/passauth/api" | "/trada/formdesk/api" | "/trada/stoka/api" | "/trada/seal/api" | "/trada/expenses/api" | "/trada/richer/api" | "/trada/calculator/api" | "/trada/folio/api" | "/trada/label/api" | "/trada/pacta/api">>;
 export declare function withoutTrailingSlash(path: string): string;
 export declare function tradaLoginRedirectPath(nextPath?: string): string;
 export declare function tradaAuthRecoveryPath(appKey: RuntimeAppKey, status: number): string;

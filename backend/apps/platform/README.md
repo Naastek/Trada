@@ -2,7 +2,7 @@
 
 Platform API owns shared PassAuth login, sessions, shared account state, module access grants, account-center API routes, and internal module-admin forwarding.
 
-It must not persist FormDesk, Stoka, Seal or Richer business roles or permissions. Business permissions remain in each app and are accessed only through each app's internal management API. Expenses, Calculator, Folio, ButterCheck and Label derive their roles from the verified shared account and do not create local profiles. Label templates remain owned by the authenticated user, including platform administrators.
+It must not persist FormDesk, Stoka, Seal or Richer business roles or permissions. Business permissions remain in each app and are accessed only through each app's internal management API. Expenses, Calculator, Folio and Label derive their roles from the verified shared account and do not create local profiles. Label templates remain owned by the authenticated user, including platform administrators.
 
 Module display notes use `PUT /api/passauth/accounts/:id/module-grants/:moduleKey/role-label` with only `roleLabel`. The existing administrator serialization and transactional audit preserve the latest stored grant; note editing never provisions a profile or changes App access. The legacy `roleLabel` wire name is a display note, not an authorization role.
 
@@ -16,7 +16,7 @@ Platform administrators can start a 15-minute preview from the shared sidebar. `
 
 This is an existing-access intersection, not impersonation with elevated access. Each app owns its read-route classification and target business permissions; missing profiles are never provisioned by preview. Unclassified reads and mutations are denied before business handlers. The browser binds every request and response body to the preview ID, stops stale reads across identity changes, and coordinates reloads across tabs. Entering or leaving can discard unsaved local edits, which the shared dialog explains before entry.
 
-Expenses, Calculator, Buttercheck and Label show a restricted workspace for private user/session content. Seal excludes private signatures and binding preferences; Richer excludes private input drafts and credential settings; Folio excludes private attachments and notifications. FormDesk and Stoka retain their app-owned access rules. A global administrator flag alone does not grant access to another person's private records.
+Expenses, Calculator and Label show a restricted workspace for private user/session content. Seal excludes private signatures and binding preferences; Richer excludes private input drafts and credential settings; Folio excludes private attachments and notifications. FormDesk and Stoka retain their app-owned access rules. A global administrator flag alone does not grant access to another person's private records.
 
 The new session table is additive within the existing PassAuth SQLite backup scope. Seal's structured approval outcomes are additive columns in its existing event table and are not backfilled. Rollback must restore a coherent frontend/API release under the normal release protocol; do not delete new tables/columns or restore an older database over newer business writes. Old preview cookies must be cleared before resuming an older client, and Folio's persistent read-model fence must remain intact.
 

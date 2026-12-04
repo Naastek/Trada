@@ -34,7 +34,7 @@ test('runtime app roots use the shared fullscreen state contract', async () => {
     visit(tree)
     assert.ok(imported && rendered, path)
   }
-  for (const path of ['platform/src/styles.css', 'formdesk/src/App.css', 'stoka/src/App.css', 'seal/src/App.css', 'expenses/src/App.css', 'richer/src/styles.css', 'calculator/src/styles.css', 'folio/src/styles.css', 'buttercheck/src/styles.css']) {
+  for (const path of ['platform/src/styles.css', 'formdesk/src/App.css', 'stoka/src/App.css', 'seal/src/App.css', 'expenses/src/App.css', 'richer/src/styles.css', 'calculator/src/styles.css', 'folio/src/styles.css']) {
     const rules = collectCssRules(await readRepoFile(`frontend/apps/${path}`))
     assert.ok(!rules.some(rule => splitSelectorList(rule.selector).includes('.loading-screen')), path)
   }

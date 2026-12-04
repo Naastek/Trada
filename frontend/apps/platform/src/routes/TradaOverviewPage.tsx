@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, type ComponentType } from 'react'
 import {
   ArrowDown,
   Calculator,
-  CheckCircle2,
   FileSignature,
   FileText,
   FolderOpen,
@@ -64,7 +63,6 @@ function accountDisplayName(account: CurrentAccount) {
 const APP_ICON_BY_KEY: Record<RuntimeEnabledAppKey, ComponentType<{ size?: number; strokeWidth?: number }>> = {
   formdesk: FileText,
   calculator: Calculator,
-  buttercheck: CheckCircle2,
   label: Tag,
   expenses: ReceiptText,
   seal: Stamp,

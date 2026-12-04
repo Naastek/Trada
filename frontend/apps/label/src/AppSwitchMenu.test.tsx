@@ -14,7 +14,6 @@ function option(
 const allOptions = [
   option('formdesk', 'FormDesk', '制单'),
   option('calculator', 'Calculator', '盈利测算'),
-  option('buttercheck', 'Buttercheck', '为了黄油！'),
   option('label', 'Label', '标签', true),
   option('expenses', 'Expenses', '报销'),
   option('seal', 'Seal', '用印'),
@@ -71,7 +70,6 @@ it('keeps keyboard navigation continuous across category boundaries', async () =
   const formDesk = screen.getByRole('menuitem', { name: 'FormDesk 制单' })
   expect(formDesk).toHaveFocus()
   fireEvent.keyDown(formDesk, { key: 'ArrowDown' })
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
   expect(screen.getByRole('menuitem', { name: 'Expenses 报销' })).toHaveFocus()

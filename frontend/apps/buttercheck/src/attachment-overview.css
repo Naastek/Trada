@@ -1,5 +1,0 @@
-.butter-attachment-scroll { max-height: 360px; overflow: auto; }
-.butter-attachment-group { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 500; }
-.butter-attachment-value { overflow-wrap: anywhere; }
-.butter-attachment-value small, .butter-attachment-relations > span, .butter-attachment-note { display: block; margin-top: 3px; color: var(--color-text-secondary); }
-@media (max-width: 767px) { .butter-attachment-scroll { max-height: 320px; } }

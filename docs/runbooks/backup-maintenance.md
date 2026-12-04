@@ -40,13 +40,12 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 现行 Trada 每日备份使用 `policy_version=6`（Core PG 统一架构 + 去重友好归档），覆盖：
 
-- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Label、Buttercheck 权限库（`buttercheck-permissions.sqlite`）。
+- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Label。
 - Core PostgreSQL（`trada-richer-daily-YYYYMMDD/database.dump`）：统一核心库 `richer-postgres-1` 的单份一致性逻辑快照，同时覆盖 `folio.*`、`stoka.*`、`pacta.*` 与 `public.*`（Richer）业务 schema（不再同日重复拷贝顶层 `core.dump`）。
 - 附件：Folio 附件（`folio-attachments.tar.gz`）、Seal 文件（未压缩有序归档 `seal-files.tar`，便于 restic 原生块去重与 zstd 压缩）、Richer 附件及附件清单（`trada-richer-daily-YYYYMMDD/`）。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
 
 历史 v3、v4 和 v5 集合（含独立 `folio.sqlite`、`stoka.dump`、`core.dump`、`seal-files.tar.gz` 及早期 Expenses 上传附件）继续保持只读核验与恢复兼容。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
 
-Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.sqlite`），任务和材料仍只存在于会话内存、退出或重启即清除。详见[后端说明](../../backend/apps/buttercheck/README.md)。
 
 现行 v5 同时以 `feishu_identity_state` 明确飞书身份库状态：
 
@@ -56,7 +55,7 @@ Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.s
 | `disabled-existing` | 数据库与 marker 成对存在，开关关闭 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
 | `enabled-existing` | 数据库与 marker 成对存在，开关开启 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
 
-marker 是首次初始化的不可重建意图证据；marker 存在而数据库缺失必须走恢复，数据库存在却无 marker 也拒绝，备份任务不静默创建或补写。`feishu-identity.sqlite` 是 PassAuth 托管的独立数据库，快照要校验 SQLite 完整性、`integration_identity_schema` 版本和专属表集合；marker 须按原始字节备份并校验元数据、权限与哈希。每日集合带覆盖元数据和 SHA-256 清单；Label 与 Buttercheck 权限快照分别校验 `label_user_templates`、`buttercheck_capability_overrides` 表身份。历史 v3 集合即使校验完整，也属于 `kept-incomplete`，不占 v4/v5 完整集合的保留配额；同日旧目录保留，v5 使用独立目录（`daily-YYYYMMDD-v5`），不覆盖或伪装升级。
+marker 是首次初始化的不可重建意图证据；marker 存在而数据库缺失必须走恢复，数据库存在却无 marker 也拒绝，备份任务不静默创建或补写。`feishu-identity.sqlite` 是 PassAuth 托管的独立数据库，快照要校验 SQLite 完整性、`integration_identity_schema` 版本和专属表集合；marker 须按原始字节备份并校验元数据、权限与哈希。每日集合带覆盖元数据和 SHA-256 清单；Label 快照校验 `label_user_templates` 表身份。历史 v3 集合即使校验完整，也属于 `kept-incomplete`，不占 v4/v5/v6 完整集合的保留配额；同日旧目录保留，不覆盖或伪装升级。
 
 ## 清单和保留判定
 

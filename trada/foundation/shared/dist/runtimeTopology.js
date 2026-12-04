@@ -13,7 +13,6 @@ export const TRADA_FRONTEND_DEV_PORTS = {
     richer: 5180,
     calculator: 5181,
     folio: 5182,
-    buttercheck: 5183,
     label: 5184,
     pacta: 5185,
 };

@@ -50,7 +50,7 @@ function fixture() {
     sharedPaths: {
       'frontend/integrations/folioCatalog/': ['folio', 'formdesk', 'richer', 'stoka', 'label'],
       'packages/trada-core-db/': ['folio', 'formdesk', 'richer', 'stoka'],
-      'packages/document-text/': ['expenses', 'buttercheck'],
+      'packages/document-text/': ['expenses'],
     },
     appPaths: {},
   })
@@ -124,7 +124,7 @@ it('links shared modules only to their actual consumer apps without bumping unre
   for (const consumer of ['folio', 'formdesk', 'richer', 'stoka', 'label'] as const) {
     expect(identity.apps[consumer].version).toBe('1.1.0')
   }
-  for (const unrelated of ['passauth', 'seal', 'expenses', 'calculator', 'buttercheck'] as const) {
+  for (const unrelated of ['passauth', 'seal', 'expenses', 'calculator'] as const) {
     expect(identity.apps[unrelated].version).toBe('1.0.0')
   }
 })
@@ -168,7 +168,7 @@ it('classifies commit bump levels, bumps versions, and matches repo shared polic
   expect(classifyReleasePaths(['packages/trada-core-db/src/schema.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
     .toEqual(['formdesk', 'stoka', 'seal', 'richer', 'folio', 'pacta'])
   expect(classifyReleasePaths(['packages/document-text/src/ocr.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
-    .toEqual(['expenses', 'buttercheck'])
+    .toEqual(['expenses'])
   expect(classifyReleasePaths(['trada/foundation/shared/releaseVersionPolicy.json', 'docs/development.md'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
     .toEqual([])
 })

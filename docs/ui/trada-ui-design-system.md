@@ -30,7 +30,6 @@
 - **Expenses**（报销）：独立的发票规则、批量分类复核与广荟食品飞书报销工具。见 [Expenses 业务规则](../domain/expenses-rules.md#ui-规范适配)。
 - **Calculator**（盈利测算）：独立的单份贸易利润与成本测算工具。见 [Calculator 业务规则](../domain/calculator-rules.md#ui-规范适配)。
 - **Folio**（资料）：共同主数据（往来集团、我方/往来主体、产品与规格、库存仓/客户地点、联系人）与电子签章（企业印章、个人签名）维护中心。见 [Folio 业务规则](../domain/folio-rules.md#ui-规范适配)。
-- **Buttercheck**（为了黄油！）：会话态即时送货资料原件核对工具。见 [Buttercheck 业务规则](../domain/buttercheck-rules.md#ui-规范适配)。
 - **Label**（标签）：标签排版编辑与 A4 打印工具。见 [Label 业务规则](../domain/label-rules.md#ui-规范适配)。
 
 ## 设计原则
@@ -94,8 +93,8 @@
 
 ### 软件切换与产品呈现
 
-- **产品呈现**：切换选单、权限矩阵产品列与软件开通网格只用 manifest 的 `label` 英文品牌名；manifest 的 `chineseName`（见 [CONTEXT.md](../../CONTEXT.md)：`FormDesk` 制单、`Calculator` 盈利测算、`Buttercheck` 为了黄油！、`Label` 标签、`Expenses` 报销、`Seal` 用印、`Stoka` 计划、`Pacta` 合同履约、`Richer` 管理会计、`Folio` 资料、`PassAuth` 账号）作为副标题/短动作，切换器与浏览器标题均由 `@trada/ui/appSwitch` 从 manifest 同源派生。`/trada/` 独立主页标题与侧栏左下角切换触发按钮统一为「所有应用」；点击「所有应用」弹出的切换选单最顶栏单列居中显示「应用选择」并指向 `/trada/`。静态软件选择页须与共享分类、品牌名和顺序同源核对，保持已有 CSP 脚本字节。
-- 「所有应用」门户与侧栏切换选单统一使用 `@trada/ui/appSwitch` 的分类和顺序：效率工具（FormDesk、Calculator、Buttercheck、Label）、流程办理（Expenses、Seal）、业务管理（Stoka、Pacta、Richer）、基础服务（Folio、PassAuth）。分类标题只显示中文，不渲染 `englishLabel`；分类只组织当前选项，不决定访问权限，保留调用方的授权子集、未开通禁用状态、身份复核和当前项语义。
+- **产品呈现**：切换选单、权限矩阵产品列与软件开通网格只用 manifest 的 `label` 英文品牌名；manifest 的 `chineseName`（见 [CONTEXT.md](../../CONTEXT.md)：`FormDesk` 制单、`Calculator` 盈利测算、`Label` 标签、`Expenses` 报销、`Seal` 用印、`Stoka` 计划、`Pacta` 合同履约、`Richer` 管理会计、`Folio` 资料、`PassAuth` 账号）作为副标题/短动作，切换器与浏览器标题均由 `@trada/ui/appSwitch` 从 manifest 同源派生。`/trada/` 独立主页标题与侧栏左下角切换触发按钮统一为「所有应用」；点击「所有应用」弹出的切换选单最顶栏单列居中显示「应用选择」并指向 `/trada/`。静态软件选择页须与共享分类、品牌名和顺序同源核对，保持已有 CSP 脚本字节。
+- 「所有应用」门户与侧栏切换选单统一使用 `@trada/ui/appSwitch` 的分类和顺序：效率工具（FormDesk、Calculator、Label）、流程办理（Expenses、Seal）、业务管理（Stoka、Pacta、Richer）、基础服务（Folio、PassAuth）。分类标题只显示中文，不渲染 `englishLabel`；分类只组织当前选项，不决定访问权限，保留调用方的授权子集、未开通禁用状态、身份复核和当前项语义。
 - 桌面侧栏的软件切换浮层宽 `208px`，细指针桌面菜单项最小高度 `28px`、项间距 `2px`；窄屏或粗指针仍保持共享菜单的 `44px` 触达高度。
 
 ### 浏览器标签与应用标识
@@ -427,7 +426,7 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 ### 原件原值与规范化值
 
-适用于从原件、OCR 或 AI 视觉识别提取字段并展示核对结论的界面（如 Buttercheck 送货核对、Expenses 发票识别、Pacta/Richer 合同视觉识别）。
+适用于从原件、OCR 或 AI 视觉识别提取字段并展示核对结论的界面（如 Expenses 发票识别、Pacta/Richer 合同视觉识别）。
 
 - 原件中的号码（批次号、铅封号、提运单号、发票号、电话、车牌）和原件日期按原文字符串原样展示，是主值；不得为了统一格式而加千分位、补零、改日期分隔符或重排年月日。
 - 系统归一化或识别后用于内部比较的值只作次要信息，紧随原值并标明用途（如「当前识别值」「用于比对」）；原值与规范化值相同时不重复显示。

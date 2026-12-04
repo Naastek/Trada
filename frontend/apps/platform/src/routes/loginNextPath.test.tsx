@@ -23,7 +23,6 @@ describe('login destination paths', () => {
     expect(TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)).toEqual([
       'formdesk',
       'calculator',
-      'buttercheck',
       'label',
       'expenses',
       'seal',
@@ -39,7 +38,7 @@ describe('login destination paths', () => {
 
     for (const app of RUNTIME_ENABLED_APPS) {
       const option = TRADA_APP_SWITCH_OPTIONS.find((candidate) => candidate.key === app.key)
-      expect(option).toMatchObject({ label: app.key === 'buttercheck' ? 'Buttercheck' : app.label, href: app.publicBasePath })
+      expect(option).toMatchObject({ label: app.label, href: app.publicBasePath })
       expect(safeNextPath(app.publicBasePath)).toBe(app.publicBasePath)
     }
 

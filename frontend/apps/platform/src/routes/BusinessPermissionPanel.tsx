@@ -20,7 +20,6 @@ import { useBusinessPermissionPanel, type BusinessPermissionPanelProps } from '.
 
 const RICHER_BRAND = getTradaApp('richer').label
 const FOLIO_BRAND = getTradaApp('folio').label
-const BUTTERCHECK_BRAND = getTradaApp('buttercheck').label
 
 interface RoleChecklistOption<Role extends string> {
   value: Role
@@ -689,7 +688,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
       </fieldset>
       {([
         ['expenses', 'Expenses'], ['calculator', 'Calculator'], ['folio', FOLIO_BRAND],
-        ['buttercheck', BUTTERCHECK_BRAND], ['label', 'Label'],
+        ['label', 'Label'],
       ] as const).map(([key, label]) => <CapabilityPermissionEditor key={`${account.id}:${account.isPlatformAdmin}:${key}`} account={account} app={key} label={label}
         active={!selectedModule || selectedModule === key} onChange={updateCapabilityEditor} />)}
     </section>

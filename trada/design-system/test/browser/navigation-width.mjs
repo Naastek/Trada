@@ -17,7 +17,7 @@ let cases = 0
 try {
   await server.listen()
   browser = await chromium.launch({ headless: true, ...(process.env.TRADA_CHROMIUM_PATH ? { executablePath: process.env.TRADA_CHROMIUM_PATH } : {}) })
-  for (const app of ['stoka', 'platform', 'formdesk', 'seal', 'expenses', 'richer', 'folio', 'calculator', 'buttercheck', 'label']) {
+  for (const app of ['stoka', 'platform', 'formdesk', 'seal', 'expenses', 'richer', 'folio', 'calculator', 'label']) {
     const viewports = [[1366, false], [1366, true], [1024, false], [1023, false], [390, false]]
     if (app === 'label') viewports.push([320, false])
     for (const [width, collapsed] of viewports) {

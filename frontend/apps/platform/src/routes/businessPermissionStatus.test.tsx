@@ -39,7 +39,7 @@ describe('saved capability status', () => {
     show({ password: true })
     expect(screen.getAllByText('当前不可使用')).toHaveLength(6)
   })
-  it('keeps Buttercheck scope independent of Richer permissions', () => {
-    expect(moduleDataScopeSummary({} as PublicAccount, 'buttercheck', null)).toBe('仅当前登录会话的核对任务，不跨会话共享')
+  it('keeps Label scope independent of Richer permissions', () => {
+    expect(moduleDataScopeSummary({} as PublicAccount, 'label', null)).toBe('仅本人保存的标签模板，平台管理员也不例外')
   })
 })

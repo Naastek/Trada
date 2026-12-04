@@ -198,8 +198,8 @@ test('adds exact release identity routes while preserving unrelated shared locat
     .sort()
   assert.deepEqual(routedApps, expectedApps)
   assert.ok(blocks.some((block) => block.includes('/trada/folio/release-metadata.json')))
-  assert.ok(blocks.some((block) => block.includes('/trada/buttercheck/release-metadata.json')))
   assert.ok(blocks.some((block) => block.includes('/trada/label/release-metadata.json')))
+  assert.ok(blocks.some((block) => block.includes('/trada/pacta/release-metadata.json')))
   const liveConfig = sharedServerConfig()
   const candidateConfig = sharedServerConfig({ extraLocationBlocks: blocks.join('\n').replaceAll('/path/to/trada-web-roots', '/var/www') })
   const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
@@ -609,7 +609,7 @@ test('final candidate can replace a verified live maintenance gate and add a Tra
   }
 })
 
-test('managed route updates can retire terminal 404 leaves but preserve live handlers and shared rejections', async () => {
+test('managed route updates can retire Trada public leaf locations while preserving /trada/ 404 fallback, internal routes, and non-Trada routes', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'trada-route-retirement-'))
   const livePath = path.join(directory, 'live.conf')
   const candidatePath = path.join(directory, 'candidate.conf')
@@ -625,12 +625,15 @@ test('managed route updates can retire terminal 404 leaves but preserve live han
     const candidate = base.replace('server {', 'server {\nlocation /trada/ { return 404; }')
     const accepted = await verify(live, candidate)
     assert.equal(accepted.status, 0, accepted.stderr)
+    for (const handler of ['return 200;', 'proxy_pass http://old_app;', 'return 308 /trada/obsolete/$is_args$args;']) {
+      const retiredApp = await verify(live.replace('return 404;', handler), candidate)
+      assert.equal(retiredApp.status, 0, retiredApp.stderr)
+    }
     assert.notEqual((await verify(live, candidate, false)).status, 0)
     assert.notEqual((await verify(live, base)).status, 0)
-    for (const handler of ['return 200;', 'proxy_pass http://old_app;', 'return 404; add_header X-History keep;']) {
-      assert.notEqual((await verify(live.replace('return 404;', handler), candidate)).status, 0)
-    }
     assert.notEqual((await verify(live.replace('/trada/obsolete/', '/other-project/obsolete/'), candidate)).status, 0)
+    assert.notEqual((await verify(live.replace('location /trada/obsolete/ { return 404; }', 'location /internal/passauth/obsolete/ { return 404; }'), candidate)).status, 0)
+    assert.notEqual((await verify(live.replace('return 404;', 'location /other-project/nested/ { return 200; }'), candidate)).status, 0)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

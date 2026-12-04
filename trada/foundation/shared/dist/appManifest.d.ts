@@ -205,28 +205,6 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly sourceRoots: readonly ["server"];
     };
 }, {
-    readonly key: "buttercheck";
-    readonly technicalKey: "buttercheck";
-    readonly label: "Buttercheck";
-    readonly chineseName: "为了黄油！";
-    readonly kind: "business-app";
-    readonly lifecycle: "active";
-    readonly runtimeEnabled: true;
-    readonly grantable: true;
-    readonly localPort: 8798;
-    readonly publicBasePath: "/trada/buttercheck/";
-    readonly apiBasePath: "/trada/buttercheck/api";
-    readonly frontend: {
-        readonly workspace: "frontend/apps/buttercheck";
-        readonly packageName: "@trada/buttercheck-web";
-        readonly sourceRoots: readonly ["src"];
-    };
-    readonly backend: {
-        readonly workspace: "backend/apps/buttercheck";
-        readonly packageName: "@trada/buttercheck-api";
-        readonly sourceRoots: readonly ["server"];
-    };
-}, {
     readonly key: "label";
     readonly technicalKey: "label";
     readonly label: "Label";

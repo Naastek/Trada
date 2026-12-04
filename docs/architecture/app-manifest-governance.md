@@ -14,7 +14,6 @@
 
 - `expenses` is active and owns invoice-rule and reimbursement workflows.
 - `calculator` is active with an isolated SQLite database (`runtimeEnabled=true`, `grantable=true`).
-- `buttercheck` is active and session-local only, with no database or persistent archive (`runtimeEnabled=true`, `grantable=true`).
 - Retired Apps are not reintroduced into the manifest.
 
 ## Required workflow

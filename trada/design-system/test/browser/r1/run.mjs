@@ -14,7 +14,7 @@ const themeNames = { turquoise: '松石绿', indigo: '靛蓝', terracotta: '赭�
 const themes = Object.keys(themeNames)
 const expectedNormalRoles = { passauth: '普通用户', formdesk: '普通用户', stoka: '总览看板',
   seal: '用印员', expenses: '普通用户', richer: '业务员', calculator: '普通用户', folio: '普通用户',
-  buttercheck: '普通用户', label: '普通用户' }
+  label: '普通用户' }
 const expectedRoleRemarks = new Set(['formdesk', 'stoka', 'seal'])
 const help = `R1 browser acceptance (existing dependencies only)
   node --import tsx trada/design-system/test/browser/r1/run.mjs --plan

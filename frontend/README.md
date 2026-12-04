@@ -11,7 +11,6 @@ frontend/apps/expenses
 frontend/apps/richer
 frontend/apps/calculator
 frontend/apps/folio
-frontend/apps/buttercheck
 frontend/apps/label
 ```
 

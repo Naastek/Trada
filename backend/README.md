@@ -11,7 +11,6 @@ backend/apps/expenses
 backend/apps/richer
 backend/apps/calculator
 backend/apps/folio
-backend/apps/buttercheck
 backend/apps/label
 ```
 
@@ -36,4 +35,4 @@ npm run lint:api
 npm run test:api
 ```
 
-Stoka and Richer use separate PostgreSQL databases and app-owned migrations. Platform, FormDesk, Seal, Expenses, Calculator, Folio, and Label use app-local SQLite persistence and must use their app-specific backup rules. Buttercheck intentionally keeps authenticated evidence in session memory only.
+Stoka and Richer use separate PostgreSQL databases and app-owned migrations. Platform, FormDesk, Seal, Expenses, Calculator, Folio, and Label use app-local SQLite persistence and must use their app-specific backup rules.

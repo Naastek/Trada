@@ -22,7 +22,7 @@
 | 理解 Richer（管理会计） | [业务规则](domain/richer-rules.md)、[领域词典](../backend/apps/richer/CONTEXT.md)、[只读分析与核销视图](product/RICHER_ROLE_WORKSPACES.md)、[固定业务组合层决策](adr/0001-richer-fixed-business-portfolio-layer.md) |
 | 管理和选用 Folio（资料） | [业务规则](domain/folio-rules.md)、[资料说明索引](product/master-data-center/README.md) |
 | 配置 Expenses（报销）广荟食品飞书审批 | [业务规则](domain/expenses-rules.md)、[飞书配置](integrations/expenses-feishu-setup.md) |
-| 查阅其他应用业务规则与 UI 适配 | [PassAuth（账号）](domain/passauth-rules.md)、[FormDesk（制单）](domain/formdesk-rules.md)（[领域词典](../backend/apps/formdesk/CONTEXT.md)）、[Seal（用印）](domain/seal-rules.md)（[印章尺寸](product/SEAL_STAMP_RESIZING.md)）、[Calculator（盈利测算）](domain/calculator-rules.md)、[Buttercheck（为了黄油！）](domain/buttercheck-rules.md)（[产品需求](product/BUTTERCHECK_PRD.md)）、[Label（标签）](domain/label-rules.md) |
+| 查阅其他应用业务规则与 UI 适配 | [PassAuth（账号）](domain/passauth-rules.md)、[FormDesk（制单）](domain/formdesk-rules.md)（[领域词典](../backend/apps/formdesk/CONTEXT.md)）、[Seal（用印）](domain/seal-rules.md)（[印章尺寸](product/SEAL_STAMP_RESIZING.md)）、[Calculator（盈利测算）](domain/calculator-rules.md)、[Label（标签）](domain/label-rules.md) |
 
 ## 发布与运维
 

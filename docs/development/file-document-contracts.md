@@ -12,7 +12,7 @@
 
 ## 文档处理
 
-`packages/document-text` 服务于 Expenses（发票 OCR）和 ButterCheck（即时资料证据），提供受限文档字节、MIME 与页数/字符限额，以及按原图坐标返回的文字和提取证据；发票分类、资料字段解析与核对、会话/权限、存储和审计归各 App。Richer 合同识别、Seal 转档和 FormDesk PDF 生成各自留在所属 App。
+`packages/document-text` 服务于 Expenses（发票 OCR），提供受限文档字节、MIME 与页数/字符限额，以及按原图坐标返回的文字和提取证据；发票分类、字段解析、会话/权限、存储和审计归各 App。Richer 合同识别、Seal 转档和 FormDesk PDF 生成各自留在所属 App。
 
 公共文档传输结果仅表达：源文件标识、处理状态、提取文本或结构化候选、提取方法/页码等证据、可显示的失败类别和是否可安全重试，不解释业务字段或携带授权结论。
 

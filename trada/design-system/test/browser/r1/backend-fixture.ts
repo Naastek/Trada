@@ -28,7 +28,7 @@ export async function startPassAuthFixture(run: any, stoka: { baseUrl: string; t
       return [role, { id: account.id, username, password }]
     })) as typeof accounts
     for (const role of ['normal', 'other', 'target'] as const) {
-      for (const moduleKey of ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'] as const) {
+      for (const moduleKey of ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'label'] as const) {
         // Target starts without grants to exercise real Folio and Stoka opening.
         if (role === 'target') continue
         repository.setModuleGrant(accounts[role].id, moduleKey, true)

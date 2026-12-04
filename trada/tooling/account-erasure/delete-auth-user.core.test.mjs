@@ -326,8 +326,8 @@ test('purges FormDesk local profile records while preserving business customers 
   })
 })
 
-test('accepts current App paths and rejects retired Fapiao CLI arguments', () => {
-  for (const flag of ['--fapiaorule-sqlite', '--fapiaorule-storage-dir']) {
+test('accepts current App paths and rejects retired CLI arguments', () => {
+  for (const flag of ['--fapiaorule-sqlite', '--fapiaorule-storage-dir', '--buttercheck-sqlite']) {
     assert.throws(() => parseArgs(['dry-run', flag, '/private/retired']), /Unknown argument/)
   }
   const expenses = parseArgs([
@@ -335,7 +335,6 @@ test('accepts current App paths and rejects retired Fapiao CLI arguments', () =>
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
     '--folio-sqlite', '/private/folio.sqlite',
-    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--expenses-sqlite', '/private/expenses.sqlite',
     '--skip-stoka',
   ])
@@ -347,13 +346,12 @@ test('accepts current App paths and rejects retired Fapiao CLI arguments', () =>
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
     '--folio-sqlite', '/private/folio.sqlite',
-    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--calculator-sqlite', '/private/calculator.sqlite',
     '--skip-stoka',
   ])
   assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
   assert.throws(() => parseArgs([
-    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--folio-sqlite', '/private/folio.sqlite', '--buttercheck-sqlite', '/private/buttercheck.sqlite', '--skip-stoka',
+    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--folio-sqlite', '/private/folio.sqlite', '--skip-stoka',
   ]), /Label account erasure requires an absolute/)
 })
 

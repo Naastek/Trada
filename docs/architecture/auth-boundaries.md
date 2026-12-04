@@ -4,7 +4,7 @@
 
 ## 目标
 
-manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+manifest 中全部运行应用（包括 Folio、Label）与 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
@@ -27,7 +27,6 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 | Expenses（报销） | 普通用户使用本人报销工作台与个人「偏好设置」；系统管理员维护共享规则与广荟食品飞书连接 |
 | Calculator（盈利测算） | 所有账号（含系统管理员）只管理本人测算记录 |
 | Folio（资料） | 显式 Folio grant 与细分维护权限控制共同资料及印章与签名；冲突治理限系统管理员 |
-| Buttercheck（为了黄油！） | 显式模块授权；临时原件和结果仅在已认证会话内存处理 |
 | Label（标签） | 所有账号（含系统管理员）只读写本人标签模板；主体与联系人通过 Folio 服务端接口读取 |
 
 系统管理员的有效应用权限固定为该应用最高权限，账号停用、改密与会话门禁仍适用；普通用户被授予某一个应用的管理细分权限不会成为系统管理员。历史数据库中的旧角色列与 `module_grants.display_label` 仅作底层兼容保留，不作为前端角色单选入口。
@@ -124,7 +123,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/`：「所有应用」独立主页。检查 PassAuth 会话，已登录时按 4 个分类展示已开通的应用和业务流程，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/passauth/`：PassAuth（账号）入口（含个人「飞书账号」`?view=feishu-account` 与管理员「飞书集成」；旧 `/trada/account-center` 路径不作为新入口）。
-- `/trada/formdesk/`、`stoka/`、`pacta/`、`richer/`、`seal/`、`expenses/`、`calculator/`、`folio/`、`buttercheck/`、`label/`：各业务应用入口，对应 API 前缀 `/trada/<app>/api/*`，以 `trada/foundation/shared/src/app-manifest.json` 为唯一来源。
+- `/trada/formdesk/`、`stoka/`、`pacta/`、`richer/`、`seal/`、`expenses/`、`calculator/`、`folio/`、`label/`：各业务应用入口，对应 API 前缀 `/trada/<app>/api/*`，以 `trada/foundation/shared/src/app-manifest.json` 为唯一来源。
 
 未注册的工作区路径统一返回 404，不作为其他 App 的别名。
 
@@ -231,7 +230,7 @@ PassAuth 使用服务端会话。浏览器通过 HttpOnly、SameSite=Lax 的 Coo
 
 `/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me` 与 `/trada/passauth/api/passauth/readonly-preview`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
 
-系统管理员开启「只读模拟」（`passauth_readonly_preview`）后，可按目标用户的真实权限与已开通范围只读查看全部已开通业务软件（含 PassAuth、FormDesk、Stoka、Pacta、Richer、Seal、Expenses、Calculator、Folio、Buttercheck、Label）及 `/trada/`「所有应用」主页，无需维护各软件的手工查询白名单，也不要求管理员本人预先在目标业务软件建有本地 profile；模拟期间拒绝全部写操作、profile 自动创建及密码、信任设备/会话凭证、飞书 OAuth 换绑等账号机密接口，前端通过共享 `ReadOnlyPreviewBoundary` 与 `AppShell` 展示模拟横幅并在目标未开通对应软件或模拟失效时呈现标准受限壳层。
+系统管理员开启「只读模拟」（`passauth_readonly_preview`）后，可按目标用户的真实权限与已开通范围只读查看全部已开通业务软件（含 PassAuth、FormDesk、Stoka、Pacta、Richer、Seal、Expenses、Calculator、Folio、Label）及 `/trada/`「所有应用」主页，无需维护各软件的手工查询白名单，也不要求管理员本人预先在目标业务软件建有本地 profile；模拟期间拒绝全部写操作、profile 自动创建及密码、信任设备/会话凭证、飞书 OAuth 换绑等账号机密接口，前端通过共享 `ReadOnlyPreviewBoundary` 与 `AppShell` 展示模拟横幅并在目标未开通对应软件或模拟失效时呈现标准受限壳层。
 
 ## 账号迁移规则
 
@@ -300,6 +299,6 @@ FormDesk、Stoka、Richer 的受控投影端点分别验证各自独立的 Folio
 
 ## 无本地 profile App 的功能权限
 
-Expenses、Calculator、Folio、Buttercheck、Label 的身份继续从 PassAuth 派生；功能权限覆盖及审计保存在各 App 自己的 SQLite，不能写入 platform/auth 或共享包。每个用户的默认能力保持原行为，取消能力只限制对应功能，不扩大原数据归属、Folio read-model/primary 或管理员专属边界。平台管理员不可在功能编辑器内降权。
+Expenses、Calculator、Folio、Label 的身份继续从 PassAuth 派生；功能权限覆盖及审计保存在各 App 自己的数据库，不能写入 platform/auth 或共享包。每个用户的默认能力保持原行为，取消能力只限制对应功能，不扩大原数据归属、Folio read-model/primary 或管理员专属边界。平台管理员不可在功能编辑器内降权。
 
 PassAuth 通过受内部令牌保护的接口读写各 App 权限，保存使用版本比较，避免覆盖其他管理员的更新；写入与审计同事务。权限读取按 App 隔离，一个 App 的 profile 修复失败不阻断其他 App 的面板。响应丢失后先读回核对，不能自动重发写入。Folio 跨 App 最小删除通知和服务接口保持各自授权；Label 应用内打印先取得最新服务端授权，这不限制用户自行截取已读取的内容。

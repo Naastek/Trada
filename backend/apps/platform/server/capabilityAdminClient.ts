@@ -3,7 +3,7 @@ import { DEFAULT_MODULE_HTTP_TIMEOUT_MS } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl } from '@trada/shared/runtimeTopology'
 import { ModuleAdminHttpError, requestJsonWithTimeout } from './moduleAdminClient.js'
 
-export const CAPABILITY_APPS = ['folio', 'expenses', 'calculator', 'buttercheck', 'label'] as const satisfies readonly CapabilityAppDto[]
+export const CAPABILITY_APPS = ['folio', 'expenses', 'calculator', 'label'] as const satisfies readonly CapabilityAppDto[]
 export type CapabilityApp = CapabilityAppDto
 export type CapabilityState = CapabilityStateDto
 export interface CapabilityAdminClient {

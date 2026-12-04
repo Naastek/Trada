@@ -15,7 +15,6 @@ frontend/apps/expenses
 frontend/apps/richer
 frontend/apps/calculator
 frontend/apps/folio
-frontend/apps/buttercheck
 frontend/apps/label
 ```
 
@@ -40,7 +39,6 @@ The browser clients map existing `/api/*` call sites through `VITE_API_BASE_PATH
 | Richer | `frontend/apps/richer/src/api.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/richer/api`. |
 | Calculator | `frontend/apps/calculator/src/api.ts` | Uses the manifest-derived `/trada/calculator/api` path. |
 | Folio | `frontend/apps/folio/src/api.ts` | Uses the manifest-derived `/trada/folio/api` path. |
-| ButterCheck | `frontend/apps/buttercheck/src/api.ts` | Uses the manifest-derived `/trada/buttercheck/api` path. |
 | Label | `frontend/apps/label/src/api.ts` | Uses the manifest-derived `/trada/label/api` path. |
 
 Frontend Vite dev servers proxy the module-prefixed API paths to the matching backend through these optional local-only shell variables:
@@ -54,7 +52,6 @@ EXPENSES_DEV_SERVER_URL
 RICHER_DEV_SERVER_URL
 CALCULATOR_DEV_SERVER_URL
 FOLIO_DEV_SERVER_URL
-BUTTERCHECK_DEV_SERVER_URL
 LABEL_DEV_SERVER_URL
 ```
 
@@ -77,7 +74,6 @@ backend/apps/expenses
 backend/apps/richer
 backend/apps/calculator
 backend/apps/folio
-backend/apps/buttercheck
 backend/apps/label
 ```
 
@@ -93,10 +89,7 @@ Backend `.env.example` files contain server-only placeholders for ports, persist
 | Richer | `backend/apps/richer/.env.example` | Core PostgreSQL (`public.*` + `folio.*`), storage/backup identities, Qwen server settings, internal token, and required-mode PassAuth verifier settings. |
 | Calculator | `backend/apps/calculator/.env.example` | SQLite path and required-mode PassAuth verifier settings. |
 | Folio | `backend/apps/folio/.env.example` | Core PostgreSQL `DATABASE_URL` (`folio.*` schema), `FOLIO_STORAGE_DIR`, `TRADA_INTERNAL_TOKEN`, `FOLIO_LABEL_TOKEN`, and required-mode PassAuth verifier settings. |
-| Buttercheck | `backend/apps/buttercheck/.env.example` | Required-mode PassAuth verifier settings, `BUTTERCHECK_MAX_MEMORY_MIB`, and capability-override SQLite (`buttercheck-permissions.sqlite`). |
 | Label | `backend/apps/label/.env.example` | Independent SQLite path, `FOLIO_BASE_URL`, `FOLIO_LABEL_TOKEN`, and required-mode PassAuth verifier settings. |
-
-ButterCheck uses required-mode PassAuth verification and bounded in-memory evidence; it persists only permission overrides and permission audit in `buttercheck-permissions.sqlite`, with no upload directory or persistent business evidence archive.
 
 Label is runtime-enabled in production using required-mode PassAuth with no local profile. Its own SQLite stores per-account templates; Folio owns entities and contacts, and the Folio service token stays server-side.
 
