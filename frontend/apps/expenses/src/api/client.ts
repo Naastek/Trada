@@ -302,11 +302,21 @@ export interface HistorySubmissionSummary {
   serialNumber?: string
   returnReason?: string
   canRevise?: boolean
-  totalAmountCents: number
-  invoiceCount: number
+  totalAmountCents: number | null
+  invoiceCount: number | null
   submittedAt: string
   statusUpdatedAt: string
   detailPrunedAt?: string
+}
+
+export interface HistoryRefreshStatus {
+  ok: boolean
+  status: 'ok' | 'partial' | 'failed'
+  checkedCount: number
+  updatedCount: number
+  failedCount: number
+  unconfirmedCount: number
+  message?: string
 }
 
 export interface HistorySubmissionDetail {
@@ -322,7 +332,7 @@ export function fetchSubmissionHistory(options: { refresh?: boolean } = {}) {
   const search = new URLSearchParams()
   if (options.refresh) search.set('refresh', '1')
   const query = search.toString()
-  return requestJson<{ submissions: HistorySubmissionSummary[] }>(
+  return requestJson<{ submissions: HistorySubmissionSummary[]; refreshStatus?: HistoryRefreshStatus }>(
     `/api/history/submissions${query ? `?${query}` : ''}`,
   )
 }

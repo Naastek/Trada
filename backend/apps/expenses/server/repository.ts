@@ -435,8 +435,37 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       let storedPaths: string[] = []
       db.exec('begin immediate')
       try {
+        const hasFeishuSubmissions = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_submissions'").get())
+        const hasFeishuRevisions = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_revisions'").get())
         const placeholders = uniqueIds.map(() => '?').join(',')
-        const rows = db.prepare(`select id, status from expenses_batches where owner_auth_user_id = ? and id in (${placeholders}) and status in ('submitted', 'pruning')`).all(ownerAuthUserId, ...uniqueIds) as Array<{ id: string; status: string }>
+        const safetyClauses = [
+          hasFeishuRevisions
+            ? `and not exists (
+                select 1 from expenses_feishu_revisions r
+                where r.batch_id = expenses_batches.id and r.status in ('copying','draft','processing','unknown')
+              )`
+            : '',
+          hasFeishuRevisions && hasFeishuSubmissions
+            ? `and not exists (
+                select 1 from expenses_feishu_revisions r
+                join expenses_feishu_submissions s on s.id = r.source_submission_id
+                where (s.batch_id = expenses_batches.id or r.batch_id = expenses_batches.id)
+                  and exists (
+                    select 1 from expenses_feishu_revisions active
+                    where active.source_submission_id = s.id and active.status in ('copying','draft','processing','unknown')
+                  )
+              )`
+            : '',
+          hasFeishuSubmissions
+            ? `and not exists (
+                select 1 from expenses_feishu_submissions s
+                where (s.batch_id = expenses_batches.id
+                  ${hasFeishuRevisions ? 'or exists (select 1 from expenses_feishu_revisions r where r.source_submission_id = s.id and r.batch_id = expenses_batches.id)' : ''})
+                  and s.return_task_id <> ''
+              )`
+            : '',
+        ].filter(Boolean).join('\n')
+        const rows = db.prepare(`select id, status from expenses_batches where owner_auth_user_id = ? and id in (${placeholders}) and status in ('submitted', 'pruning') ${safetyClauses}`).all(ownerAuthUserId, ...uniqueIds) as Array<{ id: string; status: string }>
         markedIds = rows.map((row) => row.id)
         if (markedIds.length) {
           const markedPlaceholders = markedIds.map(() => '?').join(',')

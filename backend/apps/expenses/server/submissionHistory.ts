@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import ExcelJS from 'exceljs'
 import { PDFDocument, rgb } from 'pdf-lib'
 import sharp from 'sharp'
 import type { ExpensesActor } from './auth.js'
@@ -11,13 +10,14 @@ import { errorText, type FeishuApi } from './feishuApi.js'
 import { buildFeishuApprovalFormPdf } from './feishuApprovalPdf.js'
 import { text } from './feishuDefinitionModel.js'
 import type { CredentialScope } from './feishuCredentialVersions.js'
+import { returnedTaskSnapshot } from './feishuFormHelpers.js'
 import type { FeishuConnection, InboxRow, SubmissionFileRow, SubmissionRow } from './feishuTypes.js'
 import { HttpError } from './httpError.js'
-import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
-import { capturePdfSourceBaseline } from './pdfMergeFinalGate.js'
+import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
+import { capturePdfSourceBaseline, inMemoryPlaceholderBaselines } from './pdfMergeFinalGate.js'
 import { loadPdfFontBundle, sanitizePdfText } from './pdfTextUtils.js'
 import type { AuditActor, BatchAttachmentForExport, BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
-import { convertXlsxToPdf, XlsxConversionError } from './xlsxToPdf.js'
+import { convertXlsxToPdf, validateXlsxWorkbookForPdf, XlsxConversionError } from './xlsxToPdf.js'
 
 export const MAX_ARCHIVED_SUBMISSION_COUNT = 6
 
@@ -79,8 +79,8 @@ export interface HistorySubmissionSummary {
   serialNumber?: string
   returnReason?: string
   canRevise?: boolean
-  totalAmountCents: number
-  invoiceCount: number
+  totalAmountCents: number | null
+  invoiceCount: number | null
   submittedAt: string
   statusUpdatedAt: string
   detailPrunedAt?: string
@@ -104,7 +104,15 @@ export interface HistoryHost {
   readPdfFile?: (path: string) => Promise<Buffer>
   now: () => Date
   submittedReader: (submission: SubmissionRow, requireOriginalWorkflow?: boolean) => { scope: CredentialScope; connection: FeishuConnection }
+  verifyInstanceOwnership?: (scope: CredentialScope, instance: Record<string, unknown>) => boolean
   identity?: (authUserId: string, connectionId: string) => { feishuUserId: string } | null
+}
+
+class ApprovalOwnershipError extends HttpError {
+  constructor(message = '未能核验飞书审批单的归属与实例绑定证据') {
+    super(409, message)
+    this.name = 'ApprovalOwnershipError'
+  }
 }
 
 interface HistoryQueryRow extends InboxRow {
@@ -253,13 +261,49 @@ export class SubmissionHistoryService {
     const isOwn = row.owner_auth_user_id === actor.authUserId
     const currentIdentity = isOwn && status === 'returned' ? this.resolveCurrentIdentity(actor.authUserId, row.connection_id) : null
     const summaryData = parseArchiveSummary(row.archive_summary_json)
-    const fallbackCount = summaryData?.invoices.length ?? 0
+    const needsBatchFallback = (row.invoice_count === 0 || row.total_amount_cents === 0 || !row.batch_title)
+      && batchStillPresent
+      && typeof (this.host.repository as Partial<Repository>).getHistoryBatchExportDetail === 'function'
+    const fallbackDetail = needsBatchFallback
+      ? this.host.repository.getHistoryBatchExportDetail(row.batch_id)
+      : undefined
+    const recoveredInvoices = summaryData?.invoices.length
+      ? summaryData.invoices
+      : fallbackDetail
+        ? buildArchiveSummaryFromDetail(fallbackDetail).invoices
+        : null
+
+    let invoiceCount: number | null
+    let totalAmountCents: number | null
+    if (row.invoice_count > 0) {
+      invoiceCount = row.invoice_count
+      if (row.total_amount_cents > 0) {
+        totalAmountCents = row.total_amount_cents
+      } else if (recoveredInvoices && recoveredInvoices.length > 0 && recoveredInvoices.every((inv) => inv.amountCents !== null && Number.isFinite(inv.amountCents))) {
+        totalAmountCents = recoveredInvoices.reduce((sum, inv) => sum + inv.amountCents!, 0)
+      } else {
+        totalAmountCents = null
+      }
+    } else if (recoveredInvoices && recoveredInvoices.length > 0) {
+      invoiceCount = recoveredInvoices.length
+      if (row.total_amount_cents > 0) {
+        totalAmountCents = row.total_amount_cents
+      } else if (recoveredInvoices.every((inv) => inv.amountCents !== null && Number.isFinite(inv.amountCents))) {
+        totalAmountCents = recoveredInvoices.reduce((sum, inv) => sum + inv.amountCents!, 0)
+      } else {
+        totalAmountCents = null
+      }
+    } else {
+      invoiceCount = null
+      totalAmountCents = null
+    }
+
     return {
       id: row.id,
       connectionId: row.connection_id,
       connectionName: row.connection_name,
       batchId: row.batch_id,
-      batchTitle: row.batch_title || '报销申请',
+      batchTitle: row.batch_title || fallbackDetail?.batch.title || '报销申请',
       submittedBy: {
         authUserId: row.owner_auth_user_id,
         displayName: row.actor_display_name || row.actor_username || '未知用户',
@@ -273,8 +317,8 @@ export class SubmissionHistoryService {
       ...(status === 'returned'
         ? { canRevise: isOwn && archiveStatus === 'retained' && currentIdentity?.feishuUserId === row.feishu_user_id }
         : {}),
-      totalAmountCents: row.total_amount_cents,
-      invoiceCount: row.invoice_count || fallbackCount,
+      totalAmountCents,
+      invoiceCount,
       submittedAt: row.submitted_at,
       statusUpdatedAt: row.event_updated_at || row.submitted_at,
       ...(row.detail_pruned_at ? { detailPrunedAt: row.detail_pruned_at } : {}),
@@ -420,6 +464,16 @@ export class SubmissionHistoryService {
     }
   }
 
+  private async hasExistingArchiveFile(batchId: string, role: 'merged_pdf' | 'workbook_xlsx'): Promise<boolean> {
+    const existing = this.host.db
+      .prepare('select stored_path from expenses_submission_files where batch_id = ? and role = ?')
+      .get(batchId, role) as { stored_path: string } | undefined
+    if (!existing?.stored_path) return false
+    if (!isPathInside(resolve(this.host.storageDir), resolve(existing.stored_path))) return false
+    const info = await lstat(existing.stored_path).catch(() => undefined)
+    return Boolean(info?.isFile())
+  }
+
   async persistSubmissionArchiveArtifacts(input: {
     submissionId: string
     batchId: string
@@ -435,22 +489,30 @@ export class SubmissionHistoryService {
     try {
       const detail = input.detail ?? (this.hasRepositoryHistorySupport() ? this.host.repository.getHistoryBatchExportDetail(input.batchId) : undefined)
       if (detail) {
-        const archiveSummary = JSON.stringify(buildArchiveSummaryFromDetail(detail))
-        this.host.db
-          .prepare('update expenses_feishu_submissions set archive_summary_json = ? where id = ? and owner_auth_user_id = ?')
-          .run(archiveSummary, input.submissionId, input.ownerAuthUserId)
+        const hasFreshBuffers = Boolean(input.mergedPdfBuffer || input.workbookXlsxBuffer)
+        const existingSummary = this.host.db
+          .prepare("select coalesce(archive_summary_json, '') as archive_summary_json from expenses_feishu_submissions where id = ? and owner_auth_user_id = ?")
+          .get(input.submissionId, input.ownerAuthUserId) as { archive_summary_json: string } | undefined
+        if (hasFreshBuffers || !existingSummary?.archive_summary_json.trim()) {
+          const archiveSummary = JSON.stringify(buildArchiveSummaryFromDetail(detail))
+          this.host.db
+            .prepare('update expenses_feishu_submissions set archive_summary_json = ? where id = ? and owner_auth_user_id = ?')
+            .run(archiveSummary, input.submissionId, input.ownerAuthUserId)
+        }
       }
 
       const readPdfFile = this.readFileImpl()
+      const needMergedPdf = !input.mergedPdfBuffer && !(await this.hasExistingArchiveFile(input.batchId, 'merged_pdf'))
+      const needWorkbookXlsx = !input.workbookXlsxBuffer && !(await this.hasExistingArchiveFile(input.batchId, 'workbook_xlsx'))
       let mergedPdf = input.mergedPdfBuffer
       let workbookXlsx = input.workbookXlsxBuffer
 
-      if ((!mergedPdf || !workbookXlsx) && detail) {
+      if ((needMergedPdf || needWorkbookXlsx) && detail) {
         const pdfPlan = await planExpensePdfPagination(detail, readPdfFile)
-        if (!workbookXlsx) {
+        if (!workbookXlsx && needWorkbookXlsx) {
           workbookXlsx = await buildExpenseWorkbook(detail, { pdfPlan })
         }
-        if (!mergedPdf) {
+        if (!mergedPdf && needMergedPdf) {
           mergedPdf = await buildFeishuExpensePdf(detail, {
             exportDate: input.exportDate ?? reimbursementDate(this.host.now()),
             pdfExportSettings: input.pdfExportSettings ?? this.host.repository.getPdfExportSettings(),
@@ -516,44 +578,93 @@ export class SubmissionHistoryService {
       const rows = this.queryRows('and s.owner_auth_user_id = ?', [ownerAuthUserId])
       if (rows.length <= MAX_ARCHIVED_SUBMISSION_COUNT) return
 
-      const candidates = rows.slice(MAX_ARCHIVED_SUBMISSION_COUNT)
-      for (const row of candidates) {
-        if (row.detail_pruned_at) continue
-        const status = mapSubmissionStatus(row.event_status, row.return_task_id)
-        if (status === 'returned') continue
-        const activeRevision = this.host.db
-          .prepare("select 1 from expenses_feishu_revisions where source_submission_id = ? and status in ('copying','draft','processing','unknown') limit 1")
-          .get(row.id)
-        if (activeRevision) continue
-        if (this.isReadLocked(row.id)) continue
+      const candidateIds = rows.slice(MAX_ARCHIVED_SUBMISSION_COUNT).map((row) => row.id)
+      for (const candidateId of candidateIds) {
+        // Re-read latest database state before evaluating every candidate so concurrent
+        // callbacks or revisions during earlier async cleanups are never overwritten.
+        const freshRow = this.queryRows('and s.owner_auth_user_id = ? and s.id = ?', [ownerAuthUserId, candidateId])[0]
+        if (!freshRow || freshRow.detail_pruned_at) continue
+        if (mapSubmissionStatus(freshRow.event_status, freshRow.return_task_id) === 'returned') continue
+        const hasActiveRevision = () =>
+          Boolean(
+            this.host.db
+              .prepare("select 1 from expenses_feishu_revisions where source_submission_id = ? and status in ('copying','draft','processing','unknown') limit 1")
+              .get(freshRow.id),
+          )
+        if (hasActiveRevision() || this.isReadLocked(freshRow.id)) continue
 
-        if (!row.archive_summary_json.trim()) {
-          const detail = this.host.repository.getHistoryBatchExportDetail(row.batch_id)
+        const rawSub = this.host.db
+          .prepare('select * from expenses_feishu_submissions where id = ? and owner_auth_user_id = ?')
+          .get(freshRow.id, ownerAuthUserId) as unknown as SubmissionRow | undefined
+        if (!rawSub) continue
+
+        const localEventUpper = text(freshRow.event_status).toUpperCase()
+        const isTerminal = localEventUpper === 'APPROVED' || localEventUpper === 'REJECTED' || localEventUpper === 'CANCELED' || localEventUpper === 'DELETED'
+        if (!isTerminal) {
+          // Verify latest live Feishu status for pending records so a returned approval whose
+          // callback has not synced locally yet is never deleted; defer if Feishu cannot confirm.
+          try {
+            const { scope, connection, instance } = await this.readVerifiedApprovalInstance(rawSub)
+            const remoteStatus = text(instance.status).toUpperCase()
+            if (!remoteStatus) continue
+            const returned = scope.feishuUserId && !scope.readerOnly
+              ? returnedTaskSnapshot(instance, scope.feishuUserId)
+              : null
+            const syncAt = this.host.now().toISOString()
+            if (returned?.taskId) {
+              this.host.db.exec('begin immediate')
+              try {
+                this.host.db.prepare(`insert into expenses_feishu_events_v2(id,connection_id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
+                  values(?,?,?,?,?, 'complete',0,'',?,?) on conflict(connection_id,instance_code) do update set
+                  event_status=case when upper(expenses_feishu_events_v2.event_status) in ('APPROVED','REJECTED','CANCELED','DELETED') then expenses_feishu_events_v2.event_status else excluded.event_status end,
+                  updated_at=excluded.updated_at`
+                ).run(randomUUID(), connection.id, rawSub.instance_code, scope.feishuUserId ?? '', remoteStatus, syncAt, syncAt)
+                this.host.db.prepare("update expenses_feishu_submissions set return_task_id=?,return_reason=?,serial_number=case when ?<>'' then ? else serial_number end where id=? and owner_auth_user_id=?")
+                  .run(returned.taskId, returned.returnReason, returned.serialNumber, returned.serialNumber, rawSub.id, ownerAuthUserId)
+                this.host.db.exec('commit')
+              } catch (syncError) {
+                this.host.db.exec('rollback')
+                throw syncError
+              }
+              continue
+            }
+          } catch {
+            // Defer pruning when Feishu status or ownership cannot be confirmed safely.
+            continue
+          }
+        }
+
+        // Re-check revisions, return flag, and read locks right after the async Feishu lookup.
+        const postCheckSub = this.host.db
+          .prepare('select batch_id, return_task_id, detail_pruned_at from expenses_feishu_submissions where id = ? and owner_auth_user_id = ?')
+          .get(freshRow.id, ownerAuthUserId) as { batch_id: string; return_task_id: string; detail_pruned_at: string } | undefined
+        if (!postCheckSub || postCheckSub.detail_pruned_at || postCheckSub.return_task_id) continue
+        if (hasActiveRevision() || this.isReadLocked(freshRow.id)) continue
+
+        if (!freshRow.archive_summary_json.trim()) {
+          const detail = this.host.repository.getHistoryBatchExportDetail(freshRow.batch_id)
           if (detail) {
             const summaryJson = JSON.stringify(buildArchiveSummaryFromDetail(detail))
             this.host.db
               .prepare('update expenses_feishu_submissions set archive_summary_json = ? where id = ? and owner_auth_user_id = ?')
-              .run(summaryJson, row.id, ownerAuthUserId)
+              .run(summaryJson, freshRow.id, ownerAuthUserId)
           }
         }
 
-        const rawSub = this.host.db
-          .prepare('select batch_id from expenses_feishu_submissions where id = ?')
-          .get(row.id) as { batch_id: string } | undefined
         const revisionBatches = (
           this.host.db
             .prepare("select batch_id from expenses_feishu_revisions where source_submission_id = ? and status = 'submitted'")
-            .all(row.id) as Array<{ batch_id: string }>
+            .all(freshRow.id) as Array<{ batch_id: string }>
         ).map((r) => r.batch_id)
-        const batchIds = [...new Set([row.batch_id, rawSub?.batch_id ?? '', ...revisionBatches].filter(Boolean))]
+        const batchIds = [...new Set([freshRow.batch_id, postCheckSub.batch_id, ...revisionBatches].filter(Boolean))]
 
         await this.removeBatchIdsSafely({
           batchIds,
           ownerAuthUserId,
-          submissionId: row.id,
+          submissionId: freshRow.id,
           prunedAt: this.host.now().toISOString(),
           actor: actor ?? null,
-          summary: `超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限，已归档清理物理附件：${row.id}`,
+          summary: `超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限，已归档清理物理附件：${freshRow.id}`,
         })
       }
     }
@@ -582,31 +693,21 @@ export class SubmissionHistoryService {
     if (cached) return cached
     try {
       const buffer = await this.readFileImpl()(storedPath)
-      const workbook = new ExcelJS.Workbook()
-      // @ts-expect-error ExcelJS load accepts Node Buffer at runtime
-      await workbook.xlsx.load(buffer)
-      const hasSheetWithData = workbook.worksheets.some((sheet) => {
-        if (sheet.state === 'hidden' || sheet.state === 'veryHidden') return false
-        let found = false
-        sheet.eachRow({ includeEmpty: false }, (row) => {
-          if (found) return
-          row.eachCell({ includeEmpty: false }, (cell) => {
-            if (cell.value !== null && cell.value !== undefined && String(cell.value).trim() !== '') {
-              found = true
-            }
-          })
-        })
-        return found
+      await validateXlsxWorkbookForPdf({
+        buffer,
+        filename,
+        pdfFontPath: this.host.pdfFontPath,
+        readPdfFile: this.host.readPdfFile,
       })
-      const result = hasSheetWithData
-        ? { printable: true }
-        : { printable: false, reason: `表格文件为空，无法转换为打印 PDF，请单独下载查看（${filename}）` }
+      const result = { printable: true }
       this.xlsxProbeCache.set(cacheKey, result)
       return result
-    } catch {
+    } catch (error) {
       const result = {
         printable: false,
-        reason: '表格文件已加密或损坏，无法自动转换为打印 PDF，请单独下载查看',
+        reason: error instanceof XlsxConversionError
+          ? error.message
+          : '表格文件已加密或损坏，无法自动转换为打印 PDF，请单独下载查看',
       }
       this.xlsxProbeCache.set(cacheKey, result)
       return result
@@ -713,6 +814,48 @@ export class SubmissionHistoryService {
     return `/api/history/submissions/${encodeURIComponent(submissionId)}/files/${category}/${encodeURIComponent(fileId)}`
   }
 
+  private assertApprovalOwnership(
+    scope: CredentialScope,
+    rawSubmission: SubmissionRow,
+    instance: Record<string, unknown>,
+  ) {
+    const verified = this.host.verifyInstanceOwnership
+      ? this.host.verifyInstanceOwnership(scope, instance)
+      : (
+          Boolean(scope.approvalCode && scope.feishuUserId) &&
+          text(instance.approval_code) === scope.approvalCode &&
+          text(instance.user_id || instance.open_id) === scope.feishuUserId &&
+          (!text(instance.instance_code) || text(instance.instance_code) === rawSubmission.instance_code)
+        )
+    if (!verified) {
+      throw new ApprovalOwnershipError('飞书返回的审批实例、流程定义或发起人归属与历史记录不匹配，暂不输出审批单正文')
+    }
+  }
+
+  private async readVerifiedApprovalInstance(rawSubmission: SubmissionRow): Promise<{
+    scope: CredentialScope
+    connection: FeishuConnection
+    instance: Record<string, unknown>
+  }> {
+    let scope: CredentialScope
+    let connection: FeishuConnection
+    try {
+      const resolved = this.host.submittedReader(rawSubmission)
+      scope = resolved.scope
+      connection = resolved.connection
+    } catch (error) {
+      throw new ApprovalOwnershipError(error instanceof Error ? error.message : '原飞书审批读取范围与绑定证据缺失')
+    }
+    let instance: Record<string, unknown>
+    try {
+      instance = await this.host.api.getApprovalInstance(connection, rawSubmission.instance_code)
+    } catch (error) {
+      throw new HttpError(502, `读取飞书审批单失败，请稍后重试：${errorText(error)}`)
+    }
+    this.assertApprovalOwnership(scope, rawSubmission, instance)
+    return { scope, connection, instance }
+  }
+
   async getHistorySubmissionDetail(
     submissionId: string,
     actor: ExpensesActor,
@@ -724,17 +867,20 @@ export class SubmissionHistoryService {
       const summary = this.toSummary(row, actor)
       const archiveSummary = parseArchiveSummary(row.archive_summary_json)
       const printWarnings: string[] = []
+      let approvalFormAllowed = true
 
       // Best-effort lightweight probe for Feishu approval & contact permissions without blocking local archive view.
       try {
-        const { scope, connection } = this.host.submittedReader(rawSubmission)
-        const instance = await this.host.api.getApprovalInstance(connection, rawSubmission.instance_code)
-        if (!text(instance.approval_code) || text(instance.approval_code) === scope.approvalCode) {
-          const identityCtx = await this.resolveApprovalIdentityContext(connection, rawSubmission, instance)
-          printWarnings.push(...identityCtx.warnings)
+        const { connection, instance } = await this.readVerifiedApprovalInstance(rawSubmission)
+        const identityCtx = await this.resolveApprovalIdentityContext(connection, rawSubmission, instance)
+        printWarnings.push(...identityCtx.warnings)
+      } catch (error) {
+        if (error instanceof ApprovalOwnershipError) {
+          approvalFormAllowed = false
+          printWarnings.push('未能核验飞书审批单的归属与实例绑定证据，本次已跳过审批单正文，仅保留本地归档附件查看与打印。')
+        } else {
+          printWarnings.push('当前暂时无法实时连接飞书读取审批流详情，点击打印飞书审批单时将重试拉取。')
         }
-      } catch {
-        printWarnings.push('当前暂时无法实时连接飞书读取审批流详情，点击打印飞书审批单时将重试拉取。')
       }
 
       const approvalFormEntry: HistoryFileEntry = {
@@ -745,8 +891,8 @@ export class SubmissionHistoryService {
         filename: '费用报销审批单.pdf',
         mediaType: 'application/pdf',
         sizeBytes: 0,
-        printable: true,
-        available: true,
+        printable: approvalFormAllowed,
+        available: approvalFormAllowed,
         downloadPath: `/api/history/submissions/${encodeURIComponent(submissionId)}/approval-form.pdf`,
         previewPath: `/api/history/submissions/${encodeURIComponent(submissionId)}/approval-form.pdf`,
       }
@@ -779,13 +925,15 @@ export class SubmissionHistoryService {
         }))
         return {
           submission: summary,
-          printableFiles: [approvalFormEntry],
+          printableFiles: approvalFormAllowed ? [approvalFormEntry] : [],
           standaloneFiles,
           invoiceFiles,
           invoices,
           printWarnings: [
             ...printWarnings,
-            `该报销单已超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限，本地物理附件已清理，仍可在线打印飞书《费用报销审批单》。`,
+            approvalFormAllowed
+              ? `该报销单已超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限，本地物理附件已清理，仍可在线打印飞书《费用报销审批单》。`
+              : `该报销单已超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限，本地物理附件已清理。`,
           ],
         }
       }
@@ -796,11 +944,16 @@ export class SubmissionHistoryService {
       if (!batchDetail) {
         return {
           submission: { ...summary, archiveStatus: 'pruned' },
-          printableFiles: [approvalFormEntry],
+          printableFiles: approvalFormAllowed ? [approvalFormEntry] : [],
           standaloneFiles: [],
           invoiceFiles: [],
           invoices: archiveSummary?.invoices ?? [],
-          printWarnings: [...printWarnings, '原始报销批次文件不可用，当前仅支持在线打印飞书《费用报销审批单》。'],
+          printWarnings: [
+            ...printWarnings,
+            approvalFormAllowed
+              ? '原始报销批次文件不可用，当前仅支持在线打印飞书《费用报销审批单》。'
+              : '原始报销批次文件不可用，且未能核验飞书审批单归属。',
+          ],
         }
       }
 
@@ -811,7 +964,7 @@ export class SubmissionHistoryService {
       const workbookRow = storedFiles.find((file) => file.role === 'workbook_xlsx')
 
       const invoices = buildArchiveSummaryFromDetail(batchDetail).invoices
-      const printableFiles: HistoryFileEntry[] = [approvalFormEntry]
+      const printableFiles: HistoryFileEntry[] = approvalFormAllowed ? [approvalFormEntry] : []
       const standaloneFiles: HistoryFileEntry[] = []
 
       // ② 《报销明细.xlsx》
@@ -984,7 +1137,8 @@ export class SubmissionHistoryService {
     }
 
     const readPdfFile = this.readFileImpl()
-    const pdfPlan = await planExpensePdfPagination(detail, readPdfFile)
+    const mergeEngine = { inMemoryOnly: Boolean(input.readonlyPreview) }
+    const pdfPlan = await planExpensePdfPagination(detail, readPdfFile, { inMemoryOnly: mergeEngine.inMemoryOnly })
     const buffer = input.role === 'workbook_xlsx'
       ? await buildExpenseWorkbook(detail, { pdfPlan })
       : await buildFeishuExpensePdf(detail, {
@@ -992,6 +1146,7 @@ export class SubmissionHistoryService {
           pdfExportSettings: this.host.repository.getPdfExportSettings(),
           pdfFontPath: this.host.pdfFontPath,
           readPdfFile,
+          mergeEngine,
         })
     const filename = input.role === 'workbook_xlsx' ? '报销明细.xlsx' : '报销附件.pdf'
     const mediaType = input.role === 'workbook_xlsx' ? XLSX_MEDIA_TYPE : 'application/pdf'
@@ -1018,21 +1173,7 @@ export class SubmissionHistoryService {
     this.acquireReadLock(submissionId)
     try {
       const { row, rawSubmission } = this.requireAccessibleRow(submissionId, actor)
-      const { scope, connection } = this.host.submittedReader(rawSubmission)
-      let instance: Record<string, unknown>
-      try {
-        instance = await this.host.api.getApprovalInstance(connection, rawSubmission.instance_code)
-      } catch (error) {
-        throw new HttpError(502, `读取飞书审批单失败，请稍后重试：${errorText(error)}`)
-      }
-      const remoteApprovalCode = text(instance.approval_code)
-      if (remoteApprovalCode && remoteApprovalCode !== scope.approvalCode) {
-        throw new HttpError(409, '飞书返回的审批流程定义与历史记录不匹配')
-      }
-      const remoteApplicantId = text(instance.user_id || instance.open_id)
-      if (remoteApplicantId && scope.feishuUserId && remoteApplicantId !== scope.feishuUserId) {
-        throw new HttpError(409, '飞书返回的审批发起人与历史记录不匹配')
-      }
+      const { connection, instance } = await this.readVerifiedApprovalInstance(rawSubmission)
 
       const identityCtx = await this.resolveApprovalIdentityContext(connection, rawSubmission, instance)
       const buffer = await buildFeishuApprovalFormPdf({
@@ -1061,17 +1202,22 @@ export class SubmissionHistoryService {
     attachment: BatchAttachmentForExport,
     index: number,
     totalCount: number,
+    options: { inMemoryOnly?: boolean } = {},
   ): Promise<Buffer> {
     const buffer = await this.readFileImpl()(attachment.stored_path)
     const { fontBytes, hasGlyph } = await loadPdfFontBundle(this.host.pdfFontPath, this.host.readPdfFile)
     const safeName = sanitizePdfText(attachment.original_filename, hasGlyph).trim() || attachment.original_filename
 
     if (attachment.media_type === 'application/pdf') {
-      const baselines = await capturePdfSourceBaseline(buffer, {
-        invoiceIndex: index,
-        filename: attachment.original_filename,
-        kind: 'attachment',
-      })
+      const baselines = options.inMemoryOnly
+        ? inMemoryPlaceholderBaselines(
+            await countPdfPagesLossless(buffer, attachment.original_filename, { inMemoryOnly: true }),
+          )
+        : await capturePdfSourceBaseline(buffer, {
+            invoiceIndex: index,
+            filename: attachment.original_filename,
+            kind: 'attachment',
+          })
       const segment = await buildLosslessPdfSegment({
         sourceData: buffer,
         annotationFontBytes: fontBytes,
@@ -1094,7 +1240,7 @@ export class SubmissionHistoryService {
             color: rgb(0.2, 0.23, 0.27),
           })
         },
-      })
+      }, { inMemoryOnly: options.inMemoryOnly })
       return segment.segmentBytes
     }
 
@@ -1144,11 +1290,19 @@ export class SubmissionHistoryService {
         throw new HttpError(409, '该报销单物理附件已按最近 6 笔策略归档清理，当前仅支持打印飞书《费用报销审批单》。')
       }
 
-      // ① 飞书《费用报销审批单》PDF（勾选时必须严格拉取成功）
+      // ① 飞书《费用报销审批单》PDF（归属证据缺失时不输出审批正文，保留本地附件打印并温和提示）
       if (options.includeApprovalForm) {
-        const approvalResult = await this.buildApprovalFormPdf(submissionId, actor)
-        segments.push(approvalResult.buffer)
-        warnings.push(...approvalResult.warnings)
+        try {
+          const approvalResult = await this.buildApprovalFormPdf(submissionId, actor)
+          segments.push(approvalResult.buffer)
+          warnings.push(...approvalResult.warnings)
+        } catch (error) {
+          if (error instanceof ApprovalOwnershipError && summary.archiveStatus === 'retained') {
+            warnings.push('未能核验飞书审批单的归属与实例绑定证据，本次已跳过审批单正文，仅保留本地归档附件打印。')
+          } else {
+            throw error
+          }
+        }
       }
 
       if (summary.archiveStatus === 'retained') {
@@ -1202,7 +1356,9 @@ export class SubmissionHistoryService {
           )
           for (let i = 0; i < batchLevelMergeable.length; i += 1) {
             segments.push(
-              await this.buildBatchLevelAttachmentSegment(batchLevelMergeable[i]!, i, batchLevelMergeable.length),
+              await this.buildBatchLevelAttachmentSegment(batchLevelMergeable[i]!, i, batchLevelMergeable.length, {
+                inMemoryOnly: options.readonlyPreview,
+              }),
             )
           }
 
@@ -1225,6 +1381,13 @@ export class SubmissionHistoryService {
               )
             }
           }
+
+          const unsupportedAttachments = activeAttachments.filter(
+            (att) => !isPdfMergeableMediaType(att.media_type) && att.media_type !== XLSX_MEDIA_TYPE,
+          )
+          for (const att of unsupportedAttachments) {
+            warnings.push(`附件 ${att.original_filename}（当前格式不支持自动合并转 PDF）已跳过合并，请单独下载`)
+          }
         }
       } else {
         warnings.push(`该报销单物理附件已超出最近 ${MAX_ARCHIVED_SUBMISSION_COUNT} 笔保留上限清理，本次仅打印飞书《费用报销审批单》。`)
@@ -1234,7 +1397,9 @@ export class SubmissionHistoryService {
         throw new HttpError(409, '该报销单当前没有可打印的 PDF 内容')
       }
 
-      const finalBuffer = await assemblePdfSegmentsLossless(segments)
+      const finalBuffer = await assemblePdfSegmentsLossless(segments, {
+        inMemoryOnly: Boolean(options.readonlyPreview),
+      })
       const label = summary.serialNumber || summary.batchTitle || submissionId
       return {
         buffer: finalBuffer,

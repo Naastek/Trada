@@ -353,6 +353,19 @@ export async function capturePdfSourceBaseline(
   return baselines
 }
 
+export function inMemoryPlaceholderBaselines(pageCount: number): SourcePageBaseline[] {
+  return Array.from({ length: Math.max(1, pageCount) }, (_, pageIndex) => ({
+    pageIndex,
+    widthPx: 595,
+    heightPx: 842,
+    inkPixels: 0,
+    totalPixels: 1,
+    inkRatio: 0,
+    grid: new Uint32Array(0),
+    textChars: 0,
+  }))
+}
+
 export async function captureImageSourceBaseline(
   normalizedImage: Buffer,
   targetWidthPt: number,

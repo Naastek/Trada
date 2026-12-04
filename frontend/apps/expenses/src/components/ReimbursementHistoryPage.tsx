@@ -82,6 +82,7 @@ export function ReimbursementHistoryPage({
   const [loading, setLoading] = useState(() => !initialCached)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [refreshWarning, setRefreshWarning] = useState('')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -94,6 +95,9 @@ export function ReimbursementHistoryPage({
 
   const [includeApprovalForm, setIncludeApprovalForm] = useState(true)
   const [printTargetId, setPrintTargetId] = useState<string | null>(null)
+  const [printConfirmDetail, setPrintConfirmDetail] = useState<HistorySubmissionDetail | null>(null)
+  const [printConfirmDetailLoading, setPrintConfirmDetailLoading] = useState(false)
+  const [printConfirmDetailError, setPrintConfirmDetailError] = useState('')
   const [printingId, setPrintingId] = useState<string | null>(null)
   const [printError, setPrintError] = useState('')
   const [runtimeWarnings, setRuntimeWarnings] = useState<string[]>([])
@@ -101,6 +105,7 @@ export function ReimbursementHistoryPage({
 
   const printFrameRef = useRef<HTMLIFrameElement | null>(null)
   const printBlobUrlRef = useRef<string | null>(null)
+  const printConfirmRequestId = useRef(0)
 
   const revokePrintBlobUrl = useCallback(() => {
     if (printBlobUrlRef.current) {
@@ -121,10 +126,20 @@ export function ReimbursementHistoryPage({
       })
       setSubmissions(payload.submissions)
       hasSubmissionsRef.current = true
-      writeCachedExpensesEndpoint(authUserId, '/api/history/submissions', payload)
+      writeCachedExpensesEndpoint(authUserId, '/api/history/submissions', { submissions: payload.submissions })
+      if (opts.refresh) {
+        if (payload.refreshStatus && !payload.refreshStatus.ok) {
+          setRefreshWarning(payload.refreshStatus.message || '部分或全部飞书审批状态未能实时确认，当前展示的仍是上次同步结果，请稍后重试。')
+        } else {
+          setRefreshWarning('')
+        }
+      }
     } catch (cause) {
-      if (opts.refresh || !hasSubmissionsRef.current) {
-        setError(requestErrorMessage(cause, '报销历史加载失败'))
+      const message = requestErrorMessage(cause, '报销历史加载失败')
+      if (opts.refresh && hasSubmissionsRef.current) {
+        setRefreshWarning(`${message}（当前展示的仍是上次同步结果，请稍后重试）`)
+      } else if (opts.refresh || !hasSubmissionsRef.current) {
+        setError(message)
       }
     } finally {
       setLoading(false)
@@ -192,17 +207,48 @@ export function ReimbursementHistoryPage({
     setArchiveFilter('')
   }
 
+  const closePrintConfirm = useCallback(() => {
+    printConfirmRequestId.current += 1
+    setPrintTargetId(null)
+    setPrintConfirmDetail(null)
+    setPrintConfirmDetailLoading(false)
+    setPrintConfirmDetailError('')
+  }, [])
+
   const openPrintConfirm = useCallback((submissionId: string) => {
+    const reqId = ++printConfirmRequestId.current
     setPrintError('')
     setRuntimeWarnings([])
+    setPrintConfirmDetailError('')
     setPrintTargetId(submissionId)
-  }, [])
+    if (detail?.submission.id === submissionId) {
+      setPrintConfirmDetail(detail)
+      setPrintConfirmDetailLoading(false)
+      return
+    }
+    setPrintConfirmDetail(null)
+    setPrintConfirmDetailLoading(true)
+    void fetchSubmissionHistoryDetail(submissionId)
+      .then((loaded) => {
+        if (printConfirmRequestId.current !== reqId) return
+        setPrintConfirmDetail(loaded)
+      })
+      .catch((cause) => {
+        if (printConfirmRequestId.current !== reqId) return
+        setPrintConfirmDetailError(requestErrorMessage(cause, '暂未能预先核对未合并附件清单'))
+      })
+      .finally(() => {
+        if (printConfirmRequestId.current === reqId) {
+          setPrintConfirmDetailLoading(false)
+        }
+      })
+  }, [detail])
 
   const executeMergedPrint = async (mode: 'print' | 'download' | 'open', targetIdInput?: string) => {
     const targetId = targetIdInput ?? printTargetId ?? selectedId
     if (!targetId || printingId) return
     const useIncludeApproval = targetId === selectedId ? includeApprovalForm : true
-    setPrintTargetId(null)
+    closePrintConfirm()
     setPrintingId(targetId)
     setPrintError('')
     setRuntimeWarnings([])
@@ -274,7 +320,7 @@ export function ReimbursementHistoryPage({
       title: '报销金额',
       width: 'amount',
       numeric: true,
-      getValue: (row) => row.totalAmountCents / 100,
+      getValue: (row) => (row.totalAmountCents === null ? -1 : row.totalAmountCents / 100),
       render: (row) => <strong>{formatAmount(row.totalAmountCents)}</strong>,
     },
     {
@@ -306,7 +352,7 @@ export function ReimbursementHistoryPage({
       key: 'invoiceCount',
       title: '发票',
       width: 'quantity',
-      render: (row) => `${row.invoiceCount} 张`,
+      render: (row) => (row.invoiceCount === null || row.invoiceCount === undefined ? '待补充' : `${row.invoiceCount} 张`),
     },
     {
       key: 'submittedAt',
@@ -399,6 +445,26 @@ export function ReimbursementHistoryPage({
           />
         </TableToolbar>
 
+        {refreshWarning ? (
+          <div className="history-drawer-warnings" role="status">
+            <div className="history-drawer-warning-item">
+              <AlertTriangle aria-hidden="true" size={15} />
+              <span>{refreshWarning}</span>
+            </div>
+          </div>
+        ) : null}
+
+        {!selectedId && runtimeWarnings.length ? (
+          <div className="history-drawer-warnings" role="status">
+            {runtimeWarnings.map((warning) => (
+              <div className="history-drawer-warning-item" key={warning}>
+                <AlertTriangle aria-hidden="true" size={15} />
+                <span>{warning}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         {!selectedId && printError ? (
           <ErrorState
             action={<Button onClick={() => setPrintError('')}>关闭</Button>}
@@ -432,7 +498,7 @@ export function ReimbursementHistoryPage({
         onClose={() => {
           setSelectedId(null)
           setDetail(null)
-          setPrintTargetId(null)
+          closePrintConfirm()
         }}
         open={Boolean(selectedId)}
         title={selectedSummary ? `${selectedSummary.batchTitle} · 归档与打印` : '报销历史详情'}
@@ -667,22 +733,48 @@ export function ReimbursementHistoryPage({
 
       <Modal
         open={Boolean(printTargetId)}
-        onClose={() => setPrintTargetId(null)}
+        onClose={closePrintConfirm}
         title="打印前排版检查提醒"
       >
         <p className="history-print-confirm-text">
-          即将在系统打印预览中打开合并后的完整 PDF（包含所选审批单、明细表格与全部凭证附件）。
+          即将在系统打印预览中打开合并后的完整 PDF（包含所选审批单、明细表格与可合并凭证附件）。
         </p>
         <ul className="history-print-confirm-list">
           <li>请重点检查预览页面中<strong>是否存在多余空白页</strong>；</li>
           <li>请核对表格与凭证的<strong>纸张方向（横/纵向）及缩放比例是否正常</strong>；</li>
           <li>请确认<strong>总页数与各类附件是否有漏页</strong>后再正式打印。</li>
         </ul>
+        {printConfirmDetailLoading ? (
+          <p className="history-print-confirm-note">正在核对是否存在不会合并的附件…</p>
+        ) : printConfirmDetail?.standaloneFiles.length ? (
+          <div className="history-print-unmerged-box" role="alert">
+            <div className="history-drawer-warning-item">
+              <AlertTriangle aria-hidden="true" size={15} />
+              <strong>以下 {printConfirmDetail.standaloneFiles.length} 个文件不会拼入一键打印 PDF，请打印后前往详情单独下载：</strong>
+            </div>
+            <ul>
+              {printConfirmDetail.standaloneFiles.map((file) => (
+                <li key={`${file.category}:${file.id}`}>
+                  <strong>{file.filename}</strong>
+                  {file.standaloneReason ? `（${file.standaloneReason}）` : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : printConfirmDetailError ? (
+          <p className="history-print-confirm-note">
+            {printConfirmDetailError}；若包含 Word 或不支持转换的表格附件，请打开「查看详情/附件」单独下载。
+          </p>
+        ) : null}
         <ModalActions align="end">
-          <Button onClick={() => void executeMergedPrint('print', printTargetId ?? undefined)} variant="primary">
+          <Button
+            disabled={printConfirmDetailLoading || Boolean(printingId)}
+            onClick={() => void executeMergedPrint('print', printTargetId ?? undefined)}
+            variant="primary"
+          >
             确认并打印
           </Button>
-          <Button onClick={() => setPrintTargetId(null)}>取消</Button>
+          <Button onClick={closePrintConfirm}>取消</Button>
         </ModalActions>
       </Modal>
 

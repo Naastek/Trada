@@ -51,27 +51,80 @@ const TITLE_HEIGHT = 18
 const CELL_PAD_X = 4
 const CELL_PAD_Y = 3.5
 
-function formatNumericCell(value: number, numFmt: string | undefined): string {
+function parseCurrencyFromNumFmt(numFmt: string | undefined): { prefix: string; unsupported?: string } {
+  const fmt = numFmt ?? ''
+  if (!fmt) return { prefix: '' }
+  const positiveSection = fmt.split(';')[0] ?? ''
+
+  const bracketCurrencyMatch = positiveSection.match(/\[\$([^-\]]*)(?:-[^\]]+)?\]/u)
+  if (bracketCurrencyMatch) {
+    const rawSymbol = bracketCurrencyMatch[1] ?? ''
+    if (!rawSymbol.trim()) {
+      return { prefix: '', unsupported: positiveSection }
+    }
+    const normalized = rawSymbol.replace(/￥/gu, '¥')
+    const prefix = /^[A-Z]{2,4}$/iu.test(normalized) ? `${normalized} ` : normalized
+    return { prefix }
+  }
+
+  const withoutBrackets = positiveSection.replace(/\[[^\]]*\]/gu, '')
+  const unquoted = withoutBrackets.replace(/"([^"]*)"/gu, '$1')
+  const literalMatch = unquoted.match(/(HK\$|US\$|NT\$|[SA]\$|C\$|[$¥￥€£₩₹₽฿₫])/u)
+  if (literalMatch) {
+    return { prefix: literalMatch[1] === '￥' ? '¥' : literalMatch[1]! }
+  }
+  const isoMatch = withoutBrackets.match(/"\s*(CNY|RMB|USD|EUR|GBP|JPY|HKD|CHF)\s*"/iu)
+  if (isoMatch) {
+    return { prefix: `${isoMatch[1]!.toUpperCase()} ` }
+  }
+  return { prefix: '' }
+}
+
+function formatNumericCell(
+  value: number,
+  numFmt: string | undefined,
+  options: { filename: string; hasGlyph?: (cp: number) => boolean },
+): string {
   if (!Number.isFinite(value)) return ''
   const fmt = numFmt ?? ''
   if (fmt.includes('%')) {
     return `${(value * 100).toFixed(2)}%`
   }
-  const hasYuan = fmt.includes('¥') || fmt.includes('￥')
-  const hasDollar = fmt.includes('$')
-  const prefix = hasYuan ? '¥' : hasDollar ? '$' : ''
-  const decimalsMatch = fmt.match(/\.(0+)/u)
-  if (prefix || fmt.includes('#,##0') || decimalsMatch) {
+  const currency = parseCurrencyFromNumFmt(fmt)
+  if (currency.unsupported) {
+    throw new XlsxConversionError(
+      `表格包含无法可靠识别的币种格式（${currency.unsupported}），已跳过合并，请单独下载查看：${options.filename}`,
+    )
+  }
+  const { prefix } = currency
+  if (prefix && options.hasGlyph) {
+    for (const ch of prefix) {
+      const cp = ch.codePointAt(0)
+      if (cp !== undefined && ch !== ' ' && !options.hasGlyph(cp)) {
+        throw new XlsxConversionError(
+          `表格包含当前 PDF 字体暂不支持的币种符号（${prefix.trim()}），无法可靠转换为 PDF，请单独下载查看：${options.filename}`,
+        )
+      }
+    }
+  }
+  const cleanFmt = (fmt.split(';')[0] ?? '').replace(/\[[^\]]*\]/gu, '')
+  const decimalsMatch = cleanFmt.match(/\.(0+)/u)
+  if (prefix || cleanFmt.includes('#,##0') || decimalsMatch) {
     const fractionDigits = decimalsMatch ? decimalsMatch[1]!.length : 2
-    return `${prefix}${value.toLocaleString('en-US', {
+    const sign = value < 0 ? '-' : ''
+    const formattedAbs = Math.abs(value).toLocaleString('en-US', {
       minimumFractionDigits: fractionDigits,
       maximumFractionDigits: fractionDigits,
-    })}`
+    })
+    return `${sign}${prefix}${formattedAbs}`
   }
   return String(value)
 }
 
-function extractCellText(cell: ExcelJS.Cell): { text: string; isNumeric: boolean } {
+function extractCellText(
+  cell: ExcelJS.Cell,
+  options: { filename: string; hasGlyph?: (cp: number) => boolean },
+): { text: string; isNumeric: boolean } {
   const value = cell.value
   if (value === null || value === undefined) return { text: '', isNumeric: false }
   if (value instanceof Date) {
@@ -80,7 +133,7 @@ function extractCellText(cell: ExcelJS.Cell): { text: string; isNumeric: boolean
     return { text: formatShanghaiDateTime(value, includeTime), isNumeric: false }
   }
   if (typeof value === 'number') {
-    return { text: formatNumericCell(value, cell.numFmt), isNumeric: true }
+    return { text: formatNumericCell(value, cell.numFmt, options), isNumeric: true }
   }
   if (typeof value === 'boolean') {
     return { text: value ? '是' : '否', isNumeric: false }
@@ -95,6 +148,24 @@ function extractCellText(cell: ExcelJS.Cell): { text: string; isNumeric: boolean
         isNumeric: false,
       }
     }
+    if ('formula' in value || 'sharedFormula' in value) {
+      const result = 'result' in value ? value.result : undefined
+      if (result === undefined) {
+        throw new XlsxConversionError(`表格存在未缓存计算结果的公式，无法可靠转换为 PDF，请单独下载查看：${options.filename}`)
+      }
+      if (result === null) return { text: '', isNumeric: false }
+      if (result instanceof Date) {
+        const fmt = (cell.numFmt ?? '').toLowerCase()
+        return { text: formatShanghaiDateTime(result, fmt.includes('h') || fmt.includes('s')), isNumeric: false }
+      }
+      if (typeof result === 'number') {
+        return { text: formatNumericCell(result, cell.numFmt, options), isNumeric: true }
+      }
+      if (typeof result === 'object' && 'error' in result) {
+        return { text: String(result.error ?? ''), isNumeric: false }
+      }
+      return { text: String(result), isNumeric: false }
+    }
     if ('result' in value) {
       const result = value.result
       if (result === null || result === undefined) return { text: '', isNumeric: false }
@@ -103,7 +174,7 @@ function extractCellText(cell: ExcelJS.Cell): { text: string; isNumeric: boolean
         return { text: formatShanghaiDateTime(result, fmt.includes('h') || fmt.includes('s')), isNumeric: false }
       }
       if (typeof result === 'number') {
-        return { text: formatNumericCell(result, cell.numFmt), isNumeric: true }
+        return { text: formatNumericCell(result, cell.numFmt, options), isNumeric: true }
       }
       if (typeof result === 'object' && 'error' in result) {
         return { text: String(result.error ?? ''), isNumeric: false }
@@ -178,6 +249,7 @@ function buildSheetPlan(
   sheet: ExcelJS.Worksheet,
   measureFont: PDFFont,
   hasGlyph: (cp: number) => boolean,
+  filename: string,
 ): SheetPlan | null {
   const mergeColSpans = parseMergeRanges(sheet)
   const rowIndices: number[] = []
@@ -187,7 +259,7 @@ function buildSheetPlan(
     let rowHasValue = false
     row.eachCell({ includeEmpty: false }, (cell, colNumber) => {
       if (cell.isMerged && cell.master && cell.master !== cell) return
-      const { text } = extractCellText(cell)
+      const { text } = extractCellText(cell, { filename, hasGlyph })
       if (sanitizePdfText(text, hasGlyph).trim()) {
         rowHasValue = true
         const span = mergeColSpans.get(`${rowNumber}:${colNumber}`) ?? 1
@@ -225,7 +297,7 @@ function buildSheetPlan(
       }
       const span = Math.min(maxCol - col + 1, mergeColSpans.get(`${rowNumber}:${col}`) ?? 1)
       const isSecondaryMergedRow = cell.isMerged && cell.master && Number(cell.master.row) !== rowNumber
-      const extracted = isSecondaryMergedRow ? { text: '', isNumeric: false } : extractCellText(cell)
+      const extracted = isSecondaryMergedRow ? { text: '', isNumeric: false } : extractCellText(cell, { filename, hasGlyph })
       const safeText = sanitizePdfText(extracted.text, hasGlyph).trim()
       const explicitAlign = cell.alignment?.horizontal
       const align: 'left' | 'center' | 'right' =
@@ -405,12 +477,12 @@ function drawLayoutRow(
   }
 }
 
-export async function convertXlsxToPdf(input: {
+async function prepareXlsxSheetPlans(input: {
   buffer: Buffer
   filename: string
   pdfFontPath: string
   readPdfFile?: (path: string) => Promise<Buffer>
-}): Promise<XlsxToPdfResult> {
+}) {
   const workbook = new ExcelJS.Workbook()
   try {
     // @ts-expect-error ExcelJS load accepts Node Buffer at runtime despite strict ArrayBuffer typedefs
@@ -428,14 +500,34 @@ export async function convertXlsxToPdf(input: {
     throw new XlsxConversionError(`表格文件缺少可打印工作表：${input.filename}`)
   }
 
-  const { fontBytes, measureFont, hasGlyph } = await loadPdfFontBundle(input.pdfFontPath, input.readPdfFile)
+  const fontBundle = await loadPdfFontBundle(input.pdfFontPath, input.readPdfFile)
   const plans = visibleSheets
-    .map((sheet) => buildSheetPlan(sheet, measureFont, hasGlyph))
+    .map((sheet) => buildSheetPlan(sheet, fontBundle.measureFont, fontBundle.hasGlyph, input.filename))
     .filter((plan): plan is SheetPlan => Boolean(plan))
 
   if (!plans.length) {
     throw new XlsxConversionError(`表格文件内容为空，无法转换为打印 PDF：${input.filename}`)
   }
+
+  return { plans, ...fontBundle }
+}
+
+export async function validateXlsxWorkbookForPdf(input: {
+  buffer: Buffer
+  filename: string
+  pdfFontPath: string
+  readPdfFile?: (path: string) => Promise<Buffer>
+}): Promise<void> {
+  await prepareXlsxSheetPlans(input)
+}
+
+export async function convertXlsxToPdf(input: {
+  buffer: Buffer
+  filename: string
+  pdfFontPath: string
+  readPdfFile?: (path: string) => Promise<Buffer>
+}): Promise<XlsxToPdfResult> {
+  const { plans, fontBytes, measureFont, hasGlyph } = await prepareXlsxSheetPlans(input)
 
   const safeFilename = sanitizePdfText(input.filename, hasGlyph).trim() || '表格附件.xlsx'
   const textSamples: string[] = [safeFilename, '第 / 页 共 0123456789']

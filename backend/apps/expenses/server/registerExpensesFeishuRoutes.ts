@@ -182,8 +182,21 @@ export function registerExpensesFeishuRoutes(app: express.Express, ctx: Pick<Exp
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      await options.feishuIntegration.refreshSubmittedStatuses()
-      response.json({ approvals: options.feishuIntegration.listInbox(actor) })
+      const requestedOwner = request.query.ownerAuthUserId
+      if (requestedOwner !== undefined) {
+        const ownerStr = typeof requestedOwner === 'string' ? requestedOwner.trim() : ''
+        if (Array.isArray(requestedOwner) || typeof requestedOwner !== 'string' || (ownerStr && ownerStr !== actor.authUserId)) {
+          throw new HttpError(404, '未找到该报销记录')
+        }
+      }
+      const integration = options.feishuIntegration
+      const refreshStatus = typeof integration.refreshSubmittedStatusesForUser === 'function'
+        ? await integration.refreshSubmittedStatusesForUser(actor.authUserId)
+        : (await integration.refreshSubmittedStatuses(), undefined)
+      response.json({
+        approvals: integration.listInbox(actor),
+        ...(refreshStatus ? { refreshStatus } : {}),
+      })
     } catch (error) { next(error) }
   })
   app.post('/api/feishu/approvals/:id/revision', async (request, response, next) => {

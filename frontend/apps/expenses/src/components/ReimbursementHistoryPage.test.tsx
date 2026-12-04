@@ -52,8 +52,8 @@ const prunedSummary: HistorySubmissionSummary = {
   status: 'approved',
   archiveStatus: 'pruned',
   serialNumber: 'BX20261101009',
-  totalAmountCents: 52000,
-  invoiceCount: 1,
+  totalAmountCents: null,
+  invoiceCount: null,
   detailPrunedAt: '2026-12-03T08:00:00.000Z',
 }
 
@@ -191,6 +191,7 @@ describe('ReimbursementHistoryPage', () => {
     const prunedRow = screen.getByText('早期归档报销').closest('tr')!
     expect(within(prunedRow).queryByRole('button', { name: '一键打印' })).not.toBeInTheDocument()
     expect(within(prunedRow).getAllByText('附件已清理').length).toBeGreaterThanOrEqual(2)
+    expect(within(prunedRow).getAllByText('待补充').length).toBe(2)
     expect(within(prunedRow).getByRole('button', { name: '查看详情/附件' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索报销历史' }), { target: { value: '早期' } })
@@ -198,17 +199,31 @@ describe('ReimbursementHistoryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
     expect(screen.getByText('2026年12月差旅报销')).toBeInTheDocument()
 
+    api.fetchSubmissionHistory.mockResolvedValueOnce({
+      submissions: [ownSummary, returnedSummary, prunedSummary],
+      refreshStatus: {
+        ok: false,
+        status: 'failed',
+        checkedCount: 1,
+        updatedCount: 0,
+        failedCount: 1,
+        unconfirmedCount: 0,
+        message: '读取飞书审批状态失败，当前展示的仍是上次同步结果，请稍后重试。',
+      },
+    })
     fireEvent.click(screen.getByRole('button', { name: '刷新审批状态' }))
     await waitFor(() => {
       expect(api.fetchSubmissionHistory).toHaveBeenLastCalledWith({ refresh: true })
     })
+    expect(await screen.findByText(/当前展示的仍是上次同步结果/)).toBeInTheDocument()
   })
 
-  it('triggers confirmation modal and hidden iframe print directly from row quick-print button without opening drawer', async () => {
+  it('lists unmerged standalone files in pre-print modal and triggers hidden iframe print directly from row quick-print button without opening drawer', async () => {
     api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
+    api.fetchSubmissionHistoryDetail.mockResolvedValue(detailPayload)
     api.fetchHistoryPrintPdf.mockResolvedValue({
       blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
-      warnings: [],
+      warnings: ['附件 出差情况说明.docx（当前格式不支持自动合并转 PDF）已跳过合并，请单独下载'],
       filename: '2026年12月差旅报销-合并打印.pdf',
     })
 
@@ -223,6 +238,9 @@ describe('ReimbursementHistoryPage', () => {
 
     fireEvent.click(within(row).getByRole('button', { name: '一键打印' }))
     const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
+    expect(await within(confirmModal).findByText('出差情况说明.docx')).toBeInTheDocument()
+    expect(within(confirmModal).getByText(/不会拼入一键打印 PDF/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /归档与打印/ })).not.toBeInTheDocument()
     fireEvent.click(within(confirmModal).getByRole('button', { name: '确认并打印' }))
 
     await waitFor(() => {
@@ -231,7 +249,7 @@ describe('ReimbursementHistoryPage', () => {
     })
     fireEvent.load(iframe)
     expect(printSpy).toHaveBeenCalledTimes(1)
-    expect(api.fetchSubmissionHistoryDetail).not.toHaveBeenCalled()
+    expect(await screen.findByText(/出差情况说明.docx/)).toBeInTheDocument()
   })
 
   it('opens drawer, renders print order/standalone files/null tax as em-dash, and prints via hidden iframe after confirmation modal', async () => {

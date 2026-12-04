@@ -38,7 +38,7 @@ text,
 widgetById,
 widgetOptionChoices,workflowFields
 } from './feishuDefinitionModel.js'
-import { processQueuedEvent,refreshSubmittedStatuses,resumeQueuedEvents } from './feishuEventMaintenance.js'
+import { processQueuedEvent,refreshSubmittedStatuses,resumeQueuedEvents,verifiedNativeOwner } from './feishuEventMaintenance.js'
 import { connectionForScope,revisionReader,submittedReader } from './feishuHistoricalReader.js'
 import { creationIdentity,selfBindingCapability } from './feishuIdentityAvailability.js'
 import { queueLegacyEvent,verifyLegacyEvent } from './feishuLegacyEvent.js'
@@ -109,6 +109,7 @@ export class ExpensesFeishuIntegration {
         readPdfFile: this.options.readPdfFile ?? this.runtimeReadPdfFile,
         now: () => this.options.now?.() ?? new Date(),
         submittedReader: (submission, requireOriginalWorkflow) => this.submittedReader(submission, requireOriginalWorkflow),
+        verifyInstanceOwnership: (scope, instance) => verifiedNativeOwner(scope, instance, this.eventMaintenanceHost()),
         identity: (userId, connectionId) => this.identity(userId, connectionId),
       })
     }
@@ -685,7 +686,8 @@ export class ExpensesFeishuIntegration {
   private eventMaintenanceHost() { return { db: this.db, codec: this.credentialCodec, timestamp: () => this.timestamp(), now: () => this.options.now?.() ?? new Date(), connectionForScope: (scope: CredentialScope) => this.connectionForScope(scope), submittedReader: (submission: SubmissionRow) => this.submittedReader(submission), getApprovalInstance: (connection: FeishuConnection, code: string) => this.api.getApprovalInstance(connection, code), returnedTaskSnapshot } }
   async processQueuedEvent(event: EventRow) { return processQueuedEvent(event, this.eventMaintenanceHost()) }
   async resumeQueuedEvents() { return resumeQueuedEvents(this.eventMaintenanceHost()) }
-  async refreshSubmittedStatuses() { return refreshSubmittedStatuses(this.eventMaintenanceHost()) }
+  async refreshSubmittedStatuses(): Promise<void> { await refreshSubmittedStatuses(this.eventMaintenanceHost()) }
+  async refreshSubmittedStatusesForUser(ownerAuthUserId: string) { return refreshSubmittedStatuses(this.eventMaintenanceHost(), { ownerAuthUserId }) }
   listInbox(actor: ExpensesActor): FeishuApprovalRecord[] {
     const baseQuery = `select s.id,
       coalesce(nullif(r.batch_id,''),s.batch_id) as batch_id,
@@ -1088,6 +1090,7 @@ export class ExpensesFeishuIntegration {
     const submission = this.db.prepare("select * from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=? and status in ('preparing','processing','unknown','submitted') order by created_at desc limit 1").get(batchId, actor.authUserId) as unknown as SubmissionRow | undefined
     if (!submission) throw new HttpError(404, '未找到待核对的飞书提交')
     if (submission.status === 'preparing' || submission.status === 'processing') return { status: 'unknown' as const, duplicate: true }
+    const wasAlreadySubmitted = submission.status === 'submitted'
     if (submission.status === 'unknown') {
       let connection: FeishuConnection
       try { connection = this.connectionForScope(resolveUnknownRecoveryOwner(this.db, this.credentialCodec, submission.id, actor.authUserId)) }
@@ -1100,12 +1103,16 @@ export class ExpensesFeishuIntegration {
     }
     const audited = this.completeSubmissionAudit(submission, actor)
     if (this.hasArchiveStorage()) {
-      await this.history().persistSubmissionArchiveArtifacts({
-        submissionId: submission.id,
-        batchId: submission.batch_id,
-        ownerAuthUserId: actor.authUserId,
-        actor,
-      })
+      const hasArchivedFiles = wasAlreadySubmitted &&
+        (this.db.prepare("select count(*) as cnt from expenses_submission_files where batch_id=? and role in ('merged_pdf','workbook_xlsx')").get(submission.batch_id) as { cnt: number }).cnt >= 2
+      if (!hasArchivedFiles) {
+        await this.history().persistSubmissionArchiveArtifacts({
+          submissionId: submission.id,
+          batchId: submission.batch_id,
+          ownerAuthUserId: actor.authUserId,
+          actor,
+        })
+      }
     }
     return { status: 'submitted' as const, duplicate: true, instanceCode: submission.instance_code, submissionId: submission.id, localAuditPending: !audited }
   }

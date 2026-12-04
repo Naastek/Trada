@@ -68,6 +68,8 @@ export interface FooterBandRenderer {
 
 export interface PdfMergeEngineOptions {
   bins?: Partial<PdfToolBins>
+  /** When true, avoid writing any temporary files and stay purely in-memory via pdf-lib. */
+  inMemoryOnly?: boolean
   /** Optional test hooks to simulate tier failures or inspect tier selection. */
   disableTiers?: ReadonlyArray<LosslessMergeTier>
   onTierUsed?: (event: { filename: string; invoiceIndex: number; tier: LosslessMergeTier; fallbackReasons: string[] }) => void
@@ -159,44 +161,46 @@ export function adaptPdfLexicalBoundariesForPdfLib(data: Buffer): Buffer {
 export async function countPdfPagesLossless(
   data: Buffer,
   filename: string,
-  options: { bins?: Partial<PdfToolBins> } = {},
+  options: { bins?: Partial<PdfToolBins>; inMemoryOnly?: boolean } = {},
 ): Promise<number> {
-  const bins = mergeBins(options.bins)
-  const dir = await mkdtemp(join(tmpdir(), 'expenses-pdf-count-'))
-  try {
-    const filePath = join(dir, 'source.pdf')
-    await writeFile(filePath, data, { mode: 0o400 })
-
-    // Tier 1: qpdf
+  if (!options.inMemoryOnly) {
+    const bins = mergeBins(options.bins)
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-pdf-count-'))
     try {
-      const { stdout } = await runPdfSubprocess(
-        bins.qpdfBin,
-        ['--password=', '--show-npages', filePath],
-        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
-      )
-      const count = Number.parseInt(stdout.toString('utf8').trim(), 10)
-      if (Number.isInteger(count) && count > 0) return count
-    } catch (error) {
-      if (isPasswordLockedError(error)) {
-        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
-      }
-    }
+      const filePath = join(dir, 'source.pdf')
+      await writeFile(filePath, data, { mode: 0o400 })
 
-    // Tier 2: pdfinfo
-    try {
-      const { stdout } = await runPdfSubprocess(bins.pdfinfoBin, [filePath])
-      const match = stdout.toString('utf8').match(/^Pages:\s+(\d+)/m)
-      if (match) {
-        const count = Number.parseInt(match[1]!, 10)
+      // Tier 1: qpdf
+      try {
+        const { stdout } = await runPdfSubprocess(
+          bins.qpdfBin,
+          ['--password=', '--show-npages', filePath],
+          { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+        )
+        const count = Number.parseInt(stdout.toString('utf8').trim(), 10)
         if (Number.isInteger(count) && count > 0) return count
+      } catch (error) {
+        if (isPasswordLockedError(error)) {
+          throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+        }
       }
-    } catch (error) {
-      if (isPasswordLockedError(error)) {
-        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+
+      // Tier 2: pdfinfo
+      try {
+        const { stdout } = await runPdfSubprocess(bins.pdfinfoBin, [filePath])
+        const match = stdout.toString('utf8').match(/^Pages:\s+(\d+)/m)
+        if (match) {
+          const count = Number.parseInt(match[1]!, 10)
+          if (Number.isInteger(count) && count > 0) return count
+        }
+      } catch (error) {
+        if (isPasswordLockedError(error)) {
+          throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${filename}`)
+        }
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
   }
 
   // Tier 3: pdf-lib
@@ -817,6 +821,33 @@ export async function buildLosslessPdfSegment(
   const bins = mergeBins(options.bins)
   const disabled = new Set(options.disableTiers ?? [])
   const ctx: BuildSegmentContext = { ...params, bins }
+  if (options.inMemoryOnly) {
+    try {
+      const built = await buildSegmentWithPdfLibCopyPages(ctx)
+      options.onTierUsed?.({
+        filename: params.filename,
+        invoiceIndex: params.invoiceIndex,
+        tier: 2,
+        fallbackReasons: ['in-memory-only'],
+      })
+      return {
+        segmentBytes: built.segmentBytes,
+        tier: 2,
+        expectedPages: built.expectedPages,
+      }
+    } catch (error) {
+      if (isPasswordLockedError(error)) {
+        throw new HttpError(400, `PDF 文件已设置打开密码，无法读取：${params.filename}`)
+      }
+      throw new HttpError(422, formatFinalGateErrorMessage({
+        pageNumber: params.startPageNumber,
+        invoiceIndex: params.invoiceIndex,
+        filename: params.filename,
+        gate: 'gate1_structure',
+        reason: `纯内存引擎处理失败：${extractErrorText(error).slice(0, 120)}`,
+      }))
+    }
+  }
   const fallbackReasons: string[] = []
   let lastFailure: FidelityFailure | null = null
 
@@ -897,7 +928,7 @@ export async function assemblePdfSegmentsLossless(
 
   const bins = mergeBins(options.bins)
   const disabled = new Set(options.disableTiers ?? [])
-  if (!disabled.has(1)) {
+  if (!options.inMemoryOnly && !disabled.has(1)) {
     const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-asm-'))
     try {
       const paths: string[] = []

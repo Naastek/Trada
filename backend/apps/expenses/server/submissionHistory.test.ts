@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs'
-import { lstat, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -327,52 +327,91 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     const headerWarnings = JSON.parse(decodeURIComponent(String(mergedPdfRes.headers['x-expenses-print-warnings'])))
     expect(headerWarnings.some((w: string) => w.includes('通讯录'))).toBe(true)
     expect(headerWarnings.some((w: string) => w.includes('加密明细.xlsx'))).toBe(true)
+    expect(headerWarnings.some((w: string) => w.includes('说明文档.docx'))).toBe(true)
   })
 
-  it('enforces strict per-user IDOR isolation even for platform admins, ignores ownerAuthUserId filter, and keeps readonlyPreview write-free', async () => {
+  it('enforces strict per-user IDOR isolation (404 on cross-user list/detail queries), skips unverified approval forms, and keeps readonlyPreview 100% in-memory with zero temp files', async () => {
     const ctx = await setupFixture()
-    const sub1 = await createAndSubmitBatch(ctx, ctx.user1, '甲的报销')
+    const sub1 = await createAndSubmitBatch(ctx, ctx.user1, '甲的报销', { withAttachments: true })
     const sub2 = await createAndSubmitBatch(ctx, ctx.user2, '乙的报销')
     const subAdmin = await createAndSubmitBatch(ctx, ctx.admin, '管理员自己的报销')
 
-    // User 2 cannot access User 1's submission or files -> always 404
-    const listU2 = await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('user2')).expect(200)
-    expect(listU2.body.submissions).toHaveLength(1)
-    expect(listU2.body.submissions[0].id).toBe(sub2.submissionId)
+    // User 2 cannot pass another ownerAuthUserId or access User 1's submission/files -> always 404
+    const listOwnU2 = await request(ctx.app).get('/api/history/submissions').set('Cookie', ctx.asUser('user2')).expect(200)
+    expect(listOwnU2.body.submissions).toHaveLength(1)
+    expect(listOwnU2.body.submissions[0].id).toBe(sub2.submissionId)
 
+    await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('user2')).expect(404)
+    await request(ctx.app).get('/api/feishu/inbox?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('user2')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}`).set('Cookie', ctx.asUser('user2')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/approval-form.pdf`).set('Cookie', ctx.asUser('user2')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/print.pdf`).set('Cookie', ctx.asUser('user2')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/files/artifact/merged_pdf`).set('Cookie', ctx.asUser('user2')).expect(404)
 
-    // Platform admin ALSO sees only own submissions; ownerAuthUserId query & cross-user endpoints return 404
-    const adminList = await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('admin')).expect(200)
+    // Platform admin ALSO gets 404 on cross-user ownerAuthUserId query & cross-user endpoints
+    const adminList = await request(ctx.app).get('/api/history/submissions').set('Cookie', ctx.asUser('admin')).expect(200)
     expect(adminList.body.submissions).toHaveLength(1)
     expect(adminList.body.submissions[0].id).toBe(subAdmin.submissionId)
     expect(adminList.body.submitters).toBeUndefined()
+    await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('admin')).expect(404)
+    await request(ctx.app).get('/api/feishu/inbox?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('admin')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}`).set('Cookie', ctx.asUser('admin')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/approval-form.pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/print.pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/files/artifact/merged_pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
 
-    // Delete archived snapshot rows for sub1 to simulate a legacy submission before this feature,
-    // then verify readonlyPreview serves print.pdf without writing SQLite or disk!
+    // Delete archived snapshot rows for sub1 to force full in-memory rebuild on readonlyPreview,
+    // and isolate TMPDIR to assert ZERO temporary files are written anywhere on disk!
     const db = new DatabaseSync(ctx.sqlitePath)
     const oldRows = db.prepare('select stored_path from expenses_submission_files where submission_id = ?').all(sub1.submissionId) as Array<{ stored_path: string }>
     db.prepare('delete from expenses_submission_files where submission_id = ?').run(sub1.submissionId)
     db.close()
     for (const r of oldRows) await rm(r.stored_path, { force: true })
 
-    await request(ctx.app)
-      .get(`/api/history/submissions/${sub1.submissionId}/print.pdf`)
-      .set('Cookie', ctx.asUser('user1', true))
-      .set('x-trada-preview-id', 'preview-1')
-      .expect(200)
+    const isolatedTmp = await mkdtemp(join(tmpdir(), 'expenses-readonly-tmp-'))
+    dirs.push(isolatedTmp)
+    const prevTmpdir = process.env.TMPDIR
+    process.env.TMPDIR = isolatedTmp
+    try {
+      await request(ctx.app)
+        .get(`/api/history/submissions/${sub1.submissionId}/print.pdf`)
+        .set('Cookie', ctx.asUser('user1', true))
+        .set('x-trada-preview-id', 'preview-1')
+        .expect(200)
+      await request(ctx.app)
+        .get(`/api/history/submissions/${sub1.submissionId}/approval-form.pdf`)
+        .set('Cookie', ctx.asUser('user1', true))
+        .set('x-trada-preview-id', 'preview-1')
+        .expect(200)
+      expect(await readdir(isolatedTmp)).toEqual([])
+    } finally {
+      if (prevTmpdir === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = prevTmpdir
+    }
 
     const verifyDb = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
     const afterCount = (verifyDb.prepare('select count(*) as cnt from expenses_submission_files where submission_id = ?').get(sub1.submissionId) as { cnt: number }).cnt
     verifyDb.close()
     expect(afterCount).toBe(0)
+
+    // Strict ownership verification: when Feishu instance omits approval_code or mismatches user_id,
+    // /approval-form.pdf rejects with 409, while /print.pdf omits approval form and prints local attachments with warning!
+    ctx.api.getApprovalInstance = vi.fn().mockResolvedValue({
+      instance_code: sub1.instanceCode,
+      approval_code: '',
+      user_id: 'another-feishu-user',
+      status: 'APPROVED',
+    })
+    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/approval-form.pdf`).set('Cookie', ctx.asUser('user1')).expect(409)
+    const detailFallback = await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}`).set('Cookie', ctx.asUser('user1')).expect(200)
+    expect(detailFallback.body.printableFiles.some((f: { category: string }) => f.category === 'approval_form')).toBe(false)
+    expect(detailFallback.body.printWarnings.some((w: string) => w.includes('归属与实例绑定证据'))).toBe(true)
+
+    const fallbackPrint = await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/print.pdf`).set('Cookie', ctx.asUser('user1')).expect(200)
+    const fallbackWarnings = JSON.parse(decodeURIComponent(String(fallbackPrint.headers['x-expenses-print-warnings'])))
+    expect(fallbackWarnings.some((w: string) => w.includes('跳过审批单正文'))).toBe(true)
+    const fallbackDoc = await PDFDocument.load(fallbackPrint.body)
+    expect(fallbackDoc.getPageCount()).toBeGreaterThanOrEqual(2)
   })
 
   it('fails explicitly instead of returning an incomplete PDF when Feishu approval instance fetch fails', async () => {
@@ -432,5 +471,114 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     expect(listRes.body.submissions[0].batchId).toBe(revBatchId)
     expect(listRes.body.submissions[0].archiveStatus).toBe('retained')
     await request(ctx.app).get(`/api/history/submissions/${original.submissionId}/print.pdf`).set('Cookie', ctx.asUser('user1')).expect(200)
+  })
+
+  it('recovers legacy default-0 sums/counts from snapshots or batch details and returns null when unrecoverable', async () => {
+    const ctx = await setupFixture()
+    const recoverable = await createAndSubmitBatch(ctx, ctx.user1, '存量可恢复旧单')
+    const unrecoverable = await createAndSubmitBatch(ctx, ctx.user1, '存量已清理旧单')
+
+    const db = new DatabaseSync(ctx.sqlitePath)
+    db.prepare("update expenses_feishu_submissions set total_amount_cents = 0, invoice_count = 0, archive_summary_json = '' where id = ?").run(recoverable.submissionId)
+    db.prepare("update expenses_feishu_submissions set total_amount_cents = 0, invoice_count = 0, archive_summary_json = '', detail_pruned_at = '2026-12-02T00:00:00.000Z' where id = ?").run(unrecoverable.submissionId)
+    db.close()
+
+    const listRes = await request(ctx.app).get('/api/history/submissions').set('Cookie', ctx.asUser('user1')).expect(200)
+    const entryRecoverable = listRes.body.submissions.find((s: { id: string }) => s.id === recoverable.submissionId)
+    const entryUnrecoverable = listRes.body.submissions.find((s: { id: string }) => s.id === unrecoverable.submissionId)
+    expect(entryRecoverable.totalAmountCents).toBe(12345)
+    expect(entryRecoverable.invoiceCount).toBe(1)
+    expect(entryUnrecoverable.totalAmountCents).toBeNull()
+    expect(entryUnrecoverable.invoiceCount).toBeNull()
+  })
+
+  it('re-checks live Feishu return status before 7th-submission pruning and keeps archive files if returned or unverified', async () => {
+    const ctx = await setupFixture()
+    const first = await createAndSubmitBatch(ctx, ctx.user1, '待确认第1笔')
+    const returnedLiveIds = new Set<string>([first.instanceCode])
+    const failingIds = new Set<string>()
+    ctx.api.getApprovalInstance = vi.fn().mockImplementation(async (_conn, code: string) => {
+      if (failingIds.has(code)) throw new Error('Feishu unavailable')
+      if (returnedLiveIds.has(code)) {
+        return {
+          approval_code: 'approval-code',
+          instance_code: code,
+          serial_number: `SN-${code}`,
+          user_id: 'feishu-user-1',
+          status: 'PENDING',
+          timeline: [{ type: 'ROLLBACK', user_id: 'approver-1', comment: '线上已退回未回调', create_time: String(Date.now()) }],
+          task_list: [{ id: 'task-live-ret', node_id: 'START', type: 'START', status: 'PENDING', user_id: 'feishu-user-1' }],
+        }
+      }
+      return {
+        approval_code: 'approval-code',
+        instance_code: code,
+        serial_number: `SN-${code}`,
+        user_id: 'feishu-user-1',
+        status: 'APPROVED',
+        timeline: [],
+        task_list: [],
+      }
+    })
+
+    const second = await createAndSubmitBatch(ctx, ctx.user1, '第2笔-待定')
+    failingIds.add(second.instanceCode)
+    for (let i = 3; i <= 7; i += 1) {
+      await createAndSubmitBatch(ctx, ctx.user1, `第${i}笔`)
+    }
+
+    // Both first (live returned without local callback) and second (Feishu API unavailable) must retain originals
+    expect((await stat(first.itemPath)).isFile()).toBe(true)
+    expect((await stat(second.itemPath)).isFile()).toBe(true)
+
+    const listRes = await request(ctx.app).get('/api/history/submissions').set('Cookie', ctx.asUser('user1')).expect(200)
+    const syncedFirst = listRes.body.submissions.find((s: { id: string }) => s.id === first.submissionId)
+    expect(syncedFirst.status).toBe('returned')
+    expect(syncedFirst.archiveStatus).toBe('retained')
+  })
+
+  it('keeps archived PDF byte-identical on duplicate reconcileSubmission even after export settings and date change', async () => {
+    const ctx = await setupFixture()
+    const sub = await createAndSubmitBatch(ctx, ctx.user1, '回执幂等测试单')
+
+    const dbBefore = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
+    const fileBefore = dbBefore.prepare("select id, stored_path, content_sha256, created_at from expenses_submission_files where submission_id = ? and role = 'merged_pdf'").get(sub.submissionId) as { id: string; stored_path: string; content_sha256: string; created_at: string }
+    dbBefore.close()
+
+    ctx.repo.updatePdfExportSettings({ separator: '-', fields: ['sequence', 'amount'] }, ctx.admin)
+    await request(ctx.app).post(`/api/batches/${sub.batchId}/feishu/reconcile`).set('Cookie', ctx.asUser('user1')).expect(200)
+
+    const dbAfter = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
+    const fileAfter = dbAfter.prepare("select id, stored_path, content_sha256, created_at from expenses_submission_files where submission_id = ? and role = 'merged_pdf'").get(sub.submissionId) as { id: string; stored_path: string; content_sha256: string; created_at: string }
+    dbAfter.close()
+    expect(fileAfter).toEqual(fileBefore)
+  })
+
+  it('scopes manual refresh to the authenticated user beyond 20 global rows and reports failure/partial status explicitly', async () => {
+    const ctx = await setupFixture()
+    // Seed 22 older pending submissions for user2 before user1 submits
+    for (let i = 0; i < 22; i += 1) {
+      await createAndSubmitBatch(ctx, ctx.user2, `他人待审-${i}`)
+    }
+    const ownSub = await createAndSubmitBatch(ctx, ctx.user1, '本人第23笔待审')
+    ctx.api.getApprovalInstance = vi.fn().mockImplementation(async (_conn, code: string) => ({
+      approval_code: 'approval-code',
+      instance_code: code,
+      serial_number: `SN-${code}`,
+      user_id: code === ownSub.instanceCode ? 'feishu-user-1' : 'feishu-user-2',
+      status: 'APPROVED',
+    }))
+
+    const refreshed = await request(ctx.app).get('/api/history/submissions?refresh=1').set('Cookie', ctx.asUser('user1')).expect(200)
+    expect(refreshed.body.refreshStatus).toMatchObject({ ok: true, status: 'ok', checkedCount: 1, updatedCount: 1 })
+    expect(refreshed.body.submissions[0].status).toBe('approved')
+
+    // Now test explicit failure reporting on a pending submission when Feishu read fails
+    const ownPending2 = await createAndSubmitBatch(ctx, ctx.user1, '本人刷新失败测试')
+    ctx.api.getApprovalInstance = vi.fn().mockRejectedValue(new Error('Feishu 503'))
+    const failedRefresh = await request(ctx.app).get('/api/history/submissions?refresh=1').set('Cookie', ctx.asUser('user1')).expect(200)
+    expect(failedRefresh.body.refreshStatus).toMatchObject({ ok: false, status: 'failed', failedCount: 1 })
+    expect(failedRefresh.body.refreshStatus.message).toContain('上次同步结果')
+    expect(failedRefresh.body.submissions.find((s: { id: string }) => s.id === ownPending2.submissionId).status).toBe('pending')
   })
 })

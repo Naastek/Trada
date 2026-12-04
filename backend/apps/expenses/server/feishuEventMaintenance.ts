@@ -18,10 +18,14 @@ interface EventMaintenanceHost {
   returnedTaskSnapshot(instance: Record<string, unknown>, expectedUserId: string): { serialNumber: string; taskId: string; returnReason: string } | null
 }
 function errorText(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : '飞书请求失败' }
-function transientReader(scope: CredentialScope) { return scope.source === 'legacy-pre-cutover-current-reader' && scope.readerOnly === true }
-function verifiedNativeOwner(scope: CredentialScope, instance: Record<string, unknown>, host: EventMaintenanceHost): boolean {
-  if (!transientReader(scope)) return text(instance.approval_code) === scope.approvalCode &&
-    text(instance.user_id || instance.open_id) === scope.feishuUserId
+export function transientReader(scope: CredentialScope) { return scope.source === 'legacy-pre-cutover-current-reader' && scope.readerOnly === true }
+export function verifiedNativeOwner(scope: CredentialScope, instance: Record<string, unknown>, host: EventMaintenanceHost): boolean {
+  if (!transientReader(scope)) {
+    return Boolean(scope.approvalCode && scope.feishuUserId) &&
+      text(instance.approval_code) === scope.approvalCode &&
+      text(instance.user_id || instance.open_id) === scope.feishuUserId &&
+      (!text(instance.instance_code) || !scope.instanceCode || text(instance.instance_code) === scope.instanceCode)
+  }
   if (instance.instance_code !== scope.instanceCode || instance.approval_code !== scope.approvalCode ||
       typeof instance.user_id !== 'string' || instance.user_id !== scope.feishuUserId ||
       (typeof instance.app_id === 'string' && instance.app_id && instance.app_id !== scope.appId) ||
@@ -72,14 +76,39 @@ export async function resumeQueuedEvents(host: EventMaintenanceHost) {
       order by updated_at asc limit 20`).all(retryBefore) as unknown as EventRow[]
     for (const event of events) await processQueuedEvent(event, host).catch(() => undefined)
   }
-export async function refreshSubmittedStatuses(host: EventMaintenanceHost) {
+export interface RefreshSubmittedStatusesResult {
+  ok: boolean
+  status: 'ok' | 'partial' | 'failed'
+  checkedCount: number
+  updatedCount: number
+  failedCount: number
+  unconfirmedCount: number
+  message?: string
+}
+
+export async function refreshSubmittedStatuses(
+  host: EventMaintenanceHost,
+  options: { ownerAuthUserId?: string } = {},
+): Promise<RefreshSubmittedStatusesResult> {
+    const ownerAuthUserId = text(options.ownerAuthUserId)
+    const ownerWhere = ownerAuthUserId ? 'and s.owner_auth_user_id = ?' : ''
+    const statusExclusion = ownerAuthUserId
+      ? "and coalesce(e.status,'') not in ('dead_letter','processing')"
+      : "and coalesce(e.status,'') not in ('failed','dead_letter','processing')"
+    const limit = ownerAuthUserId ? 50 : 20
     const submissions = host.db.prepare(`select s.* from expenses_feishu_submissions s
       join expenses_feishu_connections c on c.id=s.connection_id
       left join expenses_feishu_events_v2 e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
       where s.status='submitted' and s.instance_code<>''
-        and coalesce(e.status,'') not in ('failed','dead_letter','processing')
+        ${ownerWhere}
+        ${statusExclusion}
         and upper(coalesce(e.event_status,'')) not in ('APPROVED','REJECTED','CANCELED','DELETED')
-      order by case when e.instance_code is null then 0 else 1 end, e.updated_at asc, s.updated_at asc limit 20`).all() as unknown as SubmissionRow[]
+      order by case when e.instance_code is null then 0 else 1 end, e.updated_at asc, s.updated_at asc limit ${limit}`).all(
+        ...(ownerAuthUserId ? [ownerAuthUserId] : []),
+      ) as unknown as SubmissionRow[]
+    let updatedCount = 0
+    let failedCount = 0
+    let unconfirmedCount = 0
     for (const submission of submissions) {
       try {
         // Disabled connections reject new work but retain credentials for
@@ -87,15 +116,21 @@ export async function refreshSubmittedStatuses(host: EventMaintenanceHost) {
         const { scope, connection } = host.submittedReader(submission)
         const instance = await host.getApprovalInstance(connection, submission.instance_code)
         const eventStatus = text(instance.status).toUpperCase()
-        if (!eventStatus) continue
+        if (!eventStatus) {
+          unconfirmedCount += 1
+          continue
+        }
         const timestamp = host.timestamp()
+        let confirmed = false
         host.db.exec('begin immediate')
         try {
           if (!verifiedNativeOwner(scope, instance, host)) {
             if (transientReader(scope)) throw new HttpError(409, '飞书审批实例、定义或申请人不匹配')
             host.db.exec('commit')
+            unconfirmedCount += 1
             continue
           }
+          confirmed = true
           const applicantFeishuUserId = scope.feishuUserId!
           host.db.prepare(`insert into expenses_feishu_events_v2(id,connection_id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
             values(?,?,?,?,?, 'complete',0,'',?,?) on conflict(connection_id,instance_code) do update set
@@ -114,9 +149,35 @@ export async function refreshSubmittedStatuses(host: EventMaintenanceHost) {
             )
           }
           host.db.exec('commit')
+          if (confirmed) updatedCount += 1
         } catch (error) { host.db.exec('rollback'); throw error }
       } catch (error) {
+        failedCount += 1
         console.error('expenses.feishu_status_refresh_failed', { connectionId: submission.connection_id, instanceCode: submission.instance_code, message: errorText(error) })
       }
+    }
+    const incompleteCount = failedCount + unconfirmedCount
+    if (incompleteCount === 0) {
+      return {
+        ok: true,
+        status: 'ok',
+        checkedCount: submissions.length,
+        updatedCount,
+        failedCount,
+        unconfirmedCount,
+      }
+    }
+    const status: 'partial' | 'failed' = updatedCount > 0 ? 'partial' : 'failed'
+    const message = status === 'failed'
+      ? '读取飞书审批状态失败，当前展示的仍是上次同步结果，请稍后重试。'
+      : `有 ${incompleteCount} 笔飞书审批状态未能实时确认，当前展示的仍是上次同步结果，请稍后重试。`
+    return {
+      ok: false,
+      status,
+      checkedCount: submissions.length,
+      updatedCount,
+      failedCount,
+      unconfirmedCount,
+      message,
     }
   }

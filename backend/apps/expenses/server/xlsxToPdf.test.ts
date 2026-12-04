@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs'
 import { resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
+import { PDFParse } from 'pdf-parse'
 import { describe, expect, it } from 'vitest'
 import { convertXlsxToPdf, XlsxConversionError } from './xlsxToPdf.js'
 
@@ -72,6 +73,47 @@ describe('convertXlsxToPdf', () => {
     await expect(convertXlsxToPdf({
       buffer: Buffer.from('not a real xlsx zip file'),
       filename: '加密表格.xlsx',
+      pdfFontPath: fontPath,
+    })).rejects.toBeInstanceOf(XlsxConversionError)
+  })
+
+  it('preserves source currencies such as Euro ([$€-407]#,##0.00), Pound, and Yen without converting to dollar, and rejects ambiguous locale currencies', async () => {
+    const wb = new ExcelJS.Workbook()
+    const sheet = wb.addWorksheet('多币种')
+    sheet.columns = [
+      { header: '币种说明', key: 'label', width: 20 },
+      { header: '金额', key: 'amt', width: 18 },
+    ]
+    const euroRow = sheet.addRow({ label: '欧元正数', amt: 12.34 })
+    euroRow.getCell('amt').numFmt = '[$€-407]#,##0.00'
+    const euroNegRow = sheet.addRow({ label: '欧元负数', amt: -12.34 })
+    euroNegRow.getCell('amt').numFmt = '[$€-407]#,##0.00'
+    const gbpRow = sheet.addRow({ label: '英镑', amt: 56.78 })
+    gbpRow.getCell('amt').numFmt = '[$£-809]#,##0.00'
+    const usdRow = sheet.addRow({ label: '美元', amt: 9.1 })
+    usdRow.getCell('amt').numFmt = '[$$-409]#,##0.00'
+
+    const res = await convertXlsxToPdf({
+      buffer: Buffer.from(await wb.xlsx.writeBuffer()),
+      filename: '多币种报销.xlsx',
+      pdfFontPath: fontPath,
+    })
+    const parser = new PDFParse({ data: res.pdfBuffer })
+    const extracted = await parser.getText()
+    await parser.destroy()
+    expect(extracted.text).toContain('€12.34')
+    expect(extracted.text).toContain('-€12.34')
+    expect(extracted.text).toContain('£56.78')
+    expect(extracted.text).toContain('$9.10')
+    expect(extracted.text).not.toContain('$12.34')
+
+    const ambiguousWb = new ExcelJS.Workbook()
+    const ambiguousSheet = ambiguousWb.addWorksheet('未知地区币种')
+    const r = ambiguousSheet.addRow(['金额', 100])
+    r.getCell(2).numFmt = '[$-409]#,##0.00'
+    await expect(convertXlsxToPdf({
+      buffer: Buffer.from(await ambiguousWb.xlsx.writeBuffer()),
+      filename: '未知地区币种.xlsx',
       pdfFontPath: fontPath,
     })).rejects.toBeInstanceOf(XlsxConversionError)
   })

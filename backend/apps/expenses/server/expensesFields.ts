@@ -16,7 +16,7 @@ import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, embedSubsettedAnnotationFont, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
-import { captureImageSourceBaseline, capturePdfSourceBaseline, verifyFinalMergedExpensePdf, type ExpectedMergedPage } from './pdfMergeFinalGate.js'
+import { captureImageSourceBaseline, capturePdfSourceBaseline, inMemoryPlaceholderBaselines, verifyFinalMergedExpensePdf, type ExpectedMergedPage } from './pdfMergeFinalGate.js'
 import { InvalidPdfError } from './pdfTextExtractor.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
 import { type AttachmentMediaType,type BatchAttachmentForExport,type BatchException,type BatchItem,type BatchItemForExport,type InvoiceMediaType,type PdfExportField,type PdfExportSettings } from './repository.js'
@@ -423,7 +423,7 @@ export function planStandaloneInvoiceAttachments(
 export async function planExpensePdfPagination(
   detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] },
   readPdfFile: (path: string) => Promise<Buffer>,
-  options: { bins?: PdfMergeEngineOptions['bins'] } = {},
+  options: { bins?: PdfMergeEngineOptions['bins']; inMemoryOnly?: boolean } = {},
 ): Promise<ExpensePdfPlan> {
   const sortedInvoices = sortInvoicesByIssueDate(exportRows(detail.items))
   const pairedItineraries = pairedItinerariesByItemId(detail.items)
@@ -437,7 +437,7 @@ export async function planExpensePdfPagination(
   const countPages = async (source: { stored_path: string; original_filename: string; media_type: InvoiceMediaType }) => {
     if (source.media_type !== 'application/pdf') return 1
     const data = await readPdfFile(source.stored_path)
-    return countPdfPagesLossless(data, source.original_filename, { bins: options.bins })
+    return countPdfPagesLossless(data, source.original_filename, { bins: options.bins, inMemoryOnly: options.inMemoryOnly })
   }
 
   for (const [index, item] of sortedInvoices.entries()) {
@@ -608,7 +608,10 @@ async function prepareOrderedExportSources(
   for (const entry of rawSources) {
     const sourceData = await options.readPdfFile(entry.stored_path)
     const pageCount = entry.media_type === 'application/pdf'
-      ? await countPdfPagesLossless(sourceData, entry.original_filename, { bins: options.mergeEngine?.bins })
+      ? await countPdfPagesLossless(sourceData, entry.original_filename, {
+          bins: options.mergeEngine?.bins,
+          inMemoryOnly: options.mergeEngine?.inMemoryOnly,
+        })
       : 1
     sources.push({
       ...entry,
@@ -701,11 +704,13 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[]; att
 
   for (const source of sources) {
     if (source.media_type === 'application/pdf') {
-      const baselines = await capturePdfSourceBaseline(
-        source.sourceData,
-        { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
-        { bins: options.mergeEngine?.bins },
-      )
+      const baselines = options.mergeEngine?.inMemoryOnly
+        ? inMemoryPlaceholderBaselines(source.pageCount)
+        : await capturePdfSourceBaseline(
+            source.sourceData,
+            { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
+            { bins: options.mergeEngine?.bins },
+          )
       const built = await buildLosslessPdfSegment(
         {
           sourceData: source.sourceData,
@@ -732,7 +737,9 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[]; att
   }
 
   const finalMergedPdf = await assemblePdfSegmentsLossless(segments, options.mergeEngine)
-  await verifyFinalMergedExpensePdf(finalMergedPdf, expectedPages, { bins: options.mergeEngine?.bins })
+  if (!options.mergeEngine?.inMemoryOnly) {
+    await verifyFinalMergedExpensePdf(finalMergedPdf, expectedPages, { bins: options.mergeEngine?.bins })
+  }
   return finalMergedPdf
 }
 
@@ -748,11 +755,13 @@ export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[
   for (let idx = 0; idx < sources.length; idx += 1) {
     const source = sources[idx]!
     if (source.media_type !== 'application/pdf') continue
-    const baselines = await capturePdfSourceBaseline(
-      source.sourceData,
-      { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
-      { bins: options.mergeEngine?.bins },
-    )
+    const baselines = options.mergeEngine?.inMemoryOnly
+      ? inMemoryPlaceholderBaselines(source.pageCount)
+      : await capturePdfSourceBaseline(
+          source.sourceData,
+          { invoiceIndex: source.invoiceIndex, filename: source.original_filename, kind: source.kind },
+          { bins: options.mergeEngine?.bins },
+        )
     const built = await buildLosslessPdfSegment(
       {
         sourceData: source.sourceData,
@@ -790,7 +799,9 @@ export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[
     }
     const pdf = await assemblePdfSegmentsLossless(segments, options.mergeEngine)
     if (pdf.byteLength <= FEISHU_PDF_TARGET_BYTES) {
-      await verifyFinalMergedExpensePdf(pdf, expectedPages, { bins: options.mergeEngine?.bins })
+      if (!options.mergeEngine?.inMemoryOnly) {
+        await verifyFinalMergedExpensePdf(pdf, expectedPages, { bins: options.mergeEngine?.bins })
+      }
       return pdf
     }
     if (!hasCompressibleImages) break

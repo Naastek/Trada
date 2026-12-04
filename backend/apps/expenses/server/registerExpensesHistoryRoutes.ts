@@ -41,11 +41,46 @@ export function registerExpensesHistoryRoutes(
       const actor = requireActor(request as AuthenticatedRequest)
       const readonlyPreview = Boolean((request as AuthenticatedRequest).readonlyPreview)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const requestedOwner = request.query.ownerAuthUserId
+      if (requestedOwner !== undefined) {
+        const ownerStr = typeof requestedOwner === 'string' ? requestedOwner.trim() : ''
+        if (Array.isArray(requestedOwner) || typeof requestedOwner !== 'string' || (ownerStr && ownerStr !== actor.authUserId)) {
+          throw new HttpError(404, '未找到该报销记录')
+        }
+      }
+      let refreshStatus: {
+        ok: boolean
+        status: 'ok' | 'partial' | 'failed'
+        checkedCount: number
+        updatedCount: number
+        failedCount: number
+        unconfirmedCount: number
+        message?: string
+      } | undefined
       if (!readonlyPreview && isTruthyParam(request.query.refresh, false)) {
-        await options.feishuIntegration.refreshSubmittedStatuses().catch(() => undefined)
+        const integration = options.feishuIntegration
+        try {
+          if (typeof integration.refreshSubmittedStatusesForUser === 'function') {
+            refreshStatus = await integration.refreshSubmittedStatusesForUser(actor.authUserId)
+          } else {
+            await integration.refreshSubmittedStatuses()
+            refreshStatus = { ok: true, status: 'ok', checkedCount: 0, updatedCount: 0, failedCount: 0, unconfirmedCount: 0 }
+          }
+        } catch {
+          refreshStatus = {
+            ok: false,
+            status: 'failed',
+            checkedCount: 0,
+            updatedCount: 0,
+            failedCount: 1,
+            unconfirmedCount: 0,
+            message: '读取飞书审批状态失败，当前展示的仍是上次同步结果，请稍后重试。',
+          }
+        }
       }
       if (readonlyPreview) response.set('Cache-Control', 'no-store')
-      response.json(options.feishuIntegration.history().listHistorySubmissions(actor))
+      const result = options.feishuIntegration.history().listHistorySubmissions(actor)
+      response.json(refreshStatus ? { ...result, refreshStatus } : result)
     } catch (error) {
       next(error)
     }
