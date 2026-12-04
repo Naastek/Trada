@@ -109,6 +109,7 @@ export class ExpensesFeishuIntegration {
         readPdfFile: this.options.readPdfFile ?? this.runtimeReadPdfFile,
         now: () => this.options.now?.() ?? new Date(),
         submittedReader: (submission, requireOriginalWorkflow) => this.submittedReader(submission, requireOriginalWorkflow),
+        identity: (userId, connectionId) => this.identity(userId, connectionId),
       })
     }
     return this.historyService
@@ -710,12 +711,9 @@ export class ExpensesFeishuIntegration {
           where current.connection_id='primary' and current.instance_code=legacy.instance_code
         )
       ) e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
-      where (?=1 or s.owner_auth_user_id=?) and s.status='submitted' and s.instance_code<>''
+      where s.owner_auth_user_id=? and s.status='submitted' and s.instance_code<>''
       order by coalesce(nullif(r.submitted_at,''),s.updated_at) desc, s.id desc`
-    const rows = this.db.prepare(baseQuery).all(
-      actor.isPlatformAdmin ? 1 : 0,
-      actor.authUserId,
-    ) as unknown as InboxRow[]
+    const rows = this.db.prepare(baseQuery).all(actor.authUserId) as unknown as InboxRow[]
     return rows.map((row) => {
       const legacyDetail = (!row.batch_title || row.invoice_count === 0)
         && row.owner_auth_user_id === actor.authUserId

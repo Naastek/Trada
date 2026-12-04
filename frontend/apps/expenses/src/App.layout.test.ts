@@ -60,7 +60,7 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('gives task-specific pages a readable centered content measure', () => {
-    expect(css).toMatch(/\.expenses-view--feishu-inbox,[^}]*\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
+    expect(css).toMatch(/\.expenses-view--history,[^}]*\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
     expect(css).toMatch(/\.expenses-view--feishu \{ max-width: 1120px; margin-inline: auto; \}/)
   })
 

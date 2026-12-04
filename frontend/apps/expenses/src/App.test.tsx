@@ -37,8 +37,7 @@ describe('Expenses app', () => {
     if (url.endsWith('/rules/backups')) return response({ backups: [{ id: 'backup-1', reason: '保存开票项目：出租车', actorAuthUserId: 'u-1', actorDisplayName: '王小明', createdAt: '2026-07-17T03:00:00.000Z' }] })
     if (url.includes('/audit')) return response(audit)
     if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] } })
-    if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 's1', batchId: 'batch-1', batchTitle: '七月报销', status: 'pending', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
-    if (url.endsWith('/history/submissions')) return response({ submissions: [{ id: 's1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'batch-1', batchTitle: '七月报销', submittedBy: { authUserId: 'u-2', displayName: '普通用户', username: 'user2' }, isOwn: true, status: 'pending', archiveStatus: 'retained', serialNumber: '202607220001', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
+    if (url.endsWith('/history/submissions') || url.includes('/history/submissions?')) return response({ submissions: [{ id: 's1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'batch-1', batchTitle: '七月报销', submittedBy: { authUserId: 'u-2', displayName: '普通用户', username: 'user2' }, isOwn: true, status: 'pending', archiveStatus: 'retained', serialNumber: '202607220001', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
     if (url.endsWith('/history/submissions/s1')) return response({ submission: { id: 's1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'batch-1', batchTitle: '七月报销', submittedBy: { authUserId: 'u-2', displayName: '普通用户', username: 'user2' }, isOwn: true, status: 'pending', archiveStatus: 'retained', serialNumber: '202607220001', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }, printableFiles: [{ id: 'approval_form', category: 'approval_form', role: 'approval_form', batchItemId: null, filename: '费用报销审批单.pdf', mediaType: 'application/pdf', sizeBytes: 0, printable: true, available: true, downloadPath: '/api/history/submissions/s1/approval-form.pdf' }], standaloneFiles: [], invoiceFiles: [], invoices: [], printWarnings: [] })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
@@ -65,7 +64,7 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('group', { name: '批次摘要' })).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '审批进展' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '审批进展' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销历史' })).toBeInTheDocument()
     const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
     expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
@@ -127,21 +126,23 @@ describe('Expenses app', () => {
     expect(screen.queryByText('账号绑定管理')).not.toBeInTheDocument()
   })
 
-  it('opens approval notifications for ordinary users', async () => {
+  it('maps legacy ?view=feishu-inbox links directly to reimbursement history without blank screen', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu-inbox&filter=mine')
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '审批进展' }))
     expect(await screen.findByText('审批中')).toBeInTheDocument()
     expect(await screen.findByText('¥1,234.50')).toBeInTheDocument()
     expect(screen.queryByText(/INSTANCE/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '审批进展' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: '报销历史' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('history'))
+    expect(new URLSearchParams(window.location.search).get('filter')).toBe('mine')
   })
 
-  it('navigates losslessly from approval inbox to reimbursement history detail without clearing workbench drafts', async () => {
+  it('opens reimbursement history detail directly without clearing workbench drafts', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '审批进展' }))
-    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }))
+    fireEvent.click(await screen.findByRole('button', { name: '报销历史' }))
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情/附件' }))
 
     expect(await screen.findByRole('dialog', { name: '七月报销 · 归档与打印' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销历史' })).toHaveAttribute('aria-current', 'page')
@@ -183,14 +184,14 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '报销历史' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('creates a returned approval revision and keeps its batch selection in the URL', async () => {
+  it('creates a returned approval revision from history (and legacy ?view=feishu-inbox) and keeps its batch selection in the URL', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     const revisionBatch = { ...persistedBatch, id: 'revision-batch', feishuRevision: { sourceSubmissionId: 'submitted-1', connectionId: 'original-connection', serialNumber: '202601010001', returnReason: '请拆分招待费' } }
     const revisionDetail = { batch: revisionBatch, items: [], attachments: [], exceptions: [] }
     window.history.replaceState(null, '', '/trada/expenses/?view=feishu-inbox&filter=mine')
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 'returned-1', batchId: persistedBatch.id, batchTitle: '八月报销', status: 'returned', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, isOwn: true, canOpenDetail: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
+      if (url.endsWith('/history/submissions') || url.includes('/history/submissions?')) return response({ submissions: [{ id: 'returned-1', connectionId: 'primary', connectionName: '广荟飞书', batchId: persistedBatch.id, batchTitle: '八月报销', submittedBy: { authUserId: 'u-1', displayName: '王小明', username: 'user1' }, isOwn: true, status: 'returned', archiveStatus: 'retained', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
       if (url.endsWith('/feishu/approvals/returned-1/revision') && init?.method === 'POST') return response({ batchId: revisionBatch.id })
       if (url.endsWith(`/batches/${revisionBatch.id}`)) return response(revisionDetail)
       if (url.endsWith('/batches')) return response({ batches: [revisionBatch] })
@@ -209,12 +210,12 @@ describe('Expenses app', () => {
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/feishu/approvals/returned-1/revision'), expect.objectContaining({ method: 'POST' }))
   })
 
-  it('keeps the returned approval available when revision creation fails', async () => {
+  it('keeps the returned approval available in history when revision creation fails', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     window.history.replaceState(null, '', '/trada/expenses/?view=feishu-inbox')
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 'returned-1', batchId: persistedBatch.id, batchTitle: '八月报销', status: 'returned', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, isOwn: true, canOpenDetail: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
+      if (url.endsWith('/history/submissions') || url.includes('/history/submissions?')) return response({ submissions: [{ id: 'returned-1', connectionId: 'primary', connectionName: '广荟飞书', batchId: persistedBatch.id, batchTitle: '八月报销', submittedBy: { authUserId: 'u-1', displayName: '王小明', username: 'user1' }, isOwn: true, status: 'returned', archiveStatus: 'retained', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
       if (url.endsWith('/feishu/approvals/returned-1/revision') && init?.method === 'POST') return response({ message: '该审批已不再处于退回待修改状态' }, 409)
       return baseFetch(input, init)
     })
@@ -224,7 +225,7 @@ describe('Expenses app', () => {
 
     expect(await screen.findByText('该审批已不再处于退回待修改状态')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '修改后重新提交' })).toBeInTheDocument()
-    expect(new URLSearchParams(window.location.search).get('view')).toBe('feishu-inbox')
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('history')
   })
 
   it('keeps the URL batch ahead of a saved batch while bootstrap is still loading and after remounting', async () => {
@@ -704,16 +705,16 @@ describe('Expenses app', () => {
 
   it('keeps Workbench mounted across sidebar view switches and reopens subpages from cache without loading flicker', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    let pendingInboxResolve: ((value: Response) => void) | null = null
-    let inboxCalls = 0
+    let pendingHistoryResolve: ((value: Response) => void) | null = null
+    let historyCalls = 0
     vi.mocked(fetch).mockImplementation((input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/feishu/inbox')) {
-        inboxCalls += 1
-        if (inboxCalls === 1) {
-          return Promise.resolve(response({ approvals: [{ id: 'a1', batchId: 'b1', batchTitle: '七月差旅报销', status: 'pending', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:00:00.000Z', isOwn: true, canOpenDetail: true }] }))
+      if (url.endsWith('/history/submissions') || url.includes('/history/submissions?')) {
+        historyCalls += 1
+        if (historyCalls === 1) {
+          return Promise.resolve(response({ submissions: [{ id: 'a1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'b1', batchTitle: '七月差旅报销', submittedBy: { authUserId: 'u-1', displayName: '王小明', username: 'user1' }, isOwn: true, status: 'pending', archiveStatus: 'retained', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:00:00.000Z' }] }))
         }
-        return new Promise<Response>((resolve) => { pendingInboxResolve = resolve })
+        return new Promise<Response>((resolve) => { pendingHistoryResolve = resolve })
       }
       return baseFetch(input, init)
     })
@@ -724,7 +725,7 @@ describe('Expenses app', () => {
     expect(workbenchContainer).not.toBeNull()
     expect(workbenchContainer).not.toHaveAttribute('hidden')
 
-    fireEvent.click(screen.getByRole('button', { name: '审批进展' }))
+    fireEvent.click(screen.getByRole('button', { name: '报销历史' }))
     expect(await screen.findByText('七月差旅报销')).toBeInTheDocument()
     expect(workbenchContainer).toHaveAttribute('hidden')
 
@@ -733,13 +734,13 @@ describe('Expenses app', () => {
     expect(screen.queryByText('正在恢复报销批次...')).not.toBeInTheDocument()
     expect(screen.queryByText('正在加载批次…')).not.toBeInTheDocument()
 
-    // Reopening 审批进展 renders cached rows immediately while revalidating in background.
-    fireEvent.click(screen.getByRole('button', { name: '审批进展' }))
+    // Reopening 报销历史 renders cached rows immediately while revalidating in background.
+    fireEvent.click(screen.getByRole('button', { name: '报销历史' }))
     expect(screen.getByText('七月差旅报销')).toBeInTheDocument()
-    expect(screen.queryByText('正在加载审批记录')).not.toBeInTheDocument()
-    await waitFor(() => expect(pendingInboxResolve).not.toBeNull())
+    expect(screen.queryByText('正在加载报销历史…')).not.toBeInTheDocument()
+    await waitFor(() => expect(pendingHistoryResolve).not.toBeNull())
     await act(async () => {
-      pendingInboxResolve?.(response({ approvals: [{ id: 'a1', batchId: 'b1', batchTitle: '七月差旅报销', status: 'approved', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:05:00.000Z', isOwn: true, canOpenDetail: true }] }))
+      pendingHistoryResolve?.(response({ submissions: [{ id: 'a1', connectionId: 'primary', connectionName: '广荟飞书', batchId: 'b1', batchTitle: '七月差旅报销', submittedBy: { authUserId: 'u-1', displayName: '王小明', username: 'user1' }, isOwn: true, status: 'approved', archiveStatus: 'retained', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:05:00.000Z' }] }))
     })
   })
 })

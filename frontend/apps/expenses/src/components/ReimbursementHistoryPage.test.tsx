@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReimbursementHistoryPage } from './ReimbursementHistoryPage'
-import { selectChoice } from '../testChoice'
 import type { HistorySubmissionDetail, HistorySubmissionSummary } from '../api/client'
 
 const api = vi.hoisted(() => ({
@@ -31,16 +30,28 @@ const ownSummary: HistorySubmissionSummary = {
   statusUpdatedAt: '2026-12-04T10:30:00.000Z',
 }
 
-const teammateSummary: HistorySubmissionSummary = {
+const returnedSummary: HistorySubmissionSummary = {
   ...ownSummary,
-  id: 'sub-2',
-  batchId: 'batch-2',
-  batchTitle: '华东市场推广费',
-  submittedBy: { authUserId: 'user-2', displayName: '李四', username: 'lisi' },
-  isOwn: false,
+  id: 'sub-ret',
+  batchId: 'batch-ret',
+  batchTitle: '退回待修改差旅',
   status: 'returned',
+  archiveStatus: 'retained',
+  serialNumber: 'BX20261203005',
+  returnReason: '请补齐行程单',
+  canRevise: true,
+  totalAmountCents: 68000,
+  invoiceCount: 1,
+}
+
+const prunedSummary: HistorySubmissionSummary = {
+  ...ownSummary,
+  id: 'sub-pruned',
+  batchId: 'batch-pruned',
+  batchTitle: '早期归档报销',
+  status: 'approved',
   archiveStatus: 'pruned',
-  serialNumber: 'BX20261201009',
+  serialNumber: 'BX20261101009',
   totalAmountCents: 52000,
   invoiceCount: 1,
   detailPrunedAt: '2026-12-03T08:00:00.000Z',
@@ -158,35 +169,69 @@ describe('ReimbursementHistoryPage', () => {
     URL.revokeObjectURL = originalRevokeObjectUrl
   })
 
-  it('supports admin submitter filter and hides submitter column for regular members', async () => {
-    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
-    const { unmount } = render(<ReimbursementHistoryPage isPlatformAdmin={false} />)
+  it('shows only own submissions without submitter filter, supports refresh/revision/return reason, and varies row actions by archive status', async () => {
+    const onReviseApproval = vi.fn()
+    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary, returnedSummary, prunedSummary] })
+    render(<ReimbursementHistoryPage onReviseApproval={onReviseApproval} />)
 
     expect(await screen.findByText('2026年12月差旅报销')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /提交人/ })).not.toBeInTheDocument()
-    unmount()
+    expect(screen.queryByRole('columnheader', { name: '提交人' })).not.toBeInTheDocument()
+    expect(screen.getByText('退回意见：请补齐行程单')).toBeInTheDocument()
 
-    api.fetchSubmissionHistory.mockResolvedValue({
-      submissions: [ownSummary, teammateSummary],
-      submitters: [
-        { authUserId: 'user-1', displayName: '张三', username: 'zhangsan', count: 1 },
-        { authUserId: 'user-2', displayName: '李四', username: 'lisi', count: 1 },
-      ],
-    })
-    render(<ReimbursementHistoryPage isPlatformAdmin />)
+    const retainedRow = screen.getByText('2026年12月差旅报销').closest('tr')!
+    expect(within(retainedRow).getByRole('button', { name: '一键打印' })).toBeInTheDocument()
+    expect(within(retainedRow).getByRole('button', { name: '查看详情/附件' })).toBeInTheDocument()
 
-    expect(await screen.findByText('华东市场推广费')).toBeInTheDocument()
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索报销历史' }), { target: { value: '华东' } })
+    const returnedRow = screen.getByText('退回待修改差旅').closest('tr')!
+    expect(within(returnedRow).getByRole('button', { name: '一键打印' })).toBeInTheDocument()
+    fireEvent.click(within(returnedRow).getByRole('button', { name: '修改后重新提交' }))
+    expect(onReviseApproval).toHaveBeenCalledWith(returnedSummary)
+
+    const prunedRow = screen.getByText('早期归档报销').closest('tr')!
+    expect(within(prunedRow).queryByRole('button', { name: '一键打印' })).not.toBeInTheDocument()
+    expect(within(prunedRow).getAllByText('附件已清理').length).toBeGreaterThanOrEqual(2)
+    expect(within(prunedRow).getByRole('button', { name: '查看详情/附件' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索报销历史' }), { target: { value: '早期' } })
     expect(screen.queryByText('2026年12月差旅报销')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
     expect(screen.getByText('2026年12月差旅报销')).toBeInTheDocument()
-    selectChoice(screen.getByRole('combobox', { name: '选择提交人' }), 'user-2')
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新审批状态' }))
     await waitFor(() => {
-      expect(api.fetchSubmissionHistory).toHaveBeenLastCalledWith({
-        ownerAuthUserId: 'user-2',
-        refresh: undefined,
-      })
+      expect(api.fetchSubmissionHistory).toHaveBeenLastCalledWith({ refresh: true })
     })
+  })
+
+  it('triggers confirmation modal and hidden iframe print directly from row quick-print button without opening drawer', async () => {
+    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
+    api.fetchHistoryPrintPdf.mockResolvedValue({
+      blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
+      warnings: [],
+      filename: '2026年12月差旅报销-合并打印.pdf',
+    })
+
+    render(<ReimbursementHistoryPage />)
+    const row = (await screen.findByText('2026年12月差旅报销')).closest('tr')!
+    const iframe = document.querySelector('iframe.history-print-iframe') as HTMLIFrameElement
+    const printSpy = vi.fn()
+    Object.defineProperty(iframe, 'contentWindow', {
+      configurable: true,
+      value: { focus: vi.fn(), print: printSpy },
+    })
+
+    fireEvent.click(within(row).getByRole('button', { name: '一键打印' }))
+    const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
+    fireEvent.click(within(confirmModal).getByRole('button', { name: '确认并打印' }))
+
+    await waitFor(() => {
+      expect(api.fetchHistoryPrintPdf).toHaveBeenCalledWith('sub-1', { includeApprovalForm: true })
+      expect(iframe.src).toContain('blob:mock-merged-pdf')
+    })
+    fireEvent.load(iframe)
+    expect(printSpy).toHaveBeenCalledTimes(1)
+    expect(api.fetchSubmissionHistoryDetail).not.toHaveBeenCalled()
   })
 
   it('opens drawer, renders print order/standalone files/null tax as em-dash, and prints via hidden iframe after confirmation modal', async () => {
@@ -200,9 +245,9 @@ describe('ReimbursementHistoryPage', () => {
     api.downloadHistoryFile.mockResolvedValue(undefined)
 
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    render(<ReimbursementHistoryPage isPlatformAdmin={false} />)
+    render(<ReimbursementHistoryPage />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '详情与打印' }))
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情/附件' }))
 
     const drawer = await screen.findByRole('dialog', { name: /归档与打印/ })
     expect(within(drawer).getByText('费用报销审批单-BX20261204001.pdf')).toBeInTheDocument()

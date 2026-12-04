@@ -8,7 +8,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderArchive, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderArchive, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -25,7 +25,7 @@ import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/su
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
-import { createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
+import { createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type HistorySubmissionSummary, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import type { RuleFocusRequest } from './components/RuleWorkspace'
 import { formatDisplayDateTime } from './formatDisplayDateTime'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
@@ -38,7 +38,6 @@ const loadRuleWorkspace = () => import('./components/RuleWorkspace').then((mod) 
 const loadWorkbench = () => import('./components/Workbench').then((mod) => ({ default: mod.Workbench }))
 const loadFeishuIntegrationPage = () => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage }))
 const loadFeishuIdentityMappingsPage = () => import('./components/FeishuIdentityMappingsPage').then((mod) => ({ default: mod.FeishuIdentityMappingsPage }))
-const loadFeishuInboxPage = () => import('./components/FeishuInboxPage').then((mod) => ({ default: mod.FeishuInboxPage }))
 const loadReimbursementHistoryPage = () => import('./components/ReimbursementHistoryPage').then((mod) => ({ default: mod.ReimbursementHistoryPage }))
 
 const AuditLog = lazy(loadAuditLog)
@@ -48,17 +47,15 @@ const RuleWorkspace = lazy(loadRuleWorkspace)
 const Workbench = lazy(loadWorkbench)
 const FeishuIntegrationPage = lazy(loadFeishuIntegrationPage)
 const FeishuIdentityMappingsPage = lazy(loadFeishuIdentityMappingsPage)
-const FeishuInboxPage = lazy(loadFeishuInboxPage)
 const ReimbursementHistoryPage = lazy(loadReimbursementHistoryPage)
 
-type View = 'workbench' | 'feishu-inbox' | 'history' | 'preferences' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
+type View = 'workbench' | 'history' | 'preferences' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_BRAND = appBrandFor('expenses')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
 const NAV_GROUPS = ['报销处理', '设置与管理'] as const
 const NAV = [
   { view: 'workbench' as const, label: '报销工作台', icon: Inbox, group: '报销处理' as const },
-  { view: 'feishu-inbox' as const, label: '审批进展', icon: Bell, group: '报销处理' as const },
   { view: 'history' as const, label: '报销历史', icon: FolderArchive, group: '报销处理' as const },
   { view: 'preferences' as const, label: '偏好设置', icon: SlidersHorizontal, group: '设置与管理' as const },
   { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '设置与管理' as const, adminOnly: true },
@@ -75,6 +72,7 @@ function viewTitle(view: View) {
   return NAV.find((item) => item.view === view)?.label ?? '报销工作台'
 }
 function initialView(): View {
+  if (new URLSearchParams(window.location.search).get('view') === 'feishu-inbox') return 'history'
   return readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu', 'feishu-identities']) ?? 'workbench'
 }
 function initialFeishuConnectionId(): string {
@@ -242,7 +240,6 @@ export default function App() {
     const items: ChunkPreloadItem[] = []
     for (const item of visibleNav) {
       if (item.view === 'workbench') items.push({ key: 'workbench', load: loadWorkbench, priority: 0 })
-      else if (item.view === 'feishu-inbox') items.push({ key: 'feishu-inbox', load: loadFeishuInboxPage, priority: 0 })
       else if (item.view === 'history') items.push({ key: 'history', load: loadReimbursementHistoryPage, priority: 0 })
       else if (item.view === 'preferences') items.push({ key: 'preferences', load: loadPreferencesPage, priority: 1 })
       else if (item.view === 'rules') items.push({ key: 'rules', load: loadRuleWorkspace, priority: 1 })
@@ -279,12 +276,7 @@ export default function App() {
     } catch { /* Batch selection is still kept for the current page session. */ }
   }, [authUserId])
 
-  function openApprovalInHistory(approval: FeishuApprovalRecord) {
-    setHistoryFocusSubmissionId(approval.id)
-    setView('history')
-  }
-
-  async function reviseApprovalInWorkbench(approval: FeishuApprovalRecord) {
+  async function reviseApprovalInWorkbench(approval: Pick<HistorySubmissionSummary, 'id' | 'canRevise' | 'status'>) {
     if (revisingApprovalId || !approval.canRevise || approval.status !== 'returned') return
     setRevisingApprovalId(approval.id)
     setError('')
@@ -508,8 +500,7 @@ export default function App() {
       {view === 'workbench' ? null : view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
         {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
         <div className={`expenses-view expenses-view--${view}`}>
-        {view === 'feishu-inbox' ? <FeishuInboxPage authUserId={authUserId} isPlatformAdmin={isPlatformAdmin} openingId={revisingApprovalId} onOpenApproval={openApprovalInHistory} onReviseApproval={reviseApprovalInWorkbench} /> : null}
-        {view === 'history' ? <ReimbursementHistoryPage authUserId={authUserId} initialSubmissionId={historyFocusSubmissionId} isPlatformAdmin={isPlatformAdmin} onInitialSubmissionHandled={() => setHistoryFocusSubmissionId(null)} /> : null}
+        {view === 'history' ? <ReimbursementHistoryPage authUserId={authUserId} initialSubmissionId={historyFocusSubmissionId} openingId={revisingApprovalId} onInitialSubmissionHandled={() => setHistoryFocusSubmissionId(null)} onReviseApproval={reviseApprovalInWorkbench} /> : null}
         {view === 'preferences' ? <PreferencesPage authUserId={authUserId} onDirtyChange={updatePreferencesDraftDirty} /> : null}
         {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
         {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading && !auditLoaded ? <LoadingState message="正在加载变更记录…" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}

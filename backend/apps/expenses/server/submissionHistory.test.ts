@@ -150,8 +150,10 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
       categoryOptions: { 差旅费: 'opt-travel' },
     }, admin)
 
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: admin.authUserId, feishuUserId: 'feishu-admin-1', feishuUserName: '管理员', accountOptionId: '' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: user1.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '员工甲', accountOptionId: '' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: user2.authUserId, feishuUserId: 'feishu-user-2', feishuUserName: '员工乙', accountOptionId: '' }, admin)
+    integration.updateReceiptAccountSetting('户名：管理员\n收款人账号：6221\n收款人账号开户行：中行', admin)
     integration.updateReceiptAccountSetting('户名：员工甲\n收款人账号：6222\n收款人账号开户行：工行', user1)
     integration.updateReceiptAccountSetting('户名：员工乙\n收款人账号：6223\n收款人账号开户行：招行', user2)
 
@@ -285,6 +287,9 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     const returnedEntry = listRes.body.submissions.find((s: { id: string }) => s.id === second.submissionId)
     expect(prunedEntry.archiveStatus).toBe('pruned')
     expect(returnedEntry.archiveStatus).toBe('retained')
+    expect(returnedEntry.status).toBe('returned')
+    expect(returnedEntry.returnReason).toBe('补材料')
+    expect(returnedEntry.canRevise).toBe(true)
     expect(listRes.body.submissions.find((s: { id: string }) => s.id === third.submissionId).archiveStatus).toBe('retained')
     expect(listRes.body.submissions.find((s: { id: string }) => s.id === fourth.submissionId).archiveStatus).toBe('retained')
     expect(listRes.body.submissions.find((s: { id: string }) => s.id === fifth.submissionId).archiveStatus).toBe('retained')
@@ -324,10 +329,11 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     expect(headerWarnings.some((w: string) => w.includes('加密明细.xlsx'))).toBe(true)
   })
 
-  it('enforces strict IDOR isolation for employees, allows admin cross-user filter, and keeps readonlyPreview write-free', async () => {
+  it('enforces strict per-user IDOR isolation even for platform admins, ignores ownerAuthUserId filter, and keeps readonlyPreview write-free', async () => {
     const ctx = await setupFixture()
     const sub1 = await createAndSubmitBatch(ctx, ctx.user1, '甲的报销')
     const sub2 = await createAndSubmitBatch(ctx, ctx.user2, '乙的报销')
+    const subAdmin = await createAndSubmitBatch(ctx, ctx.admin, '管理员自己的报销')
 
     // User 2 cannot access User 1's submission or files -> always 404
     const listU2 = await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('user2')).expect(200)
@@ -339,12 +345,15 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/print.pdf`).set('Cookie', ctx.asUser('user2')).expect(404)
     await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/files/artifact/merged_pdf`).set('Cookie', ctx.asUser('user2')).expect(404)
 
-    // Admin can filter by ownerAuthUserId and inspect all submissions
+    // Platform admin ALSO sees only own submissions; ownerAuthUserId query & cross-user endpoints return 404
     const adminList = await request(ctx.app).get('/api/history/submissions?ownerAuthUserId=user-1').set('Cookie', ctx.asUser('admin')).expect(200)
     expect(adminList.body.submissions).toHaveLength(1)
-    expect(adminList.body.submissions[0].id).toBe(sub1.submissionId)
-    expect(adminList.body.submitters).toHaveLength(2)
-    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}`).set('Cookie', ctx.asUser('admin')).expect(200)
+    expect(adminList.body.submissions[0].id).toBe(subAdmin.submissionId)
+    expect(adminList.body.submitters).toBeUndefined()
+    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}`).set('Cookie', ctx.asUser('admin')).expect(404)
+    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/approval-form.pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
+    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/print.pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
+    await request(ctx.app).get(`/api/history/submissions/${sub1.submissionId}/files/artifact/merged_pdf`).set('Cookie', ctx.asUser('admin')).expect(404)
 
     // Delete archived snapshot rows for sub1 to simulate a legacy submission before this feature,
     // then verify readonlyPreview serves print.pdf without writing SQLite or disk!

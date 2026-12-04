@@ -393,8 +393,8 @@ describe('Workbench', () => {
     const toastId = loadingToast.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId
     expect(toastId).toBeTruthy()
     resolveSubmission({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
-    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
-    expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“报销历史”查看后续状态。')).toBeInTheDocument()
+    expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“报销历史”查看后续状态。')
     expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
     const guideModal = await screen.findByRole('dialog', { name: '报销已提交至飞书审批' })
@@ -687,7 +687,7 @@ describe('Workbench', () => {
     renderLoaded({ batch: revisionBatch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id })
     api.reconcileFeishuSubmission.mockResolvedValueOnce({ status: 'submitted', instanceCode: 'original-instance', duplicate: true })
     fireEvent.click(await screen.findByRole('button', { name: '核对回执' }))
-    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“报销历史”查看后续状态。')).toBeInTheDocument()
     expect(api.reconcileFeishuSubmission).toHaveBeenCalledWith(batch.id)
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
@@ -727,7 +727,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', reviewedItemIds: [autoItem.id] }))
-    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“报销历史”查看后续状态。')).toBeInTheDocument()
   })
 
   it('keeps a returned approval revision editable and resubmits it through its original Feishu connection', async () => {
@@ -757,7 +757,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并重新提交原审批' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(revisionBatch.id, { ...preview, connectionId: 'original-connection', reviewedItemIds: [revisionItem.id] }))
-    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“报销历史”查看后续状态。')).toBeInTheDocument()
     const revisionGuideModal = await screen.findByRole('dialog', { name: '报销已重新提交至飞书审批' })
     fireEvent.click(within(revisionGuideModal).getByRole('button', { name: '前往报销历史' }))
     expect(onNavigateToHistory).toHaveBeenCalledWith('submission-1')

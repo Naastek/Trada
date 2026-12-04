@@ -44,9 +44,8 @@ export function registerExpensesHistoryRoutes(
       if (!readonlyPreview && isTruthyParam(request.query.refresh, false)) {
         await options.feishuIntegration.refreshSubmittedStatuses().catch(() => undefined)
       }
-      const ownerFilter = typeof request.query.ownerAuthUserId === 'string' ? request.query.ownerAuthUserId : undefined
       if (readonlyPreview) response.set('Cache-Control', 'no-store')
-      response.json(options.feishuIntegration.history().listHistorySubmissions(actor, ownerFilter))
+      response.json(options.feishuIntegration.history().listHistorySubmissions(actor))
     } catch (error) {
       next(error)
     }

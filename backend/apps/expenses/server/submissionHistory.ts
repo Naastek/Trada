@@ -78,18 +78,12 @@ export interface HistorySubmissionSummary {
   archiveStatus: 'retained' | 'pruned'
   serialNumber?: string
   returnReason?: string
+  canRevise?: boolean
   totalAmountCents: number
   invoiceCount: number
   submittedAt: string
   statusUpdatedAt: string
   detailPrunedAt?: string
-}
-
-export interface HistorySubmitterOption {
-  authUserId: string
-  displayName: string
-  username: string
-  count: number
 }
 
 export interface HistorySubmissionDetail {
@@ -110,6 +104,7 @@ export interface HistoryHost {
   readPdfFile?: (path: string) => Promise<Buffer>
   now: () => Date
   submittedReader: (submission: SubmissionRow, requireOriginalWorkflow?: boolean) => { scope: CredentialScope; connection: FeishuConnection }
+  identity?: (authUserId: string, connectionId: string) => { feishuUserId: string } | null
 }
 
 interface HistoryQueryRow extends InboxRow {
@@ -237,6 +232,14 @@ export class SubmissionHistoryService {
     `).all(...params) as unknown as HistoryQueryRow[]
   }
 
+  private resolveCurrentIdentity(authUserId: string, connectionId: string): { feishuUserId: string } | null {
+    if (this.host.identity) return this.host.identity(authUserId, connectionId)
+    const row = this.host.db
+      .prepare('select feishu_user_id from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?')
+      .get(connectionId, authUserId) as { feishu_user_id: string } | undefined
+    return row ? { feishuUserId: row.feishu_user_id } : null
+  }
+
   private toSummary(row: HistoryQueryRow, actor: ExpensesActor): HistorySubmissionSummary {
     const batchStillPresent =
       !row.detail_pruned_at &&
@@ -247,6 +250,8 @@ export class SubmissionHistoryService {
       )
     const archiveStatus: 'retained' | 'pruned' = !row.detail_pruned_at && batchStillPresent ? 'retained' : 'pruned'
     const status = mapSubmissionStatus(row.event_status, row.return_task_id)
+    const isOwn = row.owner_auth_user_id === actor.authUserId
+    const currentIdentity = isOwn && status === 'returned' ? this.resolveCurrentIdentity(actor.authUserId, row.connection_id) : null
     const summaryData = parseArchiveSummary(row.archive_summary_json)
     const fallbackCount = summaryData?.invoices.length ?? 0
     return {
@@ -260,11 +265,14 @@ export class SubmissionHistoryService {
         displayName: row.actor_display_name || row.actor_username || '未知用户',
         username: row.actor_username,
       },
-      isOwn: row.owner_auth_user_id === actor.authUserId,
+      isOwn,
       status,
       archiveStatus,
       ...(row.serial_number ? { serialNumber: row.serial_number } : {}),
       ...(status === 'returned' && row.return_reason ? { returnReason: row.return_reason } : {}),
+      ...(status === 'returned'
+        ? { canRevise: isOwn && archiveStatus === 'retained' && currentIdentity?.feishuUserId === row.feishu_user_id }
+        : {}),
       totalAmountCents: row.total_amount_cents,
       invoiceCount: row.invoice_count || fallbackCount,
       submittedAt: row.submitted_at,
@@ -275,7 +283,7 @@ export class SubmissionHistoryService {
 
   private requireAccessibleRow(submissionId: string, actor: ExpensesActor): { row: HistoryQueryRow; rawSubmission: SubmissionRow } {
     const row = this.queryRows('and s.id = ?', [submissionId])[0]
-    if (!row || (!actor.isPlatformAdmin && row.owner_auth_user_id !== actor.authUserId)) {
+    if (!row || row.owner_auth_user_id !== actor.authUserId) {
       throw new HttpError(404, '未找到该报销记录')
     }
     const rawSubmission = this.host.db
@@ -555,42 +563,12 @@ export class SubmissionHistoryService {
     await next
   }
 
-  listHistorySubmissions(actor: ExpensesActor, filterOwnerAuthUserId?: string): {
+  listHistorySubmissions(actor: ExpensesActor): {
     submissions: HistorySubmissionSummary[]
-    submitters?: HistorySubmitterOption[]
   } {
-    const allRows = actor.isPlatformAdmin
-      ? this.queryRows('', [])
-      : this.queryRows('and s.owner_auth_user_id = ?', [actor.authUserId])
-
-    const allSummaries = allRows.map((row) => this.toSummary(row, actor))
-    const normalizedFilter = text(filterOwnerAuthUserId)
-    const filtered = actor.isPlatformAdmin && normalizedFilter
-      ? allSummaries.filter((entry) => entry.submittedBy.authUserId === normalizedFilter)
-      : allSummaries
-
-    if (!actor.isPlatformAdmin) {
-      return { submissions: filtered }
-    }
-
-    const submitterMap = new Map<string, HistorySubmitterOption>()
-    for (const entry of allSummaries) {
-      const existing = submitterMap.get(entry.submittedBy.authUserId)
-      if (existing) {
-        existing.count += 1
-      } else {
-        submitterMap.set(entry.submittedBy.authUserId, {
-          authUserId: entry.submittedBy.authUserId,
-          displayName: entry.submittedBy.displayName,
-          username: entry.submittedBy.username,
-          count: 1,
-        })
-      }
-    }
-
+    const ownRows = this.queryRows('and s.owner_auth_user_id = ?', [actor.authUserId])
     return {
-      submissions: filtered,
-      submitters: [...submitterMap.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN')),
+      submissions: ownRows.map((row) => this.toSummary(row, actor)),
     }
   }
 

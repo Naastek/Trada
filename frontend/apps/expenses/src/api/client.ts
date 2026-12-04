@@ -301,18 +301,12 @@ export interface HistorySubmissionSummary {
   archiveStatus: 'retained' | 'pruned'
   serialNumber?: string
   returnReason?: string
+  canRevise?: boolean
   totalAmountCents: number
   invoiceCount: number
   submittedAt: string
   statusUpdatedAt: string
   detailPrunedAt?: string
-}
-
-export interface HistorySubmitterOption {
-  authUserId: string
-  displayName: string
-  username: string
-  count: number
 }
 
 export interface HistorySubmissionDetail {
@@ -324,12 +318,11 @@ export interface HistorySubmissionDetail {
   printWarnings: string[]
 }
 
-export function fetchSubmissionHistory(options: { ownerAuthUserId?: string; refresh?: boolean } = {}) {
+export function fetchSubmissionHistory(options: { refresh?: boolean } = {}) {
   const search = new URLSearchParams()
-  if (options.ownerAuthUserId) search.set('ownerAuthUserId', options.ownerAuthUserId)
   if (options.refresh) search.set('refresh', '1')
   const query = search.toString()
-  return requestJson<{ submissions: HistorySubmissionSummary[]; submitters?: HistorySubmitterOption[] }>(
+  return requestJson<{ submissions: HistorySubmissionSummary[] }>(
     `/api/history/submissions${query ? `?${query}` : ''}`,
   )
 }

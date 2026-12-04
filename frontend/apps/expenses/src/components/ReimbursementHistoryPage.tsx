@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Download, ExternalLink, FileSpreadsheet, FileText, Printer, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Printer, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -18,10 +18,10 @@ import {
   type HistoryFileEntry,
   type HistorySubmissionDetail,
   type HistorySubmissionSummary,
-  type HistorySubmitterOption,
 } from '../api/client'
 import { requestErrorMessage } from '../errorMessage'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
+import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
 import { formatAmount } from './workbenchPresentation'
 
 const APPROVAL_STATUS: Record<HistorySubmissionSummary['status'], { label: string; tone: StatusBadgeTone }> = {
@@ -61,23 +61,29 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export function ReimbursementHistoryPage({
-  isPlatformAdmin = false,
+  authUserId,
   initialSubmissionId = null,
+  openingId = null,
   onInitialSubmissionHandled,
+  onReviseApproval,
 }: {
   authUserId?: string | null
-  isPlatformAdmin?: boolean
   initialSubmissionId?: string | null
+  openingId?: string | null
   onInitialSubmissionHandled?: () => void
+  onReviseApproval?: (submission: HistorySubmissionSummary) => void | Promise<void>
 }) {
-  const [submissions, setSubmissions] = useState<HistorySubmissionSummary[]>([])
-  const [submitters, setSubmitters] = useState<HistorySubmitterOption[]>([])
-  const [loading, setLoading] = useState(true)
+  const initialCached = useMemo(
+    () => readCachedExpensesEndpoint<{ submissions: HistorySubmissionSummary[] }>(authUserId, '/api/history/submissions'),
+    [authUserId],
+  )
+  const [submissions, setSubmissions] = useState<HistorySubmissionSummary[]>(() => initialCached?.data.submissions ?? [])
+  const hasSubmissionsRef = useRef(Boolean(initialCached?.data.submissions))
+  const [loading, setLoading] = useState(() => !initialCached)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [ownerFilter, setOwnerFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [archiveFilter, setArchiveFilter] = useState('')
 
@@ -87,8 +93,8 @@ export function ReimbursementHistoryPage({
   const [detailError, setDetailError] = useState('')
 
   const [includeApprovalForm, setIncludeApprovalForm] = useState(true)
-  const [printConfirmOpen, setPrintConfirmOpen] = useState(false)
-  const [printing, setPrinting] = useState(false)
+  const [printTargetId, setPrintTargetId] = useState<string | null>(null)
+  const [printingId, setPrintingId] = useState<string | null>(null)
   const [printError, setPrintError] = useState('')
   const [runtimeWarnings, setRuntimeWarnings] = useState<string[]>([])
   const [downloadingFileKey, setDownloadingFileKey] = useState<string | null>(null)
@@ -105,28 +111,38 @@ export function ReimbursementHistoryPage({
 
   useEffect(() => () => revokePrintBlobUrl(), [revokePrintBlobUrl])
 
-  const loadList = useCallback(async (opts: { refresh?: boolean; ownerAuthUserId?: string } = {}) => {
+  const loadList = useCallback(async (opts: { refresh?: boolean; background?: boolean } = {}) => {
     if (opts.refresh) setRefreshing(true)
-    else setLoading(true)
+    else if (!opts.background && !hasSubmissionsRef.current) setLoading(true)
     setError('')
     try {
       const payload = await fetchSubmissionHistory({
-        ownerAuthUserId: opts.ownerAuthUserId ?? (ownerFilter || undefined),
         refresh: opts.refresh,
       })
       setSubmissions(payload.submissions)
-      if (payload.submitters) setSubmitters(payload.submitters)
+      hasSubmissionsRef.current = true
+      writeCachedExpensesEndpoint(authUserId, '/api/history/submissions', payload)
     } catch (cause) {
-      setError(requestErrorMessage(cause, '报销历史加载失败'))
+      if (opts.refresh || !hasSubmissionsRef.current) {
+        setError(requestErrorMessage(cause, '报销历史加载失败'))
+      }
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [ownerFilter])
+  }, [authUserId])
 
   useEffect(() => {
-    void loadList({ ownerAuthUserId: ownerFilter || undefined })
-  }, [loadList, ownerFilter])
+    const cached = readCachedExpensesEndpoint<{ submissions: HistorySubmissionSummary[] }>(authUserId, '/api/history/submissions')
+    if (cached) {
+      setSubmissions(cached.data.submissions)
+      hasSubmissionsRef.current = true
+      setLoading(false)
+      void loadList({ background: true })
+      return
+    }
+    void loadList()
+  }, [authUserId, loadList])
 
   const openDetail = useCallback(async (submissionId: string) => {
     setSelectedId(submissionId)
@@ -161,8 +177,7 @@ export function ReimbursementHistoryPage({
         const haystack = [
           entry.batchTitle,
           entry.serialNumber ?? '',
-          entry.submittedBy.displayName,
-          entry.submittedBy.username,
+          entry.returnReason ?? '',
         ].join(' ').toLowerCase()
         if (!haystack.includes(query)) return false
       }
@@ -170,22 +185,29 @@ export function ReimbursementHistoryPage({
     })
   }, [archiveFilter, searchQuery, statusFilter, submissions])
 
-  const hasFilters = Boolean(searchQuery.trim() || ownerFilter || statusFilter || archiveFilter)
+  const hasFilters = Boolean(searchQuery.trim() || statusFilter || archiveFilter)
   const resetFilters = () => {
     setSearchQuery('')
-    setOwnerFilter('')
     setStatusFilter('')
     setArchiveFilter('')
   }
 
-  const executeMergedPrint = async (mode: 'print' | 'download' | 'open') => {
-    if (!selectedId || printing) return
-    setPrintConfirmOpen(false)
-    setPrinting(true)
+  const openPrintConfirm = useCallback((submissionId: string) => {
+    setPrintError('')
+    setRuntimeWarnings([])
+    setPrintTargetId(submissionId)
+  }, [])
+
+  const executeMergedPrint = async (mode: 'print' | 'download' | 'open', targetIdInput?: string) => {
+    const targetId = targetIdInput ?? printTargetId ?? selectedId
+    if (!targetId || printingId) return
+    const useIncludeApproval = targetId === selectedId ? includeApprovalForm : true
+    setPrintTargetId(null)
+    setPrintingId(targetId)
     setPrintError('')
     setRuntimeWarnings([])
     try {
-      const result = await fetchHistoryPrintPdf(selectedId, { includeApprovalForm })
+      const result = await fetchHistoryPrintPdf(targetId, { includeApprovalForm: useIncludeApproval })
       setRuntimeWarnings(result.warnings)
       if (mode === 'download') {
         triggerBlobDownload(result.blob, result.filename)
@@ -215,7 +237,7 @@ export function ReimbursementHistoryPage({
     } catch (cause) {
       setPrintError(requestErrorMessage(cause, '合成打印 PDF 失败，请重试或取消勾选飞书审批单后打印附件。'))
     } finally {
-      setPrinting(false)
+      setPrintingId(null)
     }
   }
 
@@ -234,18 +256,6 @@ export function ReimbursementHistoryPage({
   }
 
   const columns = useMemo<DataTableColumn<HistorySubmissionSummary>[]>(() => [
-    ...(isPlatformAdmin ? [{
-      key: 'submitter',
-      title: '提交人',
-      width: 'identity' as const,
-      getValue: (row: HistorySubmissionSummary) => `${row.submittedBy.displayName} ${row.submittedBy.username}`,
-      render: (row: HistorySubmissionSummary) => (
-        <div className="feishu-approval-stack">
-          <strong>{row.submittedBy.displayName}</strong>
-          {row.submittedBy.username ? <small>{row.submittedBy.username}</small> : null}
-        </div>
-      ),
-    }] : []),
     {
       key: 'batch',
       title: '报销批次',
@@ -274,7 +284,12 @@ export function ReimbursementHistoryPage({
       getValue: (row) => APPROVAL_STATUS[row.status].label,
       render: (row) => {
         const badge = APPROVAL_STATUS[row.status]
-        return <StatusBadge indicator="icon" tone={badge.tone}>{badge.label}</StatusBadge>
+        return (
+          <div className="feishu-approval-status-detail">
+            <StatusBadge indicator="icon" tone={badge.tone}>{badge.label}</StatusBadge>
+            {row.status === 'returned' && row.returnReason ? <small>退回意见：{row.returnReason}</small> : null}
+          </div>
+        )
       },
     },
     {
@@ -306,13 +321,37 @@ export function ReimbursementHistoryPage({
       width: 'actions',
       render: (row) => (
         <TableActions>
-          <TextAction icon={<Printer size={14} />} onClick={() => void openDetail(row.id)}>
-            详情与打印
+          {row.archiveStatus === 'retained' ? (
+            <TextAction
+              disabled={Boolean(printingId) || Boolean(openingId)}
+              icon={<Printer size={14} />}
+              onClick={() => openPrintConfirm(row.id)}
+            >
+              {printingId === row.id ? '正在准备打印…' : '一键打印'}
+            </TextAction>
+          ) : (
+            <span className="history-row-pruned-note">附件已清理</span>
+          )}
+          <TextAction
+            disabled={Boolean(openingId)}
+            icon={<ExternalLink size={14} />}
+            onClick={() => void openDetail(row.id)}
+          >
+            查看详情/附件
           </TextAction>
+          {row.status === 'returned' && row.canRevise && onReviseApproval ? (
+            <TextAction
+              disabled={Boolean(openingId)}
+              icon={<FilePenLine size={14} />}
+              onClick={() => void onReviseApproval(row)}
+            >
+              {openingId === row.id ? '正在创建修订草稿' : '修改后重新提交'}
+            </TextAction>
+          ) : null}
         </TableActions>
       ),
     },
-  ], [isPlatformAdmin, openDetail])
+  ], [onReviseApproval, openDetail, openPrintConfirm, openingId, printingId])
 
   const allWarnings = useMemo(() => {
     const merged = [...(detail?.printWarnings ?? []), ...runtimeWarnings]
@@ -327,7 +366,7 @@ export function ReimbursementHistoryPage({
         title="报销历史"
         actions={
           <Button disabled={loading || refreshing} icon={<RefreshCw size={15} />} onClick={() => void loadList({ refresh: true })}>
-            刷新记录
+            刷新审批状态
           </Button>
         }
       >
@@ -342,18 +381,6 @@ export function ReimbursementHistoryPage({
             placeholder="搜索批次名称或申请编号"
             value={searchQuery}
           />
-          {isPlatformAdmin && submitters.length > 0 ? (
-            <ChoiceSelectControl
-              allLabel="全部成员"
-              label="提交人"
-              onSelectedValuesChange={(values) => setOwnerFilter(values[0] ?? '')}
-              options={submitters.map((item) => ({
-                value: item.authUserId,
-                label: `${item.displayName}（${item.count} 笔）`,
-              }))}
-              selectedValues={ownerFilter ? [ownerFilter] : []}
-            />
-          ) : null}
           <ChoiceSelectControl
             allLabel="全部审批状态"
             label="审批状态"
@@ -372,6 +399,13 @@ export function ReimbursementHistoryPage({
           />
         </TableToolbar>
 
+        {!selectedId && printError ? (
+          <ErrorState
+            action={<Button onClick={() => setPrintError('')}>关闭</Button>}
+            message={printError}
+          />
+        ) : null}
+
         {loading ? (
           <LoadingState motif="sync" message="正在加载报销历史…" />
         ) : error ? (
@@ -384,7 +418,7 @@ export function ReimbursementHistoryPage({
             rowKey={(row) => row.id}
             rows={filteredSubmissions}
             stickyFirstColumn
-            tableId={isPlatformAdmin ? 'expenses.history_admin' : 'expenses.history_own'}
+            tableId="expenses.history"
             viewMode="full"
             viewportClassName="table-wrap"
           />
@@ -398,7 +432,7 @@ export function ReimbursementHistoryPage({
         onClose={() => {
           setSelectedId(null)
           setDetail(null)
-          setPrintConfirmOpen(false)
+          setPrintTargetId(null)
         }}
         open={Boolean(selectedId)}
         title={selectedSummary ? `${selectedSummary.batchTitle} · 归档与打印` : '报销历史详情'}
@@ -416,7 +450,6 @@ export function ReimbursementHistoryPage({
                   <strong>{detail.submission.batchTitle}</strong>
                   <div className="history-drawer-meta__sub">
                     {detail.submission.serialNumber ? <span>申请编号：{detail.submission.serialNumber}</span> : null}
-                    <span>提交人：{detail.submission.submittedBy.displayName}</span>
                     <span>提交时间：{formatDisplayDateTime(detail.submission.submittedAt)}</span>
                   </div>
                 </div>
@@ -433,6 +466,13 @@ export function ReimbursementHistoryPage({
                 </div>
               </header>
 
+              {detail.submission.status === 'returned' && detail.submission.returnReason ? (
+                <div className="workbench-revision-banner" role="status">
+                  <strong>退回意见</strong>
+                  <small>{detail.submission.returnReason}</small>
+                </div>
+              ) : null}
+
               {allWarnings.length ? (
                 <div className="history-drawer-warnings" role="status">
                   {allWarnings.map((warning) => (
@@ -447,7 +487,7 @@ export function ReimbursementHistoryPage({
               {printError ? (
                 <ErrorState
                   action={
-                    <Button onClick={() => void executeMergedPrint('print')}>重试打印</Button>
+                    <Button onClick={() => void executeMergedPrint('print', detail.submission.id)}>重试打印</Button>
                   }
                   message={printError}
                 />
@@ -461,26 +501,36 @@ export function ReimbursementHistoryPage({
                   包含飞书《费用报销审批单》（拼在最前面）
                 </Checkbox>
                 <div className="history-drawer-print-actions">
+                  {detail.submission.status === 'returned' && detail.submission.canRevise && onReviseApproval ? (
+                    <Button
+                      disabled={Boolean(openingId)}
+                      icon={<FilePenLine size={15} />}
+                      onClick={() => void onReviseApproval(detail.submission)}
+                      variant="primary"
+                    >
+                      {openingId === detail.submission.id ? '正在创建修订草稿' : '修改后重新提交'}
+                    </Button>
+                  ) : null}
                   <Button
-                    disabled={printing || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
+                    disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
                     icon={<Printer size={15} />}
-                    loading={printing}
-                    onClick={() => setPrintConfirmOpen(true)}
-                    variant="primary"
+                    loading={printingId === detail.submission.id}
+                    onClick={() => openPrintConfirm(detail.submission.id)}
+                    variant={detail.submission.status === 'returned' && detail.submission.canRevise && onReviseApproval ? undefined : 'primary'}
                   >
-                    {printing ? '正在合成打印文件…' : '一键打印全部'}
+                    {printingId === detail.submission.id ? '正在合成打印文件…' : '一键打印全部'}
                   </Button>
                   <Button
-                    disabled={printing || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
+                    disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
                     icon={<Download size={14} />}
-                    onClick={() => void executeMergedPrint('download')}
+                    onClick={() => void executeMergedPrint('download', detail.submission.id)}
                   >
                     下载合并 PDF
                   </Button>
                   <Button
-                    disabled={printing || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
+                    disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
                     icon={<ExternalLink size={14} />}
-                    onClick={() => void executeMergedPrint('open')}
+                    onClick={() => void executeMergedPrint('open', detail.submission.id)}
                   >
                     新标签页打开
                   </Button>
@@ -616,8 +666,8 @@ export function ReimbursementHistoryPage({
       </Drawer>
 
       <Modal
-        open={printConfirmOpen}
-        onClose={() => setPrintConfirmOpen(false)}
+        open={Boolean(printTargetId)}
+        onClose={() => setPrintTargetId(null)}
         title="打印前排版检查提醒"
       >
         <p className="history-print-confirm-text">
@@ -629,10 +679,10 @@ export function ReimbursementHistoryPage({
           <li>请确认<strong>总页数与各类附件是否有漏页</strong>后再正式打印。</li>
         </ul>
         <ModalActions align="end">
-          <Button onClick={() => void executeMergedPrint('print')} variant="primary">
+          <Button onClick={() => void executeMergedPrint('print', printTargetId ?? undefined)} variant="primary">
             确认并打印
           </Button>
-          <Button onClick={() => setPrintConfirmOpen(false)}>取消</Button>
+          <Button onClick={() => setPrintTargetId(null)}>取消</Button>
         </ModalActions>
       </Modal>
 

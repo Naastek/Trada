@@ -19,7 +19,7 @@ export function formatAmount(cents?: number | bigint | null) {
 }
 
 export function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }, isRevision = false) {
-  if (isRevision) return result.localAuditPending ? '原飞书审批已重新提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批进展”查看。' : '已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。'
-  if (result.localAuditPending) return '飞书审批已提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批进展”查看。'
-  return result.duplicate ? '该笔报销已提交飞书，工作台已清空。可在“审批进展”查看状态。' : '已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。'
+  if (isRevision) return result.localAuditPending ? '原飞书审批已重新提交，工作台已清空；内部记录正在自动补齐，请稍后到“报销历史”查看。' : '已重新提交原飞书审批，工作台已清空。可在“报销历史”查看后续状态。'
+  if (result.localAuditPending) return '飞书审批已提交，工作台已清空；内部记录正在自动补齐，请稍后到“报销历史”查看。'
+  return result.duplicate ? '该笔报销已提交飞书，工作台已清空。可在“报销历史”查看状态。' : '已提交飞书审批，工作台已清空。可在“报销历史”查看后续状态。'
 }
