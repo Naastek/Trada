@@ -117,46 +117,58 @@ function keysExactly(object, expected) {
     Object.keys(object).sort().join(',') === [...expected].sort().join(',')
 }
 
-const V3_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'core-pg']
+// Historical v3 (pre-ButterCheck retirement) requires buttercheck.sqlite for full checkpoints.
+// Current v4 (post-ButterCheck retirement) requires the active 10-app set and rejects retired buttercheck.
+const V3_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label', 'core-pg']
+const V4_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'core-pg']
+const V3_ALLOWED_KEYS = new Set([...V3_FULL_REQUIRED, 'feishu-identity'])
+const V4_ALLOWED_KEYS = new Set([...V4_FULL_REQUIRED, 'feishu-identity'])
 
-function verifyTradaV3(root, manifest, releaseId) {
+function verifyTradaUnified(root, manifest, releaseId) {
+  const version = manifest.schemaVersion
+  const requiredFull = version === 3 ? V3_FULL_REQUIRED : V4_FULL_REQUIRED
+  const allowedKeys = version === 3 ? V3_ALLOWED_KEYS : V4_ALLOWED_KEYS
   if (!keysExactly(manifest, ['schemaVersion', 'operation', 'createdAt', 'artifacts']) ||
       typeof manifest.createdAt !== 'string' || !manifest.createdAt) {
-    fail('Trada v3 backup manifest identity mismatch')
+    fail(`Trada v${version} backup manifest identity mismatch`)
   }
   const kind = manifest.operation === `production-deploy:${releaseId}` ? 'full' :
     manifest.operation === `app-deploy:${releaseId}` ? 'app' : ''
-  if (!kind) fail('Trada v3 backup manifest operation mismatch')
+  if (!kind) fail(`Trada v${version} backup manifest operation mismatch`)
   const artifacts = manifest.artifacts
   const keys = Object.keys(artifacts ?? {})
-  if (!keys.length) fail('Trada v3 backup manifest has no artifacts')
+  if (!keys.length) fail(`Trada v${version} backup manifest has no artifacts`)
+  const unsupportedKeys = keys.filter(key => !allowedKeys.has(key))
+  if (unsupportedKeys.length > 0) {
+    fail(`Trada v${version} backup manifest has unsupported artifacts: ${unsupportedKeys.join(',')}`)
+  }
   const expectedFiles = new Set(['backup-manifest.json'])
   for (const key of keys) {
     const artifact = artifacts[key]
     if (!artifact || typeof artifact !== 'object' || artifact.databaseIdentity !== key) {
-      fail(`Trada v3 backup artifact identity mismatch: ${key}`)
+      fail(`Trada v${version} backup artifact identity mismatch: ${key}`)
     }
     if (artifact.format === 'sqlite3') {
       if (artifact.filename !== `${key}.sqlite` || artifact.quickCheck !== 'ok') {
-        fail(`Trada v3 SQLite backup was not verified: ${key}`)
+        fail(`Trada v${version} SQLite backup was not verified: ${key}`)
       }
       secureFile(root, artifact.filename, artifact.sizeBytes, artifact.sha256)
       const db = new DatabaseSync(`${pathToFileURL(path.join(root.absolute, artifact.filename)).href}?immutable=1`, { readOnly: true })
       try {
         const rows = db.prepare('PRAGMA quick_check').all()
         if (rows.length !== 1 || Object.values(rows[0])[0] !== 'ok') {
-          fail(`Trada v3 SQLite quick_check failed: ${key}`)
+          fail(`Trada v${version} SQLite quick_check failed: ${key}`)
         }
       } finally { db.close() }
       expectedFiles.add(artifact.filename)
     } else if (artifact.format === 'postgresql-custom') {
       if (key !== 'core-pg' || artifact.filename !== 'core-pg.dump') {
-        fail(`Trada v3 PostgreSQL backup identity mismatch: ${key}`)
+        fail(`Trada v${version} PostgreSQL backup identity mismatch: ${key}`)
       }
       secureFile(root, artifact.filename, artifact.sizeBytes, artifact.sha256)
       expectedFiles.add(artifact.filename)
     } else {
-      fail(`Trada v3 backup artifact format unsupported: ${key}`)
+      fail(`Trada v${version} backup artifact format unsupported: ${key}`)
     }
   }
   const sqliteFiles = new Set(
@@ -171,7 +183,7 @@ function verifyTradaV3(root, manifest, releaseId) {
     }
     return true
   })
-  const hasAllFullRequired = V3_FULL_REQUIRED.every(req => keys.includes(req))
+  const hasAllFullRequired = requiredFull.every(req => keys.includes(req))
   const coverage = kind === 'app'
     ? 'app-scoped'
     : (hasAllFullRequired ? 'unified-complete' : 'identity-incomplete')
@@ -183,8 +195,8 @@ function verifyTrada(root) {
   const backupId = path.basename(root.absolute)
   const quiesced = backupId.endsWith('-quiesced')
   const releaseId = quiesced ? backupId.slice(0, -'-quiesced'.length) : backupId
-  if (releasePattern.test(releaseId) && !quiesced && manifest?.schemaVersion === 3) {
-    return verifyTradaV3(root, manifest, releaseId)
+  if (releasePattern.test(releaseId) && !quiesced && (manifest?.schemaVersion === 3 || manifest?.schemaVersion === 4)) {
+    return verifyTradaUnified(root, manifest, releaseId)
   }
   if (!releasePattern.test(releaseId) || manifest?.schemaVersion !== 2 ||
       !keysExactly(manifest, ['schemaVersion', 'operation', 'artifacts'])) {

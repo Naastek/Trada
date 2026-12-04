@@ -46,7 +46,12 @@ function sharedServerConfig({
 `
 }
 
-async function runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions = false }) {
+async function runInstaller({
+  candidateConfig,
+  liveConfig,
+  allowManagedLocationAdditions = false,
+  restoreVerifiedSha256 = null,
+}) {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-nginx-body-guard-'))
   const binDir = path.join(tmpdir, 'bin')
   const candidatePath = path.join(tmpdir, 'candidate.conf')
@@ -71,6 +76,7 @@ async function runInstaller({ candidateConfig, liveConfig, allowManagedLocationA
 
   const args = [installerPath, candidatePath, livePath, backupPath]
   if (allowManagedLocationAdditions) args.push('--allow-managed-location-additions')
+  if (restoreVerifiedSha256) args.push('--restore-verified-sha256', restoreVerifiedSha256)
   const result = spawnSync('bash', args, {
     cwd: process.cwd(),
     encoding: 'utf8',
@@ -609,7 +615,7 @@ test('final candidate can replace a verified live maintenance gate and add a Tra
   }
 })
 
-test('managed route updates can retire Trada public leaf locations while preserving /trada/ 404 fallback, internal routes, and non-Trada routes', async () => {
+test('managed route updates only retire terminal 404 leaves and the 6 ButterCheck routes, rejecting active app API and internal route removals', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'trada-route-retirement-'))
   const livePath = path.join(directory, 'live.conf')
   const candidatePath = path.join(directory, 'candidate.conf')
@@ -619,23 +625,176 @@ test('managed route updates can retire Trada public leaf locations while preserv
     return spawnSync(process.execPath, [verifierPath, livePath, candidatePath,
       ...(allow ? ['--allow-managed-location-additions'] : [])], { encoding: 'utf8' })
   }
+  const buttercheckBlocks = `
+  location = /trada/buttercheck {
+    return 308 /trada/buttercheck/$is_args$args;
+  }
+  location /trada/buttercheck/api/ {
+    proxy_pass http://127.0.0.1:8798/api/;
+  }
+  location ~ ^/trada/buttercheck/assets/.*\\.mjs$ {
+    root /var/www;
+    try_files $uri =404;
+  }
+  location /trada/buttercheck/assets/ {
+    root /var/www;
+    try_files $uri =404;
+  }
+  location = /trada/buttercheck/release-metadata.json {
+    root /var/www;
+    try_files /buttercheck/release-metadata.json =404;
+  }
+  location /trada/buttercheck/ {
+    root /var/www;
+    try_files /buttercheck/index.html =404;
+  }`
   try {
     const base = sharedServerConfig()
-    const live = base.replace('server {', 'server {\nlocation /trada/obsolete/ { return 404; }')
-    const candidate = base.replace('server {', 'server {\nlocation /trada/ { return 404; }')
-    const accepted = await verify(live, candidate)
-    assert.equal(accepted.status, 0, accepted.stderr)
-    for (const handler of ['return 200;', 'proxy_pass http://old_app;', 'return 308 /trada/obsolete/$is_args$args;']) {
-      const retiredApp = await verify(live.replace('return 404;', handler), candidate)
-      assert.equal(retiredApp.status, 0, retiredApp.stderr)
+    const candidate = base.replace('server {', 'server {\n  location /trada/ { return 404; }')
+
+    // 1. Terminal 404 leaf under /trada/ may be retired
+    const terminalLive = base.replace('server {', 'server {\n  location /trada/obsolete/ { return 404; }')
+    const acceptedTerminal = await verify(terminalLive, candidate)
+    assert.equal(acceptedTerminal.status, 0, acceptedTerminal.stderr)
+
+    // 2. All 6 explicitly retired ButterCheck routes may be removed together when /trada/ 404 fallback remains
+    const buttercheckLive = base.replace('server {', `server {${buttercheckBlocks}`)
+    const acceptedButtercheck = await verify(buttercheckLive, candidate)
+    assert.equal(acceptedButtercheck.status, 0, acceptedButtercheck.stderr)
+    // Strict mode (without --allow-managed-location-additions) still rejects removal
+    assert.notEqual((await verify(buttercheckLive, candidate, false)).status, 0)
+    // Removing ButterCheck without terminal /trada/ 404 fallback must fail
+    assert.notEqual((await verify(buttercheckLive, base)).status, 0)
+
+    // 3. Negative: removing an active app API leaf or arbitrary /trada/* leaf MUST fail
+    for (const activeBlock of [
+      'location /trada/folio/api/ { proxy_pass http://127.0.0.1:8797/api/; }',
+      'location /trada/expenses/api/ { proxy_pass http://127.0.0.1:8794/api/; }',
+      'location /trada/obsolete/ { return 200; }',
+      'location /trada/obsolete/ { proxy_pass http://old_app; }',
+      'location /trada/obsolete/ { return 308 /trada/obsolete/$is_args$args; }',
+      'location /trada/obsolete/ { return 404; add_header X-History keep; }',
+      'location /trada/buttercheck/unexpected/ { proxy_pass http://127.0.0.1:8798/; }',
+    ]) {
+      const activeLive = base.replace('server {', `server {\n  ${activeBlock}`)
+      const result = await verify(activeLive, candidate)
+      assert.notEqual(result.status, 0, `expected removal to fail for: ${activeBlock}`)
     }
-    assert.notEqual((await verify(live, candidate, false)).status, 0)
-    assert.notEqual((await verify(live, base)).status, 0)
-    assert.notEqual((await verify(live.replace('/trada/obsolete/', '/other-project/obsolete/'), candidate)).status, 0)
-    assert.notEqual((await verify(live.replace('location /trada/obsolete/ { return 404; }', 'location /internal/passauth/obsolete/ { return 404; }'), candidate)).status, 0)
-    assert.notEqual((await verify(live.replace('return 404;', 'location /other-project/nested/ { return 200; }'), candidate)).status, 0)
+
+    // 4. Negative: removing internal PassAuth rejection/API routes MUST fail
+    for (const internalBlock of [
+      'location /internal/passauth/obsolete/ { return 404; }',
+      'location = /internal/passauth/trada/reject { return 404; }',
+      'location /internal/passauth/verify-extra { proxy_pass http://passauth_v1; }',
+    ]) {
+      const internalLive = base.replace('server {', `server {\n  ${internalBlock}`)
+      const result = await verify(internalLive, candidate)
+      assert.notEqual(result.status, 0, `expected internal removal to fail for: ${internalBlock}`)
+    }
+
+    // 5. Negative: non-Trada routes and nested non-Trada blocks inside a retired ButterCheck route MUST fail
+    assert.notEqual((await verify(terminalLive.replace('/trada/obsolete/', '/other-project/obsolete/'), candidate)).status, 0)
+    assert.notEqual((await verify(
+      base.replace('server {', 'server {\n  location /trada/buttercheck/ { location /other-project/nested/ { return 200; } }'),
+      candidate,
+    )).status, 0)
   } finally {
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('install-nginx-config supports digest-verified restore for rollback and maintenance re-gating while rejecting digest mismatch', async () => {
+  const hash = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`
+  const base = sharedServerConfig({
+    extraLocationBlocks: 'location /trada/ { return 404; }',
+  })
+  const preRetire = base.replace(
+    'location /trada/ { return 404; }',
+    `location = /trada/buttercheck { return 308 /trada/buttercheck/$is_args$args; }
+  location /trada/buttercheck/api/ { proxy_pass http://127.0.0.1:8798/api/; }
+  location /trada/ { return 404; }`,
+  )
+  const postRetire = base
+
+  // 1. Forward cutover (retiring ButterCheck) succeeds
+  const forward = await runInstaller({
+    candidateConfig: postRetire,
+    liveConfig: preRetire,
+    allowManagedLocationAdditions: true,
+  })
+  try {
+    assert.equal(forward.result.status, 0, forward.result.stderr)
+    assert.equal(await readFile(forward.livePath, 'utf8'), postRetire)
+  } finally {
+    await forward.cleanup()
+  }
+
+  // 2. Strict mode rollback without restore digest fails (reproduces the original bug)
+  const strictRollback = await runInstaller({
+    candidateConfig: preRetire,
+    liveConfig: postRetire,
+    allowManagedLocationAdditions: false,
+  })
+  try {
+    assert.notEqual(strictRollback.result.status, 0)
+    assert.equal(await readFile(strictRollback.livePath, 'utf8'), postRetire)
+  } finally {
+    await strictRollback.cleanup()
+  }
+
+  // 3. Digest-verified rollback restores pre-retirement routes cleanly
+  const verifiedRollback = await runInstaller({
+    candidateConfig: preRetire,
+    liveConfig: postRetire,
+    restoreVerifiedSha256: hash(preRetire),
+  })
+  try {
+    assert.equal(verifiedRollback.result.status, 0, verifiedRollback.result.stderr)
+    assert.equal(await readFile(verifiedRollback.livePath, 'utf8'), preRetire)
+  } finally {
+    await verifiedRollback.cleanup()
+  }
+
+  // 4. Digest-verified maintenance re-gating restores 503 gate after forward cutover
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-nginx-restore-gate-'))
+  try {
+    const prePath = path.join(tmpdir, 'pre.conf')
+    const gatePath = path.join(tmpdir, 'gate.conf')
+    await writeFile(prePath, preRetire)
+    const gen = spawnSync(process.execPath, [maintenanceGeneratorPath, prePath, gatePath], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(gen.status, 0, gen.stderr)
+    const gateConfig = await readFile(gatePath, 'utf8')
+
+    const verifiedRegate = await runInstaller({
+      candidateConfig: gateConfig,
+      liveConfig: postRetire,
+      restoreVerifiedSha256: hash(gateConfig),
+    })
+    try {
+      assert.equal(verifiedRegate.result.status, 0, verifiedRegate.result.stderr)
+      assert.equal(await readFile(verifiedRegate.livePath, 'utf8'), gateConfig)
+    } finally {
+      await verifiedRegate.cleanup()
+    }
+
+    // 5. Digest mismatch MUST be rejected without mutating live config
+    const wrongDigest = await runInstaller({
+      candidateConfig: preRetire,
+      liveConfig: postRetire,
+      restoreVerifiedSha256: hash(postRetire),
+    })
+    try {
+      assert.notEqual(wrongDigest.result.status, 0)
+      assert.match(wrongDigest.result.stderr, /digest mismatch/i)
+      assert.equal(await readFile(wrongDigest.livePath, 'utf8'), postRetire)
+    } finally {
+      await wrongDigest.cleanup()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
   }
 })
 

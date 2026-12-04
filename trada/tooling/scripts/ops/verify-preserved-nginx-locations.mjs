@@ -296,22 +296,50 @@ function isAllowedHttp2ListenUpgrade(liveNode, candidateNode) {
     arraysEqual(liveNode.headerTokens, candidateWithoutHttp2)
 }
 
+// Temporary allowlist strictly scoped to retiring the 6 ButterCheck routes (TRADA-6).
+// Retirement condition: remove this allowlist after ButterCheck routes are removed from production Nginx.
+const RETIRED_TRADA_LOCATION_HEADERS = new Set([
+  ['location', '=', '/trada/buttercheck'].join('\u001f'),
+  ['location', '/trada/buttercheck/api/'].join('\u001f'),
+  ['location', '~', '^/trada/buttercheck/assets/.*\\.mjs$'].join('\u001f'),
+  ['location', '/trada/buttercheck/assets/'].join('\u001f'),
+  ['location', '=', '/trada/buttercheck/release-metadata.json'].join('\u001f'),
+  ['location', '/trada/buttercheck/'].join('\u001f'),
+])
+
+function isTerminal404Leaf(node) {
+  return node.children?.length === 1 &&
+    node.children[0].children === null &&
+    node.children[0].headerTokens.join(' ') === 'return 404'
+}
+
+function hasTerminalTrada404Fallback(nodes) {
+  return nodes.some((node) => (
+    node.headerTokens.join(' ') === 'location /trada/' &&
+    isTerminal404Leaf(node)
+  ))
+}
+
+function isAllowedRetiredTradaLeaf(liveNode, candidateNodes) {
+  if (!isTradaPublicLocation(liveNode.headerTokens)) return false
+  if (projectedManagedDescendant(liveNode) !== null) return false
+  if (!hasTerminalTrada404Fallback(candidateNodes)) return false
+  if (candidateNodes.some((node) => headerKey(node) === headerKey(liveNode))) return false
+  if (isTerminal404Leaf(liveNode) && liveNode.headerTokens.some((token) => token.includes('/trada/'))) {
+    return true
+  }
+  return RETIRED_TRADA_LOCATION_HEADERS.has(headerKey(liveNode))
+}
+
 function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAdditionsHere = false, preserveExisting = false } = {}) {
   let candidateIndex = 0
 
   for (const liveNode of liveNodes) {
     const liveManaged = isManagedLocationNode(liveNode)
-    // Retiring a Trada-managed public leaf location under /trada/ is allowed when
-    // it has no preserved non-Trada nested structure and the terminal /trada/ 404
-    // fallback remains intact in candidateNodes.
+    // Only terminal 404 public leaves or the explicitly retired ButterCheck routes
+    // may be removed, and only when the terminal /trada/ 404 fallback remains intact.
     if (!preserveExisting && allowAdditionsHere && liveManaged &&
-      isTradaPublicLocation(liveNode.headerTokens) &&
-      projectedManagedDescendant(liveNode) === null &&
-      liveNode.headerTokens.some(token => token.includes('/trada/')) &&
-      candidateNodes.some(node => node.headerTokens.join(' ') === 'location /trada/' &&
-        node.children?.length === 1 && node.children[0].children === null &&
-        node.children[0].headerTokens.join(' ') === 'return 404') &&
-      !candidateNodes.some(node => headerKey(node) === headerKey(liveNode))) continue
+      isAllowedRetiredTradaLeaf(liveNode, candidateNodes)) continue
     while (candidateIndex < candidateNodes.length && isManagedLocationNode(candidateNodes[candidateIndex]) &&
       (!liveManaged || headerKey(candidateNodes[candidateIndex]) !== headerKey(liveNode))) {
       if (!allowAdditionsHere) {

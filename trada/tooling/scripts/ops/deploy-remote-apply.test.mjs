@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -18,6 +20,7 @@ import test from 'node:test'
 
 import {
   acquireStokaAdvisoryLock,
+  ALL_APP_KEYS,
   applyRemoteDeploy,
   ensureAndLinkDeps,
   STOKA_RESTORE_MAINTENANCE_LOCK_KEY,
@@ -589,4 +592,398 @@ test('verifyPublicEndpoints retries transient 503 during async nginx reload and 
     }),
     /folio release-metadata\.json returned HTTP 503/,
   )
+})
+
+function setupRealNginxHarness(tmp) {
+  const binDir = path.join(tmp, 'fake-bin')
+  mkdirSync(binDir, { recursive: true })
+  const writeExe = (name, body) => {
+    const file = path.join(binDir, name)
+    writeFileSync(file, body)
+    chmodSync(file, 0o755)
+  }
+  writeExe('sudo', '#!/usr/bin/env bash\n"$@"\n')
+  writeExe('nginx', '#!/usr/bin/env bash\nexit 0\n')
+  writeExe('systemctl', '#!/usr/bin/env bash\nexit 0\n')
+
+  const opsDir = path.resolve('trada/tooling/scripts/ops')
+  const postRetireConf = readFileSync('docs/ops/nginx-trada-dual-app.conf', 'utf8')
+  const preRetireConf = postRetireConf.replace(
+    '    location /trada/ {',
+    `    location = /trada/buttercheck {
+        return 308 /trada/buttercheck/$is_args$args;
+    }
+
+    location /trada/buttercheck/api/ {
+        proxy_pass http://127.0.0.1:8798/api/;
+    }
+
+    location ~ ^/trada/buttercheck/assets/.*\\.mjs$ {
+        root /path/to/trada-web-roots;
+        try_files $uri =404;
+    }
+
+    location /trada/buttercheck/assets/ {
+        root /path/to/trada-web-roots;
+        try_files $uri =404;
+    }
+
+    location = /trada/buttercheck/release-metadata.json {
+        root /path/to/trada-web-roots;
+        try_files /buttercheck/release-metadata.json =404;
+    }
+
+    location /trada/buttercheck/ {
+        root /path/to/trada-web-roots;
+        try_files /buttercheck/index.html =404;
+    }
+
+    location /trada/ {`,
+  )
+  assert.ok(preRetireConf.includes('/trada/buttercheck/api/'))
+  assert.ok(!postRetireConf.includes('/trada/buttercheck'))
+
+  const runRealNginxInstall = (candidate, liveSite, backupPath, options = false) => {
+    const args = [path.join(opsDir, 'install-nginx-config.sh'), candidate, liveSite, backupPath]
+    if (options && typeof options === 'object' && options.restoreVerifiedSha256) {
+      args.push('--restore-verified-sha256', options.restoreVerifiedSha256)
+    } else if (options === true || (options && typeof options === 'object' && options.allowAdditions)) {
+      args.push('--allow-managed-location-additions')
+    }
+    const res = spawnSync('bash', args, {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` },
+    })
+    if (res.status !== 0) {
+      throw new Error(`install-nginx-config.sh failed (${res.status}): ${String(res.stderr || res.stdout).trim()}`)
+    }
+  }
+
+  return { opsDir, preRetireConf, postRetireConf, runRealNginxInstall }
+}
+
+test('full retirement cutover restores archived pre-deploy Nginx or 503 maintenance gate on publicVerify failure, and surfaces restore failures loudly', async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-apply-nginx-rb-'))
+  try {
+    const { opsDir, preRetireConf, postRetireConf, runRealNginxInstall } = setupRealNginxHarness(tmp)
+
+    const makeFixture = (suffix) => {
+      const sub = path.join(tmp, suffix)
+      const deployRoot = path.join(sub, 'deploy')
+      const systemdDir = path.join(sub, 'systemd')
+      const prevRelease = path.join(deployRoot, 'releases', '111111111111-20261201T010000Z-100')
+      const nextRelease = path.join(deployRoot, 'releases', '222222222222-20261204T010000Z-210')
+      const nginxLiveSite = path.join(sub, 'live-formdesk.conf')
+      const nginxCandidatePath = path.join(sub, 'candidate-formdesk.conf')
+      mkdirSync(prevRelease, { recursive: true })
+      mkdirSync(nextRelease, { recursive: true })
+      mkdirSync(systemdDir, { recursive: true })
+      const pactaUnit = makeUnitFile(systemdDir, 'trada-pacta.service', prevRelease)
+      writeFileSync(nginxLiveSite, preRetireConf)
+      writeFileSync(nginxCandidatePath, postRetireConf)
+      const initialState = {
+        schemaVersion: 1,
+        currentRelease: '111111111111-20261201T010000Z-100',
+        fullBaselineCommit: COMMIT_A,
+        apps: {
+          pacta: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
+          buttercheck: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
+        },
+      }
+      const initialOwnAssets = {
+        pacta: ['pacta-old.js'],
+        buttercheck: ['bc-old.js'],
+        selector: ['selector-old.js'],
+      }
+      writeFileSync(path.join(deployRoot, 'state.json'), JSON.stringify(initialState, null, 2))
+      writeFileSync(path.join(deployRoot, 'frontend-own-assets.json'), JSON.stringify(initialOwnAssets, null, 2))
+      return { deployRoot, systemdDir, prevRelease, nextRelease, pactaUnit, nginxLiveSite, nginxCandidatePath, initialState, initialOwnAssets }
+    }
+
+    // 1. Non-migration publicVerify failure: forward cutover removed ButterCheck routes, rollback MUST restore preRetireConf cleanly
+    {
+      const fx = makeFixture('non-migration-rollback')
+      let sawPostRetireDuringVerify = false
+      await assert.rejects(
+        () => applyRemoteDeploy(
+          {
+            mode: 'full',
+            releaseId: '222222222222-20261204T010000Z-210',
+            commit: COMMIT_B,
+            deployRoot: fx.deployRoot,
+            releaseDir: fx.nextRelease,
+            backendApps: ['pacta'],
+            frontendApps: [],
+            lockHash: 'deadbeef01234567',
+            requiresMaintenance: true,
+            requiresMigration: false,
+            nginxCandidatePath: fx.nginxCandidatePath,
+            nginxLiveSite: fx.nginxLiveSite,
+            nginxSitesEnabledDir: null,
+            systemdDir: fx.systemdDir,
+            opsDir,
+          },
+          {
+            ensureAndLinkDeps: () => ({ cacheHit: true }),
+            createDeployBackup: async () => ({ skipped: false, backupDir: path.join(fx.deployRoot, 'backups', 'b1') }),
+            runSystemctl: () => {},
+            runNginxInstall: runRealNginxInstall,
+            healthProbe: async () => ({ appKey: 'pacta', ok: true, status: 200 }),
+            verifyBackendRuntime: () => ({ appKey: 'pacta', pid: 4001 }),
+            publicVerify: async () => {
+              sawPostRetireDuringVerify = readFileSync(fx.nginxLiveSite, 'utf8') === postRetireConf
+              throw new Error('simulated public endpoint failure')
+            },
+          },
+        ),
+        /Public verification failed and automatically rolled back/,
+      )
+      assert.equal(sawPostRetireDuringVerify, true)
+      assert.equal(readFileSync(fx.nginxLiveSite, 'utf8'), preRetireConf)
+      assert.match(readFileSync(fx.pactaUnit, 'utf8'), new RegExp(`WorkingDirectory=${fx.prevRelease}`))
+      // Pre-deploy state.json and frontend-own-assets.json remain untouched after rollback
+      assert.deepEqual(JSON.parse(readFileSync(path.join(fx.deployRoot, 'state.json'), 'utf8')), fx.initialState)
+      assert.deepEqual(JSON.parse(readFileSync(path.join(fx.deployRoot, 'frontend-own-assets.json'), 'utf8')), fx.initialOwnAssets)
+    }
+
+    // 2. Migration publicVerify failure: forward cutover removed ButterCheck routes, failure MUST restore 503 maintenance gate
+    {
+      const fx = makeFixture('migration-regate')
+      await assert.rejects(
+        () => applyRemoteDeploy(
+          {
+            mode: 'full',
+            releaseId: '222222222222-20261204T010000Z-211',
+            commit: COMMIT_B,
+            deployRoot: fx.deployRoot,
+            releaseDir: fx.nextRelease,
+            backendApps: ['pacta'],
+            frontendApps: [],
+            lockHash: 'deadbeef01234567',
+            requiresMaintenance: true,
+            requiresMigration: true,
+            nginxCandidatePath: fx.nginxCandidatePath,
+            nginxLiveSite: fx.nginxLiveSite,
+            nginxSitesEnabledDir: null,
+            systemdDir: fx.systemdDir,
+            opsDir,
+          },
+          {
+            ensureAndLinkDeps: () => ({ cacheHit: true }),
+            createDeployBackup: async () => ({ skipped: false, backupDir: path.join(fx.deployRoot, 'backups', 'b2') }),
+            runSystemctl: () => {},
+            runNginxInstall: runRealNginxInstall,
+            healthProbe: async () => ({ appKey: 'pacta', ok: true, status: 200 }),
+            verifyBackendRuntime: () => ({ appKey: 'pacta', pid: 4002 }),
+            publicVerify: async () => { throw new Error('post-migration verify failed') },
+          },
+        ),
+        /re-enabled 503 maintenance gate/,
+      )
+      const restoredLive = readFileSync(fx.nginxLiveSite, 'utf8')
+      assert.match(restoredLive, /TRADA_MAINTENANCE_UNIVERSAL_GATE/)
+      assert.match(restoredLive, /return 503/)
+      const archivedGate = readFileSync(path.join(fx.deployRoot, 'config-backups', 'nginx-maintenance-222222222222-20261204T010000Z-211.conf'), 'utf8')
+      assert.equal(restoredLive, archivedGate)
+    }
+
+    // 3. Explicit error when non-migration Nginx restore fails (tampered archive MUST NOT be swallowed or falsely report rolled back)
+    {
+      const fx = makeFixture('non-migration-restore-error')
+      const err = await applyRemoteDeploy(
+        {
+          mode: 'full',
+          releaseId: '222222222222-20261204T010000Z-212',
+          commit: COMMIT_B,
+          deployRoot: fx.deployRoot,
+          releaseDir: fx.nextRelease,
+          backendApps: ['pacta'],
+          frontendApps: [],
+          lockHash: 'deadbeef01234567',
+          requiresMaintenance: true,
+          requiresMigration: false,
+          nginxCandidatePath: fx.nginxCandidatePath,
+          nginxLiveSite: fx.nginxLiveSite,
+          nginxSitesEnabledDir: null,
+          systemdDir: fx.systemdDir,
+          opsDir,
+        },
+        {
+          ensureAndLinkDeps: () => ({ cacheHit: true }),
+          createDeployBackup: async () => ({ skipped: false, backupDir: path.join(fx.deployRoot, 'backups', 'b3') }),
+          runSystemctl: () => {},
+          runNginxInstall: runRealNginxInstall,
+          healthProbe: async () => ({ appKey: 'pacta', ok: true, status: 200 }),
+          verifyBackendRuntime: () => ({ appKey: 'pacta', pid: 4003 }),
+          publicVerify: async () => {
+            // Corrupt archived pre-deploy Nginx config so restore digest verification fails
+            writeFileSync(path.join(fx.deployRoot, 'config-backups', 'nginx-before-222222222222-20261204T010000Z-212.conf'), 'corrupted')
+            throw new Error('simulated verify failure')
+          },
+        },
+      ).then(() => null, (e) => e)
+      assert.ok(err instanceof Error)
+      assert.match(err.message, /rollback FAILED/)
+      assert.match(err.message, /digest mismatch/i)
+      assert.doesNotMatch(err.message, /automatically rolled back/)
+    }
+
+    // 4. Explicit error when migration 503 maintenance gate restore fails (MUST NOT claim re-enabled 503)
+    {
+      const fx = makeFixture('migration-regate-error')
+      const err = await applyRemoteDeploy(
+        {
+          mode: 'full',
+          releaseId: '222222222222-20261204T010000Z-213',
+          commit: COMMIT_B,
+          deployRoot: fx.deployRoot,
+          releaseDir: fx.nextRelease,
+          backendApps: ['pacta'],
+          frontendApps: [],
+          lockHash: 'deadbeef01234567',
+          requiresMaintenance: true,
+          requiresMigration: true,
+          nginxCandidatePath: fx.nginxCandidatePath,
+          nginxLiveSite: fx.nginxLiveSite,
+          nginxSitesEnabledDir: null,
+          systemdDir: fx.systemdDir,
+          opsDir,
+        },
+        {
+          ensureAndLinkDeps: () => ({ cacheHit: true }),
+          createDeployBackup: async () => ({ skipped: false, backupDir: path.join(fx.deployRoot, 'backups', 'b4') }),
+          runSystemctl: () => {},
+          runNginxInstall: runRealNginxInstall,
+          healthProbe: async () => ({ appKey: 'pacta', ok: true, status: 200 }),
+          verifyBackendRuntime: () => ({ appKey: 'pacta', pid: 4004 }),
+          publicVerify: async () => {
+            rmSync(path.join(fx.deployRoot, 'config-backups', 'nginx-maintenance-222222222222-20261204T010000Z-213.conf'))
+            throw new Error('simulated migration verify failure')
+          },
+        },
+      ).then(() => null, (e) => e)
+      assert.ok(err instanceof Error)
+      assert.match(err.message, /FAILED to restore 503 maintenance gate/)
+      assert.doesNotMatch(err.message, /re-enabled 503 maintenance gate/)
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('full deploy rebuilds state.apps and frontend-own-assets.json from active manifest, pruning retired buttercheck while preserving selector', async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-apply-full-prune-'))
+  try {
+    const { opsDir, preRetireConf, postRetireConf, runRealNginxInstall } = setupRealNginxHarness(tmp)
+    const deployRoot = path.join(tmp, 'deploy')
+    const systemdDir = path.join(tmp, 'systemd')
+    const prevRelease = path.join(deployRoot, 'releases', '111111111111-20261201T010000Z-100')
+    const nextRelease = path.join(deployRoot, 'releases', '222222222222-20261204T020000Z-300')
+    const stageRoot = path.join(nextRelease, '.frontend-stage')
+    const nginxLiveSite = path.join(tmp, 'live-formdesk.conf')
+    const nginxCandidatePath = path.join(tmp, 'candidate-formdesk.conf')
+    mkdirSync(prevRelease, { recursive: true })
+    mkdirSync(nextRelease, { recursive: true })
+    mkdirSync(systemdDir, { recursive: true })
+    writeFileSync(nginxLiveSite, preRetireConf)
+    writeFileSync(nginxCandidatePath, postRetireConf)
+
+    // Pre-retirement state.json & frontend-own-assets.json contain retired buttercheck key + shared selector
+    const legacyApps = {
+      buttercheck: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
+    }
+    const legacyOwnAssets = {
+      buttercheck: ['bc-legacy.js'],
+      selector: ['selector-old.js'],
+    }
+    const webRoots = { selector: path.join(tmp, 'www', 'selector') }
+    mkdirSync(path.join(webRoots.selector, 'assets'), { recursive: true })
+    writeFileSync(path.join(webRoots.selector, 'index.html'), 'selector-v1')
+    writeFileSync(path.join(webRoots.selector, 'assets', 'selector-old.js'), 'old-sel')
+
+    for (const appKey of ALL_APP_KEYS) {
+      legacyApps[appKey] = { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' }
+      legacyOwnAssets[appKey] = [`${appKey}-old.js`]
+      webRoots[appKey] = path.join(tmp, 'www', appKey)
+      mkdirSync(path.join(webRoots[appKey], 'assets'), { recursive: true })
+      writeFileSync(path.join(webRoots[appKey], 'index.html'), `${appKey}-v1`)
+      writeFileSync(path.join(webRoots[appKey], 'assets', `${appKey}-old.js`), `old-${appKey}`)
+
+      mkdirSync(path.join(stageRoot, appKey, 'assets'), { recursive: true })
+      writeFileSync(path.join(stageRoot, appKey, 'index.html'), `${appKey}-v2`)
+      writeFileSync(path.join(stageRoot, appKey, 'assets', `${appKey}-new.js`), `new-${appKey}`)
+    }
+    mkdirSync(path.join(stageRoot, 'selector', 'assets'), { recursive: true })
+    writeFileSync(path.join(stageRoot, 'selector', 'index.html'), 'selector-v2')
+    writeFileSync(path.join(stageRoot, 'selector', 'assets', 'selector-new.js'), 'new-sel')
+
+    makeUnitFile(systemdDir, 'passauth.service', prevRelease)
+    makeUnitFile(systemdDir, 'formdesk.service', prevRelease)
+    makeUnitFile(systemdDir, 'trada-stoka.service', path.join(prevRelease, 'backend/apps/stoka'))
+    makeUnitFile(systemdDir, 'seal.service', prevRelease)
+    makeUnitFile(systemdDir, 'expenses.service', prevRelease)
+    makeUnitFile(systemdDir, 'trada-richer.service', path.join(prevRelease, 'backend/apps/richer'))
+    makeUnitFile(systemdDir, 'calculator.service', prevRelease)
+    makeUnitFile(systemdDir, 'trada-folio.service', prevRelease)
+    makeUnitFile(systemdDir, 'trada-label.service', prevRelease)
+    makeUnitFile(systemdDir, 'trada-pacta.service', prevRelease)
+
+    writeFileSync(path.join(deployRoot, 'state.json'), JSON.stringify({
+      schemaVersion: 1,
+      currentRelease: '111111111111-20261201T010000Z-100',
+      fullBaselineCommit: COMMIT_A,
+      apps: legacyApps,
+    }, null, 2))
+    writeFileSync(path.join(deployRoot, 'frontend-own-assets.json'), JSON.stringify(legacyOwnAssets, null, 2))
+
+    const res = await applyRemoteDeploy(
+      {
+        mode: 'full',
+        releaseId: '222222222222-20261204T020000Z-300',
+        commit: COMMIT_B,
+        deployRoot,
+        releaseDir: nextRelease,
+        frontendStageRoot: stageRoot,
+        frontendApps: [...ALL_APP_KEYS],
+        backendApps: [...ALL_APP_KEYS],
+        lockHash: 'deadbeef01234567',
+        requiresMaintenance: true,
+        requiresMigration: false,
+        nginxCandidatePath,
+        nginxLiveSite,
+        nginxSitesEnabledDir: null,
+        webRoots,
+        systemdDir,
+        opsDir,
+      },
+      {
+        acquireStokaLock: async () => ({ assertHeld: () => {}, release: async () => {} }),
+        ensureAndLinkDeps: () => ({ cacheHit: true }),
+        createDeployBackup: async () => ({ skipped: false, backupDir: path.join(deployRoot, 'backups', 'full-ok') }),
+        runSystemctl: () => {},
+        runNginxInstall: runRealNginxInstall,
+        healthProbe: async (appKey) => ({ appKey, ok: true, status: 200 }),
+        verifyBackendRuntime: (appKey) => ({ appKey, pid: 5000 }),
+        publicVerify: async () => ({ verified: true }),
+      },
+    )
+
+    assert.equal(res.ok, true)
+    assert.equal(readFileSync(nginxLiveSite, 'utf8'), postRetireConf)
+
+    const nextState = JSON.parse(readFileSync(path.join(deployRoot, 'state.json'), 'utf8'))
+    assert.deepEqual(Object.keys(nextState.apps).sort(), [...ALL_APP_KEYS].sort())
+    assert.equal('buttercheck' in nextState.apps, false)
+    for (const appKey of ALL_APP_KEYS) {
+      assert.equal(nextState.apps[appKey].frontendCommit, COMMIT_B)
+      assert.equal(nextState.apps[appKey].backendCommit, COMMIT_B)
+    }
+
+    const nextOwnAssets = JSON.parse(readFileSync(path.join(deployRoot, 'frontend-own-assets.json'), 'utf8'))
+    assert.equal('buttercheck' in nextOwnAssets, false)
+    assert.deepEqual(nextOwnAssets.selector, ['selector-new.js'])
+    assert.deepEqual(Object.keys(nextOwnAssets).sort(), [...ALL_APP_KEYS, 'selector'].sort())
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })

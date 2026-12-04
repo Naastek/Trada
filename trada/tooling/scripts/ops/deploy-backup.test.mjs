@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -40,7 +40,7 @@ test('deploy-backup skips backup in frontend mode', async () => {
   assert.equal(result.skipped, true)
 })
 
-test('deploy-backup creates verified v3 single-app SQLite backup compatible with verify-backup-manifest.mjs', async () => {
+test('deploy-backup creates verified v4 single-app SQLite backup compatible with verify-backup-manifest.mjs', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-app-'))
   try {
     const srcDb = path.join(tmp, 'expenses.sqlite')
@@ -57,7 +57,7 @@ test('deploy-backup creates verified v3 single-app SQLite backup compatible with
     })
 
     assert.equal(res.skipped, false)
-    assert.equal(res.manifest.schemaVersion, 3)
+    assert.equal(res.manifest.schemaVersion, 4)
     assert.equal(res.manifest.artifacts.expenses.quickCheck, 'ok')
     assert.equal(statSync(path.join(res.backupDir, 'expenses.sqlite')).mode & 0o777, 0o600)
 
@@ -69,7 +69,7 @@ test('deploy-backup creates verified v3 single-app SQLite backup compatible with
   }
 })
 
-test('deploy-backup creates verified v3 full unified backup accepted as unified-complete and rejects missing FormDesk as incomplete', async () => {
+test('deploy-backup creates verified v4 full unified backup accepted as unified-complete and rejects missing FormDesk as incomplete', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-full-'))
   try {
     const requiredSqliteKeys = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label']
@@ -199,45 +199,107 @@ function buildDailyV6Fixture(rootDir, { date = '20261204', includeButtercheck = 
   return backupDir
 }
 
-test('verify-backup-manifest accepts both historical (with buttercheck) and post-retirement (without buttercheck) v3 and v6 backups while rejecting mismatches', async () => {
+function buildV3FullCheckpoint(backupRoot, releaseId, sqliteKeys) {
+  const backupDir = path.join(backupRoot, releaseId)
+  mkdirSync(backupDir, { recursive: true, mode: 0o700 })
+  const artifacts = {}
+  for (const key of sqliteKeys) {
+    const filename = `${key}.sqlite`
+    const filePath = path.join(backupDir, filename)
+    createTempSqlite(filePath)
+    chmodSync(filePath, 0o600)
+    const data = readFileSync(filePath)
+    artifacts[key] = {
+      databaseIdentity: key,
+      filename,
+      format: 'sqlite3',
+      quickCheck: 'ok',
+      sizeBytes: data.length,
+      sha256: createHash('sha256').update(data).digest('hex'),
+    }
+  }
+  const pgMeta = fakePgBackup(path.join(backupDir, 'core-pg.dump'))
+  artifacts['core-pg'] = {
+    databaseIdentity: 'core-pg',
+    filename: 'core-pg.dump',
+    format: 'postgresql-custom',
+    sizeBytes: pgMeta.sizeBytes,
+    sha256: pgMeta.sha256,
+  }
+  const manifest = {
+    schemaVersion: 3,
+    operation: `production-deploy:${releaseId}`,
+    createdAt: '2026-12-03T01:00:00.000Z',
+    artifacts,
+  }
+  const manifestPath = path.join(backupDir, 'backup-manifest.json')
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(manifestPath, 0o600)
+  return backupDir
+}
+
+test('verify-backup-manifest enforces versioned completeness for historical v3 vs post-retirement v4 checkpoints and v6 daily backups', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-dual-state-'))
   try {
-    // Historical v3 checkpoint WITH buttercheck.sqlite still verifies as unified-complete
-    const v3Keys = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label']
-    const v3SqlitePaths = {}
-    for (const key of v3Keys) {
-      v3SqlitePaths[key] = path.join(tmp, `v3-${key}.sqlite`)
-      createTempSqlite(v3SqlitePaths[key])
-    }
-    const v3Historical = await createDeployBackup({
-      mode: 'full',
-      releaseId: 'abcdef123456-20261203T010000Z-104',
-      backupRoot: path.join(tmp, 'v3-backups'),
-      sqlitePaths: v3SqlitePaths,
-      pgBackupRunner: (targetPath) => fakePgBackup(targetPath),
-    })
-    const verifyHistoricalV3 = spawnSync('node', [HOST_VERIFIER, 'trada', v3Historical.backupDir], { encoding: 'utf8' })
+    const v3Root = path.join(tmp, 'v3-backups')
+
+    // 1. Historical pre-retirement v3 checkpoint WITH buttercheck.sqlite verifies as unified-complete
+    const v3CompleteDir = buildV3FullCheckpoint(
+      v3Root,
+      'abcdef123456-20261203T010000Z-104',
+      ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label'],
+    )
+    const verifyHistoricalV3 = spawnSync('node', [HOST_VERIFIER, 'trada', v3CompleteDir], { encoding: 'utf8' })
     assert.equal(verifyHistoricalV3.status, 0, verifyHistoricalV3.stderr)
     assert.match(verifyHistoricalV3.stdout, /verified\|trada\|.*\|full\|.*buttercheck.*\|clean\|unified-complete/)
 
-    // Historical v6 daily backup WITH buttercheck.sqlite passes
+    // 2. Historical pre-retirement v3 checkpoint MISSING buttercheck.sqlite MUST fail completeness (identity-incomplete, NEVER unified-complete)
+    const v3MissingButtercheckDir = buildV3FullCheckpoint(
+      v3Root,
+      'abcdef123456-20261203T010100Z-105',
+      ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label'],
+    )
+    const verifyMissingButtercheckV3 = spawnSync('node', [HOST_VERIFIER, 'trada', v3MissingButtercheckDir], { encoding: 'utf8' })
+    assert.equal(verifyMissingButtercheckV3.status, 0, verifyMissingButtercheckV3.stderr)
+    assert.match(verifyMissingButtercheckV3.stdout, /verified\|trada\|.*\|full\|.*\|clean\|identity-incomplete/)
+    assert.doesNotMatch(verifyMissingButtercheckV3.stdout, /unified-complete/)
+
+    // 3. Post-retirement v4 checkpoint rejects stray retired buttercheck artifact
+    const v4WithStrayButtercheck = await createDeployBackup({
+      mode: 'full',
+      releaseId: 'abcdef123456-20261204T010200Z-106',
+      backupRoot: path.join(tmp, 'v4-stray'),
+      sqlitePaths: Object.fromEntries(
+        ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'buttercheck'].map((k) => {
+          const p = path.join(tmp, `v4-${k}.sqlite`)
+          createTempSqlite(p)
+          return [k, p]
+        }),
+      ),
+      pgBackupRunner: (targetPath) => fakePgBackup(targetPath),
+    })
+    const verifyStrayV4 = spawnSync('node', [HOST_VERIFIER, 'trada', v4WithStrayButtercheck.backupDir], { encoding: 'utf8' })
+    assert.notEqual(verifyStrayV4.status, 0)
+    assert.match(verifyStrayV4.stderr, /unsupported artifacts: buttercheck/)
+
+    // 4. Historical v6 daily backup WITH buttercheck.sqlite passes
     const legacyDaily = buildDailyV6Fixture(path.join(tmp, 'legacy'), { date: '20261203', includeButtercheck: true })
     const verifyLegacyV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyDaily], { encoding: 'utf8' })
     assert.equal(verifyLegacyV6.status, 0, verifyLegacyV6.stderr)
     assert.match(verifyLegacyV6.stdout, /^verified\|trada-daily\|20261203\|v6\|disabled-uninitialized\n$/)
 
-    // Post-retirement v6 daily backup WITHOUT buttercheck.sqlite passes
+    // 5. Post-retirement v6 daily backup WITHOUT buttercheck.sqlite passes
     const currentDaily = buildDailyV6Fixture(path.join(tmp, 'current'), { date: '20261204', includeButtercheck: false })
     const verifyCurrentV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', currentDaily], { encoding: 'utf8' })
     assert.equal(verifyCurrentV6.status, 0, verifyCurrentV6.stderr)
     assert.match(verifyCurrentV6.stdout, /^verified\|trada-daily\|20261204\|v6\|disabled-uninitialized\n$/)
 
-    // Negative: legacy v6 metadata missing buttercheck.sqlite fails
+    // 6. Negative: legacy v6 metadata missing buttercheck.sqlite fails
     rmSync(path.join(legacyDaily, 'buttercheck.sqlite'))
     const verifyMissingLegacy = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyDaily], { encoding: 'utf8' })
     assert.notEqual(verifyMissingLegacy.status, 0)
 
-    // Negative: post-retirement v6 daily with stray buttercheck.sqlite or tampered file fails
+    // 7. Negative: post-retirement v6 daily with stray buttercheck.sqlite or tampered file fails
     writeFileSync(path.join(currentDaily, 'buttercheck.sqlite'), 'stray', { mode: 0o600 })
     const verifyStrayCurrent = spawnSync('node', [HOST_VERIFIER, 'daily-trada', currentDaily], { encoding: 'utf8' })
     assert.notEqual(verifyStrayCurrent.status, 0)

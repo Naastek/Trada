@@ -11,6 +11,7 @@
  *  6. Public verification BEFORE committing current/state.json; auto-rollback on
  *     non-migration failure, re-enable 503 maintenance gate on migration failure
  */
+import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
@@ -34,6 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { createDeployBackup } from './deploy-backup.mjs'
 import { preparePublicStatic } from './public-static-files.mjs'
+import { verifyPreservedNonTradaLocations } from './verify-preserved-nginx-locations.mjs'
 
 export const SYSTEMD_SERVICES = Object.freeze({
   passauth: { unit: 'passauth.service', port: 5176, subdir: '' },
@@ -83,6 +85,14 @@ function runCmd(cmd, args, options = {}) {
     throw new Error(`${cmd} ${args.join(' ')} failed (${result.status}): ${String(result.stderr || result.stdout).trim()}`)
   }
   return result
+}
+
+function sha256Buffer(buffer) {
+  return `sha256:${createHash('sha256').update(buffer).digest('hex')}`
+}
+
+function sha256File(filePath) {
+  return sha256Buffer(readFileSync(filePath))
 }
 
 function writeAtomicJson(targetPath, payload, mode = 0o644) {
@@ -665,11 +675,17 @@ export async function applyRemoteDeploy(config, deps = {}) {
 
   const backupFn = deps.createDeployBackup || createDeployBackup
   const runSystemctl = deps.runSystemctl || ((args) => runCmd('systemctl', args))
-  const runNginxInstall = deps.runNginxInstall || ((candidate, liveSite, backupPath, allowAdditions) => {
+  const hasCustomNginxInstall = typeof deps.runNginxInstall === 'function'
+  const runNginxInstall = deps.runNginxInstall || ((candidate, liveSite, backupPath, options = false) => {
     const args = [path.join(opsDir, 'install-nginx-config.sh'), candidate, liveSite, backupPath]
-    if (allowAdditions) args.push('--allow-managed-location-additions')
+    if (options && typeof options === 'object' && options.restoreVerifiedSha256) {
+      args.push('--restore-verified-sha256', options.restoreVerifiedSha256)
+    } else if (options === true || (options && typeof options === 'object' && options.allowAdditions)) {
+      args.push('--allow-managed-location-additions')
+    }
     runCmd('bash', args)
   })
+  const readLiveNginxConfig = deps.readLiveNginxConfig || (() => readFileSync(nginxLiveSite, 'utf8'))
   const runMaintenanceGen = deps.runMaintenanceGen || ((liveSite, outPath) => {
     runCmd('node', [path.join(opsDir, 'create-trada-maintenance-nginx.mjs'), liveSite, outPath])
   })
@@ -780,12 +796,62 @@ export async function applyRemoteDeploy(config, deps = {}) {
     const nginxBackupPath = path.join(deployRoot, 'config-backups', `nginx-before-${releaseId}.conf`)
     const maintenanceConfPath = path.join(deployRoot, 'config-backups', `nginx-maintenance-${releaseId}.conf`)
     let maintenanceActive = false
+    let nginxMutated = false
+    let archivedPreDeployNginxSha256 = null
+    let archivedMaintenanceNginxSha256 = null
+
+    const verifyRestoredLiveNginx = ({ expectedSha256, expectMaintenanceGate }) => {
+      const shouldVerifyLiveFile = !hasCustomNginxInstall ||
+        typeof deps.readLiveNginxConfig === 'function' ||
+        existsSync(nginxLiveSite)
+      if (!shouldVerifyLiveFile) return
+      const liveText = readLiveNginxConfig()
+      const liveSha256 = sha256Buffer(Buffer.from(liveText, 'utf8'))
+      if (liveSha256 !== expectedSha256) {
+        throw new Error(`Restored live Nginx config digest mismatch: expected ${expectedSha256}, got ${liveSha256}`)
+      }
+      if (expectMaintenanceGate) {
+        if (!liveText.includes('TRADA_MAINTENANCE_UNIVERSAL_GATE') || !liveText.includes('return 503')) {
+          throw new Error('Restored live Nginx config is missing the expected 503 maintenance gate')
+        }
+        if (existsSync(nginxBackupPath)) {
+          verifyPreservedNonTradaLocations(readFileSync(nginxBackupPath, 'utf8'), liveText, {
+            allowMaintenanceGate: true,
+          })
+        }
+      } else {
+        if (liveText.includes('TRADA_MAINTENANCE_UNIVERSAL_GATE') || liveText.includes('TRADA_MAINTENANCE_GATE')) {
+          throw new Error('Restored live Nginx config still contains an active 503 maintenance gate')
+        }
+        verifyPreservedNonTradaLocations(liveText, liveText)
+      }
+    }
+
+    const restoreArchivedNginxConfig = ({ targetPath, expectedSha256, backupSlot, expectMaintenanceGate, label }) => {
+      if (!targetPath || !existsSync(targetPath)) {
+        throw new Error(`Archived Nginx ${label} file missing: ${targetPath}`)
+      }
+      if (!expectedSha256) {
+        throw new Error(`Archived Nginx ${label} digest was not recorded during this deploy`)
+      }
+      const actualTargetSha256 = sha256File(targetPath)
+      if (actualTargetSha256 !== expectedSha256) {
+        throw new Error(`Archived Nginx ${label} digest mismatch: expected ${expectedSha256}, got ${actualTargetSha256}`)
+      }
+      runNginxInstall(targetPath, nginxLiveSite, backupSlot, { restoreVerifiedSha256: expectedSha256 })
+      verifyRestoredLiveNginx({ expectedSha256, expectMaintenanceGate })
+    }
 
     if (requiresMaintenance) {
       const tMaint = Date.now()
       mkdirSync(path.dirname(nginxBackupPath), { recursive: true, mode: 0o700 })
       runMaintenanceGen(nginxLiveSite, maintenanceConfPath)
+      archivedMaintenanceNginxSha256 = sha256File(maintenanceConfPath)
       runNginxInstall(maintenanceConfPath, nginxLiveSite, nginxBackupPath, false)
+      nginxMutated = true
+      if (existsSync(nginxBackupPath)) {
+        archivedPreDeployNginxSha256 = sha256File(nginxBackupPath)
+      }
       maintenanceActive = true
       mark('maintenanceOnMs', tMaint)
     }
@@ -805,8 +871,20 @@ export async function applyRemoteDeploy(config, deps = {}) {
         pgContainer,
       })
     } catch (error) {
-      if (maintenanceActive && existsSync(nginxBackupPath)) {
-        try { runNginxInstall(nginxBackupPath, nginxLiveSite, `${nginxBackupPath}.rb`, false) } catch { /* best-effort */ }
+      if (maintenanceActive) {
+        try {
+          restoreArchivedNginxConfig({
+            targetPath: nginxBackupPath,
+            expectedSha256: archivedPreDeployNginxSha256,
+            backupSlot: `${nginxBackupPath}.rb`,
+            expectMaintenanceGate: false,
+            label: 'pre-deploy config',
+          })
+        } catch (restoreError) {
+          const backupMsg = error instanceof Error ? error.message : String(error)
+          const restoreMsg = restoreError instanceof Error ? restoreError.message : String(restoreError)
+          throw new Error(`Backup failed (${backupMsg}); Nginx pre-deploy config restore ALSO failed (${restoreMsg}) — 503 maintenance gate may still be active`)
+        }
       }
       throw error
     }
@@ -815,19 +893,37 @@ export async function applyRemoteDeploy(config, deps = {}) {
     const unitRollbacks = []
     const frontendSwaps = []
     const rollbackAllNonMigration = () => {
+      const rollbackErrors = []
       for (const item of unitRollbacks) {
-        try { restoreSystemdWorkingDir(item) } catch { /* best-effort */ }
+        try { restoreSystemdWorkingDir(item) } catch (err) {
+          rollbackErrors.push(`systemd restore ${item.unit}: ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
       if (unitRollbacks.length > 0) {
-        try { runSystemctl(['daemon-reload']) } catch { /* best-effort */ }
+        try { runSystemctl(['daemon-reload']) } catch (err) {
+          rollbackErrors.push(`systemctl daemon-reload: ${err instanceof Error ? err.message : String(err)}`)
+        }
         for (const item of unitRollbacks) {
-          try { runSystemctl(['restart', item.unit]) } catch { /* best-effort */ }
+          try { runSystemctl(['restart', item.unit]) } catch (err) {
+            rollbackErrors.push(`systemctl restart ${item.unit}: ${err instanceof Error ? err.message : String(err)}`)
+          }
         }
       }
       rollbackFrontendSwaps(frontendSwaps)
-      if (existsSync(nginxBackupPath)) {
-        try { runNginxInstall(nginxBackupPath, nginxLiveSite, `${nginxBackupPath}.rb`, false) } catch { /* best-effort */ }
+      if (nginxMutated) {
+        try {
+          restoreArchivedNginxConfig({
+            targetPath: nginxBackupPath,
+            expectedSha256: archivedPreDeployNginxSha256,
+            backupSlot: `${nginxBackupPath}.rb`,
+            expectMaintenanceGate: false,
+            label: 'pre-deploy config',
+          })
+        } catch (err) {
+          rollbackErrors.push(`Nginx pre-deploy restore failed: ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
+      return rollbackErrors
     }
 
     // 2d. Switch systemd units & frontend directories
@@ -877,7 +973,13 @@ export async function applyRemoteDeploy(config, deps = {}) {
         }
       }
     } catch (error) {
-      if (!requiresMigration) rollbackAllNonMigration()
+      if (!requiresMigration) {
+        const rollbackErrors = rollbackAllNonMigration()
+        if (rollbackErrors.length > 0) {
+          const switchMsg = error instanceof Error ? error.message : String(error)
+          throw new Error(`Switch failed (${switchMsg}); rollback FAILED: ${rollbackErrors.join('; ')}`)
+        }
+      }
       throw error
     }
     mark('switchMs', tSwitch)
@@ -905,16 +1007,46 @@ export async function applyRemoteDeploy(config, deps = {}) {
       if (requiresMigration) {
         throw new Error(`Post-migration verification failed (${detail}); keeping 503 maintenance gate active — do NOT overwrite database automatically`)
       }
-      rollbackAllNonMigration()
+      const rollbackErrors = rollbackAllNonMigration()
+      if (rollbackErrors.length > 0) {
+        throw new Error(`Health/runtime probe failed (${detail}); rollback FAILED: ${rollbackErrors.join('; ')}`)
+      }
       throw new Error(`Health/runtime probe failed and automatically rolled back to previous release: ${detail}`)
     }
 
     // 2f. Restore or install final Nginx config so public endpoints are reachable for verification
     if (maintenanceActive || nginxCandidatePath) {
       const tNginx = Date.now()
-      const targetConf = nginxCandidatePath && existsSync(nginxCandidatePath) ? nginxCandidatePath : nginxBackupPath
-      const backupSlot = `${nginxBackupPath}.final`
-      runNginxInstall(targetConf, nginxLiveSite, backupSlot, Boolean(nginxCandidatePath))
+      mkdirSync(path.dirname(nginxBackupPath), { recursive: true, mode: 0o700 })
+      const hasCandidate = Boolean(nginxCandidatePath && existsSync(nginxCandidatePath))
+      const backupSlot = maintenanceActive ? `${nginxBackupPath}.final` : nginxBackupPath
+      try {
+        if (hasCandidate) {
+          runNginxInstall(nginxCandidatePath, nginxLiveSite, backupSlot, true)
+          nginxMutated = true
+          if (!maintenanceActive && existsSync(nginxBackupPath)) {
+            archivedPreDeployNginxSha256 = sha256File(nginxBackupPath)
+          }
+        } else {
+          restoreArchivedNginxConfig({
+            targetPath: nginxBackupPath,
+            expectedSha256: archivedPreDeployNginxSha256,
+            backupSlot,
+            expectMaintenanceGate: false,
+            label: 'pre-deploy config',
+          })
+        }
+      } catch (error) {
+        const nginxMsg = error instanceof Error ? error.message : String(error)
+        if (requiresMigration) {
+          throw new Error(`Post-migration Nginx cutover failed (${nginxMsg}); keeping 503 maintenance gate active — do NOT overwrite database automatically`)
+        }
+        const rollbackErrors = rollbackAllNonMigration()
+        if (rollbackErrors.length > 0) {
+          throw new Error(`Nginx cutover failed (${nginxMsg}); rollback FAILED: ${rollbackErrors.join('; ')}`)
+        }
+        throw new Error(`Nginx cutover failed and automatically rolled back to previous release: ${nginxMsg}`)
+      }
       mark('nginxOffMs', tNginx)
     }
 
@@ -923,14 +1055,27 @@ export async function applyRemoteDeploy(config, deps = {}) {
     try {
       await publicVerify({ publicOrigin, frontendApps, backendApps, expectedCommit: commit })
     } catch (error) {
+      const verifyMsg = error instanceof Error ? error.message : String(error)
       if (requiresMigration) {
-        if (existsSync(maintenanceConfPath)) {
-          try { runNginxInstall(maintenanceConfPath, nginxLiveSite, `${nginxBackupPath}.regate`, false) } catch { /* best-effort */ }
+        try {
+          restoreArchivedNginxConfig({
+            targetPath: maintenanceConfPath,
+            expectedSha256: archivedMaintenanceNginxSha256,
+            backupSlot: `${nginxBackupPath}.regate`,
+            expectMaintenanceGate: true,
+            label: '503 maintenance gate',
+          })
+        } catch (restoreError) {
+          const restoreMsg = restoreError instanceof Error ? restoreError.message : String(restoreError)
+          throw new Error(`Post-migration public verification failed (${verifyMsg}); FAILED to restore 503 maintenance gate (${restoreMsg}) — database preserved, manual intervention required`)
         }
-        throw new Error(`Post-migration public verification failed (${error instanceof Error ? error.message : String(error)}); re-enabled 503 maintenance gate and preserved database`)
+        throw new Error(`Post-migration public verification failed (${verifyMsg}); re-enabled 503 maintenance gate and preserved database`)
       }
-      rollbackAllNonMigration()
-      throw new Error(`Public verification failed and automatically rolled back to previous release: ${error instanceof Error ? error.message : String(error)}`)
+      const rollbackErrors = rollbackAllNonMigration()
+      if (rollbackErrors.length > 0) {
+        throw new Error(`Public verification failed (${verifyMsg}); rollback FAILED: ${rollbackErrors.join('; ')}`)
+      }
+      throw new Error(`Public verification failed and automatically rolled back to previous release: ${verifyMsg}`)
     }
     mark('verifyMs', tVerify)
 
@@ -950,15 +1095,26 @@ export async function applyRemoteDeploy(config, deps = {}) {
       renameSync(tmpLink, currentLink)
     }
 
-    if (frontendSwaps.length > 0) {
+    const ownAssetsPath = path.join(deployRoot, 'frontend-own-assets.json')
+    if (mode === 'full') {
+      const allowedAssetKeys = new Set([...ALL_APP_KEYS, 'selector'])
+      const nextOwnAssets = {}
+      for (const [key, assets] of Object.entries(ownAssetsIndex)) {
+        if (allowedAssetKeys.has(key)) nextOwnAssets[key] = assets
+      }
+      for (const swap of frontendSwaps) nextOwnAssets[swap.label] = swap.ownAssets
+      if (Object.keys(nextOwnAssets).length > 0 || existsSync(ownAssetsPath)) {
+        writeAtomicJson(ownAssetsPath, nextOwnAssets, 0o644)
+      }
+    } else if (frontendSwaps.length > 0) {
       const nextOwnAssets = { ...ownAssetsIndex }
       for (const swap of frontendSwaps) nextOwnAssets[swap.label] = swap.ownAssets
-      writeAtomicJson(path.join(deployRoot, 'frontend-own-assets.json'), nextOwnAssets, 0o644)
+      writeAtomicJson(ownAssetsPath, nextOwnAssets, 0o644)
     }
 
-    const nextApps = { ...(state.apps || {}) }
+    const nextApps = mode === 'full' ? {} : { ...(state.apps || {}) }
     for (const appKey of ALL_APP_KEYS) {
-      const prev = nextApps[appKey] || {}
+      const prev = state.apps?.[appKey] || {}
       nextApps[appKey] = {
         frontendCommit: frontendApps.includes(appKey) ? commit : (prev.frontendCommit || state.fullBaselineCommit || commit),
         backendCommit: backendApps.includes(appKey) ? commit : (prev.backendCommit || state.fullBaselineCommit || commit),

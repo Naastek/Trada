@@ -200,7 +200,7 @@ export async function createDeployBackup({
     }
 
     const manifest = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       operation: mode === 'full' ? `production-deploy:${releaseId}` : `app-deploy:${releaseId}`,
       createdAt: new Date().toISOString(),
       artifacts,
