@@ -25,6 +25,7 @@ export interface PactaActor {
   role: PactaRole
   customerGroupIds: string[]
   phone: string
+  subordinateAuthUserIds?: string[]
   permissionKeys?: PactaPermissionKey[]
 }
 
@@ -77,6 +78,7 @@ export async function resolvePassAuthIdentity(
   username: string
   displayName: string
   isPlatformAdmin: boolean
+  subordinateAuthUserIds?: string[]
   readonlyPreview?: ReadOnlyPreviewContext
   overrideRole?: PactaRole
   overrideCustomerGroupIds?: string[]
@@ -89,6 +91,9 @@ export async function resolvePassAuthIdentity(
       username: options.authOverride.username,
       displayName: options.authOverride.displayName,
       isPlatformAdmin: options.authOverride.isPlatformAdmin,
+      ...(options.authOverride.subordinateAuthUserIds?.length
+        ? { subordinateAuthUserIds: options.authOverride.subordinateAuthUserIds }
+        : {}),
       overrideRole: options.authOverride.role,
       overrideCustomerGroupIds: options.authOverride.customerGroupIds,
       overridePhone: options.authOverride.phone,
@@ -118,6 +123,7 @@ export async function resolvePassAuthIdentity(
       username: access.username,
       displayName: access.displayName?.trim() || access.username,
       isPlatformAdmin: access.isPlatformAdmin === true,
+      ...(access.subordinateAccountIds?.length ? { subordinateAuthUserIds: access.subordinateAccountIds } : {}),
       ...(access.readonlyPreview ? { readonlyPreview: access.readonlyPreview } : {}),
     }
   }

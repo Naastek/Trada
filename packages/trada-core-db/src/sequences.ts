@@ -57,6 +57,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     .then(() => true)
     .catch(() => false)
   if (alreadyReady) {
+    await ensureFolioFilePurposeSchema(client)
     await ensureSigningAssetSchema(client)
     await ensureContractProductQuotaColumns(client)
     await ensureContractCommercialColumns(client)
@@ -132,6 +133,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
       sha256 text NOT NULL,
       storage_key text NOT NULL,
       owner_auth_user_id text NOT NULL,
+      asset_purpose text NOT NULL DEFAULT 'general' CHECK (asset_purpose IN ('general', 'ar_ap_invoice', 'ar_ap_payment')),
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `)
@@ -295,6 +297,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
 export const PACTA_SEQUENCE_MAP = {
   batches: { prefix: 'PD', sequenceName: 'pacta_seq_pd', padLength: 6 },
   vehicles: { prefix: 'PV', sequenceName: 'pacta_seq_pv', padLength: 6 },
+  invoiceSubmissions: { prefix: 'PI', sequenceName: 'pacta_seq_pi', padLength: 6 },
 } as const
 
 export type PactaSequenceKind = keyof typeof PACTA_SEQUENCE_MAP
@@ -320,6 +323,7 @@ export async function syncPactaSequencesToMax(poolOrClient: Queryable): Promise<
   const tableByKind: Record<PactaSequenceKind, string> = {
     batches: 'pacta.dispatch_batches',
     vehicles: 'pacta.vehicle_groups',
+    invoiceSubmissions: 'pacta.invoice_submissions',
   }
 
   for (const kind of Object.keys(PACTA_SEQUENCE_MAP) as PactaSequenceKind[]) {
@@ -578,6 +582,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
     await ensurePactaReceiptFilesTable(client)
     await ensureOrderDeletionSchema(client)
     await ensurePactaReceiptAdjustmentSchema(client)
+    await ensurePactaArApBridgeSchema(client)
     return
   }
 
@@ -744,6 +749,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   await ensurePactaReceiptFilesTable(client)
   await ensureOrderDeletionSchema(client)
   await ensurePactaReceiptAdjustmentSchema(client)
+  await ensurePactaArApBridgeSchema(client)
 }
 
 /**
@@ -1502,6 +1508,119 @@ async function ensurePactaReceiptFilesTable(client: Queryable): Promise<void> {
   )
 }
 
+/**
+ * Strictly additive migration for `folio.files.asset_purpose` to isolate
+ * sensitive AR/AP invoice and payment originals from general Folio file downloads.
+ */
+export async function ensureFolioFilePurposeSchema(client: Queryable): Promise<void> {
+  const hasPurpose = await client
+    .query(`SELECT asset_purpose FROM folio.files LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasPurpose) {
+    await client
+      .query(`ALTER TABLE folio.files ADD COLUMN asset_purpose text NOT NULL DEFAULT 'general'`)
+      .catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+  }
+}
+
+/**
+ * Strictly additive migration for Pacta <-> Richer zero-amount invoice dropbox
+ * and order finance micro-status projections (`pacta.invoice_submissions`,
+ * `pacta.invoice_submission_links`, `pacta.order_finance_status_projections`).
+ */
+export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<void> {
+  await ensureFolioFilePurposeSchema(client)
+
+  const hasSubmissions = await client
+    .query(`SELECT 1 FROM pacta.invoice_submissions LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasSubmissions) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS pacta.invoice_submissions (
+        id text PRIMARY KEY,
+        code text NOT NULL UNIQUE,
+        submission_kind text NOT NULL CHECK (submission_kind IN ('sale_invoice', 'purchase_invoice', 'freight_invoice')),
+        folio_file_id text NOT NULL REFERENCES folio.files(id) ON DELETE RESTRICT,
+        file_sha256 text NOT NULL,
+        customer_group_id text REFERENCES folio.records(id),
+        counterparty_entity_id text REFERENCES folio.records(id),
+        status text NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'posted', 'returned', 'withdrawn')),
+        is_active_submission boolean NOT NULL DEFAULT true,
+        submitter_note text NOT NULL DEFAULT '',
+        return_reason_code text CHECK (return_reason_code IS NULL OR return_reason_code IN ('wrong_invoice_file', 'unclear_scan', 'wrong_counterparty', 'wrong_order_link', 'duplicate_invoice', 'missing_attachment_pages', 'other_non_financial')),
+        preview_recognition jsonb,
+        submitted_by_auth_user_id text NOT NULL,
+        submitted_by_display_name text,
+        reviewed_by_auth_user_id text,
+        reviewed_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `)
+    await client
+      .query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_invoice_submissions_active_sha256 ON pacta.invoice_submissions (file_sha256) WHERE is_active_submission`,
+      )
+      .catch(() => {})
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_pacta_invoice_submissions_submitter ON pacta.invoice_submissions (submitted_by_auth_user_id, created_at DESC)`,
+    )
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_pacta_invoice_submissions_status ON pacta.invoice_submissions (status, created_at DESC)`,
+    )
+  }
+
+  const hasLinks = await client
+    .query(`SELECT 1 FROM pacta.invoice_submission_links LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasLinks) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS pacta.invoice_submission_links (
+        id text PRIMARY KEY,
+        submission_id text NOT NULL REFERENCES pacta.invoice_submissions(id) ON DELETE CASCADE,
+        link_kind text NOT NULL CHECK (link_kind IN ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract')),
+        target_id text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `)
+    await client.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_invoice_submission_links_unique ON pacta.invoice_submission_links (submission_id, link_kind, target_id)`,
+    )
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_pacta_invoice_submission_links_target ON pacta.invoice_submission_links (link_kind, target_id)`,
+    )
+  }
+
+  const hasProjections = await client
+    .query(`SELECT 1 FROM pacta.order_finance_status_projections LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasProjections) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS pacta.order_finance_status_projections (
+        target_kind text NOT NULL CHECK (target_kind IN ('fulfillment_line', 'vehicle_group')),
+        target_id text NOT NULL,
+        direction text NOT NULL CHECK (direction IN ('receivable', 'payable')),
+        reconciliation_status text NOT NULL DEFAULT 'unreconciled' CHECK (reconciliation_status IN ('unreconciled', 'reconciling', 'reconciled')),
+        invoice_status text NOT NULL DEFAULT 'uninvoiced' CHECK (invoice_status IN ('uninvoiced', 'partially_invoiced', 'invoiced')),
+        settlement_status text NOT NULL DEFAULT 'unsettled' CHECK (settlement_status IN ('unsettled', 'partially_settled', 'settled')),
+        is_locked boolean NOT NULL DEFAULT false,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (target_kind, target_id, direction)
+      )
+    `)
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_pacta_finance_proj_target ON pacta.order_finance_status_projections (target_kind, target_id)`,
+    )
+  }
+}
+
 export async function ensureSigningAssetSchema(client: Queryable): Promise<void> {
   const ready = await client
     .query(`SELECT 1 FROM folio.signing_assets LIMIT 0`)
@@ -1705,6 +1824,22 @@ export async function acquireAdvisoryXactLock(client: Queryable, lockKey: string
     }
     throw error
   }
+}
+
+/**
+ * Acquires the shared cross-app dispatch-batch lifecycle lock (`pacta:batch-lifecycle:<batchId>`)
+ * in deterministic ascending order so Pacta receipt edits / batch deletions and Richer
+ * reconciliation / invoice locking contend on the exact same stable object lock.
+ */
+export async function acquireFulfillmentFinanceLocks(
+  client: Queryable,
+  dispatchBatchIds: ReadonlyArray<string | null | undefined>,
+): Promise<string[]> {
+  const sortedUnique = [...new Set(dispatchBatchIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))].sort()
+  for (const batchId of sortedUnique) {
+    await acquireAdvisoryXactLock(client, `pacta:batch-lifecycle:${batchId}`)
+  }
+  return sortedUnique
 }
 
 function isPoolLike(client: Queryable): client is Pool {

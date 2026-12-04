@@ -14,7 +14,11 @@ import type {
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
 import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
-import { RatioAllocationError, type ContractRecognitionClient } from '@trada/core-db'
+import {
+  RatioAllocationError,
+  type ContractRecognitionClient,
+  type PactaInvoicePreviewRecognitionClient,
+} from '@trada/core-db'
 import {
   requireActor,
   requirePermission,
@@ -26,6 +30,7 @@ import { sendConditionalJson, etagMatchesHeader } from './conditionalJson.js'
 import { createPactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
+import { PactaInvoiceSubmissionStore, registerPactaInvoiceSubmissionRoutes } from './pactaInvoiceSubmissions.js'
 import type { PactaStore } from './pactaStore.js'
 import { registerPactaContractEditorRoutes } from './registerContractEditorRoutes.js'
 import { registerPactaInternalPlatformRoutes } from './registerInternalPlatformRoutes.js'
@@ -36,6 +41,7 @@ export interface CreatePactaAppOptions extends PactaAuthOptions {
   storageDir?: string
   folioStorageDir?: string
   contractRecognitionClient?: ContractRecognitionClient
+  invoicePreviewClient?: PactaInvoicePreviewRecognitionClient
   renderPdf?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
 }
 
@@ -131,7 +137,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       next()
       return
     }
-    express.json({ limit: '8mb' })(request, response, next)
+    express.json({ limit: '15mb' })(request, response, next)
   })
 
   app.use((request, response, next) => {
@@ -158,6 +164,13 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   const isReadonlyPreview = (request: express.Request): boolean =>
     Boolean((request as AuthenticatedRequest).readonlyPreview || request.headers.cookie?.includes('passauth_readonly_preview='))
+
+  const invoiceSubmissionStore = new PactaInvoiceSubmissionStore(store.pool, store, fileStorage, {
+    storageDir: options.storageDir,
+    folioStorageDir: options.folioStorageDir,
+    invoicePreviewClient: options.invoicePreviewClient,
+  })
+  registerPactaInvoiceSubmissionRoutes(app, invoiceSubmissionStore, isReadonlyPreview)
 
   // --- Bootstrap & Master Catalog ---
   app.get('/api/bootstrap', async (request, response, next) => {

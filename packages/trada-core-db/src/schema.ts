@@ -119,11 +119,13 @@ export const folioFiles = folioSchema.table(
     sha256: text('sha256').notNull(),
     storageKey: text('storage_key').notNull(),
     ownerAuthUserId: text('owner_auth_user_id').notNull(),
+    assetPurpose: text('asset_purpose').notNull().default('general'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('idx_folio_files_sha256').on(table.sha256),
     check('chk_folio_files_size', sql`${table.byteSize} > 0`),
+    check('chk_folio_files_purpose', sql`${table.assetPurpose} in ('general', 'ar_ap_invoice', 'ar_ap_payment')`),
   ],
 )
 
@@ -814,5 +816,105 @@ export const pactaFulfillmentLineReceiptFiles = pactaSchema.table(
     uniqueIndex('uq_pacta_receipt_files_line_file').on(table.fulfillmentLineId, table.fileId),
     index('idx_pacta_receipt_files_line').on(table.fulfillmentLineId, table.createdAt),
     index('idx_pacta_receipt_files_batch').on(table.dispatchBatchId),
+  ],
+)
+
+// Zero-amount cross-app invoice dropbox (Pacta -> Richer).
+// Physically excludes any amount, tax, unit_price, or margin columns.
+export const pactaInvoiceSubmissions = pactaSchema.table(
+  'invoice_submissions',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    submissionKind: text('submission_kind').notNull(),
+    folioFileId: text('folio_file_id')
+      .notNull()
+      .references(() => folioFiles.id, { onDelete: 'restrict' }),
+    fileSha256: text('file_sha256').notNull(),
+    customerGroupId: text('customer_group_id').references(() => folioRecords.id),
+    counterpartyEntityId: text('counterparty_entity_id').references(() => folioRecords.id),
+    status: text('status').notNull().default('pending_verification'),
+    isActiveSubmission: boolean('is_active_submission').notNull().default(true),
+    submitterNote: text('submitter_note').notNull().default(''),
+    returnReasonCode: text('return_reason_code'),
+    previewRecognition: jsonb('preview_recognition').$type<Record<string, unknown> | null>(),
+    submittedByAuthUserId: text('submitted_by_auth_user_id').notNull(),
+    submittedByDisplayName: text('submitted_by_display_name'),
+    reviewedByAuthUserId: text('reviewed_by_auth_user_id'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('uq_pacta_invoice_submissions_active_sha256')
+      .on(table.fileSha256)
+      .where(sql`${table.isActiveSubmission}`),
+    index('idx_pacta_invoice_submissions_submitter').on(table.submittedByAuthUserId, table.createdAt),
+    index('idx_pacta_invoice_submissions_status').on(table.status, table.createdAt),
+    check(
+      'chk_pacta_invoice_submissions_kind',
+      sql`${table.submissionKind} in ('sale_invoice', 'purchase_invoice', 'freight_invoice')`,
+    ),
+    check(
+      'chk_pacta_invoice_submissions_status',
+      sql`${table.status} in ('pending_verification', 'posted', 'returned', 'withdrawn')`,
+    ),
+    check(
+      'chk_pacta_invoice_submissions_return_reason_code',
+      sql`${table.returnReasonCode} is null or ${table.returnReasonCode} in ('wrong_invoice_file', 'unclear_scan', 'wrong_counterparty', 'wrong_order_link', 'duplicate_invoice', 'missing_attachment_pages', 'other_non_financial')`,
+    ),
+  ],
+)
+
+export const pactaInvoiceSubmissionLinks = pactaSchema.table(
+  'invoice_submission_links',
+  {
+    id: text('id').primaryKey(),
+    submissionId: text('submission_id')
+      .notNull()
+      .references(() => pactaInvoiceSubmissions.id, { onDelete: 'cascade' }),
+    linkKind: text('link_kind').notNull(),
+    targetId: text('target_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_pacta_invoice_submission_links_unique').on(table.submissionId, table.linkKind, table.targetId),
+    index('idx_pacta_invoice_submission_links_target').on(table.linkKind, table.targetId),
+    check(
+      'chk_pacta_invoice_submission_links_kind',
+      sql`${table.linkKind} in ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract')`,
+    ),
+  ],
+)
+
+// Zero-amount micro-status projection written transactionally by Richer and read by Pacta.
+export const pactaOrderFinanceStatusProjections = pactaSchema.table(
+  'order_finance_status_projections',
+  {
+    targetKind: text('target_kind').notNull(),
+    targetId: text('target_id').notNull(),
+    direction: text('direction').notNull(),
+    reconciliationStatus: text('reconciliation_status').notNull().default('unreconciled'),
+    invoiceStatus: text('invoice_status').notNull().default('uninvoiced'),
+    settlementStatus: text('settlement_status').notNull().default('unsettled'),
+    isLocked: boolean('is_locked').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.targetKind, table.targetId, table.direction] }),
+    index('idx_pacta_finance_proj_target').on(table.targetKind, table.targetId),
+    check('chk_pacta_finance_proj_target_kind', sql`${table.targetKind} in ('fulfillment_line', 'vehicle_group')`),
+    check('chk_pacta_finance_proj_direction', sql`${table.direction} in ('receivable', 'payable')`),
+    check(
+      'chk_pacta_finance_proj_reconciliation',
+      sql`${table.reconciliationStatus} in ('unreconciled', 'reconciling', 'reconciled')`,
+    ),
+    check(
+      'chk_pacta_finance_proj_invoice',
+      sql`${table.invoiceStatus} in ('uninvoiced', 'partially_invoiced', 'invoiced')`,
+    ),
+    check(
+      'chk_pacta_finance_proj_settlement',
+      sql`${table.settlementStatus} in ('unsettled', 'partially_settled', 'settled')`,
+    ),
   ],
 )

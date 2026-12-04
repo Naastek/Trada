@@ -11,11 +11,15 @@ import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from 
 import { runPendingDocumentCleanup } from './documentCleanup.js'
 import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import { PostgresInputDraftRepository } from './inputDraftRepository.js'
+import { ensureArApSchema } from './arApSchemaBootstrap.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const pool = new pg.Pool({ connectionString: config.databaseUrl })
 await ensureCoreSchema(pool)
+await ensureArApSchema(pool).catch((error) => {
+  console.warn('[richer-ar-ap-schema]', error instanceof Error ? error.message : String(error))
+})
 await syncFolioMasterDataToRicher(pool).catch((error) => {
   console.warn('[richer-folio-master-sync]', error instanceof Error ? error.message : String(error))
 })

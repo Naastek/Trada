@@ -69,10 +69,13 @@ import {
   updateFolioContractSupplyLink,
   updateFolioSigningAsset,
   acquireFileStorageLocks,
+  acquireFulfillmentFinanceLocks,
+  loadPactaFinanceStatusProjections,
   upsertFolioFile,
   type AllocationMatrixPerspective,
   type AssignPactaDispatchInput,
   type CreateFolioContractSupplyLinkInput,
+  type PactaTargetFinanceStatusBundle,
   type CreatePactaOrderBatchInput,
   type CrossContractSplitPreview,
   type FolioContractKind,
@@ -287,6 +290,8 @@ export interface PactaDispatchLineView {
   deliveryNotes: string | null
   allocations: PactaDispatchLineAllocationView[]
   receiptFiles: PactaReceiptFileSummary[]
+  /** Zero-amount finance micro-status projected from Richer (strictly no amounts/percentages) */
+  financeStatus?: PactaTargetFinanceStatusBundle
 }
 
 export interface PactaDispatchBatchView {
@@ -600,6 +605,7 @@ export class PactaStore {
     username: string
     displayName: string
     isPlatformAdmin: boolean
+    subordinateAuthUserIds?: string[]
     readOnlyPreview?: boolean
     overrideRole?: PactaRole
     overrideCustomerGroupIds?: string[]
@@ -648,6 +654,9 @@ export class PactaStore {
         role: initialRole,
         customerGroupIds: initialGroups,
         phone: identity.overridePhone ?? '',
+        ...(identity.subordinateAuthUserIds?.length
+          ? { subordinateAuthUserIds: identity.subordinateAuthUserIds }
+          : {}),
         permissionKeys: identity.isPlatformAdmin
           ? resolvePactaPermissionKeys('admin', { allow: [], deny: [] }, { locked: true })
           : identity.overridePermissionKeys ?? resolvePactaPermissionKeys(initialRole),
@@ -673,6 +682,9 @@ export class PactaStore {
       role: effectiveRole,
       customerGroupIds: identity.overrideCustomerGroupIds ?? groups,
       phone: identity.overridePhone ?? existing.phone ?? '',
+      ...(identity.subordinateAuthUserIds?.length
+        ? { subordinateAuthUserIds: identity.subordinateAuthUserIds }
+        : {}),
       permissionKeys,
     }
   }
@@ -1727,6 +1739,12 @@ export class PactaStore {
       allocsByLine.set(lineId, list)
     }
 
+    const lineFinanceProjById = await loadPactaFinanceStatusProjections(
+      this.pool,
+      'fulfillment_line',
+      linesRes.rows.map((r) => String(r.id)),
+    )
+
     const linesByBatch = new Map<string, PactaDispatchLineView[]>()
     for (const row of linesRes.rows) {
       const batchId = String(row.dispatch_batch_id)
@@ -1734,9 +1752,10 @@ export class PactaStore {
       const prod = productById.get(productId)
       const vgId = (row.vehicle_group_id as string | null) ?? null
       const vg = vgId ? vehicleById.get(vgId) : undefined
+      const lineId = String(row.id)
       const list = linesByBatch.get(batchId) ?? []
       list.push({
-        id: String(row.id),
+        id: lineId,
         lineNo: Number(row.line_no),
         vehicleGroupId: vgId,
         vehicleCode: vg?.code ?? null,
@@ -1761,8 +1780,9 @@ export class PactaStore {
         batchText: (row.batch_text as string | null) ?? null,
         pickupNotes: (row.pickup_notes as string | null) ?? null,
         deliveryNotes: (row.delivery_notes as string | null) ?? null,
-        allocations: allocsByLine.get(String(row.id)) ?? [],
-        receiptFiles: receiptFilesByLine.get(String(row.id)) ?? [],
+        allocations: allocsByLine.get(lineId) ?? [],
+        receiptFiles: receiptFilesByLine.get(lineId) ?? [],
+        financeStatus: lineFinanceProjById.get(lineId) ?? { receivable: null, payable: null },
       })
       linesByBatch.set(batchId, list)
     }
@@ -1959,6 +1979,7 @@ export class PactaStore {
     })
     if (result.outcome === 'not_found') throw new HttpError(404, '履约批次不存在')
     if (result.outcome === 'expired') throw new HttpError(410, '该订单删除已满 30 天，已进入自动清理队列')
+    if (result.outcome === 'blocked') throw new HttpError(409, result.reason)
     return result
   }
 
@@ -1987,6 +2008,7 @@ export class PactaStore {
       bypassRetentionWindow: true,
     })
     if (result.outcome === 'not_found') throw new HttpError(404, '履约批次不存在或已彻底清理')
+    if (result.outcome === 'blocked') throw new HttpError(409, result.reason)
     if (result.outcome !== 'purged') throw new HttpError(409, '请先将订单移入回收站后再执行彻底删除')
     return result
   }
@@ -2488,6 +2510,8 @@ export class PactaStore {
     await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
 
     const result = await this.withTransaction(async (client) => {
+      // P1-1: Contend on the exact same stable batch lifecycle lock used by Richer confirmation/invoicing and batch deletion
+      await acquireFulfillmentFinanceLocks(client, [lineRow.dispatch_batch_id])
       await this.assertLineNotFinanciallyLocked(client, lineId)
       const recRes = await recordPactaReceipt(client, lineId, {
         ...input,
@@ -2508,6 +2532,22 @@ export class PactaStore {
   }
 
   private async assertLineNotFinanciallyLocked(client: Queryable, lineId: string): Promise<void> {
+    // 0. Check zero-amount Pacta finance micro-status projection lock first (P1-1)
+    const projLock = await client
+      .query(
+        `SELECT 1 FROM pacta.order_finance_status_projections
+         WHERE target_kind = 'fulfillment_line' AND target_id = $1 AND is_locked = true
+         LIMIT 1`,
+        [lineId],
+      )
+      .catch(() => ({ rowCount: 0 }))
+    if (projLock.rowCount) {
+      throw new HttpError(
+        409,
+        '该订单已进入财务对账或开票核销流程，如需变更请联系财务先在 Richer 解除对应关联或重开对账单',
+      )
+    }
+
     const hasExecutions = await client
       .query(`SELECT 1 FROM executions LIMIT 0`)
       .then(() => true)

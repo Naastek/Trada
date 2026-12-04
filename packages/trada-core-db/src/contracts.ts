@@ -159,6 +159,8 @@ export const LABEL_TO_DOCUMENT_NATURE: Record<string, FolioDocumentNature> = {
   其他: 'other',
 }
 
+export type FolioFileAssetPurpose = 'general' | 'ar_ap_invoice' | 'ar_ap_payment'
+
 export interface FolioFileRecord {
   id: string
   fileName: string
@@ -167,6 +169,7 @@ export interface FolioFileRecord {
   sha256: string
   storageKey: string
   ownerAuthUserId: string
+  assetPurpose: FolioFileAssetPurpose
   createdAt: string
 }
 
@@ -294,6 +297,7 @@ export interface UpsertFolioFileInput {
   sha256: string
   storageKey: string
   ownerAuthUserId: string
+  assetPurpose?: FolioFileAssetPurpose
 }
 
 export interface UpsertRicherContractInput {
@@ -551,53 +555,98 @@ export async function findFolioContractByFileSha256(
 }
 
 /**
- * Deduplicates by SHA-256: if an identical file already exists in `folio.files`,
- * returns that existing row rather than storing a second metadata entry.
+ * Deduplicates by SHA-256 within general files (`asset_purpose = 'general'`).
+ * Isolated AR/AP invoice and payment files (`ar_ap_invoice`, `ar_ap_payment`) never share
+ * metadata rows with general Folio attachments so general download endpoints cannot leak them.
  */
 export async function upsertFolioFile(client: Queryable, input: UpsertFolioFileInput): Promise<FolioFileRecord> {
-  const existing = (
-    await client.query<QueryResultRow & {
-      id: string
-      file_name: string
-      mime_type: string
-      byte_size: number
-      sha256: string
-      storage_key: string
-      owner_auth_user_id: string
-      created_at: Date | string
-    }>(`SELECT * FROM folio.files WHERE sha256 = $1 ORDER BY created_at ASC LIMIT 1`, [input.sha256])
-  ).rows[0]
+  const purpose: FolioFileAssetPurpose = input.assetPurpose ?? 'general'
 
-  if (existing) {
-    return {
-      id: existing.id,
-      fileName: existing.file_name,
-      mimeType: existing.mime_type,
-      byteSize: Number(existing.byte_size),
-      sha256: existing.sha256,
-      storageKey: existing.storage_key,
-      ownerAuthUserId: existing.owner_auth_user_id,
-      createdAt: toIso(existing.created_at),
+  if (purpose === 'general') {
+    const existing = (
+      await client
+        .query<QueryResultRow & {
+          id: string
+          file_name: string
+          mime_type: string
+          byte_size: number
+          sha256: string
+          storage_key: string
+          owner_auth_user_id: string
+          asset_purpose?: string
+          created_at: Date | string
+        }>(
+          `SELECT * FROM folio.files WHERE sha256 = $1 AND asset_purpose = 'general' ORDER BY created_at ASC LIMIT 1`,
+          [input.sha256],
+        )
+        .catch(() =>
+          client.query<QueryResultRow & {
+            id: string
+            file_name: string
+            mime_type: string
+            byte_size: number
+            sha256: string
+            storage_key: string
+            owner_auth_user_id: string
+            asset_purpose?: string
+            created_at: Date | string
+          }>(`SELECT * FROM folio.files WHERE sha256 = $1 ORDER BY created_at ASC LIMIT 1`, [input.sha256]),
+        )
+    ).rows[0]
+
+    if (existing) {
+      return {
+        id: existing.id,
+        fileName: existing.file_name,
+        mimeType: existing.mime_type,
+        byteSize: Number(existing.byte_size),
+        sha256: existing.sha256,
+        storageKey: existing.storage_key,
+        ownerAuthUserId: existing.owner_auth_user_id,
+        assetPurpose: (existing.asset_purpose as FolioFileAssetPurpose | undefined) ?? 'general',
+        createdAt: toIso(existing.created_at),
+      }
     }
   }
 
   const id = input.id ?? randomUUID()
   const inserted = (
-    await client.query<QueryResultRow & {
-      id: string
-      file_name: string
-      mime_type: string
-      byte_size: number
-      sha256: string
-      storage_key: string
-      owner_auth_user_id: string
-      created_at: Date | string
-    }>(
-      `INSERT INTO folio.files (id, file_name, mime_type, byte_size, sha256, storage_key, owner_auth_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING *`,
-      [id, input.fileName, input.mimeType, input.byteSize, input.sha256, input.storageKey, input.ownerAuthUserId],
-    )
+    await client
+      .query<QueryResultRow & {
+        id: string
+        file_name: string
+        mime_type: string
+        byte_size: number
+        sha256: string
+        storage_key: string
+        owner_auth_user_id: string
+        asset_purpose?: string
+        created_at: Date | string
+      }>(
+        `INSERT INTO folio.files (id, file_name, mime_type, byte_size, sha256, storage_key, owner_auth_user_id, asset_purpose)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [id, input.fileName, input.mimeType, input.byteSize, input.sha256, input.storageKey, input.ownerAuthUserId, purpose],
+      )
+      .catch((err) => {
+        if (purpose !== 'general') throw err
+        return client.query<QueryResultRow & {
+          id: string
+          file_name: string
+          mime_type: string
+          byte_size: number
+          sha256: string
+          storage_key: string
+          owner_auth_user_id: string
+          asset_purpose?: string
+          created_at: Date | string
+        }>(
+          `INSERT INTO folio.files (id, file_name, mime_type, byte_size, sha256, storage_key, owner_auth_user_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING *`,
+          [id, input.fileName, input.mimeType, input.byteSize, input.sha256, input.storageKey, input.ownerAuthUserId],
+        )
+      })
   ).rows[0]!
 
   return {
@@ -608,6 +657,7 @@ export async function upsertFolioFile(client: Queryable, input: UpsertFolioFileI
     sha256: inserted.sha256,
     storageKey: inserted.storage_key,
     ownerAuthUserId: inserted.owner_auth_user_id,
+    assetPurpose: (inserted.asset_purpose as FolioFileAssetPurpose | undefined) ?? purpose,
     createdAt: toIso(inserted.created_at),
   }
 }
@@ -705,6 +755,7 @@ export async function getFolioFileById(client: Queryable, fileId: string): Promi
       sha256: string
       storage_key: string
       owner_auth_user_id: string
+      asset_purpose?: string
       created_at: Date | string
     }>(`SELECT * FROM folio.files WHERE id = $1 LIMIT 1`, [fileId])
   ).rows[0]
@@ -717,6 +768,7 @@ export async function getFolioFileById(client: Queryable, fileId: string): Promi
     sha256: row.sha256,
     storageKey: row.storage_key,
     ownerAuthUserId: row.owner_auth_user_id,
+    assetPurpose: (row.asset_purpose as FolioFileAssetPurpose | undefined) ?? 'general',
     createdAt: toIso(row.created_at),
   }
 }
@@ -2035,6 +2087,7 @@ export async function listFolioContracts(
       sha256: row.sha256,
       storageKey: row.storage_key,
       ownerAuthUserId: row.owner_auth_user_id,
+      assetPurpose: ((row as { asset_purpose?: string }).asset_purpose as FolioFileAssetPurpose | undefined) ?? 'general',
       createdAt: toIso(row.created_at),
     })
     filesByContract.set(row.contract_id, list)

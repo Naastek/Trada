@@ -11,6 +11,7 @@ import { defaultModuleInternalBaseUrl, localHttpOrigin, TRADA_LOCAL_PORTS } from
 import {
   consumeAppFileCleanupJobs,
   createRicherContractRecognitionClient,
+  createRicherInvoicePreviewClient,
   purgeExpiredPactaDispatchBatches,
 } from '@trada/core-db'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
@@ -91,8 +92,13 @@ const store = new PactaStore(pool, { ...(actorDirectory ? { actorDirectory } : {
 await store.init()
 
 const folioStorageDir = process.env.FOLIO_STORAGE_DIR?.trim() ? path.resolve(process.env.FOLIO_STORAGE_DIR.trim()) : undefined
+const richerInternalBaseUrl = process.env.RICHER_INTERNAL_API_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer')
 const contractRecognitionClient = createRicherContractRecognitionClient({
-  internalBaseUrl: process.env.RICHER_INTERNAL_API_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer'),
+  internalBaseUrl: richerInternalBaseUrl,
+  internalToken,
+})
+const invoicePreviewClient = createRicherInvoicePreviewClient({
+  internalBaseUrl: richerInternalBaseUrl,
   internalToken,
 })
 
@@ -100,6 +106,7 @@ const app = createPactaApp(store, {
   storageDir,
   ...(folioStorageDir ? { folioStorageDir } : {}),
   contractRecognitionClient,
+  invoicePreviewClient,
   internalToken,
   platformAuthMode,
   platformAuthVerifyUrl,

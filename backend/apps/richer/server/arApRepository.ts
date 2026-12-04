@@ -1,0 +1,3764 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import {
+  acquireAdvisoryXactLock,
+  acquireFulfillmentFinanceLocks,
+  isInvoiceReturnReasonCode,
+  type InvoiceReturnReasonCode,
+  type PactaInvoiceMicroStatus,
+  type PactaReconciliationStatus,
+  type PactaSettlementMicroStatus,
+} from '@trada/core-db'
+import type { RicherActor } from './domain.js'
+import { isOwnerVisibleToActor } from './domain.js'
+import { HttpError } from './httpError.js'
+import { hasRicherGlobalScope, hasRicherPermission } from './permissions.js'
+import {
+  absDecimal,
+  allocateSignedMoneyByWeights,
+  computeMaxAdditionalInvoiceSettlement,
+  computeSourceLedgerState,
+  maxDecimal,
+  minDecimal,
+  parseMoney,
+  roundToMoney,
+  ZERO_DEC,
+  type ArApCurrency,
+  type ArApDirection,
+  type ArApSourceType,
+} from './arApLedgerMath.js'
+import { loadBillableSourceValuations, type BillableSourceValuation } from './arApSourceValuation.js'
+import { ensureArApSchema, nextArApCode, type ArApQueryable } from './arApSchemaBootstrap.js'
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const VALID_DIRECTIONS = new Set<ArApDirection>(['receivable', 'payable'])
+const VALID_CURRENCIES = new Set<ArApCurrency>(['CNY', 'USD', 'HKD', 'EUR'])
+const VALID_INVOICE_KINDS = new Set([
+  'vat_digital_special',
+  'vat_digital_normal',
+  'vat_paper_special',
+  'vat_paper_normal',
+  'overseas_commercial',
+  'other',
+])
+const VALID_PAYMENT_METHODS = new Set(['bank_transfer', 'acceptance_bill', 'offset', 'cash', 'other'])
+
+export type InvoiceKind =
+  | 'vat_digital_special'
+  | 'vat_digital_normal'
+  | 'vat_paper_special'
+  | 'vat_paper_normal'
+  | 'overseas_commercial'
+  | 'other'
+export type InvoiceNature = 'normal' | 'red_credit'
+export type PaymentKind = 'regular' | 'advance' | 'refund'
+export type PaymentMethod = 'bank_transfer' | 'acceptance_bill' | 'offset' | 'cash' | 'other'
+
+export interface ExplicitSourceBreakdownItem {
+  sourceType: ArApSourceType
+  sourceId: string
+  amount: string
+}
+
+export interface CreateStatementInput {
+  direction: ArApDirection
+  ownEntityId: string
+  partyId: string
+  customerTitleId?: string | null
+  currency: ArApCurrency
+  periodStart: string
+  periodEnd: string
+  dueDate?: string | null
+  dueDateBasis?: string | null
+  statementDocumentId?: string | null
+  notes?: string
+  lines: Array<{
+    sourceType: ArApSourceType
+    sourceId: string
+    adjustmentAmount?: string
+    adjustmentReason?: string
+  }>
+}
+
+export interface UpdateStatementInput {
+  periodStart?: string
+  periodEnd?: string
+  dueDate?: string | null
+  dueDateBasis?: string | null
+  statementDocumentId?: string | null
+  notes?: string
+  lines?: Array<{
+    sourceType: ArApSourceType
+    sourceId: string
+    adjustmentAmount?: string
+    adjustmentReason?: string
+  }>
+}
+
+export interface CreateInvoiceAllocationInput {
+  allocationMode: 'statement_line' | 'direct_source' | 'contract_advance'
+  statementId?: string | null
+  statementLineId?: string | null
+  sourceType?: ArApSourceType | null
+  sourceId?: string | null
+  legalContractId?: string | null
+  allocatedAmount?: string | null
+}
+
+export interface CreateInvoiceInput {
+  idempotencyKey: string
+  direction: ArApDirection
+  invoiceNature?: InvoiceNature
+  originalInvoiceId?: string | null
+  invoiceKind: InvoiceKind
+  invoiceCode?: string | null
+  invoiceNumber: string
+  issueDate: string
+  dueDate?: string | null
+  ownEntityId: string
+  partyId: string
+  customerTitleId?: string | null
+  currency: ArApCurrency
+  taxExclusiveAmount?: string | null
+  taxAmount?: string | null
+  taxRate?: string | null
+  totalAmount: string
+  sourceChannel?: 'richer_direct' | 'pacta_submission'
+  pactaSubmissionId?: string | null
+  folioFileId?: string | null
+  documentId?: string | null
+  recognitionSnapshot?: Record<string, unknown> | null
+  notes?: string
+  autoAllocateByWeights?: boolean
+  transferExistingDirectPayments?: boolean
+  items?: Array<{
+    lineNo?: number
+    itemName: string
+    specification?: string | null
+    unit?: string | null
+    quantity?: string | null
+    unitPrice?: string | null
+    amount?: string | null
+    taxRate?: string | null
+    taxAmount?: string | null
+  }>
+  allocations: CreateInvoiceAllocationInput[]
+}
+
+export interface PaymentAllocationInput {
+  targetKind: 'invoice' | 'statement_direct' | 'source_direct'
+  invoiceId?: string | null
+  statementId?: string | null
+  sourceType?: ArApSourceType | null
+  sourceId?: string | null
+  allocatedAmount: string
+  /** 2A: Optional explicit per-source settlement breakdown for multi-order invoices */
+  explicitSourceBreakdown?: ExplicitSourceBreakdownItem[] | null
+}
+
+export interface CreatePaymentInput {
+  idempotencyKey: string
+  direction: ArApDirection
+  paymentKind?: PaymentKind
+  originalPaymentId?: string | null
+  refundTargetAllocationId?: string | null
+  paymentDate: string
+  ownEntityId: string
+  partyId: string
+  currency: ArApCurrency
+  totalAmount: string
+  prelinkedContractId?: string | null
+  paymentMethod?: PaymentMethod
+  bankReference?: string
+  folioFileId?: string | null
+  notes?: string
+  allocations?: PaymentAllocationInput[]
+}
+
+export interface SourceLedgerRow {
+  valuation: BillableSourceValuation
+  statementId: string | null
+  statementCode: string | null
+  statementStatus: string | null
+  statementLineId: string | null
+  confirmedLineAmount: string | null
+  reconciliationStatus: PactaReconciliationStatus
+  effectiveBillableAmount: string | null
+  netInvoicedAmount: string
+  unbilledAmount: string | null
+  directSettledAmount: string
+  invoiceSettledAmount: string
+  refundedFromSourceAmount: string
+  settledOnSourceAmount: string
+  remainingClaimAmount: string | null
+  invoiceStatus: PactaInvoiceMicroStatus
+  settlementStatus: PactaSettlementMicroStatus
+  isLocked: boolean
+}
+
+function toIso(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  return value instanceof Date ? value.toISOString() : String(value)
+}
+
+function toDateStr(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  const s = String(value).trim()
+  return DATE_RE.test(s.slice(0, 10)) ? s.slice(0, 10) : null
+}
+
+function assertDate(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !DATE_RE.test(value.trim())) {
+    throw new HttpError(400, `${label} 必须是 YYYY-MM-DD 格式`)
+  }
+  const s = value.trim()
+  const parsed = new Date(`${s}T00:00:00.000Z`)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== s) {
+    throw new HttpError(400, `${label} 不是有效日历日期`)
+  }
+  return s
+}
+
+function assertDirection(value: unknown): ArApDirection {
+  if (typeof value === 'string' && VALID_DIRECTIONS.has(value as ArApDirection)) {
+    return value as ArApDirection
+  }
+  throw new HttpError(400, 'direction 必须是 receivable 或 payable')
+}
+
+function assertCurrency(value: unknown): ArApCurrency {
+  if (typeof value === 'string' && VALID_CURRENCIES.has(value as ArApCurrency)) {
+    return value as ArApCurrency
+  }
+  throw new HttpError(400, 'currency 必须是 CNY、USD、HKD 或 EUR')
+}
+
+export function normalizeInvoiceNumber(raw: string): string {
+  return raw.normalize('NFKC').replace(/\s+/gu, '').trim()
+}
+
+export function normalizeInvoiceCode(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const clean = raw.normalize('NFKC').replace(/\s+/gu, '').trim()
+  return clean || null
+}
+
+export function computeInvoiceUniqueKeys(input: {
+  isLive: boolean
+  invoiceKind: string
+  invoiceCode: string | null
+  invoiceNumber: string
+  partyId: string
+}): { domesticUniqueKey: string | null; overseasUniqueKey: string | null } {
+  if (!input.isLive) return { domesticUniqueKey: null, overseasUniqueKey: null }
+  if (input.invoiceKind === 'overseas_commercial') {
+    return {
+      domesticUniqueKey: null,
+      overseasUniqueKey: `${input.partyId}:${input.invoiceNumber}`,
+    }
+  }
+  return {
+    domesticUniqueKey: `${input.invoiceCode ?? ''}:${input.invoiceNumber}`,
+    overseasUniqueKey: null,
+  }
+}
+
+export function requestFingerprint(value: unknown): string {
+  const canonical = (input: unknown): unknown =>
+    Array.isArray(input)
+      ? input.map(canonical)
+      : input && typeof input === 'object'
+        ? Object.fromEntries(
+            Object.entries(input as Record<string, unknown>)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([k, v]) => [k, canonical(v)]),
+          )
+        : input
+  return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+}
+
+function sourceKey(sourceType: string, sourceId: string): string {
+  return `${sourceType}:${sourceId}`
+}
+
+function todayShanghaiDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
+function addDays(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y!, m! - 1, d!))
+  dt.setUTCDate(dt.getUTCDate() + days)
+  return dt.toISOString().slice(0, 10)
+}
+
+export class ArApRepository {
+  constructor(private readonly pool: Pick<Pool, 'query' | 'connect'>) {}
+
+  async init(): Promise<void> {
+    await ensureArApSchema(this.pool)
+  }
+
+  async withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      await client.query('BEGIN')
+      const result = await fn(client)
+      await client.query('COMMIT')
+      return result
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+
+  private assertManagePermission(actor: RicherActor): void {
+    if (!actor.isPlatformAdmin && !hasRicherPermission(actor, 'settlements.manage')) {
+      throw new HttpError(403, '没有应收应付财务操作权限（settlements.manage）')
+    }
+  }
+
+  private async writeAudit(
+    client: ArApQueryable,
+    actor: RicherActor,
+    action: string,
+    targetType: string,
+    targetId: string,
+    reason = '',
+  ): Promise<void> {
+    await client
+      .query(
+        `INSERT INTO audit_events (id, action, actor_auth_user_id, target_type, target_id, reason)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [randomUUID(), action, actor.authUserId, targetType, targetId, reason.slice(0, 200)],
+      )
+      .catch(() => {})
+  }
+
+  /**
+   * P0-3: Database-backed unique idempotency guard against duplicate submissions / races.
+   */
+  async runIdempotent<T extends Record<string, unknown>>(
+    client: PoolClient,
+    scope: string,
+    idempotencyKey: string,
+    actor: RicherActor,
+    fingerprintPayload: unknown,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const key = idempotencyKey.trim()
+    if (!key || key.length > 160) {
+      throw new HttpError(400, 'idempotencyKey 不能为空且长度不超过 160 字符')
+    }
+    await acquireAdvisoryXactLock(client, `ar_ap:idem:${scope}:${key}`)
+    const fingerprint = requestFingerprint(fingerprintPayload)
+    const existing = (
+      await client.query<
+        QueryResultRow & {
+          actor_auth_user_id: string
+          request_fingerprint: string
+          response_json: T
+        }
+      >(
+        `SELECT actor_auth_user_id, request_fingerprint, response_json
+         FROM ar_ap_idempotency_keys
+         WHERE scope = $1 AND idempotency_key = $2`,
+        [scope, key],
+      )
+    ).rows[0]
+
+    if (existing) {
+      if (existing.actor_auth_user_id !== actor.authUserId || existing.request_fingerprint !== fingerprint) {
+        throw new HttpError(409, 'Idempotency-Key 已被用于不同的请求内容')
+      }
+      return existing.response_json
+    }
+
+    const result = await fn()
+    await client.query(
+      `INSERT INTO ar_ap_idempotency_keys (scope, idempotency_key, actor_auth_user_id, request_fingerprint, response_json)
+       VALUES ($1, $2, $3, $4, $5::jsonb)`,
+      [scope, key, actor.authUserId, fingerprint, JSON.stringify(result)],
+    )
+    return result
+  }
+
+  /**
+   * P1-1: Unified closed-period protection on effective business date across posting,
+   * reversal, opening import, and revert. Blocks backdating into closed periods while
+   * allowing current-period collections against older invoices.
+   */
+  async assertBusinessDateNotInClosedPeriod(
+    client: ArApQueryable,
+    input: {
+      effectiveDate: string
+      direction: ArApDirection
+      ownEntityId: string
+      partyId?: string | null
+      currency: ArApCurrency
+      contractIds?: string[]
+      excludeStatementId?: string | null
+      actionLabel?: string
+    },
+  ): Promise<void> {
+    const label = input.actionLabel ?? '该财务写入'
+    // 1. Check confirmed ar_ap_statements covering this effectiveDate
+    if (input.partyId) {
+      const params: unknown[] = [
+        input.direction,
+        input.ownEntityId,
+        input.partyId,
+        input.currency,
+        input.effectiveDate,
+      ]
+      let excludeClause = ''
+      if (input.excludeStatementId) {
+        params.push(input.excludeStatementId)
+        excludeClause = `AND id <> $6`
+      }
+      const closedStmt = (
+        await client.query<QueryResultRow & { code: string; period_start: Date | string; period_end: Date | string }>(
+          `SELECT code, period_start, period_end
+           FROM ar_ap_statements
+           WHERE direction = $1
+             AND own_entity_id = $2
+             AND party_id = $3
+             AND currency = $4
+             AND status = 'confirmed'
+             AND $5 BETWEEN period_start AND period_end
+             ${excludeClause}
+           LIMIT 1`,
+          params,
+        )
+      ).rows[0]
+      if (closedStmt) {
+        throw new HttpError(
+          409,
+          `${label}的业务生效日（${input.effectiveDate}）落入已确认关账对账单 ${closedStmt.code}（${toDateStr(closedStmt.period_start)} 至 ${toDateStr(closedStmt.period_end)}）期间，禁止倒填已关账期间`,
+        )
+      }
+    } else {
+      // Batch-level (e.g. opening import cutoff): check any confirmed statement for ownEntity+direction+currency covering cutoff
+      const closedAny = (
+        await client.query<QueryResultRow & { code: string; period_start: Date | string; period_end: Date | string }>(
+          `SELECT code, period_start, period_end
+           FROM ar_ap_statements
+           WHERE direction = $1
+             AND own_entity_id = $2
+             AND currency = $3
+             AND status = 'confirmed'
+             AND $4 BETWEEN period_start AND period_end
+           LIMIT 1`,
+          [input.direction, input.ownEntityId, input.currency, input.effectiveDate],
+        )
+      ).rows[0]
+      if (closedAny) {
+        throw new HttpError(
+          409,
+          `${label}的业务生效日（${input.effectiveDate}）落入已确认关账对账单 ${closedAny.code} 期间，禁止写入已关账期间`,
+        )
+      }
+    }
+
+    // 2. Check legacy confirmed settlement_periods for matching contracts
+    const contractIds = [...new Set((input.contractIds ?? []).filter(Boolean))]
+    if (contractIds.length > 0) {
+      const legacyDir = input.direction === 'receivable' ? 'sale' : 'purchase'
+      const ph = contractIds.map((_, i) => `$${i + 3}`).join(', ')
+      const legacyClosed = (
+        await client
+          .query<QueryResultRow & { id: string; period_start: Date | string; period_end: Date | string }>(
+            `SELECT id, period_start, period_end
+             FROM settlement_periods
+             WHERE direction = $1
+               AND status = 'confirmed'
+               AND $2 BETWEEN period_start AND period_end
+               AND legal_contract_id IN (${ph})
+             LIMIT 1`,
+            [legacyDir, input.effectiveDate, ...contractIds],
+          )
+          .catch(() => ({ rows: [] }))
+      ).rows[0]
+      if (legacyClosed) {
+        throw new HttpError(
+          409,
+          `${label}的业务生效日（${input.effectiveDate}）落入已确认历史结算期间（${toDateStr(legacyClosed.period_start)} 至 ${toDateStr(legacyClosed.period_end)}），请先重开对应期间`,
+        )
+      }
+    }
+  }
+
+  /**
+   * Resolves all Pacta dispatch_batch_ids corresponding to the given sources and
+   * acquires the shared `pacta:batch-lifecycle:<batchId>` locks (P1-1), then verifies
+   * none of the backing batches were soft-deleted concurrently.
+   */
+  async lockAndVerifyPactaBatchesForSources(
+    client: ArApQueryable,
+    sources: ReadonlyArray<Pick<BillableSourceValuation, 'sourceType' | 'sourceId' | 'pactaDispatchBatchId'>>,
+  ): Promise<void> {
+    const batchIds = [
+      ...new Set(sources.map((s) => s.pactaDispatchBatchId).filter((id): id is string => Boolean(id))),
+    ]
+    if (batchIds.length === 0) return
+
+    await acquireFulfillmentFinanceLocks(client, batchIds)
+
+    const hasPactaBatches = await client
+      .query(`SELECT deleted_at FROM pacta.dispatch_batches LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasPactaBatches) return
+
+    const ph = batchIds.map((_, i) => `$${i + 1}`).join(', ')
+    const deletedRows = (
+      await client.query<QueryResultRow & { id: string; code: string }>(
+        `SELECT id, code FROM pacta.dispatch_batches WHERE id IN (${ph}) AND deleted_at IS NOT NULL`,
+        batchIds,
+      )
+    ).rows
+    if (deletedRows.length > 0) {
+      throw new HttpError(
+        409,
+        `关联发运批次 ${deletedRows.map((r) => r.code).join('、')} 已被移入回收站，无法继续财务锁账或核销`,
+      )
+    }
+  }
+
+  /**
+   * Computes authoritative ledger state for all matching sources as of optional `asOfDate`.
+   * Single calculation source powering Richer overview, API responses, validation caps,
+   * and Pacta zero-amount micro-status projections (P0-2, P0-3, 2A).
+   */
+  async computeSourceLedgerMap(
+    client: ArApQueryable,
+    filter: {
+      direction?: ArApDirection
+      sourceType?: ArApSourceType
+      sourceIds?: string[]
+      ownEntityId?: string
+      partyId?: string
+      currency?: ArApCurrency
+      asOfDate?: string | null
+    } = {},
+  ): Promise<Map<string, SourceLedgerRow>> {
+    const valuations = await loadBillableSourceValuations(client, {
+      direction: filter.direction,
+      sourceType: filter.sourceType,
+      sourceIds: filter.sourceIds,
+      ownEntityId: filter.ownEntityId,
+      partyId: filter.partyId,
+      currency: filter.currency,
+    })
+
+    const map = new Map<string, SourceLedgerRow>()
+    if (valuations.length === 0) return map
+
+    const asOfDate = filter.asOfDate ?? null
+
+    // 1. Active statement lines
+    const stmtLines = (
+      await client.query<
+        QueryResultRow & {
+          id: string
+          statement_id: string
+          statement_code: string
+          statement_status: string
+          source_type: string
+          source_id: string
+          confirmed_line_amount: string
+        }
+      >(
+        `SELECT sl.id, sl.statement_id, s.code AS statement_code, s.status AS statement_status,
+                sl.source_type, sl.source_id, sl.confirmed_line_amount
+         FROM ar_ap_statement_lines sl
+         JOIN ar_ap_statements s ON s.id = sl.statement_id
+         WHERE sl.is_active_head = true AND s.status <> 'voided'`,
+      )
+    ).rows
+    const stmtLineBySource = new Map<string, (typeof stmtLines)[number]>()
+    for (const row of stmtLines) {
+      stmtLineBySource.set(sourceKey(row.source_type, row.source_id), row)
+    }
+
+    // 2. Active invoice allocations (normal positive + red_credit negative)
+    const invAllocs = (
+      await client.query<
+        QueryResultRow & {
+          id: string
+          invoice_id: string
+          invoice_nature: InvoiceNature
+          issue_date: Date | string | null
+          source_type: string | null
+          source_id: string | null
+          allocated_amount: string
+        }
+      >(
+        `SELECT a.id, a.invoice_id, i.invoice_nature, i.issue_date, a.source_type, a.source_id, a.allocated_amount
+         FROM ar_ap_invoice_allocations a
+         JOIN ar_ap_invoices i ON i.id = a.invoice_id
+         WHERE a.is_active = true AND i.status <> 'voided' AND a.source_type IS NOT NULL AND a.source_id IS NOT NULL`,
+      )
+    ).rows
+
+    const netInvoicedBySource = new Map<string, bigint>()
+    const invoiceSourcesMap = new Map<string, Map<string, bigint>>()
+    for (const a of invAllocs) {
+      const issueStr = toDateStr(a.issue_date)
+      if (asOfDate && issueStr && issueStr > asOfDate) continue
+      const sk = sourceKey(a.source_type!, a.source_id!)
+      const amt = roundToMoney(parseMoney(a.allocated_amount)).units
+      netInvoicedBySource.set(sk, (netInvoicedBySource.get(sk) ?? 0n) + amt)
+
+      if (a.invoice_nature === 'normal' && amt > 0n) {
+        let invMap = invoiceSourcesMap.get(a.invoice_id)
+        if (!invMap) {
+          invMap = new Map()
+          invoiceSourcesMap.set(a.invoice_id, invMap)
+        }
+        invMap.set(sk, (invMap.get(sk) ?? 0n) + amt)
+      }
+    }
+
+    // 3. Active payment allocations (direct + invoice + refund) respecting asOfDate
+    const payAllocs = (
+      await client.query<
+        QueryResultRow & {
+          id: string
+          payment_id: string
+          payment_kind: PaymentKind
+          target_kind: string
+          entry_kind: string
+          invoice_id: string | null
+          statement_id: string | null
+          source_type: string | null
+          source_id: string | null
+          transferred_to_allocation_id: string | null
+          explicit_source_breakdown: ExplicitSourceBreakdownItem[] | null
+          allocated_amount: string
+          effective_date: Date | string
+        }
+      >(
+        `SELECT pa.id, pa.payment_id, p.payment_kind, pa.target_kind, pa.entry_kind,
+                pa.invoice_id, pa.statement_id, pa.source_type, pa.source_id,
+                pa.transferred_to_allocation_id, pa.explicit_source_breakdown,
+                pa.allocated_amount, pa.effective_date
+         FROM ar_ap_payment_allocations pa
+         JOIN ar_ap_payments p ON p.id = pa.payment_id
+         WHERE pa.is_active = true AND p.status <> 'voided'`,
+      )
+    ).rows
+
+    const directSettledBySource = new Map<string, bigint>()
+    const invoiceSettledBySource = new Map<string, bigint>()
+    const refundedBySource = new Map<string, bigint>()
+    const linkedPartialBySource = new Set<string>()
+
+    // Track invoice-level implicit (non-explicit) payment totals to distribute proportionally / flag 2A partial
+    const invoiceImplicitPaid = new Map<string, bigint>()
+    const invoiceExplicitPaid = new Map<string, bigint>()
+
+    for (const pa of payAllocs) {
+      const effDate = toDateStr(pa.effective_date)
+      if (asOfDate && effDate && effDate > asOfDate) continue
+      const amtUnits = roundToMoney(parseMoney(pa.allocated_amount)).units
+
+      if (pa.target_kind === 'source_direct') {
+        // Direct settlement not yet transferred to an invoice
+        if (pa.transferred_to_allocation_id) continue
+        if (pa.source_type && pa.source_id) {
+          const sk = sourceKey(pa.source_type, pa.source_id)
+          directSettledBySource.set(sk, (directSettledBySource.get(sk) ?? 0n) + amtUnits)
+        }
+      } else if (pa.target_kind === 'statement_direct') {
+        if (pa.transferred_to_allocation_id) continue
+        if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown)) {
+          for (const item of pa.explicit_source_breakdown) {
+            const sk = sourceKey(item.sourceType, item.sourceId)
+            const u = roundToMoney(parseMoney(item.amount)).units
+            directSettledBySource.set(sk, (directSettledBySource.get(sk) ?? 0n) + u)
+          }
+        }
+      } else if (pa.target_kind === 'invoice' && pa.invoice_id) {
+        if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown) && pa.explicit_source_breakdown.length > 0) {
+          invoiceExplicitPaid.set(pa.invoice_id, (invoiceExplicitPaid.get(pa.invoice_id) ?? 0n) + amtUnits)
+          for (const item of pa.explicit_source_breakdown) {
+            const sk = sourceKey(item.sourceType, item.sourceId)
+            const u = roundToMoney(parseMoney(item.amount)).units
+            invoiceSettledBySource.set(sk, (invoiceSettledBySource.get(sk) ?? 0n) + u)
+          }
+        } else {
+          invoiceImplicitPaid.set(pa.invoice_id, (invoiceImplicitPaid.get(pa.invoice_id) ?? 0n) + amtUnits)
+        }
+      } else if (pa.target_kind === 'payment_refund') {
+        if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown)) {
+          for (const item of pa.explicit_source_breakdown) {
+            const sk = sourceKey(item.sourceType, item.sourceId)
+            const u = roundToMoney(parseMoney(item.amount)).units
+            refundedBySource.set(sk, (refundedBySource.get(sk) ?? 0n) + u)
+          }
+        } else if (pa.source_type && pa.source_id) {
+          const sk = sourceKey(pa.source_type, pa.source_id)
+          refundedBySource.set(sk, (refundedBySource.get(sk) ?? 0n) + amtUnits)
+        }
+      }
+    }
+
+    // Distribute implicit invoice payments across invoice's linked sources (2A)
+    for (const [invoiceId, implicitUnits] of invoiceImplicitPaid.entries()) {
+      if (implicitUnits <= 0n) continue
+      const srcMap = invoiceSourcesMap.get(invoiceId)
+      if (!srcMap || srcMap.size === 0) continue
+
+      const entries = [...srcMap.entries()]
+        .filter(([, units]) => units > 0n)
+        .sort(([a], [b]) => a.localeCompare(b))
+      if (entries.length === 0) continue
+
+      const totalAllocUnits = entries.reduce((sum, [, u]) => sum + u, 0n)
+      const explicitUnits = invoiceExplicitPaid.get(invoiceId) ?? 0n
+      const isFullyCollected = implicitUnits + explicitUnits >= totalAllocUnits
+
+      // Remaining unallocated-by-explicit portion per source (already-cleared sources get weight 0!)
+      const weightRows = entries
+        .map(([sk, allocUnits]) => {
+          const alreadyExplicit = invoiceSettledBySource.get(sk) ?? 0n
+          const remWeight = allocUnits > alreadyExplicit ? allocUnits - alreadyExplicit : 0n
+          return { key: sk, weight: roundToMoney(parseMoney((Number(remWeight) / 1_000_000).toFixed(2))) }
+        })
+        .filter((r) => r.weight.units > 0n)
+
+      if (weightRows.length === 0) continue
+
+      const distributed = allocateSignedMoneyByWeights(
+        roundToMoney(parseMoney((Number(implicitUnits) / 1_000_000).toFixed(2))),
+        weightRows,
+      )
+      for (const [sk, amtStr] of distributed.entries()) {
+        const u = roundToMoney(parseMoney(amtStr)).units
+        invoiceSettledBySource.set(sk, (invoiceSettledBySource.get(sk) ?? 0n) + u)
+        // 2A: When multi-order invoice is only partially paid without explicit breakdown, all linked sources show partial!
+        if (!isFullyCollected) {
+          linkedPartialBySource.add(sk)
+        }
+      }
+    }
+
+    for (const val of valuations) {
+      const sk = sourceKey(val.sourceType, val.sourceId)
+      const stmtLine = stmtLineBySource.get(sk) ?? null
+      const reconciliationStatus: PactaReconciliationStatus = !stmtLine
+        ? 'unreconciled'
+        : stmtLine.statement_status === 'confirmed'
+          ? 'reconciled'
+          : 'reconciling'
+
+      const effectiveBillableAmount = stmtLine
+        ? roundToMoney(parseMoney(stmtLine.confirmed_line_amount)).toString(2)
+        : val.billableAmount
+
+      const netInvoiced = roundToMoney(
+        parseMoney((Number(netInvoicedBySource.get(sk) ?? 0n) / 1_000_000).toFixed(2)),
+      ).toString(2)
+      const directSettled = roundToMoney(
+        parseMoney((Number(directSettledBySource.get(sk) ?? 0n) / 1_000_000).toFixed(2)),
+      ).toString(2)
+      const invoiceSettled = roundToMoney(
+        parseMoney((Number(invoiceSettledBySource.get(sk) ?? 0n) / 1_000_000).toFixed(2)),
+      ).toString(2)
+      const refunded = roundToMoney(
+        parseMoney((Number(refundedBySource.get(sk) ?? 0n) / 1_000_000).toFixed(2)),
+      ).toString(2)
+
+      const computed = computeSourceLedgerState({
+        effectiveBillableAmount,
+        netInvoicedAmount: netInvoiced,
+        directSettledAmount: directSettled,
+        invoiceSettledAmount: invoiceSettled,
+        refundedFromSourceAmount: refunded,
+        hasLinkedInvoicePartialSettlement: linkedPartialBySource.has(sk),
+        reconciliationStatus,
+      })
+
+      map.set(sk, {
+        valuation: val,
+        statementId: stmtLine?.statement_id ?? null,
+        statementCode: stmtLine?.statement_code ?? null,
+        statementStatus: stmtLine?.statement_status ?? null,
+        statementLineId: stmtLine?.id ?? null,
+        confirmedLineAmount: stmtLine ? roundToMoney(parseMoney(stmtLine.confirmed_line_amount)).toString(2) : null,
+        reconciliationStatus,
+        effectiveBillableAmount: computed.effectiveBillableAmount,
+        netInvoicedAmount: computed.netInvoicedAmount,
+        unbilledAmount: computed.unbilledAmount,
+        directSettledAmount: directSettled,
+        invoiceSettledAmount: invoiceSettled,
+        refundedFromSourceAmount: refunded,
+        settledOnSourceAmount: computed.settledOnSourceAmount,
+        remainingClaimAmount: computed.remainingClaimAmount,
+        invoiceStatus: computed.invoiceStatus,
+        settlementStatus: computed.settlementStatus,
+        isLocked: computed.isLocked,
+      })
+    }
+
+    return map
+  }
+
+  /**
+   * Atomically synchronizes zero-amount micro-status projections into
+   * `pacta.order_finance_status_projections` within the caller's PostgreSQL transaction.
+   * Uses the exact same ledger calculation as Richer APIs and reports (P0-2, 2A).
+   */
+  async syncPactaProjectionsForSources(
+    client: ArApQueryable,
+    targets: ReadonlyArray<{ sourceType: ArApSourceType; sourceId: string }>,
+  ): Promise<void> {
+    if (targets.length === 0) return
+    const hasProjTable = await client
+      .query(`SELECT 1 FROM pacta.order_finance_status_projections LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasProjTable) return
+
+    const ledgerMap = await this.computeSourceLedgerMap(client)
+
+    // Collect affected (targetKind, targetId, direction) tuples
+    const affectedTuples = new Map<string, { targetKind: 'fulfillment_line' | 'vehicle_group'; targetId: string; direction: ArApDirection }>()
+    for (const t of targets) {
+      const row = ledgerMap.get(sourceKey(t.sourceType, t.sourceId))
+      if (!row) continue
+      if (row.valuation.pactaFulfillmentLineId && (t.sourceType === 'execution_sale' || t.sourceType === 'execution_purchase')) {
+        const key = `fulfillment_line:${row.valuation.pactaFulfillmentLineId}:${row.valuation.direction}`
+        affectedTuples.set(key, {
+          targetKind: 'fulfillment_line',
+          targetId: row.valuation.pactaFulfillmentLineId,
+          direction: row.valuation.direction,
+        })
+      }
+      if (row.valuation.pactaVehicleGroupId && t.sourceType === 'freight_order') {
+        const key = `vehicle_group:${row.valuation.pactaVehicleGroupId}:payable`
+        affectedTuples.set(key, {
+          targetKind: 'vehicle_group',
+          targetId: row.valuation.pactaVehicleGroupId,
+          direction: 'payable',
+        })
+      }
+    }
+
+    for (const tuple of affectedTuples.values()) {
+      // Aggregate all sources sharing the same (targetKind, targetId, direction)
+      const siblingRows = [...ledgerMap.values()].filter((r) => {
+        if (r.valuation.direction !== tuple.direction) return false
+        if (tuple.targetKind === 'fulfillment_line') {
+          return (
+            r.valuation.pactaFulfillmentLineId === tuple.targetId &&
+            (r.valuation.sourceType === 'execution_sale' || r.valuation.sourceType === 'execution_purchase')
+          )
+        }
+        return r.valuation.pactaVehicleGroupId === tuple.targetId && r.valuation.sourceType === 'freight_order'
+      })
+
+      if (siblingRows.length === 0) continue
+
+      const recStatus: PactaReconciliationStatus = siblingRows.every((r) => r.reconciliationStatus === 'reconciled')
+        ? 'reconciled'
+        : siblingRows.some((r) => r.reconciliationStatus !== 'unreconciled')
+          ? 'reconciling'
+          : 'unreconciled'
+
+      const invStatus: PactaInvoiceMicroStatus = siblingRows.every((r) => r.invoiceStatus === 'invoiced')
+        ? 'invoiced'
+        : siblingRows.some((r) => r.invoiceStatus !== 'uninvoiced')
+          ? 'partially_invoiced'
+          : 'uninvoiced'
+
+      // 2A: Strictly settled ONLY when ALL sibling rows have settledStatus === 'settled' (full claim balance == 0)
+      const setStatus: PactaSettlementMicroStatus = siblingRows.every((r) => r.settlementStatus === 'settled')
+        ? 'settled'
+        : siblingRows.some((r) => r.settlementStatus !== 'unsettled')
+          ? 'partially_settled'
+          : 'unsettled'
+
+      const isLocked = siblingRows.some((r) => r.isLocked)
+
+      await client.query(
+        `INSERT INTO pacta.order_finance_status_projections (
+           target_kind, target_id, direction, reconciliation_status, invoice_status, settlement_status, is_locked, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+         ON CONFLICT (target_kind, target_id, direction) DO UPDATE
+           SET reconciliation_status = EXCLUDED.reconciliation_status,
+               invoice_status = EXCLUDED.invoice_status,
+               settlement_status = EXCLUDED.settlement_status,
+               is_locked = EXCLUDED.is_locked,
+               updated_at = now()`,
+        [tuple.targetKind, tuple.targetId, tuple.direction, recStatus, invStatus, setStatus, isLocked],
+      )
+    }
+  }
+
+  private isSourceVisibleToActor(row: BillableSourceValuation, actor: RicherActor): boolean {
+    if (hasRicherGlobalScope(actor)) return true
+    if (!row.ownerAuthUserId) return false
+    return isOwnerVisibleToActor(row.ownerAuthUserId, actor)
+  }
+
+  // =========================================================================
+  // 1. Billable Sources & Overview
+  // =========================================================================
+
+  async listBillableSources(
+    actor: RicherActor,
+    filter: {
+      direction?: ArApDirection
+      ownEntityId?: string
+      partyId?: string
+      currency?: ArApCurrency
+      onlyUnreconciled?: boolean
+      onlyPendingValuation?: boolean
+      asOfDate?: string | null
+    } = {},
+  ): Promise<SourceLedgerRow[]> {
+    const map = await this.computeSourceLedgerMap(this.pool, {
+      direction: filter.direction,
+      ownEntityId: filter.ownEntityId,
+      partyId: filter.partyId,
+      currency: filter.currency,
+      asOfDate: filter.asOfDate ?? null,
+    })
+
+    return [...map.values()]
+      .filter((row) => this.isSourceVisibleToActor(row.valuation, actor))
+      .filter((row) => !filter.onlyUnreconciled || row.reconciliationStatus === 'unreconciled')
+      .filter((row) => !filter.onlyPendingValuation || row.valuation.valuationStatus !== 'ready')
+      .sort((a, b) => (b.valuation.sourceDate ?? '').localeCompare(a.valuation.sourceDate ?? ''))
+  }
+
+  async getOverview(
+    actor: RicherActor,
+    filter: { asOfDate?: string | null; currency?: ArApCurrency } = {},
+  ) {
+    const asOfDate = filter.asOfDate ? assertDate(filter.asOfDate, 'asOfDate') : todayShanghaiDate()
+    const dueSoon7Date = addDays(asOfDate, 7)
+
+    const sources = await this.listBillableSources(actor, {
+      currency: filter.currency,
+      asOfDate,
+    })
+
+    const invoices = await this.listInvoices(actor, { currency: filter.currency, asOfDate })
+    const statements = await this.listStatements(actor, { currency: filter.currency })
+    const payments = await this.listPayments(actor, { currency: filter.currency, includeOpening: false })
+
+    // Pending Pacta invoice submissions count
+    const submissions = await this.listPactaInvoiceSubmissions(actor, { status: 'pending_verification' })
+
+    // Group metrics strictly by currency (never sum across currencies!)
+    type CurrencyBucket = {
+      currency: ArApCurrency
+      overdueReceivable: string
+      dueSoon7dReceivable: string
+      totalUncollectedReceivable: string
+      overduePayable: string
+      dueSoon7dPayable: string
+      totalUnpaidPayable: string
+      receivableAdvancePool: string
+      payableAdvancePool: string
+    }
+    const bucketUnits = new Map<
+      ArApCurrency,
+      {
+        overdueRec: bigint
+        dueSoonRec: bigint
+        totalRec: bigint
+        overduePay: bigint
+        dueSoonPay: bigint
+        totalPay: bigint
+        advRec: bigint
+        advPay: bigint
+      }
+    >()
+    const ensureBucket = (cur: ArApCurrency) => {
+      let b = bucketUnits.get(cur)
+      if (!b) {
+        b = { overdueRec: 0n, dueSoonRec: 0n, totalRec: 0n, overduePay: 0n, dueSoonPay: 0n, totalPay: 0n, advRec: 0n, advPay: 0n }
+        bucketUnits.set(cur, b)
+      }
+      return b
+    }
+
+    const reminderItems: Array<{
+      authorityLevel: 'invoice' | 'confirmed_statement' | 'unbilled_source'
+      id: string
+      code: string
+      direction: ArApDirection
+      ownEntityId: string
+      partyId: string
+      currency: ArApCurrency
+      dueDate: string | null
+      remainingAmount: string
+      isOverdue: boolean
+      isDueSoon7d: boolean
+      status: string
+    }> = []
+
+    const coveredStatementIds = new Set<string>()
+    const coveredSourceKeys = new Set<string>()
+
+    // Level 1 (highest authority): Unsettled live normal invoices
+    for (const inv of invoices) {
+      if (inv.status === 'voided' || inv.invoiceNature !== 'normal') continue
+      const rem = parseMoney(inv.remainingAmount)
+      if (rem.units <= 0n) continue
+      const b = ensureBucket(inv.currency)
+      const isOverdue = Boolean(inv.dueDate && inv.dueDate < asOfDate)
+      const isDueSoon7d = Boolean(inv.dueDate && inv.dueDate >= asOfDate && inv.dueDate <= dueSoon7Date)
+      if (inv.direction === 'receivable') {
+        b.totalRec += rem.units
+        if (isOverdue) b.overdueRec += rem.units
+        if (isDueSoon7d) b.dueSoonRec += rem.units
+      } else {
+        b.totalPay += rem.units
+        if (isOverdue) b.overduePay += rem.units
+        if (isDueSoon7d) b.dueSoonPay += rem.units
+      }
+      reminderItems.push({
+        authorityLevel: 'invoice',
+        id: inv.id,
+        code: inv.code,
+        direction: inv.direction,
+        ownEntityId: inv.ownEntityId,
+        partyId: inv.partyId,
+        currency: inv.currency,
+        dueDate: inv.dueDate,
+        remainingAmount: rem.toString(2),
+        isOverdue,
+        isDueSoon7d,
+        status: inv.status,
+      })
+      for (const a of inv.allocations) {
+        if (a.statementId) coveredStatementIds.add(a.statementId)
+        if (a.sourceType && a.sourceId) coveredSourceKeys.add(sourceKey(a.sourceType, a.sourceId))
+      }
+    }
+
+    // Level 2: Confirmed statements with uninvoiced/unsettled balance
+    for (const st of statements) {
+      if (st.status !== 'confirmed' || !st.confirmedGrossAmount) continue
+      const confirmedAmt = parseMoney(st.confirmedGrossAmount)
+      const invAmt = parseMoney(st.invoicedAmount)
+      const setAmt = parseMoney(st.settledAmount)
+      const uninvoicedUnsettled = maxDecimal(ZERO_DEC, confirmedAmt.subtract(maxDecimal(invAmt, setAmt)))
+      if (uninvoicedUnsettled.units <= 0n) continue
+      const b = ensureBucket(st.currency)
+      const isOverdue = Boolean(st.dueDate && st.dueDate < asOfDate)
+      const isDueSoon7d = Boolean(st.dueDate && st.dueDate >= asOfDate && st.dueDate <= dueSoon7Date)
+      if (st.direction === 'receivable') {
+        b.totalRec += uninvoicedUnsettled.units
+        if (isOverdue) b.overdueRec += uninvoicedUnsettled.units
+        if (isDueSoon7d) b.dueSoonRec += uninvoicedUnsettled.units
+      } else {
+        b.totalPay += uninvoicedUnsettled.units
+        if (isOverdue) b.overduePay += uninvoicedUnsettled.units
+        if (isDueSoon7d) b.dueSoonPay += uninvoicedUnsettled.units
+      }
+      reminderItems.push({
+        authorityLevel: 'confirmed_statement',
+        id: st.id,
+        code: st.code,
+        direction: st.direction,
+        ownEntityId: st.ownEntityId,
+        partyId: st.partyId,
+        currency: st.currency,
+        dueDate: st.dueDate,
+        remainingAmount: uninvoicedUnsettled.toString(2),
+        isOverdue,
+        isDueSoon7d,
+        status: st.status,
+      })
+      coveredStatementIds.add(st.id)
+    }
+
+    // Level 3: Confirmed-basis unbilled & unreconciled sources
+    const pendingValuationItems: SourceLedgerRow[] = []
+    for (const src of sources) {
+      if (src.valuation.valuationStatus !== 'ready') {
+        pendingValuationItems.push(src)
+        continue
+      }
+      if (src.statementId && coveredStatementIds.has(src.statementId)) continue
+      const sk = sourceKey(src.valuation.sourceType, src.valuation.sourceId)
+      if (coveredSourceKeys.has(sk)) continue
+      if (!src.remainingClaimAmount || !src.valuation.currency || !src.valuation.ownEntityId || !src.valuation.partyId) continue
+      const rem = parseMoney(src.remainingClaimAmount)
+      if (rem.units <= 0n) continue
+
+      const b = ensureBucket(src.valuation.currency)
+      const isOverdue = Boolean(src.valuation.dueDate && src.valuation.dueDate < asOfDate)
+      const isDueSoon7d = Boolean(src.valuation.dueDate && src.valuation.dueDate >= asOfDate && src.valuation.dueDate <= dueSoon7Date)
+      if (src.valuation.direction === 'receivable') {
+        b.totalRec += rem.units
+        if (isOverdue) b.overdueRec += rem.units
+        if (isDueSoon7d) b.dueSoonRec += rem.units
+      } else {
+        b.totalPay += rem.units
+        if (isOverdue) b.overduePay += rem.units
+        if (isDueSoon7d) b.dueSoonPay += rem.units
+      }
+      reminderItems.push({
+        authorityLevel: 'unbilled_source',
+        id: src.valuation.sourceId,
+        code: src.valuation.reference,
+        direction: src.valuation.direction,
+        ownEntityId: src.valuation.ownEntityId,
+        partyId: src.valuation.partyId,
+        currency: src.valuation.currency,
+        dueDate: src.valuation.dueDate,
+        remainingAmount: rem.toString(2),
+        isOverdue,
+        isDueSoon7d,
+        status: src.settlementStatus,
+      })
+    }
+
+    // Advance pools (unallocated payment balances)
+    for (const p of payments) {
+      if (p.status === 'voided' || p.paymentKind === 'refund') continue
+      const unalloc = parseMoney(p.unallocatedAmount)
+      if (unalloc.units <= 0n) continue
+      const b = ensureBucket(p.currency)
+      if (p.direction === 'receivable') b.advRec += unalloc.units
+      else b.advPay += unalloc.units
+    }
+
+    const fmt = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2))).toString(2)
+    const summaryByCurrency: CurrencyBucket[] = [...bucketUnits.entries()].map(([currency, b]) => ({
+      currency,
+      overdueReceivable: fmt(b.overdueRec),
+      dueSoon7dReceivable: fmt(b.dueSoonRec),
+      totalUncollectedReceivable: fmt(b.totalRec),
+      overduePayable: fmt(b.overduePay),
+      dueSoon7dPayable: fmt(b.dueSoonPay),
+      totalUnpaidPayable: fmt(b.totalPay),
+      receivableAdvancePool: fmt(b.advRec),
+      payableAdvancePool: fmt(b.advPay),
+    }))
+
+    return {
+      asOfDate,
+      pendingSubmissionCount: submissions.length,
+      summaryByCurrency,
+      reminderItems,
+      pendingValuationItems,
+    }
+  }
+
+  // =========================================================================
+  // 2. Statements (账期对账单：跨合同打包 / 确认锁账 / 重开 / 作废)
+  // =========================================================================
+
+  async listStatements(
+    actor: RicherActor,
+    filter: { direction?: ArApDirection; status?: string; currency?: ArApCurrency; partyId?: string } = {},
+  ) {
+    const conds: string[] = []
+    const params: unknown[] = []
+    if (filter.direction) {
+      params.push(filter.direction)
+      conds.push(`direction = $${params.length}`)
+    }
+    if (filter.status) {
+      params.push(filter.status)
+      conds.push(`status = $${params.length}`)
+    }
+    if (filter.currency) {
+      params.push(filter.currency)
+      conds.push(`currency = $${params.length}`)
+    }
+    if (filter.partyId) {
+      params.push(filter.partyId)
+      conds.push(`party_id = $${params.length}`)
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
+    const rows = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT * FROM ar_ap_statements ${where} ORDER BY created_at DESC`,
+        params,
+      )
+    ).rows
+
+    const lineRows = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT sl.*, COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
+         FROM ar_ap_statement_lines sl
+         LEFT JOIN legal_contracts lc ON lc.id = sl.legal_contract_id
+         LEFT JOIN trade_deals td ON td.id = sl.deal_id
+         WHERE sl.revision_number = 0
+         ORDER BY sl.created_at ASC`,
+      )
+    ).rows
+
+    const linesByStmt = new Map<string, typeof lineRows>()
+    for (const l of lineRows) {
+      const list = linesByStmt.get(String(l.statement_id)) ?? []
+      list.push(l)
+      linesByStmt.set(String(l.statement_id), list)
+    }
+
+    const isGlobal = hasRicherGlobalScope(actor)
+    return rows
+      .filter((r) => {
+        if (isGlobal) return true
+        const lines = linesByStmt.get(String(r.id)) ?? []
+        if (lines.length === 0) return String(r.created_by_auth_user_id) === actor.authUserId
+        return lines.some((l) => l.owner_auth_user_id && isOwnerVisibleToActor(String(l.owner_auth_user_id), actor))
+      })
+      .map((r) => this.formatStatementRow(r, linesByStmt.get(String(r.id)) ?? []))
+  }
+
+  async getStatement(actor: RicherActor, id: string) {
+    const row = (await this.pool.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1`, [id])).rows[0]
+    if (!row) throw new HttpError(404, '对账单不存在')
+    const lines = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT sl.*, COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
+         FROM ar_ap_statement_lines sl
+         LEFT JOIN legal_contracts lc ON lc.id = sl.legal_contract_id
+         LEFT JOIN trade_deals td ON td.id = sl.deal_id
+         WHERE sl.statement_id = $1 AND sl.revision_number = 0
+         ORDER BY sl.created_at ASC`,
+        [id],
+      )
+    ).rows
+    if (!hasRicherGlobalScope(actor)) {
+      const visible =
+        String(row.created_by_auth_user_id) === actor.authUserId ||
+        lines.some((l) => l.owner_auth_user_id && isOwnerVisibleToActor(String(l.owner_auth_user_id), actor))
+      if (!visible) throw new HttpError(404, '对账单不存在')
+    }
+    const revisions = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT * FROM ar_ap_statement_revisions WHERE statement_id = $1 ORDER BY revision_number DESC`,
+        [id],
+      )
+    ).rows.map((rev) => ({
+      id: String(rev.id),
+      revisionNumber: Number(rev.revision_number),
+      totalConfirmedAmount: roundToMoney(parseMoney(String(rev.total_confirmed_amount))).toString(2),
+      reason: String(rev.reason ?? ''),
+      confirmedByAuthUserId: String(rev.confirmed_by_auth_user_id),
+      confirmedAt: toIso(rev.confirmed_at),
+    }))
+    return { ...this.formatStatementRow(row, lines), revisions }
+  }
+
+  private formatStatementRow(row: QueryResultRow, lines: QueryResultRow[]) {
+    return {
+      id: String(row.id),
+      code: String(row.code),
+      direction: row.direction as ArApDirection,
+      ownEntityId: String(row.own_entity_id),
+      partyId: String(row.party_id),
+      customerTitleId: row.customer_title_id ? String(row.customer_title_id) : null,
+      currency: row.currency as ArApCurrency,
+      periodStart: toDateStr(row.period_start)!,
+      periodEnd: toDateStr(row.period_end)!,
+      dueDate: toDateStr(row.due_date),
+      dueDateBasis: row.due_date_basis ? String(row.due_date_basis) : null,
+      status: String(row.status),
+      currentRevision: Number(row.current_revision),
+      confirmedGrossAmount:
+        row.confirmed_gross_amount !== null && row.confirmed_gross_amount !== undefined
+          ? roundToMoney(parseMoney(String(row.confirmed_gross_amount))).toString(2)
+          : null,
+      invoicedAmount: roundToMoney(parseMoney(String(row.invoiced_amount ?? '0'))).toString(2),
+      settledAmount: roundToMoney(parseMoney(String(row.settled_amount ?? '0'))).toString(2),
+      statementDocumentId: row.statement_document_id ? String(row.statement_document_id) : null,
+      notes: String(row.notes ?? ''),
+      createdByAuthUserId: String(row.created_by_auth_user_id),
+      confirmedByAuthUserId: row.confirmed_by_auth_user_id ? String(row.confirmed_by_auth_user_id) : null,
+      confirmedAt: toIso(row.confirmed_at),
+      createdAt: toIso(row.created_at)!,
+      updatedAt: toIso(row.updated_at)!,
+      lines: lines.map((l) => ({
+        id: String(l.id),
+        sourceType: l.source_type as ArApSourceType,
+        sourceId: String(l.source_id),
+        legalContractId: l.legal_contract_id ? String(l.legal_contract_id) : null,
+        dealId: l.deal_id ? String(l.deal_id) : null,
+        settledQuantity: l.settled_quantity != null ? String(l.settled_quantity) : null,
+        quantityUnit: l.quantity_unit ? String(l.quantity_unit) : null,
+        unitPrice: l.unit_price != null ? String(l.unit_price) : null,
+        systemEstimatedAmount: roundToMoney(parseMoney(String(l.system_estimated_amount))).toString(2),
+        adjustmentAmount: roundToMoney(parseMoney(String(l.adjustment_amount))).toString(2),
+        adjustmentReason: String(l.adjustment_reason ?? ''),
+        confirmedLineAmount: roundToMoney(parseMoney(String(l.confirmed_line_amount))).toString(2),
+      })),
+    }
+  }
+
+  async createStatement(actor: RicherActor, input: CreateStatementInput) {
+    this.assertManagePermission(actor)
+    const direction = assertDirection(input.direction)
+    const currency = assertCurrency(input.currency)
+    const periodStart = assertDate(input.periodStart, 'periodStart')
+    const periodEnd = assertDate(input.periodEnd, 'periodEnd')
+    if (periodEnd < periodStart) throw new HttpError(400, '对账结束日期不能早于开始日期')
+    const dueDate = input.dueDate ? assertDate(input.dueDate, 'dueDate') : null
+    if (!input.lines || input.lines.length === 0) {
+      throw new HttpError(400, '对账单至少需要包含一条源单明细')
+    }
+
+    const statementId = await this.withTransaction(async (client) => {
+      await acquireAdvisoryXactLock(client, `ar_ap:${input.ownEntityId}:${input.partyId}:${currency}`)
+
+      const valuations = await loadBillableSourceValuations(client, { direction })
+      const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
+
+      const seen = new Set<string>()
+      const selectedSources: BillableSourceValuation[] = []
+      const preparedLines: Array<{
+        val: BillableSourceValuation
+        systemAmt: string
+        adjAmt: string
+        adjReason: string
+        confirmedAmt: string
+      }> = []
+
+      for (const line of input.lines) {
+        const sk = sourceKey(line.sourceType, line.sourceId)
+        if (seen.has(sk)) throw new HttpError(400, '同一源单不能在同一对账单中重复添加')
+        seen.add(sk)
+
+        const val = valMap.get(sk)
+        if (!val) throw new HttpError(404, `源单 ${line.sourceType}:${line.sourceId} 不存在或方向不匹配`)
+        if (val.ownEntityId !== input.ownEntityId || val.partyId !== input.partyId || val.currency !== currency) {
+          throw new HttpError(400, `源单 ${val.reference} 的我方主体、往来主体或币种与对账单不一致`)
+        }
+        if (val.valuationStatus !== 'ready' || val.billableAmount === null) {
+          throw new HttpError(400, `源单 ${val.reference} 尚缺少核算依据（${val.valuationNote ?? val.valuationStatus}），无法进入对账单`)
+        }
+        // P1-1: Deduplicate legacy settlement_periods vs new ar_ap_statements
+        if (val.legacySettlementConflict) {
+          throw new HttpError(409, `源单 ${val.reference} 已进入历史结算期间，禁止在新对账单中重复对账`)
+        }
+
+        const existingActive = await client.query(
+          `SELECT statement_id FROM ar_ap_statement_lines WHERE source_type = $1 AND source_id = $2 AND is_active_head = true LIMIT 1`,
+          [line.sourceType, line.sourceId],
+        )
+        if (existingActive.rowCount) {
+          throw new HttpError(409, `源单 ${val.reference} 已归属其他活跃对账单，禁止重复对账`)
+        }
+
+        const sysDec = roundToMoney(parseMoney(val.billableAmount))
+        const adjDec = line.adjustmentAmount ? roundToMoney(parseMoney(line.adjustmentAmount, '调整金额')) : ZERO_DEC
+        const adjReason = (line.adjustmentReason ?? '').trim()
+        if (adjDec.units !== 0n && !adjReason) {
+          throw new HttpError(400, `源单 ${val.reference} 存在调整金额时必须填写调整原因`)
+        }
+        const confirmedDec = sysDec.add(adjDec)
+        selectedSources.push(val)
+        preparedLines.push({
+          val,
+          systemAmt: sysDec.toString(2),
+          adjAmt: adjDec.toString(2),
+          adjReason,
+          confirmedAmt: confirmedDec.toString(2),
+        })
+      }
+
+      // P1-1: Lock Pacta batches before locking sources into reconciliation
+      await this.lockAndVerifyPactaBatchesForSources(client, selectedSources)
+
+      const id = randomUUID()
+      const code = await nextArApCode(client, 'statement')
+      await client.query(
+        `INSERT INTO ar_ap_statements (
+           id, code, direction, own_entity_id, party_id, customer_title_id, currency,
+           period_start, period_end, due_date, due_date_basis, status, statement_document_id,
+           notes, created_by_auth_user_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft',$12,$13,$14)`,
+        [
+          id,
+          code,
+          direction,
+          input.ownEntityId,
+          input.partyId,
+          input.customerTitleId ?? null,
+          currency,
+          periodStart,
+          periodEnd,
+          dueDate,
+          input.dueDateBasis ?? (dueDate ? 'manual' : null),
+          input.statementDocumentId ?? null,
+          (input.notes ?? '').trim(),
+          actor.authUserId,
+        ],
+      )
+
+      for (const pl of preparedLines) {
+        await client.query(
+          `INSERT INTO ar_ap_statement_lines (
+             id, statement_id, revision_number, is_active_head, source_type, source_id,
+             legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+             system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+           ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          [
+            randomUUID(),
+            id,
+            pl.val.sourceType,
+            pl.val.sourceId,
+            pl.val.legalContractId,
+            pl.val.dealId,
+            pl.val.settledQuantity,
+            pl.val.quantityUnit,
+            pl.val.unitPrice,
+            pl.systemAmt,
+            pl.adjAmt,
+            pl.adjReason,
+            pl.confirmedAmt,
+          ],
+        )
+      }
+
+      await this.syncPactaProjectionsForSources(
+        client,
+        selectedSources.map((s) => ({ sourceType: s.sourceType, sourceId: s.sourceId })),
+      )
+      await this.writeAudit(client, actor, 'ar_ap.statement.created', 'ar_ap_statement', id, code)
+      return id
+    })
+
+    return this.getStatement(actor, statementId)
+  }
+
+  async submitStatementReview(actor: RicherActor, statementId: string) {
+    this.assertManagePermission(actor)
+    await this.withTransaction(async (client) => {
+      const stmt = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [statementId])
+      ).rows[0]
+      if (!stmt) throw new HttpError(404, '对账单不存在')
+      if (stmt.status !== 'draft' && stmt.status !== 'reopened') {
+        throw new HttpError(409, '仅草稿或已重开的对账单可提交核对')
+      }
+      await client.query(`UPDATE ar_ap_statements SET status = 'under_review', updated_at = now() WHERE id = $1`, [
+        statementId,
+      ])
+      await this.writeAudit(client, actor, 'ar_ap.statement.under_review', 'ar_ap_statement', statementId)
+    })
+    return this.getStatement(actor, statementId)
+  }
+
+  async confirmStatement(
+    actor: RicherActor,
+    statementId: string,
+    input: { idempotencyKey: string; reason?: string },
+  ) {
+    this.assertManagePermission(actor)
+    await this.withTransaction(async (client) => {
+      await this.runIdempotent(
+        client,
+        `statement:confirm:${statementId}`,
+        input.idempotencyKey,
+        actor,
+        { statementId, reason: input.reason ?? '' },
+        async () => {
+          const stmt = (
+            await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [statementId])
+          ).rows[0]
+          if (!stmt) throw new HttpError(404, '对账单不存在')
+          if (stmt.status !== 'draft' && stmt.status !== 'under_review' && stmt.status !== 'reopened') {
+            throw new HttpError(409, '当前状态的对账单不允许确认锁账')
+          }
+
+          await acquireAdvisoryXactLock(
+            client,
+            `ar_ap:${stmt.own_entity_id}:${stmt.party_id}:${stmt.currency}`,
+          )
+
+          const lines = (
+            await client.query<QueryResultRow>(
+              `SELECT * FROM ar_ap_statement_lines WHERE statement_id = $1 AND revision_number = 0 AND is_active_head = true`,
+              [statementId],
+            )
+          ).rows
+          if (lines.length === 0) throw new HttpError(400, '对账单无明细行，不能确认')
+
+          const contractIds = lines.map((l) => l.legal_contract_id).filter((id): id is string => Boolean(id))
+          await this.assertBusinessDateNotInClosedPeriod(client, {
+            effectiveDate: toDateStr(stmt.period_end)!,
+            direction: stmt.direction as ArApDirection,
+            ownEntityId: String(stmt.own_entity_id),
+            partyId: String(stmt.party_id),
+            currency: stmt.currency as ArApCurrency,
+            contractIds,
+            excludeStatementId: statementId,
+            actionLabel: '对账单确认',
+          })
+
+          // Acquire shared Pacta batch lock & re-verify batches are live (P1-1)
+          const valuations = await loadBillableSourceValuations(client, { direction: stmt.direction as ArApDirection })
+          const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
+          const linkedVals: BillableSourceValuation[] = []
+          let totalGross = ZERO_DEC
+
+          for (const l of lines) {
+            const val = valMap.get(sourceKey(String(l.source_type), String(l.source_id)))
+            if (!val) throw new HttpError(409, `源单 ${l.source_type}:${l.source_id} 已失效，请重核对账单`)
+            if (val.legacySettlementConflict) {
+              throw new HttpError(409, `源单 ${val.reference} 已进入历史结算期间，禁止重复锁账`)
+            }
+            linkedVals.push(val)
+            totalGross = totalGross.add(roundToMoney(parseMoney(String(l.confirmed_line_amount))))
+          }
+
+          await this.lockAndVerifyPactaBatchesForSources(client, linkedVals)
+
+          if (totalGross.units < 0n) {
+            throw new HttpError(400, '对账单确认总额不能为负数')
+          }
+
+          const nextRevision = Number(stmt.current_revision) + 1
+          await client.query(
+            `INSERT INTO ar_ap_statement_revisions (
+               id, statement_id, revision_number, total_confirmed_amount, reason, confirmed_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [
+              randomUUID(),
+              statementId,
+              nextRevision,
+              totalGross.toString(2),
+              (input.reason ?? '').trim(),
+              actor.authUserId,
+              input.idempotencyKey,
+            ],
+          )
+
+          // Freeze immutable snapshot lines for this revision
+          for (const l of lines) {
+            await client.query(
+              `INSERT INTO ar_ap_statement_lines (
+                 id, statement_id, revision_number, is_active_head, source_type, source_id,
+                 legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+                 system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+               ) VALUES ($1,$2,$3,false,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+              [
+                randomUUID(),
+                statementId,
+                nextRevision,
+                l.source_type,
+                l.source_id,
+                l.legal_contract_id,
+                l.deal_id,
+                l.settled_quantity,
+                l.quantity_unit,
+                l.unit_price,
+                l.system_estimated_amount,
+                l.adjustment_amount,
+                l.adjustment_reason,
+                l.confirmed_line_amount,
+              ],
+            )
+          }
+
+          await client.query(
+            `UPDATE ar_ap_statements
+             SET status = 'confirmed',
+                 current_revision = $2,
+                 confirmed_gross_amount = $3,
+                 confirmed_by_auth_user_id = $4,
+                 confirmed_at = now(),
+                 updated_at = now()
+             WHERE id = $1`,
+            [statementId, nextRevision, totalGross.toString(2), actor.authUserId],
+          )
+
+          await this.syncPactaProjectionsForSources(
+            client,
+            linkedVals.map((v) => ({ sourceType: v.sourceType, sourceId: v.sourceId })),
+          )
+          await this.writeAudit(client, actor, 'ar_ap.statement.confirmed', 'ar_ap_statement', statementId, `v${nextRevision}`)
+          return { statementId, revisionNumber: nextRevision, confirmedGrossAmount: totalGross.toString(2) }
+        },
+      )
+    })
+    return this.getStatement(actor, statementId)
+  }
+
+  async reopenStatement(actor: RicherActor, statementId: string, reason: string) {
+    this.assertManagePermission(actor)
+    const cleanReason = reason.trim()
+    if (!cleanReason) throw new HttpError(400, '重开对账单必须填写原因')
+    await this.withTransaction(async (client) => {
+      const stmt = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [statementId])
+      ).rows[0]
+      if (!stmt) throw new HttpError(404, '对账单不存在')
+      if (stmt.status !== 'confirmed') throw new HttpError(409, '仅已确认的对账单可重开')
+
+      await client.query(`UPDATE ar_ap_statements SET status = 'reopened', updated_at = now() WHERE id = $1`, [
+        statementId,
+      ])
+
+      const lines = (
+        await client.query<QueryResultRow>(
+          `SELECT source_type, source_id FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true`,
+          [statementId],
+        )
+      ).rows
+      await this.syncPactaProjectionsForSources(
+        client,
+        lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) })),
+      )
+      await this.writeAudit(client, actor, 'ar_ap.statement.reopened', 'ar_ap_statement', statementId, cleanReason)
+    })
+    return this.getStatement(actor, statementId)
+  }
+
+  async voidStatement(actor: RicherActor, statementId: string, reason: string) {
+    this.assertManagePermission(actor)
+    const cleanReason = reason.trim()
+    if (!cleanReason) throw new HttpError(400, '作废对账单必须填写原因')
+    await this.withTransaction(async (client) => {
+      const stmt = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [statementId])
+      ).rows[0]
+      if (!stmt) throw new HttpError(404, '对账单不存在')
+      if (stmt.status === 'confirmed') throw new HttpError(409, '已确认的对账单不可直接作废，请先重开')
+      if (stmt.status === 'voided') return
+
+      const invRef = await client.query(
+        `SELECT 1 FROM ar_ap_invoice_allocations WHERE statement_id = $1 AND is_active = true LIMIT 1`,
+        [statementId],
+      )
+      if (invRef.rowCount) throw new HttpError(409, '该对账单已关联有效发票分摊，不能作废')
+
+      const lines = (
+        await client.query<QueryResultRow>(
+          `SELECT source_type, source_id FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true`,
+          [statementId],
+        )
+      ).rows
+
+      await client.query(`UPDATE ar_ap_statement_lines SET is_active_head = false WHERE statement_id = $1`, [statementId])
+      await client.query(`UPDATE ar_ap_statements SET status = 'voided', updated_at = now() WHERE id = $1`, [statementId])
+
+      await this.syncPactaProjectionsForSources(
+        client,
+        lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) })),
+      )
+      await this.writeAudit(client, actor, 'ar_ap.statement.voided', 'ar_ap_statement', statementId, cleanReason)
+    })
+    return this.getStatement(actor, statementId)
+  }
+
+  // =========================================================================
+  // 3. Pacta Invoice Submissions Queue (Richer Finance Verification Side)
+  // =========================================================================
+
+  async listPactaInvoiceSubmissions(actor: RicherActor, filter: { status?: string } = {}) {
+    // P0-1: Richer verification requires finance permission OR global scope; non-global scopes further narrow by visible owners
+    if (!actor.isPlatformAdmin && !hasRicherPermission(actor, 'settlements.manage') && !hasRicherGlobalScope(actor)) {
+      throw new HttpError(403, '没有查看待核验发票队列的权限')
+    }
+    const hasTable = await this.pool
+      .query(`SELECT 1 FROM pacta.invoice_submissions LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasTable) return []
+
+    const params: unknown[] = []
+    const where = filter.status ? (params.push(filter.status), `WHERE s.status = $1`) : ''
+    const rows = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT s.*, f.file_name, f.mime_type, f.byte_size, f.storage_key
+         FROM pacta.invoice_submissions s
+         JOIN folio.files f ON f.id = s.folio_file_id
+         ${where}
+         ORDER BY s.created_at DESC`,
+        params,
+      )
+    ).rows
+
+    const subIds = rows.map((r) => String(r.id))
+    const linksBySub = new Map<string, Array<{ linkKind: string; targetId: string }>>()
+    if (subIds.length > 0) {
+      const ph = subIds.map((_, i) => `$${i + 1}`).join(', ')
+      const linkRows = (
+        await this.pool.query<QueryResultRow>(
+          `SELECT submission_id, link_kind, target_id FROM pacta.invoice_submission_links WHERE submission_id IN (${ph})`,
+          subIds,
+        )
+      ).rows
+      for (const l of linkRows) {
+        const list = linksBySub.get(String(l.submission_id)) ?? []
+        list.push({ linkKind: String(l.link_kind), targetId: String(l.target_id) })
+        linksBySub.set(String(l.submission_id), list)
+      }
+    }
+
+    const isGlobal = hasRicherGlobalScope(actor)
+    const filtered: typeof rows = []
+    for (const r of rows) {
+      if (isGlobal || (await this.isSubmissionInRicherObjectScope(actor, String(r.id), String(r.submitted_by_auth_user_id), linksBySub.get(String(r.id)) ?? []))) {
+        filtered.push(r)
+      }
+    }
+
+    return filtered.map((r) => ({
+      id: String(r.id),
+      code: String(r.code),
+      submissionKind: String(r.submission_kind),
+      folioFileId: String(r.folio_file_id),
+      fileName: String(r.file_name),
+      mimeType: String(r.mime_type),
+      byteSize: Number(r.byte_size),
+      fileSha256: String(r.file_sha256),
+      customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+      counterpartyEntityId: r.counterparty_entity_id ? String(r.counterparty_entity_id) : null,
+      status: String(r.status),
+      submitterNote: String(r.submitter_note ?? ''),
+      returnReasonCode: r.return_reason_code ? String(r.return_reason_code) : null,
+      previewRecognition: r.preview_recognition ?? null,
+      submittedByAuthUserId: String(r.submitted_by_auth_user_id),
+      submittedByDisplayName: r.submitted_by_display_name ? String(r.submitted_by_display_name) : null,
+      reviewedByAuthUserId: r.reviewed_by_auth_user_id ? String(r.reviewed_by_auth_user_id) : null,
+      reviewedAt: toIso(r.reviewed_at),
+      createdAt: toIso(r.created_at)!,
+      links: linksBySub.get(String(r.id)) ?? [],
+    }))
+  }
+
+  private async isSubmissionInRicherObjectScope(
+    actor: RicherActor,
+    _submissionId: string,
+    submitterId: string,
+    links: Array<{ linkKind: string; targetId: string }>,
+  ): Promise<boolean> {
+    if (hasRicherGlobalScope(actor)) return true
+    if (isOwnerVisibleToActor(submitterId, actor)) return true
+    // Check if any linked folio_contract belongs to actor's visible Richer contracts
+    const contractIds = links.filter((l) => l.linkKind === 'folio_contract').map((l) => l.targetId)
+    if (contractIds.length > 0) {
+      const ph = contractIds.map((_, i) => `$${i + 1}`).join(', ')
+      const owners = (
+        await this.pool
+          .query<QueryResultRow & { owner_auth_user_id: string | null }>(
+            `SELECT COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
+             FROM legal_contracts lc
+             LEFT JOIN trade_deals td ON td.id = lc.deal_id
+             WHERE lc.folio_contract_id IN (${ph})`,
+            contractIds,
+          )
+          .catch(() => ({ rows: [] }))
+      ).rows
+      if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {
+        return true
+      }
+    }
+    return false
+  }
+
+  async getPactaSubmissionFileMeta(actor: RicherActor, submissionId: string) {
+    // P0-1: Richer finance verification enforces BOTH finance capability AND object scope
+    this.assertManagePermission(actor)
+    const row = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT s.id, s.submitted_by_auth_user_id, f.id AS folio_file_id, f.file_name, f.mime_type, f.storage_key
+         FROM pacta.invoice_submissions s
+         JOIN folio.files f ON f.id = s.folio_file_id
+         WHERE s.id = $1`,
+        [submissionId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, '发票投递单不存在')
+    const links = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT link_kind, target_id FROM pacta.invoice_submission_links WHERE submission_id = $1`,
+        [submissionId],
+      )
+    ).rows.map((l) => ({ linkKind: String(l.link_kind), targetId: String(l.target_id) }))
+
+    if (!(await this.isSubmissionInRicherObjectScope(actor, submissionId, String(row.submitted_by_auth_user_id), links))) {
+      throw new HttpError(403, '该发票投递单不在当前账号的数据范围内')
+    }
+    return {
+      submissionId: String(row.id),
+      folioFileId: String(row.folio_file_id),
+      fileName: String(row.file_name),
+      mimeType: String(row.mime_type),
+      storageKey: String(row.storage_key),
+    }
+  }
+
+  async returnPactaInvoiceSubmission(
+    actor: RicherActor,
+    submissionId: string,
+    returnReasonCode: InvoiceReturnReasonCode,
+  ) {
+    this.assertManagePermission(actor)
+    // P0-1: Only zero-amount reason codes may be returned to Pacta salespeople!
+    if (!isInvoiceReturnReasonCode(returnReasonCode)) {
+      throw new HttpError(400, '退回业务员仅允许使用标准无金额原因码')
+    }
+
+    await this.withTransaction(async (client) => {
+      const sub = (
+        await client.query<QueryResultRow>(
+          `SELECT * FROM pacta.invoice_submissions WHERE id = $1 FOR UPDATE`,
+          [submissionId],
+        )
+      ).rows[0]
+      if (!sub) throw new HttpError(404, '发票投递单不存在')
+      if (sub.status !== 'pending_verification') {
+        throw new HttpError(409, '仅待核验状态的发票投递单可执行退回')
+      }
+
+      const links = (
+        await client.query<QueryResultRow>(
+          `SELECT link_kind, target_id FROM pacta.invoice_submission_links WHERE submission_id = $1`,
+          [submissionId],
+        )
+      ).rows.map((l) => ({ linkKind: String(l.link_kind), targetId: String(l.target_id) }))
+      if (!(await this.isSubmissionInRicherObjectScope(actor, submissionId, String(sub.submitted_by_auth_user_id), links))) {
+        throw new HttpError(403, '该发票投递单不在当前账号的数据范围内')
+      }
+
+      await client.query(
+        `UPDATE pacta.invoice_submissions
+         SET status = 'returned',
+             is_active_submission = false,
+             return_reason_code = $2,
+             reviewed_by_auth_user_id = $3,
+             reviewed_at = now(),
+             updated_at = now()
+         WHERE id = $1`,
+        [submissionId, returnReasonCode, actor.authUserId],
+      )
+      await this.writeAudit(client, actor, 'ar_ap.pacta_submission.returned', 'pacta_invoice_submission', submissionId, returnReasonCode)
+    })
+
+    return { submissionId, status: 'returned' as const, returnReasonCode }
+  }
+
+  // =========================================================================
+  // 4. Invoices (蓝票 / 红票冲抵 / 多模式分摊 / 预开票下推 / 作废)
+  // =========================================================================
+
+  async listInvoices(
+    actor: RicherActor,
+    filter: {
+      direction?: ArApDirection
+      status?: string
+      currency?: ArApCurrency
+      sourceChannel?: string
+      partyId?: string
+      asOfDate?: string | null
+    } = {},
+  ) {
+    const conds: string[] = []
+    const params: unknown[] = []
+    if (filter.direction) {
+      params.push(filter.direction)
+      conds.push(`direction = $${params.length}`)
+    }
+    if (filter.status) {
+      params.push(filter.status)
+      conds.push(`status = $${params.length}`)
+    }
+    if (filter.currency) {
+      params.push(filter.currency)
+      conds.push(`currency = $${params.length}`)
+    }
+    if (filter.sourceChannel) {
+      params.push(filter.sourceChannel)
+      conds.push(`source_channel = $${params.length}`)
+    }
+    if (filter.partyId) {
+      params.push(filter.partyId)
+      conds.push(`party_id = $${params.length}`)
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
+    const rows = (
+      await this.pool.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices ${where} ORDER BY created_at DESC`, params)
+    ).rows
+
+    const allocRows = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT a.*, COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id
+         FROM ar_ap_invoice_allocations a
+         LEFT JOIN legal_contracts lc ON lc.id = a.legal_contract_id
+         LEFT JOIN trade_deals td ON td.id = lc.deal_id
+         WHERE a.is_active = true`,
+      )
+    ).rows
+    const allocsByInv = new Map<string, typeof allocRows>()
+    for (const a of allocRows) {
+      const list = allocsByInv.get(String(a.invoice_id)) ?? []
+      list.push(a)
+      allocsByInv.set(String(a.invoice_id), list)
+    }
+
+    // Active red credit offset sums per original_invoice_id
+    const redOffsetByOrig = new Map<string, bigint>()
+    for (const r of rows) {
+      if (r.status !== 'voided' && r.invoice_nature === 'red_credit' && r.original_invoice_id && r.total_amount !== null) {
+        const origId = String(r.original_invoice_id)
+        const u = absDecimal(roundToMoney(parseMoney(String(r.total_amount)))).units
+        redOffsetByOrig.set(origId, (redOffsetByOrig.get(origId) ?? 0n) + u)
+      }
+    }
+
+    // As-of-date settled amounts if historical snapshot requested (P1-1: preserve historical cutoff balance!)
+    const asOfDate = filter.asOfDate ?? null
+    const asOfSettledByInv = new Map<string, bigint>()
+    if (asOfDate) {
+      const paRows = (
+        await this.pool.query<QueryResultRow & { invoice_id: string; allocated_amount: string }>(
+          `SELECT pa.invoice_id, pa.allocated_amount
+           FROM ar_ap_payment_allocations pa
+           JOIN ar_ap_payments p ON p.id = pa.payment_id
+           WHERE pa.is_active = true AND p.status <> 'voided'
+             AND pa.target_kind = 'invoice' AND pa.invoice_id IS NOT NULL
+             AND pa.effective_date <= $1`,
+          [asOfDate],
+        )
+      ).rows
+      for (const pa of paRows) {
+        asOfSettledByInv.set(
+          pa.invoice_id,
+          (asOfSettledByInv.get(pa.invoice_id) ?? 0n) + roundToMoney(parseMoney(pa.allocated_amount)).units,
+        )
+      }
+    }
+
+    const isGlobal = hasRicherGlobalScope(actor)
+    return rows
+      .filter((r) => {
+        if (asOfDate && r.issue_date) {
+          const iss = toDateStr(r.issue_date)
+          if (iss && iss > asOfDate) return false
+        }
+        if (isGlobal) return true
+        const allocs = allocsByInv.get(String(r.id)) ?? []
+        if (String(r.created_by_auth_user_id) === actor.authUserId) return true
+        return allocs.some((a) => a.owner_auth_user_id && isOwnerVisibleToActor(String(a.owner_auth_user_id), actor))
+      })
+      .map((r) => {
+        const id = String(r.id)
+        const allocs = allocsByInv.get(id) ?? []
+        const redOffsetUnits = redOffsetByOrig.get(id) ?? 0n
+        const baseTotalStr =
+          r.total_amount !== null && r.total_amount !== undefined
+            ? String(r.total_amount)
+            : r.imported_allocated_sum !== null && r.imported_allocated_sum !== undefined
+              ? String(r.imported_allocated_sum)
+              : '0.00'
+        const baseTotal = roundToMoney(parseMoney(baseTotalStr))
+        const netTotal =
+          r.invoice_nature === 'normal'
+            ? maxDecimal(ZERO_DEC, baseTotal.subtract(roundToMoney(parseMoney((Number(redOffsetUnits) / 1_000_000).toFixed(2)))))
+            : baseTotal
+        const settled = asOfDate
+          ? roundToMoney(parseMoney((Number(asOfSettledByInv.get(id) ?? 0n) / 1_000_000).toFixed(2)))
+          : roundToMoney(parseMoney(String(r.settled_amount ?? '0')))
+        const remaining = r.invoice_nature === 'normal' ? maxDecimal(ZERO_DEC, netTotal.subtract(settled)) : ZERO_DEC
+
+        return {
+          id,
+          code: String(r.code),
+          direction: r.direction as ArApDirection,
+          invoiceNature: r.invoice_nature as InvoiceNature,
+          originalInvoiceId: r.original_invoice_id ? String(r.original_invoice_id) : null,
+          invoiceKind: r.invoice_kind as InvoiceKind,
+          invoiceCode: r.invoice_code ? String(r.invoice_code) : null,
+          invoiceNumber: String(r.invoice_number),
+          issueDate: toDateStr(r.issue_date),
+          issueDateStatus: String(r.issue_date_status),
+          dueDate: toDateStr(r.due_date),
+          ownEntityId: String(r.own_entity_id),
+          partyId: String(r.party_id),
+          customerTitleId: r.customer_title_id ? String(r.customer_title_id) : null,
+          currency: r.currency as ArApCurrency,
+          taxExclusiveAmount: r.tax_exclusive_amount != null ? roundToMoney(parseMoney(String(r.tax_exclusive_amount))).toString(2) : null,
+          taxAmount: r.tax_amount != null ? roundToMoney(parseMoney(String(r.tax_amount))).toString(2) : null,
+          taxRate: r.tax_rate != null ? String(r.tax_rate) : null,
+          totalAmount: r.total_amount != null ? roundToMoney(parseMoney(String(r.total_amount))).toString(2) : null,
+          totalAmountStatus: String(r.total_amount_status),
+          importedAllocatedSum:
+            r.imported_allocated_sum != null ? roundToMoney(parseMoney(String(r.imported_allocated_sum))).toString(2) : null,
+          redCreditedAmount: roundToMoney(parseMoney((Number(redOffsetUnits) / 1_000_000).toFixed(2))).toString(2),
+          effectiveNetAmount: netTotal.toString(2),
+          allocatedAmount: roundToMoney(parseMoney(String(r.allocated_amount ?? '0'))).toString(2),
+          settledAmount: settled.toString(2),
+          remainingAmount: remaining.toString(2),
+          status: String(r.status),
+          sourceChannel: String(r.source_channel),
+          pactaSubmissionId: r.pacta_submission_id ? String(r.pacta_submission_id) : null,
+          openingBatchId: r.opening_batch_id ? String(r.opening_batch_id) : null,
+          folioFileId: r.folio_file_id ? String(r.folio_file_id) : null,
+          notes: String(r.notes ?? ''),
+          createdByAuthUserId: String(r.created_by_auth_user_id),
+          createdAt: toIso(r.created_at)!,
+          allocations: allocs.map((a) => ({
+            id: String(a.id),
+            allocationMode: String(a.allocation_mode),
+            statementId: a.statement_id ? String(a.statement_id) : null,
+            statementLineId: a.statement_line_id ? String(a.statement_line_id) : null,
+            sourceType: a.source_type ? (String(a.source_type) as ArApSourceType) : null,
+            sourceId: a.source_id ? String(a.source_id) : null,
+            legalContractId: a.legal_contract_id ? String(a.legal_contract_id) : null,
+            allocatedAmount: roundToMoney(parseMoney(String(a.allocated_amount))).toString(2),
+          })),
+        }
+      })
+  }
+
+  async getInvoice(actor: RicherActor, invoiceId: string) {
+    const list = await this.listInvoices(actor)
+    const found = list.find((i) => i.id === invoiceId)
+    if (!found) throw new HttpError(404, '发票不存在')
+    const items = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT * FROM ar_ap_invoice_items WHERE invoice_id = $1 ORDER BY line_no ASC`,
+        [invoiceId],
+      )
+    ).rows.map((it) => ({
+      id: String(it.id),
+      lineNo: Number(it.line_no),
+      itemName: String(it.item_name),
+      specification: it.specification ? String(it.specification) : null,
+      unit: it.unit ? String(it.unit) : null,
+      quantity: it.quantity != null ? String(it.quantity) : null,
+      unitPrice: it.unit_price != null ? String(it.unit_price) : null,
+      amount: it.amount != null ? roundToMoney(parseMoney(String(it.amount))).toString(2) : null,
+      taxRate: it.tax_rate != null ? String(it.tax_rate) : null,
+      taxAmount: it.tax_amount != null ? roundToMoney(parseMoney(String(it.tax_amount))).toString(2) : null,
+    }))
+    return { ...found, items }
+  }
+
+  async getInvoiceFileMeta(actor: RicherActor, invoiceId: string) {
+    // Enforce visibility check via getInvoice
+    const inv = await this.getInvoice(actor, invoiceId)
+    if (!inv.folioFileId) throw new HttpError(404, '该发票未关联附件原件')
+    const row = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT id, file_name, mime_type, storage_key FROM folio.files WHERE id = $1`,
+        [inv.folioFileId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, '发票附件不存在')
+    return {
+      folioFileId: String(row.id),
+      fileName: String(row.file_name),
+      mimeType: String(row.mime_type),
+      storageKey: String(row.storage_key),
+    }
+  }
+
+  async createInvoice(actor: RicherActor, input: CreateInvoiceInput) {
+    this.assertManagePermission(actor)
+    const direction = assertDirection(input.direction)
+    const currency = assertCurrency(input.currency)
+    const invoiceNature: InvoiceNature = input.invoiceNature ?? 'normal'
+    if (invoiceNature !== 'normal' && invoiceNature !== 'red_credit') {
+      throw new HttpError(400, 'invoiceNature 必须是 normal 或 red_credit')
+    }
+    if (!VALID_INVOICE_KINDS.has(input.invoiceKind)) {
+      throw new HttpError(400, 'invoiceKind 无效')
+    }
+    const invoiceNumber = normalizeInvoiceNumber(input.invoiceNumber ?? '')
+    if (!invoiceNumber || invoiceNumber.length > 64) {
+      throw new HttpError(400, '发票号码不能为空且不超过 64 字符')
+    }
+    const invoiceCode = normalizeInvoiceCode(input.invoiceCode)
+    const issueDate = assertDate(input.issueDate, '开票日期')
+    const dueDate = input.dueDate ? assertDate(input.dueDate, '到期日期') : null
+    const totalDec = roundToMoney(parseMoney(input.totalAmount, '价税合计'))
+    if (invoiceNature === 'normal' && totalDec.units <= 0n) {
+      throw new HttpError(400, '蓝字发票价税合计必须大于 0')
+    }
+    if (invoiceNature === 'red_credit' && totalDec.units >= 0n) {
+      throw new HttpError(400, '红字发票价税合计必须为负数')
+    }
+    if (!input.allocations || input.allocations.length === 0) {
+      throw new HttpError(400, '发票必须至少关联一个分摊对象（对账单、订单源单或预开票合同）')
+    }
+
+    const createdId = await this.withTransaction(async (client) => {
+      const outcome = await this.runIdempotent(
+        client,
+        'ar_ap:invoice:create',
+        input.idempotencyKey,
+        actor,
+        {
+          direction,
+          invoiceNature,
+          originalInvoiceId: input.originalInvoiceId ?? null,
+          invoiceKind: input.invoiceKind,
+          invoiceCode,
+          invoiceNumber,
+          issueDate,
+          ownEntityId: input.ownEntityId,
+          partyId: input.partyId,
+          currency,
+          totalAmount: totalDec.toString(2),
+          pactaSubmissionId: input.pactaSubmissionId ?? null,
+          allocations: input.allocations,
+        },
+        async () => {
+          await acquireAdvisoryXactLock(client, `ar_ap:${input.ownEntityId}:${input.partyId}:${currency}`)
+
+          // Check invoice number uniqueness
+          const uniqueKeys = computeInvoiceUniqueKeys({
+            isLive: true,
+            invoiceKind: input.invoiceKind,
+            invoiceCode,
+            invoiceNumber,
+            partyId: input.partyId,
+          })
+          if (uniqueKeys.domesticUniqueKey) {
+            const dup = await client.query(
+              `SELECT code FROM ar_ap_invoices WHERE domestic_unique_key = $1 LIMIT 1`,
+              [uniqueKeys.domesticUniqueKey],
+            )
+            if (dup.rowCount) throw new HttpError(409, `发票号 ${invoiceNumber} 已存在有效入账记录（${dup.rows[0]!.code}）`)
+          }
+          if (uniqueKeys.overseasUniqueKey) {
+            const dup = await client.query(
+              `SELECT code FROM ar_ap_invoices WHERE overseas_unique_key = $1 LIMIT 1`,
+              [uniqueKeys.overseasUniqueKey],
+            )
+            if (dup.rowCount) throw new HttpError(409, `该往来主体的商业发票号 ${invoiceNumber} 已存在（${dup.rows[0]!.code}）`)
+          }
+
+          // P0-3: Validate red credit invoice against original normal invoice
+          let origInvoice: QueryResultRow | null = null
+          let origSourceRemainingMap: Map<string, bigint> | null = null
+          if (invoiceNature === 'red_credit') {
+            if (!input.originalInvoiceId) {
+              throw new HttpError(400, '红字冲销发票必须关联原蓝字发票（originalInvoiceId）')
+            }
+            origInvoice = (
+              await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1 FOR UPDATE`, [
+                input.originalInvoiceId,
+              ])
+            ).rows[0] ?? null
+            if (!origInvoice || origInvoice.status === 'voided' || origInvoice.invoice_nature !== 'normal') {
+              throw new HttpError(404, '关联的原蓝字发票不存在或已作废')
+            }
+            if (
+              origInvoice.direction !== direction ||
+              origInvoice.own_entity_id !== input.ownEntityId ||
+              origInvoice.party_id !== input.partyId ||
+              origInvoice.currency !== currency
+            ) {
+              throw new HttpError(409, '红字发票的方向、我方主体、往来主体和币种必须与原蓝字发票完全一致')
+            }
+            const origTotal = roundToMoney(parseMoney(String(origInvoice.total_amount ?? origInvoice.imported_allocated_sum ?? '0')))
+            const alreadyRedRows = (
+              await client.query<QueryResultRow & { total_amount: string }>(
+                `SELECT total_amount FROM ar_ap_invoices
+                 WHERE original_invoice_id = $1 AND invoice_nature = 'red_credit' AND status <> 'voided'`,
+                [input.originalInvoiceId],
+              )
+            ).rows
+            const alreadyRedAbs = alreadyRedRows.reduce(
+              (sum, r) => sum.add(absDecimal(roundToMoney(parseMoney(r.total_amount)))),
+              ZERO_DEC,
+            )
+            const newRedAbs = absDecimal(totalDec)
+            const maxRedAllowed = origTotal.subtract(alreadyRedAbs)
+            if (newRedAbs.units > maxRedAllowed.units) {
+              throw new HttpError(
+                409,
+                `红字冲抵金额（${newRedAbs.toString(2)}）超出原蓝字发票剩余可冲抵余额（${maxRedAllowed.toString(2)}）`,
+              )
+            }
+            // Prevent creating negative net-unsettled overhang if original invoice is already settled past post-red net
+            const postRedNet = origTotal.subtract(alreadyRedAbs).subtract(newRedAbs)
+            const origSettled = roundToMoney(parseMoney(String(origInvoice.settled_amount ?? '0')))
+            if (origSettled.units > postRedNet.units) {
+              throw new HttpError(
+                409,
+                `原发票已核销金额（${origSettled.toString(2)}）高于红冲后的净票额（${postRedNet.toString(2)}），请先反核销或登记退款后再开红票`,
+              )
+            }
+
+            // Build per-source remaining invoiced balance on original invoice
+            origSourceRemainingMap = new Map()
+            const origAllocs = (
+              await client.query<QueryResultRow>(
+                `SELECT source_type, source_id, allocated_amount FROM ar_ap_invoice_allocations
+                 WHERE invoice_id = $1 AND is_active = true AND source_type IS NOT NULL AND source_id IS NOT NULL`,
+                [input.originalInvoiceId],
+              )
+            ).rows
+            for (const a of origAllocs) {
+              const sk = sourceKey(String(a.source_type), String(a.source_id))
+              origSourceRemainingMap.set(sk, (origSourceRemainingMap.get(sk) ?? 0n) + roundToMoney(parseMoney(String(a.allocated_amount))).units)
+            }
+            const priorRedAllocs = (
+              await client.query<QueryResultRow>(
+                `SELECT a.source_type, a.source_id, a.allocated_amount
+                 FROM ar_ap_invoice_allocations a
+                 JOIN ar_ap_invoices i ON i.id = a.invoice_id
+                 WHERE i.original_invoice_id = $1 AND i.invoice_nature = 'red_credit' AND i.status <> 'voided'
+                   AND a.is_active = true AND a.source_type IS NOT NULL AND a.source_id IS NOT NULL`,
+                [input.originalInvoiceId],
+              )
+            ).rows
+            for (const a of priorRedAllocs) {
+              const sk = sourceKey(String(a.source_type), String(a.source_id))
+              origSourceRemainingMap.set(sk, (origSourceRemainingMap.get(sk) ?? 0n) + roundToMoney(parseMoney(String(a.allocated_amount))).units)
+            }
+          }
+
+          // Validate Pacta submission if posting from Pacta queue
+          let effectiveFolioFileId = input.folioFileId ?? null
+          let sourceChannel: 'richer_direct' | 'pacta_submission' = input.sourceChannel ?? 'richer_direct'
+          if (input.pactaSubmissionId) {
+            sourceChannel = 'pacta_submission'
+            const sub = (
+              await client.query<QueryResultRow>(
+                `SELECT * FROM pacta.invoice_submissions WHERE id = $1 FOR UPDATE`,
+                [input.pactaSubmissionId],
+              )
+            ).rows[0]
+            if (!sub) throw new HttpError(404, '关联的 Pacta 发票投递单不存在')
+            if (sub.status !== 'pending_verification') {
+              throw new HttpError(409, '该 Pacta 发票投递单已被处理或撤回，不能重复入账')
+            }
+            if (!effectiveFolioFileId) effectiveFolioFileId = String(sub.folio_file_id)
+          }
+
+          // Compute current source ledger balances
+          const ledgerMap = await this.computeSourceLedgerMap(client, { direction })
+
+          // Resolve & validate allocations
+          const resolvedAllocs: Array<{
+            allocationMode: 'statement_line' | 'direct_source' | 'contract_advance'
+            statementId: string | null
+            statementLineId: string | null
+            sourceType: ArApSourceType | null
+            sourceId: string | null
+            legalContractId: string | null
+            weight: ReturnType<typeof parseMoney>
+            explicitAmount: ReturnType<typeof parseMoney> | null
+          }> = []
+
+          const contractIdsToCheck: string[] = []
+          const affectedVals: BillableSourceValuation[] = []
+
+          for (const raw of input.allocations) {
+            if (raw.allocationMode === 'contract_advance') {
+              if (!raw.legalContractId) throw new HttpError(400, '预开票模式必须指定合同 ID')
+              const lc = (
+                await client.query<QueryResultRow>(
+                  `SELECT id, direction, own_entity_id, party_id, currency FROM legal_contracts WHERE id = $1`,
+                  [raw.legalContractId],
+                )
+              ).rows[0]
+              if (!lc) throw new HttpError(404, '预开票关联合同不存在')
+              const expectedLcDir = direction === 'receivable' ? 'sale' : 'purchase'
+              if (lc.direction !== expectedLcDir || lc.own_entity_id !== input.ownEntityId || lc.party_id !== input.partyId || lc.currency !== currency) {
+                throw new HttpError(409, '预开票关联合同的方向、我方主体、往来主体或币种与发票不一致')
+              }
+              contractIdsToCheck.push(raw.legalContractId)
+              const expAmt = raw.allocatedAmount ? roundToMoney(parseMoney(raw.allocatedAmount, '分摊金额')) : null
+              resolvedAllocs.push({
+                allocationMode: 'contract_advance',
+                statementId: null,
+                statementLineId: null,
+                sourceType: null,
+                sourceId: null,
+                legalContractId: raw.legalContractId,
+                weight: expAmt ? absDecimal(expAmt) : absDecimal(totalDec),
+                explicitAmount: expAmt,
+              })
+            } else if (raw.allocationMode === 'statement_line' && raw.statementId && !raw.sourceId) {
+              // Expand whole statement into its active lines
+              const st = (
+                await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [raw.statementId])
+              ).rows[0]
+              if (!st || st.status === 'voided') throw new HttpError(404, '关联对账单不存在或已作废')
+              if (st.direction !== direction || st.own_entity_id !== input.ownEntityId || st.party_id !== input.partyId || st.currency !== currency) {
+                throw new HttpError(409, '对账单的方向、我方主体、往来主体或币种与发票不一致')
+              }
+              const stLines = (
+                await client.query<QueryResultRow>(
+                  `SELECT * FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true ORDER BY created_at ASC`,
+                  [raw.statementId],
+                )
+              ).rows
+              for (const sl of stLines) {
+                const sk = sourceKey(String(sl.source_type), String(sl.source_id))
+                const row = ledgerMap.get(sk)
+                if (!row) continue
+                affectedVals.push(row.valuation)
+                if (row.valuation.legalContractId) contractIdsToCheck.push(row.valuation.legalContractId)
+                const weight =
+                  invoiceNature === 'normal'
+                    ? maxDecimal(ZERO_DEC, parseMoney(row.unbilledAmount ?? '0'))
+                    : origSourceRemainingMap
+                      ? roundToMoney(parseMoney((Number(origSourceRemainingMap.get(sk) ?? 0n) / 1_000_000).toFixed(2)))
+                      : absDecimal(parseMoney(row.netInvoicedAmount))
+                if (weight.units <= 0n) continue
+                resolvedAllocs.push({
+                  allocationMode: 'statement_line',
+                  statementId: String(st.id),
+                  statementLineId: String(sl.id),
+                  sourceType: row.valuation.sourceType,
+                  sourceId: row.valuation.sourceId,
+                  legalContractId: row.valuation.legalContractId,
+                  weight,
+                  explicitAmount: null,
+                })
+              }
+            } else {
+              if (!raw.sourceType || !raw.sourceId) {
+                throw new HttpError(400, '分摊项缺少 sourceType 或 sourceId')
+              }
+              const sk = sourceKey(raw.sourceType, raw.sourceId)
+              const row = ledgerMap.get(sk)
+              if (!row) throw new HttpError(404, `分摊源单 ${sk} 不存在或方向不匹配`)
+              if (
+                row.valuation.ownEntityId !== input.ownEntityId ||
+                row.valuation.partyId !== input.partyId ||
+                row.valuation.currency !== currency
+              ) {
+                throw new HttpError(409, `源单 ${row.valuation.reference} 的我方主体、往来主体或币种与发票不一致`)
+              }
+              if (row.effectiveBillableAmount === null) {
+                throw new HttpError(400, `源单 ${row.valuation.reference} 尚缺少含税应结金额依据，不能开票分摊`)
+              }
+              affectedVals.push(row.valuation)
+              if (row.valuation.legalContractId) contractIdsToCheck.push(row.valuation.legalContractId)
+              const expAmt = raw.allocatedAmount ? roundToMoney(parseMoney(raw.allocatedAmount, '分摊金额')) : null
+              const weight =
+                invoiceNature === 'normal'
+                  ? maxDecimal(ZERO_DEC, parseMoney(row.unbilledAmount ?? '0'))
+                  : origSourceRemainingMap
+                    ? roundToMoney(parseMoney((Number(origSourceRemainingMap.get(sk) ?? 0n) / 1_000_000).toFixed(2)))
+                    : absDecimal(parseMoney(row.netInvoicedAmount))
+              resolvedAllocs.push({
+                allocationMode: raw.allocationMode,
+                statementId: raw.statementId ?? row.statementId,
+                statementLineId: raw.statementLineId ?? row.statementLineId,
+                sourceType: row.valuation.sourceType,
+                sourceId: row.valuation.sourceId,
+                legalContractId: raw.legalContractId ?? row.valuation.legalContractId,
+                weight: weight.units > 0n ? weight : absDecimal(expAmt ?? ZERO_DEC),
+                explicitAmount: expAmt,
+              })
+            }
+          }
+
+          if (resolvedAllocs.length === 0) {
+            throw new HttpError(400, '没有可分摊的有效目标源单')
+          }
+
+          // P1-1: Validate issueDate not backdated into closed period (excluding statement currently being billed if applicable)
+          await this.assertBusinessDateNotInClosedPeriod(client, {
+            effectiveDate: issueDate,
+            direction,
+            ownEntityId: input.ownEntityId,
+            partyId: input.partyId,
+            currency,
+            contractIds: contractIdsToCheck,
+            actionLabel: '发票入账',
+          })
+
+          // Lock Pacta batches (P1-1)
+          await this.lockAndVerifyPactaBatchesForSources(client, affectedVals)
+
+          // Compute exact allocation amounts (either explicit or deterministic signed weight allocation)
+          const useAuto = input.autoAllocateByWeights || resolvedAllocs.some((a) => a.explicitAmount === null)
+          let amountsByIndex: string[] = []
+          if (useAuto) {
+            const weightRows = resolvedAllocs.map((a, idx) => ({
+              key: `${idx}:${a.sourceType ?? 'contract'}:${a.sourceId ?? a.legalContractId}`,
+              weight: a.weight,
+            }))
+            const mapRes = allocateSignedMoneyByWeights(totalDec, weightRows)
+            amountsByIndex = weightRows.map((w) => mapRes.get(w.key)!)
+          } else {
+            amountsByIndex = resolvedAllocs.map((a) => a.explicitAmount!.toString(2))
+          }
+
+          // Validate signs, total sum, and per-source caps
+          let sumAllocated = ZERO_DEC
+          for (let i = 0; i < resolvedAllocs.length; i += 1) {
+            const item = resolvedAllocs[i]!
+            const amtDec = roundToMoney(parseMoney(amountsByIndex[i]!))
+            if (invoiceNature === 'normal' && amtDec.units <= 0n) {
+              throw new HttpError(400, '蓝字发票分摊金额必须大于 0')
+            }
+            if (invoiceNature === 'red_credit' && amtDec.units >= 0n) {
+              throw new HttpError(400, '红字发票分摊金额必须为负数')
+            }
+            sumAllocated = sumAllocated.add(amtDec)
+
+            if (item.sourceType && item.sourceId) {
+              const sk = sourceKey(item.sourceType, item.sourceId)
+              const row = ledgerMap.get(sk)!
+              if (invoiceNature === 'normal') {
+                const unbilled = parseMoney(row.unbilledAmount ?? '0')
+                if (amtDec.units > unbilled.units) {
+                  throw new HttpError(
+                    409,
+                    `源单 ${row.valuation.reference} 分摊开票额（${amtDec.toString(2)}）超出其未开票余额（${unbilled.toString(2)}）`,
+                  )
+                }
+              } else if (origSourceRemainingMap) {
+                const origRem = origSourceRemainingMap.get(sk) ?? 0n
+                if (absDecimal(amtDec).units > origRem) {
+                  throw new HttpError(
+                    409,
+                    `红字发票在源单 ${row.valuation.reference} 上的冲抵额（${absDecimal(amtDec).toString(2)}）超出原蓝字发票该源单剩余可冲抵额`,
+                  )
+                }
+              }
+            }
+          }
+
+          if (absDecimal(sumAllocated).units > absDecimal(totalDec).units) {
+            throw new HttpError(409, `分摊总额（${sumAllocated.toString(2)}）超出票面价税合计（${totalDec.toString(2)}）`)
+          }
+
+          const invoiceId = randomUUID()
+          const code = await nextArApCode(client, 'invoice')
+          await client.query(
+            `INSERT INTO ar_ap_invoices (
+               id, code, direction, invoice_nature, original_invoice_id, invoice_kind,
+               invoice_code, invoice_number, domestic_unique_key, overseas_unique_key,
+               issue_date, issue_date_status, due_date, own_entity_id, party_id, customer_title_id,
+               currency, tax_exclusive_amount, tax_amount, tax_rate, total_amount, total_amount_status,
+               allocated_amount, settled_amount, status, is_live, source_channel, pacta_submission_id,
+               folio_file_id, document_id, recognition_snapshot, notes, idempotency_key, created_by_auth_user_id
+             ) VALUES (
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'confirmed',$12,$13,$14,$15,$16,$17,$18,$19,$20,'confirmed',
+               $21,'0.00','posted',true,$22,$23,$24,$25,$26::jsonb,$27,$28,$29
+             )`,
+            [
+              invoiceId,
+              code,
+              direction,
+              invoiceNature,
+              input.originalInvoiceId ?? null,
+              input.invoiceKind,
+              invoiceCode,
+              invoiceNumber,
+              uniqueKeys.domesticUniqueKey,
+              uniqueKeys.overseasUniqueKey,
+              issueDate,
+              dueDate,
+              input.ownEntityId,
+              input.partyId,
+              input.customerTitleId ?? null,
+              currency,
+              input.taxExclusiveAmount != null ? roundToMoney(parseMoney(input.taxExclusiveAmount)).toString(2) : null,
+              input.taxAmount != null ? roundToMoney(parseMoney(input.taxAmount)).toString(2) : null,
+              input.taxRate ?? null,
+              totalDec.toString(2),
+              sumAllocated.toString(2),
+              sourceChannel,
+              input.pactaSubmissionId ?? null,
+              effectiveFolioFileId,
+              input.documentId ?? null,
+              input.recognitionSnapshot ? JSON.stringify(input.recognitionSnapshot) : null,
+              (input.notes ?? '').trim(),
+              input.idempotencyKey,
+              actor.authUserId,
+            ],
+          )
+
+          for (let i = 0; i < (input.items ?? []).length; i += 1) {
+            const it = input.items![i]!
+            await client.query(
+              `INSERT INTO ar_ap_invoice_items (
+                 id, invoice_id, line_no, item_name, specification, unit, quantity, unit_price, amount, tax_rate, tax_amount
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+              [
+                randomUUID(),
+                invoiceId,
+                it.lineNo ?? i + 1,
+                it.itemName.trim(),
+                it.specification ?? null,
+                it.unit ?? null,
+                it.quantity ?? null,
+                it.unitPrice ?? null,
+                it.amount != null ? roundToMoney(parseMoney(it.amount)).toString(2) : null,
+                it.taxRate ?? null,
+                it.taxAmount != null ? roundToMoney(parseMoney(it.taxAmount)).toString(2) : null,
+              ],
+            )
+          }
+
+          const affectedStmtIds = new Set<string>()
+          for (let i = 0; i < resolvedAllocs.length; i += 1) {
+            const item = resolvedAllocs[i]!
+            await client.query(
+              `INSERT INTO ar_ap_invoice_allocations (
+                 id, invoice_id, allocation_mode, statement_id, statement_line_id,
+                 source_type, source_id, legal_contract_id, allocated_amount, is_active, created_by_auth_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true,$10)`,
+              [
+                randomUUID(),
+                invoiceId,
+                item.allocationMode,
+                item.statementId,
+                item.statementLineId,
+                item.sourceType,
+                item.sourceId,
+                item.legalContractId,
+                amountsByIndex[i]!,
+                actor.authUserId,
+              ],
+            )
+            if (item.statementId) affectedStmtIds.add(item.statementId)
+          }
+
+          // P0-3: Optionally transfer existing direct source payments onto this invoice ONCE (atomic transfer, never double-transferred)
+          if (invoiceNature === 'normal' && input.transferExistingDirectPayments) {
+            await this.transferDirectPaymentsToInvoiceOnce(client, actor, invoiceId, resolvedAllocs, amountsByIndex, issueDate)
+          }
+
+          // Update statement invoiced_amount summary
+          for (const stmtId of affectedStmtIds) {
+            await this.recomputeStatementRollups(client, stmtId)
+          }
+
+          // If red credit, refresh original invoice status (e.g. if settled == post-red net, becomes settled)
+          if (invoiceNature === 'red_credit' && input.originalInvoiceId) {
+            await this.recomputeInvoiceStatus(client, input.originalInvoiceId)
+          }
+
+          // Mark Pacta submission as posted atomically in same transaction
+          if (input.pactaSubmissionId) {
+            await client.query(
+              `UPDATE pacta.invoice_submissions
+               SET status = 'posted',
+                   reviewed_by_auth_user_id = $2,
+                   reviewed_at = now(),
+                   updated_at = now()
+               WHERE id = $1`,
+              [input.pactaSubmissionId, actor.authUserId],
+            )
+          }
+
+          // Sync Pacta zero-amount micro-status projections in the same transaction
+          await this.syncPactaProjectionsForSources(
+            client,
+            affectedVals.map((v) => ({ sourceType: v.sourceType, sourceId: v.sourceId })),
+          )
+          await this.writeAudit(client, actor, 'ar_ap.invoice.posted', 'ar_ap_invoice', invoiceId, code)
+          return { invoiceId, code }
+        },
+      )
+      return outcome.invoiceId
+    })
+
+    return this.getInvoice(actor, createdId)
+  }
+
+  /**
+   * P0-3: Transfers untransferred direct source payment allocations onto a newly issued
+   * invoice ONCE by marking `transferred_to_allocation_id` on the source_direct row.
+   */
+  private async transferDirectPaymentsToInvoiceOnce(
+    client: PoolClient,
+    actor: RicherActor,
+    invoiceId: string,
+    allocs: Array<{ sourceType: ArApSourceType | null; sourceId: string | null }>,
+    amountsByIndex: string[],
+    effectiveDate: string,
+  ): Promise<void> {
+    let totalTransferred = ZERO_DEC
+    for (let i = 0; i < allocs.length; i += 1) {
+      const a = allocs[i]!
+      if (!a.sourceType || !a.sourceId) continue
+      let cap = roundToMoney(parseMoney(amountsByIndex[i]!))
+      if (cap.units <= 0n) continue
+
+      const directRows = (
+        await client.query<QueryResultRow>(
+          `SELECT pa.* FROM ar_ap_payment_allocations pa
+           JOIN ar_ap_payments p ON p.id = pa.payment_id
+           WHERE pa.is_active = true AND p.status <> 'voided'
+             AND pa.target_kind = 'source_direct'
+             AND pa.transferred_to_allocation_id IS NULL
+             AND pa.source_type = $1 AND pa.source_id = $2
+           ORDER BY pa.allocated_at ASC
+           FOR UPDATE`,
+          [a.sourceType, a.sourceId],
+        )
+      ).rows
+
+      for (const dr of directRows) {
+        if (cap.units <= 0n) break
+        const drAmt = roundToMoney(parseMoney(String(dr.allocated_amount)))
+        if (drAmt.units > cap.units) continue // only transfer whole matching chunks cleanly; remaining stays source_direct and still caps invoice via computeMaxAdditionalInvoiceSettlement!
+        const newAllocId = randomUUID()
+        await client.query(
+          `INSERT INTO ar_ap_payment_allocations (
+             id, payment_id, target_kind, entry_kind, invoice_id, source_type, source_id,
+             explicit_source_breakdown, allocated_amount, effective_date, is_active, allocated_by_auth_user_id
+           ) VALUES ($1,$2,'invoice','direct_transfer',$3,$4,$5,$6::jsonb,$7,$8,true,$9)`,
+          [
+            newAllocId,
+            dr.payment_id,
+            invoiceId,
+            a.sourceType,
+            a.sourceId,
+            JSON.stringify([{ sourceType: a.sourceType, sourceId: a.sourceId, amount: drAmt.toString(2) }]),
+            drAmt.toString(2),
+            toDateStr(dr.effective_date) ?? effectiveDate,
+            actor.authUserId,
+          ],
+        )
+        // Mark original direct allocation as transferred ONCE so it can never be double-counted or re-transferred
+        await client.query(
+          `UPDATE ar_ap_payment_allocations SET transferred_to_allocation_id = $2 WHERE id = $1`,
+          [dr.id, newAllocId],
+        )
+        cap = cap.subtract(drAmt)
+        totalTransferred = totalTransferred.add(drAmt)
+      }
+    }
+
+    if (totalTransferred.units > 0n) {
+      await this.recomputeInvoiceStatus(client, invoiceId)
+    }
+  }
+
+  async reallocateAdvanceInvoice(
+    actor: RicherActor,
+    invoiceId: string,
+    allocations: Array<{ sourceType: ArApSourceType; sourceId: string; allocatedAmount: string }>,
+  ) {
+    this.assertManagePermission(actor)
+    if (!allocations.length) throw new HttpError(400, '重分摊目标源单不能为空')
+    await this.withTransaction(async (client) => {
+      const inv = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1 FOR UPDATE`, [invoiceId])
+      ).rows[0]
+      if (!inv || inv.status === 'voided') throw new HttpError(404, '发票不存在或已作废')
+      if (inv.invoice_nature !== 'normal') throw new HttpError(400, '仅蓝字预开票支持下推重分摊')
+
+      const oldAdvance = (
+        await client.query<QueryResultRow>(
+          `SELECT * FROM ar_ap_invoice_allocations WHERE invoice_id = $1 AND allocation_mode = 'contract_advance' AND is_active = true FOR UPDATE`,
+          [invoiceId],
+        )
+      ).rows
+      if (oldAdvance.length === 0) throw new HttpError(409, '该发票没有可下推的合同预开票分摊记录')
+
+      let advanceTotal = ZERO_DEC
+      for (const r of oldAdvance) {
+        advanceTotal = advanceTotal.add(roundToMoney(parseMoney(String(r.allocated_amount))))
+      }
+      const ledgerMap = await this.computeSourceLedgerMap(client, { direction: inv.direction as ArApDirection })
+
+      let newSum = ZERO_DEC
+      const affectedVals: BillableSourceValuation[] = []
+      for (const a of allocations) {
+        const row = ledgerMap.get(sourceKey(a.sourceType, a.sourceId))
+        if (!row) throw new HttpError(404, `目标源单 ${a.sourceType}:${a.sourceId} 不存在`)
+        if (
+          row.valuation.ownEntityId !== inv.own_entity_id ||
+          row.valuation.partyId !== inv.party_id ||
+          row.valuation.currency !== inv.currency
+        ) {
+          throw new HttpError(409, '目标源单的我方主体、往来主体或币种与发票不一致')
+        }
+        const amt = roundToMoney(parseMoney(a.allocatedAmount, '重分摊金额'))
+        if (amt.units <= 0n) throw new HttpError(400, '重分摊金额必须大于 0')
+        const unbilled = parseMoney(row.unbilledAmount ?? '0')
+        if (amt.units > unbilled.units) {
+          throw new HttpError(409, `源单 ${row.valuation.reference} 重分摊金额超出其未开票余额`)
+        }
+        newSum = newSum.add(amt)
+        affectedVals.push(row.valuation)
+      }
+      if (newSum.units !== advanceTotal.units) {
+        throw new HttpError(400, `下推重分摊总额（${newSum.toString(2)}）必须等于原预开票分摊总额（${advanceTotal.toString(2)}）`)
+      }
+
+      await this.lockAndVerifyPactaBatchesForSources(client, affectedVals)
+
+      const firstNewId = randomUUID()
+      for (const old of oldAdvance) {
+        await client.query(
+          `UPDATE ar_ap_invoice_allocations SET is_active = false, superseded_by_id = $2, voided_at = now() WHERE id = $1`,
+          [old.id, firstNewId],
+        )
+      }
+      for (let i = 0; i < allocations.length; i += 1) {
+        const a = allocations[i]!
+        const row = ledgerMap.get(sourceKey(a.sourceType, a.sourceId))!
+        await client.query(
+          `INSERT INTO ar_ap_invoice_allocations (
+             id, invoice_id, allocation_mode, statement_id, statement_line_id,
+             source_type, source_id, legal_contract_id, allocated_amount, is_active, created_by_auth_user_id
+           ) VALUES ($1,$2,'direct_source',$3,$4,$5,$6,$7,$8,true,$9)`,
+          [
+            i === 0 ? firstNewId : randomUUID(),
+            invoiceId,
+            row.statementId,
+            row.statementLineId,
+            a.sourceType,
+            a.sourceId,
+            row.valuation.legalContractId,
+            roundToMoney(parseMoney(a.allocatedAmount)).toString(2),
+            actor.authUserId,
+          ],
+        )
+      }
+
+      await this.syncPactaProjectionsForSources(
+        client,
+        affectedVals.map((v) => ({ sourceType: v.sourceType, sourceId: v.sourceId })),
+      )
+      await this.writeAudit(client, actor, 'ar_ap.invoice.reallocated', 'ar_ap_invoice', invoiceId)
+    })
+    return this.getInvoice(actor, invoiceId)
+  }
+
+  async voidInvoice(actor: RicherActor, invoiceId: string, reason: string, effectiveDate?: string) {
+    this.assertManagePermission(actor)
+    const cleanReason = reason.trim()
+    if (!cleanReason) throw new HttpError(400, '作废发票必须填写原因')
+    const effDate = effectiveDate ? assertDate(effectiveDate, '作废生效日') : todayShanghaiDate()
+
+    await this.withTransaction(async (client) => {
+      const inv = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1 FOR UPDATE`, [invoiceId])
+      ).rows[0]
+      if (!inv) throw new HttpError(404, '发票不存在')
+      if (inv.status === 'voided') return
+
+      const activePay = await client.query(
+        `SELECT 1 FROM ar_ap_payment_allocations WHERE invoice_id = $1 AND is_active = true LIMIT 1`,
+        [invoiceId],
+      )
+      if (activePay.rowCount) throw new HttpError(409, '该发票存在有效收付款核销记录，请先反核销后再作废')
+
+      const activeRed = await client.query(
+        `SELECT 1 FROM ar_ap_invoices WHERE original_invoice_id = $1 AND status <> 'voided' LIMIT 1`,
+        [invoiceId],
+      )
+      if (activeRed.rowCount) throw new HttpError(409, '该蓝字发票已被有效红字发票冲抵，请先作废红字发票')
+
+      await this.assertBusinessDateNotInClosedPeriod(client, {
+        effectiveDate: effDate,
+        direction: inv.direction as ArApDirection,
+        ownEntityId: String(inv.own_entity_id),
+        partyId: String(inv.party_id),
+        currency: inv.currency as ArApCurrency,
+        actionLabel: '发票作废',
+      })
+
+      const allocs = (
+        await client.query<QueryResultRow>(
+          `SELECT statement_id, source_type, source_id FROM ar_ap_invoice_allocations WHERE invoice_id = $1 AND is_active = true`,
+          [invoiceId],
+        )
+      ).rows
+
+      await client.query(
+        `UPDATE ar_ap_invoice_allocations SET is_active = false, voided_at = now() WHERE invoice_id = $1 AND is_active = true`,
+        [invoiceId],
+      )
+      await client.query(
+        `UPDATE ar_ap_invoices
+         SET status = 'voided',
+             is_live = false,
+             domestic_unique_key = NULL,
+             overseas_unique_key = NULL,
+             void_reason = $2,
+             voided_at = now(),
+             voided_by_auth_user_id = $3,
+             updated_at = now()
+         WHERE id = $1`,
+        [invoiceId, cleanReason, actor.authUserId],
+      )
+
+      const stmtIds = new Set(allocs.map((a) => a.statement_id).filter((id): id is string => Boolean(id)))
+      for (const sid of stmtIds) await this.recomputeStatementRollups(client, sid)
+      if (inv.original_invoice_id) await this.recomputeInvoiceStatus(client, String(inv.original_invoice_id))
+
+      await this.syncPactaProjectionsForSources(
+        client,
+        allocs
+          .filter((a) => a.source_type && a.source_id)
+          .map((a) => ({ sourceType: a.source_type as ArApSourceType, sourceId: String(a.source_id) })),
+      )
+      await this.writeAudit(client, actor, 'ar_ap.invoice.voided', 'ar_ap_invoice', invoiceId, cleanReason)
+    })
+
+    return this.getInvoice(actor, invoiceId)
+  }
+
+  // =========================================================================
+  // 5. Payments, Settlements, Advance Pool Offset, Reversal, & Refunds
+  // =========================================================================
+
+  async listPayments(
+    actor: RicherActor,
+    filter: {
+      direction?: ArApDirection
+      paymentKind?: PaymentKind
+      currency?: ArApCurrency
+      partyId?: string
+      onlyWithAdvancePool?: boolean
+      includeOpening?: boolean
+    } = {},
+  ) {
+    const conds: string[] = []
+    const params: unknown[] = []
+    if (!filter.includeOpening) {
+      conds.push(`source_channel <> 'erp_opening_import'`)
+    }
+    if (filter.direction) {
+      params.push(filter.direction)
+      conds.push(`direction = $${params.length}`)
+    }
+    if (filter.paymentKind) {
+      params.push(filter.paymentKind)
+      conds.push(`payment_kind = $${params.length}`)
+    }
+    if (filter.currency) {
+      params.push(filter.currency)
+      conds.push(`currency = $${params.length}`)
+    }
+    if (filter.partyId) {
+      params.push(filter.partyId)
+      conds.push(`party_id = $${params.length}`)
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
+    const rows = (
+      await this.pool.query<QueryResultRow>(
+        `SELECT * FROM ar_ap_payments ${where} ORDER BY payment_date DESC, created_at DESC`,
+        params,
+      )
+    ).rows
+
+    const allocRows = (
+      await this.pool.query<QueryResultRow>(`SELECT * FROM ar_ap_payment_allocations ORDER BY allocated_at ASC`)
+    ).rows
+    const allocsByPay = new Map<string, typeof allocRows>()
+    for (const a of allocRows) {
+      const list = allocsByPay.get(String(a.payment_id)) ?? []
+      list.push(a)
+      allocsByPay.set(String(a.payment_id), list)
+    }
+
+    const isGlobal = hasRicherGlobalScope(actor)
+    return rows
+      .filter((r) => isGlobal || String(r.created_by_auth_user_id) === actor.authUserId)
+      .map((r) => {
+        const total = roundToMoney(parseMoney(String(r.total_amount)))
+        const allocated = roundToMoney(parseMoney(String(r.allocated_amount ?? '0')))
+        const refunded = roundToMoney(parseMoney(String(r.refunded_amount ?? '0')))
+        const unallocated = maxDecimal(ZERO_DEC, total.subtract(allocated).subtract(refunded))
+        const allocs = allocsByPay.get(String(r.id)) ?? []
+        return {
+          id: String(r.id),
+          code: String(r.code),
+          direction: r.direction as ArApDirection,
+          paymentKind: r.payment_kind as PaymentKind,
+          originalPaymentId: r.original_payment_id ? String(r.original_payment_id) : null,
+          paymentDate: toDateStr(r.payment_date)!,
+          ownEntityId: String(r.own_entity_id),
+          partyId: String(r.party_id),
+          currency: r.currency as ArApCurrency,
+          totalAmount: total.toString(2),
+          allocatedAmount: allocated.toString(2),
+          refundedAmount: refunded.toString(2),
+          unallocatedAmount: unallocated.toString(2),
+          prelinkedContractId: r.prelinked_contract_id ? String(r.prelinked_contract_id) : null,
+          paymentMethod: r.payment_method as PaymentMethod,
+          bankReference: String(r.bank_reference ?? ''),
+          folioFileId: r.folio_file_id ? String(r.folio_file_id) : null,
+          status: String(r.status),
+          sourceChannel: String(r.source_channel),
+          openingBatchId: r.opening_batch_id ? String(r.opening_batch_id) : null,
+          notes: String(r.notes ?? ''),
+          createdByAuthUserId: String(r.created_by_auth_user_id),
+          createdAt: toIso(r.created_at)!,
+          allocations: allocs.map((a) => ({
+            id: String(a.id),
+            targetKind: String(a.target_kind),
+            entryKind: String(a.entry_kind),
+            invoiceId: a.invoice_id ? String(a.invoice_id) : null,
+            statementId: a.statement_id ? String(a.statement_id) : null,
+            sourceType: a.source_type ? (String(a.source_type) as ArApSourceType) : null,
+            sourceId: a.source_id ? String(a.source_id) : null,
+            targetPaymentId: a.target_payment_id ? String(a.target_payment_id) : null,
+            transferredToAllocationId: a.transferred_to_allocation_id ? String(a.transferred_to_allocation_id) : null,
+            explicitSourceBreakdown: a.explicit_source_breakdown ?? null,
+            openingSettlementStatus: String(a.opening_settlement_status ?? 'confirmed'),
+            allocatedAmount: roundToMoney(parseMoney(String(a.allocated_amount))).toString(2),
+            effectiveDate: toDateStr(a.effective_date)!,
+            isActive: Boolean(a.is_active),
+            voidReason: a.void_reason ? String(a.void_reason) : null,
+          })),
+        }
+      })
+      .filter((p) => !filter.onlyWithAdvancePool || (p.status !== 'voided' && parseMoney(p.unallocatedAmount).units > 0n))
+  }
+
+  async getPayment(actor: RicherActor, paymentId: string) {
+    const list = await this.listPayments(actor, { includeOpening: true })
+    const found = list.find((p) => p.id === paymentId)
+    if (!found) throw new HttpError(404, '收付款流水不存在')
+    return found
+  }
+
+  async createPayment(actor: RicherActor, input: CreatePaymentInput) {
+    this.assertManagePermission(actor)
+    const direction = assertDirection(input.direction)
+    const currency = assertCurrency(input.currency)
+    const paymentKind: PaymentKind = input.paymentKind ?? 'regular'
+    if (paymentKind !== 'regular' && paymentKind !== 'advance' && paymentKind !== 'refund') {
+      throw new HttpError(400, 'paymentKind 必须是 regular、advance 或 refund')
+    }
+    const paymentDate = assertDate(input.paymentDate, '收付款日期')
+    const totalDec = roundToMoney(parseMoney(input.totalAmount, '收付款金额'))
+    if (totalDec.units <= 0n) throw new HttpError(400, '收付款金额必须大于 0')
+    const method: PaymentMethod = input.paymentMethod ?? 'bank_transfer'
+    if (!VALID_PAYMENT_METHODS.has(method)) throw new HttpError(400, '支付方式无效')
+
+    const createdId = await this.withTransaction(async (client) => {
+      const res = await this.runIdempotent(
+        client,
+        'ar_ap:payment:create',
+        input.idempotencyKey,
+        actor,
+        {
+          direction,
+          paymentKind,
+          originalPaymentId: input.originalPaymentId ?? null,
+          refundTargetAllocationId: input.refundTargetAllocationId ?? null,
+          paymentDate,
+          ownEntityId: input.ownEntityId,
+          partyId: input.partyId,
+          currency,
+          totalAmount: totalDec.toString(2),
+          allocations: input.allocations ?? [],
+        },
+        async () => {
+          await acquireAdvisoryXactLock(client, `ar_ap:${input.ownEntityId}:${input.partyId}:${currency}`)
+
+          // P1-1: Effective date must NOT be backdated into a closed period.
+          // NOTE: Paying an older invoice using a CURRENT (open) paymentDate is ALLOWED!
+          await this.assertBusinessDateNotInClosedPeriod(client, {
+            effectiveDate: paymentDate,
+            direction,
+            ownEntityId: input.ownEntityId,
+            partyId: input.partyId,
+            currency,
+            contractIds: input.prelinkedContractId ? [input.prelinkedContractId] : [],
+            actionLabel: paymentKind === 'refund' ? '退款登记' : '收付款登记',
+          })
+
+          // Validate prelinked contract if provided
+          if (input.prelinkedContractId) {
+            const lc = (
+              await client.query<QueryResultRow>(
+                `SELECT id, direction, own_entity_id, party_id, currency FROM legal_contracts WHERE id = $1`,
+                [input.prelinkedContractId],
+              )
+            ).rows[0]
+            if (!lc) throw new HttpError(404, '预挂合同不存在')
+            const expectedDir = direction === 'receivable' ? 'sale' : 'purchase'
+            if (lc.direction !== expectedDir || lc.own_entity_id !== input.ownEntityId || lc.party_id !== input.partyId || lc.currency !== currency) {
+              throw new HttpError(409, '预挂合同的方向、我方主体、往来主体或币种与收付款流水不一致')
+            }
+          }
+
+          const paymentId = randomUUID()
+          const code = await nextArApCode(client, 'payment')
+
+          // Branch A: Refund against an existing payment (P0-3: explicit refund direction, cap, and allocation logic)
+          if (paymentKind === 'refund') {
+            if (!input.originalPaymentId) {
+              throw new HttpError(400, '退款流水必须指定原收付款流水（originalPaymentId）')
+            }
+            const orig = (
+              await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1 FOR UPDATE`, [
+                input.originalPaymentId,
+              ])
+            ).rows[0]
+            if (!orig || orig.status === 'voided' || orig.payment_kind === 'refund') {
+              throw new HttpError(404, '原收付款流水不存在或不可退款')
+            }
+            if (
+              orig.direction !== direction ||
+              orig.own_entity_id !== input.ownEntityId ||
+              orig.party_id !== input.partyId ||
+              orig.currency !== currency
+            ) {
+              throw new HttpError(409, '退款流水的方向、我方主体、往来主体与币种必须与原流水一致')
+            }
+
+            const origTotal = roundToMoney(parseMoney(String(orig.total_amount)))
+            const origAllocated = roundToMoney(parseMoney(String(orig.allocated_amount ?? '0')))
+            const origRefunded = roundToMoney(parseMoney(String(orig.refunded_amount ?? '0')))
+            const maxRefundTotal = origTotal.subtract(origRefunded)
+            if (totalDec.units > maxRefundTotal.units) {
+              throw new HttpError(409, `退款金额（${totalDec.toString(2)}）超出原流水剩余可退上限（${maxRefundTotal.toString(2)}）`)
+            }
+
+            await client.query(
+              `INSERT INTO ar_ap_payments (
+                 id, code, direction, payment_kind, original_payment_id, payment_date,
+                 own_entity_id, party_id, currency, total_amount, allocated_amount, status,
+                 payment_method, bank_reference, folio_file_id, source_channel, notes,
+                 idempotency_key, created_by_auth_user_id
+               ) VALUES ($1,$2,$3,'refund',$4,$5,$6,$7,$8,$9,$9,'allocated',$10,$11,$12,'manual',$13,$14,$15)`,
+              [
+                paymentId,
+                code,
+                direction,
+                input.originalPaymentId,
+                paymentDate,
+                input.ownEntityId,
+                input.partyId,
+                currency,
+                totalDec.toString(2),
+                method,
+                (input.bankReference ?? '').trim(),
+                input.folioFileId ?? null,
+                (input.notes ?? '').trim(),
+                input.idempotencyKey,
+                actor.authUserId,
+              ],
+            )
+
+            const affectedSources: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
+            if (input.refundTargetAllocationId) {
+              // Refunding an already-settled allocation -> reduce invoice/source settled amount!
+              const targetAlloc = (
+                await client.query<QueryResultRow>(
+                  `SELECT * FROM ar_ap_payment_allocations WHERE id = $1 AND payment_id = $2 AND is_active = true FOR UPDATE`,
+                  [input.refundTargetAllocationId, input.originalPaymentId],
+                )
+              ).rows[0]
+              if (!targetAlloc) throw new HttpError(404, '指定退款的原核销记录不存在或已反核销')
+              const priorRefundRows = (
+                await client.query<QueryResultRow & { invoice_id: string | null; source_id: string | null; allocated_amount: string }>(
+                  `SELECT invoice_id, source_id, allocated_amount FROM ar_ap_payment_allocations
+                   WHERE target_kind = 'payment_refund' AND target_payment_id = $1 AND is_active = true`,
+                  [input.originalPaymentId],
+                )
+              ).rows.filter(
+                (r) =>
+                  (r.invoice_id ?? null) === (targetAlloc.invoice_id ?? null) &&
+                  (r.source_id ?? null) === (targetAlloc.source_id ?? null),
+              )
+              const priorRefundsOnAlloc = priorRefundRows.reduce(
+                (s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))),
+                ZERO_DEC,
+              )
+              const allocCap = roundToMoney(parseMoney(String(targetAlloc.allocated_amount))).subtract(priorRefundsOnAlloc)
+              if (totalDec.units > allocCap.units) {
+                throw new HttpError(409, `退款金额超出该笔已核销记录可退上限（${allocCap.toString(2)}）`)
+              }
+
+              // Derive explicit source breakdown for refund deduction
+              let refundBreakdown: ExplicitSourceBreakdownItem[] | null = null
+              if (targetAlloc.source_type && targetAlloc.source_id) {
+                refundBreakdown = [{ sourceType: targetAlloc.source_type as ArApSourceType, sourceId: String(targetAlloc.source_id), amount: totalDec.toString(2) }]
+                affectedSources.push({ sourceType: targetAlloc.source_type as ArApSourceType, sourceId: String(targetAlloc.source_id) })
+              } else if (targetAlloc.invoice_id) {
+                const invAllocs = (
+                  await client.query<QueryResultRow>(
+                    `SELECT source_type, source_id, allocated_amount FROM ar_ap_invoice_allocations
+                     WHERE invoice_id = $1 AND is_active = true AND source_type IS NOT NULL AND source_id IS NOT NULL`,
+                    [targetAlloc.invoice_id],
+                  )
+                ).rows
+                if (invAllocs.length > 0) {
+                  const dist = allocateSignedMoneyByWeights(
+                    totalDec,
+                    invAllocs.map((ia) => ({
+                      key: sourceKey(String(ia.source_type), String(ia.source_id)),
+                      weight: absDecimal(roundToMoney(parseMoney(String(ia.allocated_amount)))),
+                    })),
+                  )
+                  refundBreakdown = invAllocs.map((ia) => {
+                    const st = ia.source_type as ArApSourceType
+                    const sid = String(ia.source_id)
+                    affectedSources.push({ sourceType: st, sourceId: sid })
+                    return { sourceType: st, sourceId: sid, amount: dist.get(sourceKey(st, sid))! }
+                  })
+                }
+              }
+
+              await client.query(
+                `INSERT INTO ar_ap_payment_allocations (
+                   id, payment_id, target_kind, entry_kind, invoice_id, source_type, source_id,
+                   target_payment_id, explicit_source_breakdown, allocated_amount, effective_date,
+                   is_active, allocated_by_auth_user_id
+                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,$4,$5,$6,$7::jsonb,$8,$9,true,$10)`,
+                [
+                  randomUUID(),
+                  paymentId,
+                  targetAlloc.invoice_id,
+                  targetAlloc.source_type,
+                  targetAlloc.source_id,
+                  input.originalPaymentId,
+                  refundBreakdown ? JSON.stringify(refundBreakdown) : null,
+                  totalDec.toString(2),
+                  paymentDate,
+                  actor.authUserId,
+                ],
+              )
+
+              // Reduce original payment allocated_amount & increase refunded_amount
+              const nextOrigAllocated = maxDecimal(ZERO_DEC, origAllocated.subtract(totalDec))
+              const nextOrigRefunded = origRefunded.add(totalDec)
+              await client.query(
+                `UPDATE ar_ap_payments
+                 SET allocated_amount = $2, refunded_amount = $3, updated_at = now()
+                 WHERE id = $1`,
+                [input.originalPaymentId, nextOrigAllocated.toString(2), nextOrigRefunded.toString(2)],
+              )
+              if (targetAlloc.invoice_id) {
+                await this.recomputeInvoiceStatus(client, String(targetAlloc.invoice_id))
+              }
+            } else {
+              // Refunding from unallocated advance pool -> cap by unallocated balance!
+              const unallocPool = maxDecimal(ZERO_DEC, origTotal.subtract(origAllocated).subtract(origRefunded))
+              if (totalDec.units > unallocPool.units) {
+                throw new HttpError(
+                  409,
+                  `未指定原核销记录时，退款只能从原流水的预收/预付挂账池（可用 ${unallocPool.toString(2)}）中退回`,
+                )
+              }
+              await client.query(
+                `INSERT INTO ar_ap_payment_allocations (
+                   id, payment_id, target_kind, entry_kind, target_payment_id,
+                   allocated_amount, effective_date, is_active, allocated_by_auth_user_id
+                 ) VALUES ($1,$2,'payment_refund','refund_offset',$3,$4,$5,true,$6)`,
+                [randomUUID(), paymentId, input.originalPaymentId, totalDec.toString(2), paymentDate, actor.authUserId],
+              )
+              await client.query(
+                `UPDATE ar_ap_payments SET refunded_amount = $2, updated_at = now() WHERE id = $1`,
+                [input.originalPaymentId, origRefunded.add(totalDec).toString(2)],
+              )
+            }
+
+            await this.recomputePaymentStatus(client, input.originalPaymentId)
+            await this.syncPactaProjectionsForSources(client, affectedSources)
+            await this.writeAudit(client, actor, 'ar_ap.payment.refunded', 'ar_ap_payment', paymentId, code)
+            return { paymentId, code }
+          }
+
+          // Branch B: Regular or Advance payment
+          await client.query(
+            `INSERT INTO ar_ap_payments (
+               id, code, direction, payment_kind, payment_date, own_entity_id, party_id,
+               currency, total_amount, allocated_amount, prelinked_contract_id, payment_method,
+               bank_reference, folio_file_id, status, source_channel, notes, idempotency_key,
+               created_by_auth_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'0.00',$10,$11,$12,$13,'unallocated','manual',$14,$15,$16)`,
+            [
+              paymentId,
+              code,
+              direction,
+              paymentKind,
+              paymentDate,
+              input.ownEntityId,
+              input.partyId,
+              currency,
+              totalDec.toString(2),
+              input.prelinkedContractId ?? null,
+              method,
+              (input.bankReference ?? '').trim(),
+              input.folioFileId ?? null,
+              (input.notes ?? '').trim(),
+              input.idempotencyKey,
+              actor.authUserId,
+            ],
+          )
+
+          if (input.allocations && input.allocations.length > 0) {
+            await this.applyPaymentAllocationsInTx(client, actor, paymentId, paymentDate, input.allocations, 'settlement')
+          }
+
+          await this.writeAudit(client, actor, 'ar_ap.payment.created', 'ar_ap_payment', paymentId, code)
+          return { paymentId, code }
+        },
+      )
+      return res.paymentId
+    })
+
+    return this.getPayment(actor, createdId)
+  }
+
+  /**
+   * Allocates remaining unallocated balance from an existing advance/regular payment pool
+   * against open invoices or sources (预收/预付挂账对冲).
+   */
+  async allocatePayment(
+    actor: RicherActor,
+    paymentId: string,
+    input: { idempotencyKey: string; effectiveDate?: string; allocations: PaymentAllocationInput[] },
+  ) {
+    this.assertManagePermission(actor)
+    if (!input.allocations || input.allocations.length === 0) {
+      throw new HttpError(400, '核销目标不能为空')
+    }
+
+    await this.withTransaction(async (client) => {
+      await this.runIdempotent(
+        client,
+        `ar_ap:payment:allocate:${paymentId}`,
+        input.idempotencyKey,
+        actor,
+        { paymentId, effectiveDate: input.effectiveDate ?? null, allocations: input.allocations },
+        async () => {
+          const payment = (
+            await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1 FOR UPDATE`, [paymentId])
+          ).rows[0]
+          if (!payment || payment.status === 'voided' || payment.payment_kind === 'refund') {
+            throw new HttpError(404, '收付款流水不存在或不可继续核销')
+          }
+
+          const effDate = input.effectiveDate ? assertDate(input.effectiveDate, '核销生效日') : toDateStr(payment.payment_date)!
+          await acquireAdvisoryXactLock(client, `ar_ap:${payment.own_entity_id}:${payment.party_id}:${payment.currency}`)
+
+          await this.assertBusinessDateNotInClosedPeriod(client, {
+            effectiveDate: effDate,
+            direction: payment.direction as ArApDirection,
+            ownEntityId: String(payment.own_entity_id),
+            partyId: String(payment.party_id),
+            currency: payment.currency as ArApCurrency,
+            actionLabel: '挂账对冲核销',
+          })
+
+          await this.applyPaymentAllocationsInTx(client, actor, paymentId, effDate, input.allocations, 'advance_offset')
+          await this.writeAudit(client, actor, 'ar_ap.payment.allocated', 'ar_ap_payment', paymentId)
+          return { paymentId }
+        },
+      )
+    })
+
+    return this.getPayment(actor, paymentId)
+  }
+
+  private async applyPaymentAllocationsInTx(
+    client: PoolClient,
+    actor: RicherActor,
+    paymentId: string,
+    effectiveDate: string,
+    allocations: PaymentAllocationInput[],
+    entryKind: 'settlement' | 'advance_offset',
+  ): Promise<void> {
+    const payment = (
+      await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1 FOR UPDATE`, [paymentId])
+    ).rows[0]
+    if (!payment) throw new HttpError(404, '收付款流水不存在')
+
+    const direction = payment.direction as ArApDirection
+    const ownEntityId = String(payment.own_entity_id)
+    const partyId = String(payment.party_id)
+    const currency = payment.currency as ArApCurrency
+
+    const payTotal = roundToMoney(parseMoney(String(payment.total_amount)))
+    const payAllocated = roundToMoney(parseMoney(String(payment.allocated_amount ?? '0')))
+    const payRefunded = roundToMoney(parseMoney(String(payment.refunded_amount ?? '0')))
+    let available = payTotal.subtract(payAllocated).subtract(payRefunded)
+
+    // Lock target invoices in ascending ID order to prevent deadlocks
+    const invoiceIds = [...new Set(allocations.map((a) => a.invoiceId).filter((id): id is string => Boolean(id)))].sort()
+    const lockedInvoices = new Map<string, QueryResultRow>()
+    for (const invId of invoiceIds) {
+      const inv = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1 FOR UPDATE`, [invId])
+      ).rows[0]
+      if (!inv || inv.status === 'voided' || inv.invoice_nature !== 'normal') {
+        throw new HttpError(404, '核销目标蓝字发票不存在或已作废')
+      }
+      if (inv.direction !== direction || inv.own_entity_id !== ownEntityId || inv.party_id !== partyId || inv.currency !== currency) {
+        throw new HttpError(409, `发票 ${inv.code} 的方向、我方主体、往来主体或币种与收付款流水不一致`)
+      }
+      lockedInvoices.set(invId, inv)
+    }
+
+    const ledgerMap = await this.computeSourceLedgerMap(client, { direction })
+    const affectedSources: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
+    const affectedStatementIds = new Set<string>()
+    const affectedInvoiceIds = new Set<string>()
+    const localSourceConsumed = new Map<string, bigint>()
+
+    for (const item of allocations) {
+      const amtDec = roundToMoney(parseMoney(item.allocatedAmount, '核销金额'))
+      if (amtDec.units <= 0n) throw new HttpError(400, '核销金额必须大于 0')
+      if (amtDec.units > available.units) {
+        throw new HttpError(409, `核销金额（${amtDec.toString(2)}）超出该流水可用余额（${available.toString(2)}）`)
+      }
+
+      if (item.targetKind === 'invoice') {
+        if (!item.invoiceId) throw new HttpError(400, '按发票核销必须指定 invoiceId')
+        const inv = lockedInvoices.get(item.invoiceId)!
+
+        // Compute effective invoice net (accounting for active red credit invoices)
+        const baseTotal = roundToMoney(parseMoney(String(inv.total_amount ?? inv.imported_allocated_sum ?? '0')))
+        const redRows = (
+          await client.query<QueryResultRow & { total_amount: string }>(
+            `SELECT total_amount FROM ar_ap_invoices WHERE original_invoice_id = $1 AND invoice_nature = 'red_credit' AND status <> 'voided'`,
+            [item.invoiceId],
+          )
+        ).rows
+        const redAbs = redRows.reduce((s, r) => s.add(absDecimal(roundToMoney(parseMoney(r.total_amount)))), ZERO_DEC)
+        const invEffectiveNet = maxDecimal(ZERO_DEC, baseTotal.subtract(redAbs))
+        const invSettled = roundToMoney(parseMoney(String(inv.settled_amount ?? '0')))
+
+        // Fetch linked source allocations on this invoice to enforce P0-3 unified claim cap
+        const invAllocs = (
+          await client.query<QueryResultRow>(
+            `SELECT statement_id, source_type, source_id, allocated_amount
+             FROM ar_ap_invoice_allocations
+             WHERE invoice_id = $1 AND is_active = true`,
+            [item.invoiceId],
+          )
+        ).rows
+
+        const linkedSourceInfos = invAllocs
+          .filter((ia) => ia.source_type && ia.source_id)
+          .map((ia) => {
+            const sk = sourceKey(String(ia.source_type), String(ia.source_id))
+            const sRow = ledgerMap.get(sk)
+            const priorConsumed = localSourceConsumed.get(sk) ?? 0n
+            let remStr: string | null = null
+            if (sRow?.remainingClaimAmount !== null && sRow?.remainingClaimAmount !== undefined) {
+              const remDec = maxDecimal(
+                ZERO_DEC,
+                roundToMoney(parseMoney(sRow.remainingClaimAmount)).subtract(
+                  roundToMoney(parseMoney((Number(priorConsumed) / 1_000_000).toFixed(2))),
+                ),
+              )
+              remStr = remDec.toString(2)
+            }
+            return {
+              sourceKey: sk,
+              sourceType: ia.source_type as ArApSourceType,
+              sourceId: String(ia.source_id),
+              statementId: ia.statement_id ? String(ia.statement_id) : null,
+              invoiceAllocatedAmount: roundToMoney(parseMoney(String(ia.allocated_amount))).toString(2),
+              sourceRemainingClaim: remStr,
+            }
+          })
+
+        // P0-3: Enforce BOTH invoice remaining balance AND unified remaining claim across linked sources!
+        const capInfo = computeMaxAdditionalInvoiceSettlement({
+          invoiceEffectiveNetAmount: invEffectiveNet.toString(2),
+          invoiceSettledAmount: invSettled.toString(2),
+          linkedSources: linkedSourceInfos,
+        })
+        const maxCollectible = parseMoney(capInfo.maxCollectible)
+        if (amtDec.units > maxCollectible.units) {
+          throw new HttpError(
+            409,
+            `发票 ${inv.code} 本次核销金额（${amtDec.toString(2)}）超出可收付上限（${maxCollectible.toString(2)}；已扣除同源单既有的直结/预收款）`,
+          )
+        }
+
+        // 2A: Validate optional explicitSourceBreakdown (finance explicitly picks which orders to clear first)
+        let validatedBreakdown: ExplicitSourceBreakdownItem[] | null = null
+        if (item.explicitSourceBreakdown && item.explicitSourceBreakdown.length > 0) {
+          const linkedBySk = new Map(linkedSourceInfos.map((l) => [l.sourceKey, l]))
+          let bSum = ZERO_DEC
+          validatedBreakdown = []
+          for (const bItem of item.explicitSourceBreakdown) {
+            const sk = sourceKey(bItem.sourceType, bItem.sourceId)
+            const linked = linkedBySk.get(sk)
+            if (!linked) {
+              throw new HttpError(400, `按单指定清分的源单 ${sk} 不属于发票 ${inv.code} 的关联源单`)
+            }
+            const bAmt = roundToMoney(parseMoney(bItem.amount, '按单指定核销额'))
+            if (bAmt.units <= 0n) throw new HttpError(400, '按单指定核销额必须大于 0')
+            if (linked.sourceRemainingClaim !== null) {
+              const sRem = parseMoney(linked.sourceRemainingClaim)
+              if (bAmt.units > sRem.units) {
+                throw new HttpError(409, `按单指定核销额（${bAmt.toString(2)}）超出该订单剩余债权（${sRem.toString(2)}）`)
+              }
+            }
+            bSum = bSum.add(bAmt)
+            localSourceConsumed.set(sk, (localSourceConsumed.get(sk) ?? 0n) + bAmt.units)
+            validatedBreakdown.push({ sourceType: bItem.sourceType, sourceId: bItem.sourceId, amount: bAmt.toString(2) })
+          }
+          if (bSum.units !== amtDec.units) {
+            throw new HttpError(400, `按单指定核销合计（${bSum.toString(2)}）必须等于该发票本次核销总额（${amtDec.toString(2)}）`)
+          }
+        }
+
+        await client.query(
+          `INSERT INTO ar_ap_payment_allocations (
+             id, payment_id, target_kind, entry_kind, invoice_id, explicit_source_breakdown,
+             allocated_amount, effective_date, is_active, allocated_by_auth_user_id
+           ) VALUES ($1,$2,'invoice',$3,$4,$5::jsonb,$6,$7,true,$8)`,
+          [
+            randomUUID(),
+            paymentId,
+            entryKind,
+            item.invoiceId,
+            validatedBreakdown ? JSON.stringify(validatedBreakdown) : null,
+            amtDec.toString(2),
+            effectiveDate,
+            actor.authUserId,
+          ],
+        )
+
+        affectedInvoiceIds.add(item.invoiceId)
+        for (const l of linkedSourceInfos) {
+          affectedSources.push({ sourceType: l.sourceType, sourceId: l.sourceId })
+          if (l.statementId) affectedStatementIds.add(l.statementId)
+        }
+      } else if (item.targetKind === 'source_direct') {
+        if (!item.sourceType || !item.sourceId) {
+          throw new HttpError(400, '源单直结核销必须指定 sourceType 和 sourceId')
+        }
+        const sk = sourceKey(item.sourceType, item.sourceId)
+        const sRow = ledgerMap.get(sk)
+        if (!sRow) throw new HttpError(404, `目标源单 ${sk} 不存在或方向不匹配`)
+        if (
+          sRow.valuation.ownEntityId !== ownEntityId ||
+          sRow.valuation.partyId !== partyId ||
+          sRow.valuation.currency !== currency
+        ) {
+          throw new HttpError(409, `源单 ${sRow.valuation.reference} 的我方主体、往来主体或币种与收付款流水不一致`)
+        }
+        if (sRow.remainingClaimAmount === null) {
+          throw new HttpError(400, `源单 ${sRow.valuation.reference} 尚缺少含税应结金额依据，无法直接核销`)
+        }
+        const priorConsumed = localSourceConsumed.get(sk) ?? 0n
+        const remaining = maxDecimal(
+          ZERO_DEC,
+          parseMoney(sRow.remainingClaimAmount).subtract(
+            roundToMoney(parseMoney((Number(priorConsumed) / 1_000_000).toFixed(2))),
+          ),
+        )
+        if (amtDec.units > remaining.units) {
+          throw new HttpError(
+            409,
+            `源单 ${sRow.valuation.reference} 直结核销金额（${amtDec.toString(2)}）超出其剩余债权（${remaining.toString(2)}）`,
+          )
+        }
+
+        await this.lockAndVerifyPactaBatchesForSources(client, [sRow.valuation])
+
+        await client.query(
+          `INSERT INTO ar_ap_payment_allocations (
+             id, payment_id, target_kind, entry_kind, source_type, source_id,
+             allocated_amount, effective_date, is_active, allocated_by_auth_user_id
+           ) VALUES ($1,$2,'source_direct',$3,$4,$5,$6,$7,true,$8)`,
+          [
+            randomUUID(),
+            paymentId,
+            entryKind,
+            item.sourceType,
+            item.sourceId,
+            amtDec.toString(2),
+            effectiveDate,
+            actor.authUserId,
+          ],
+        )
+        localSourceConsumed.set(sk, priorConsumed + amtDec.units)
+        affectedSources.push({ sourceType: item.sourceType, sourceId: item.sourceId })
+        if (sRow.statementId) affectedStatementIds.add(sRow.statementId)
+      } else {
+        throw new HttpError(400, '暂仅支持按发票（invoice）或源单（source_direct）核销')
+      }
+
+      available = available.subtract(amtDec)
+    }
+
+    for (const invId of affectedInvoiceIds) await this.recomputeInvoiceStatus(client, invId)
+    await this.recomputePaymentStatus(client, paymentId)
+    for (const sid of affectedStatementIds) await this.recomputeStatementRollups(client, sid)
+    await this.syncPactaProjectionsForSources(client, affectedSources)
+  }
+
+  async reversePaymentAllocation(
+    actor: RicherActor,
+    allocationId: string,
+    input: { reason: string; effectiveDate?: string },
+  ) {
+    this.assertManagePermission(actor)
+    const cleanReason = input.reason.trim()
+    if (!cleanReason) throw new HttpError(400, '反核销必须填写原因')
+    const effDate = input.effectiveDate ? assertDate(input.effectiveDate, '反核销生效日') : todayShanghaiDate()
+
+    const paymentId = await this.withTransaction(async (client) => {
+      const alloc = (
+        await client.query<QueryResultRow>(
+          `SELECT * FROM ar_ap_payment_allocations WHERE id = $1 FOR UPDATE`,
+          [allocationId],
+        )
+      ).rows[0]
+      if (!alloc || !alloc.is_active) throw new HttpError(404, '有效核销记录不存在')
+      if (alloc.transferred_to_allocation_id) {
+        throw new HttpError(409, '该直结核销已结转至发票，请先反核销对应的发票核销记录')
+      }
+
+      const payment = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1 FOR UPDATE`, [alloc.payment_id])
+      ).rows[0]
+      if (!payment) throw new HttpError(404, '关联收付款流水不存在')
+
+      await acquireAdvisoryXactLock(client, `ar_ap:${payment.own_entity_id}:${payment.party_id}:${payment.currency}`)
+
+      // P1-1: Block backdating reversal into a closed period!
+      await this.assertBusinessDateNotInClosedPeriod(client, {
+        effectiveDate: effDate,
+        direction: payment.direction as ArApDirection,
+        ownEntityId: String(payment.own_entity_id),
+        partyId: String(payment.party_id),
+        currency: payment.currency as ArApCurrency,
+        actionLabel: '反核销',
+      })
+
+      await client.query(
+        `UPDATE ar_ap_payment_allocations
+         SET is_active = false,
+             void_reason = $2,
+             voided_at = now(),
+             voided_by_auth_user_id = $3,
+             reverse_effective_date = $4
+         WHERE id = $1`,
+        [allocationId, cleanReason, actor.authUserId, effDate],
+      )
+
+      // If this was a direct_transfer allocation, restore the original source_direct allocation's transfer flag?
+      // No — clear transferred_to_allocation_id on the prior source_direct only if user explicitly wants to unlink;
+      // Wait: if we reverse a direct_transfer invoice allocation, restoring the source_direct row would still leave it settled;
+      // instead also clear transferred_to_allocation_id only if it pointed here so the direct settlement stays consistent.
+      await client.query(
+        `UPDATE ar_ap_payment_allocations SET transferred_to_allocation_id = NULL WHERE transferred_to_allocation_id = $1`,
+        [allocationId],
+      )
+
+      const affectedSources: Array<{ sourceType: ArApSourceType; sourceId: string }> = []
+      const affectedStmtIds = new Set<string>()
+      if (alloc.invoice_id) {
+        await this.recomputeInvoiceStatus(client, String(alloc.invoice_id))
+        const invAllocs = (
+          await client.query<QueryResultRow>(
+            `SELECT statement_id, source_type, source_id FROM ar_ap_invoice_allocations WHERE invoice_id = $1 AND is_active = true`,
+            [alloc.invoice_id],
+          )
+        ).rows
+        for (const ia of invAllocs) {
+          if (ia.source_type && ia.source_id) {
+            affectedSources.push({ sourceType: ia.source_type as ArApSourceType, sourceId: String(ia.source_id) })
+          }
+          if (ia.statement_id) affectedStmtIds.add(String(ia.statement_id))
+        }
+      }
+      if (alloc.source_type && alloc.source_id) {
+        affectedSources.push({ sourceType: alloc.source_type as ArApSourceType, sourceId: String(alloc.source_id) })
+      }
+
+      await this.recomputePaymentStatus(client, String(alloc.payment_id))
+      for (const sid of affectedStmtIds) await this.recomputeStatementRollups(client, sid)
+      await this.syncPactaProjectionsForSources(client, affectedSources)
+      await this.writeAudit(client, actor, 'ar_ap.payment_allocation.reversed', 'ar_ap_payment_allocation', allocationId, cleanReason)
+      return String(alloc.payment_id)
+    })
+
+    return this.getPayment(actor, paymentId)
+  }
+
+  async voidPayment(actor: RicherActor, paymentId: string, reason: string, effectiveDate?: string) {
+    this.assertManagePermission(actor)
+    const cleanReason = reason.trim()
+    if (!cleanReason) throw new HttpError(400, '作废收付款流水必须填写原因')
+    const effDate = effectiveDate ? assertDate(effectiveDate, '作废生效日') : todayShanghaiDate()
+
+    await this.withTransaction(async (client) => {
+      const payment = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1 FOR UPDATE`, [paymentId])
+      ).rows[0]
+      if (!payment) throw new HttpError(404, '收付款流水不存在')
+      if (payment.status === 'voided') return
+
+      const activeAlloc = await client.query(
+        `SELECT 1 FROM ar_ap_payment_allocations WHERE payment_id = $1 AND is_active = true LIMIT 1`,
+        [paymentId],
+      )
+      if (activeAlloc.rowCount) throw new HttpError(409, '该流水存在有效核销记录，请先全部反核销后再作废')
+
+      const activeRefund = await client.query(
+        `SELECT 1 FROM ar_ap_payments WHERE original_payment_id = $1 AND status <> 'voided' LIMIT 1`,
+        [paymentId],
+      )
+      if (activeRefund.rowCount) throw new HttpError(409, '该流水存在有效退款记录，请先处理退款后再作废')
+
+      await this.assertBusinessDateNotInClosedPeriod(client, {
+        effectiveDate: effDate,
+        direction: payment.direction as ArApDirection,
+        ownEntityId: String(payment.own_entity_id),
+        partyId: String(payment.party_id),
+        currency: payment.currency as ArApCurrency,
+        actionLabel: '收付款作废',
+      })
+
+      await client.query(
+        `UPDATE ar_ap_payments
+         SET status = 'voided', void_reason = $2, voided_at = now(), voided_by_auth_user_id = $3, updated_at = now()
+         WHERE id = $1`,
+        [paymentId, cleanReason, actor.authUserId],
+      )
+      await this.writeAudit(client, actor, 'ar_ap.payment.voided', 'ar_ap_payment', paymentId, cleanReason)
+    })
+
+    return this.getPayment(actor, paymentId)
+  }
+
+  // =========================================================================
+  // Rollup helpers (called inside active transactions)
+  // =========================================================================
+
+  async recomputeInvoiceStatus(client: ArApQueryable, invoiceId: string): Promise<void> {
+    const inv = (await client.query<QueryResultRow>(`SELECT * FROM ar_ap_invoices WHERE id = $1`, [invoiceId])).rows[0]
+    if (!inv || inv.status === 'voided') return
+
+    const payRows = (
+      await client.query<QueryResultRow & { allocated_amount: string }>(
+        `SELECT pa.allocated_amount
+         FROM ar_ap_payment_allocations pa
+         JOIN ar_ap_payments p ON p.id = pa.payment_id
+         WHERE pa.invoice_id = $1 AND pa.target_kind = 'invoice' AND pa.is_active = true AND p.status <> 'voided'`,
+        [invoiceId],
+      )
+    ).rows
+    const refundRows = (
+      await client.query<QueryResultRow & { allocated_amount: string }>(
+        `SELECT pa.allocated_amount
+         FROM ar_ap_payment_allocations pa
+         JOIN ar_ap_payments p ON p.id = pa.payment_id
+         WHERE pa.invoice_id = $1 AND pa.target_kind = 'payment_refund' AND pa.is_active = true AND p.status <> 'voided'`,
+        [invoiceId],
+      )
+    ).rows
+    const grossSettled = payRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
+    const refunded = refundRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
+    const netSettled = maxDecimal(ZERO_DEC, grossSettled.subtract(refunded))
+
+    const redRows = (
+      await client.query<QueryResultRow & { total_amount: string }>(
+        `SELECT total_amount FROM ar_ap_invoices
+         WHERE original_invoice_id = $1 AND invoice_nature = 'red_credit' AND status <> 'voided'`,
+        [invoiceId],
+      )
+    ).rows
+    const redAbs = redRows.reduce((s, r) => s.add(absDecimal(roundToMoney(parseMoney(r.total_amount)))), ZERO_DEC)
+
+    let nextStatus = 'posted'
+    if (inv.invoice_nature === 'normal') {
+      const baseTotal =
+        inv.total_amount !== null && inv.total_amount !== undefined
+          ? roundToMoney(parseMoney(String(inv.total_amount)))
+          : null
+      if (baseTotal !== null) {
+        const effectiveNet = maxDecimal(ZERO_DEC, baseTotal.subtract(redAbs))
+        if (netSettled.units >= effectiveNet.units && effectiveNet.units >= 0n) {
+          nextStatus = 'settled'
+        } else if (netSettled.units > 0n) {
+          nextStatus = 'partially_settled'
+        } else {
+          nextStatus = 'posted'
+        }
+      } else {
+        // Opening import invoice with pending_verification total_amount: never auto-mark settled until confirmed!
+        nextStatus = netSettled.units > 0n ? 'partially_settled' : 'posted'
+      }
+    }
+
+    await client.query(
+      `UPDATE ar_ap_invoices SET settled_amount = $2, status = $3, updated_at = now() WHERE id = $1`,
+      [invoiceId, netSettled.toString(2), nextStatus],
+    )
+  }
+
+  async recomputePaymentStatus(client: ArApQueryable, paymentId: string): Promise<void> {
+    const payment = (await client.query<QueryResultRow>(`SELECT * FROM ar_ap_payments WHERE id = $1`, [paymentId])).rows[0]
+    if (!payment || payment.status === 'voided' || payment.payment_kind === 'refund') return
+
+    // Count only live allocations (excluding source_direct rows already transferred to an invoice so we never double-count)
+    const allocRows = (
+      await client.query<QueryResultRow & { allocated_amount: string }>(
+        `SELECT allocated_amount
+         FROM ar_ap_payment_allocations
+         WHERE payment_id = $1 AND is_active = true AND transferred_to_allocation_id IS NULL`,
+        [paymentId],
+      )
+    ).rows
+    const refundRows = (
+      await client.query<QueryResultRow & { allocated_amount: string }>(
+        `SELECT pa.allocated_amount
+         FROM ar_ap_payment_allocations pa
+         JOIN ar_ap_payments p ON p.id = pa.payment_id
+         WHERE pa.target_payment_id = $1 AND pa.target_kind = 'payment_refund' AND pa.is_active = true AND p.status <> 'voided'`,
+        [paymentId],
+      )
+    ).rows
+
+    const total = roundToMoney(parseMoney(String(payment.total_amount)))
+    const grossAlloc = allocRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
+    const refunded = refundRows.reduce((s, r) => s.add(roundToMoney(parseMoney(r.allocated_amount))), ZERO_DEC)
+    const effectiveAlloc = minDecimal(total, grossAlloc)
+    const used = effectiveAlloc.add(refunded)
+
+    const nextStatus = used.units <= 0n ? 'unallocated' : used.units >= total.units ? 'allocated' : 'partially_allocated'
+    await client.query(
+      `UPDATE ar_ap_payments
+       SET allocated_amount = $2, refunded_amount = $3, status = $4, updated_at = now()
+       WHERE id = $1`,
+      [paymentId, effectiveAlloc.toString(2), refunded.toString(2), nextStatus],
+    )
+  }
+
+  async recomputeStatementRollups(client: ArApQueryable, statementId: string): Promise<void> {
+    const stmt = (await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1`, [statementId])).rows[0]
+    if (!stmt || stmt.status === 'voided') return
+
+    const lines = (
+      await client.query<QueryResultRow>(
+        `SELECT source_type, source_id FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true`,
+        [statementId],
+      )
+    ).rows
+    if (lines.length === 0) return
+
+    const ledgerMap = await this.computeSourceLedgerMap(client, { direction: stmt.direction as ArApDirection })
+    let invoiced = ZERO_DEC
+    let settled = ZERO_DEC
+    for (const l of lines) {
+      const row = ledgerMap.get(sourceKey(String(l.source_type), String(l.source_id)))
+      if (!row) continue
+      invoiced = invoiced.add(maxDecimal(ZERO_DEC, parseMoney(row.netInvoicedAmount)))
+      settled = settled.add(maxDecimal(ZERO_DEC, parseMoney(row.settledOnSourceAmount)))
+    }
+    await client.query(
+      `UPDATE ar_ap_statements SET invoiced_amount = $2, settled_amount = $3, updated_at = now() WHERE id = $1`,
+      [statementId, invoiced.toString(2), settled.toString(2)],
+    )
+  }
+}

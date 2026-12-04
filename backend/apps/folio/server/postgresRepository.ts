@@ -1080,12 +1080,40 @@ export class PostgresFolioRepository {
 
   async downloadAttachment(fileToken: string): Promise<{ data: Uint8Array; type: string; name: string }> {
     const row = (
-      await this.pool.query<QueryResultRow & { file_name: string; mime_type: string; storage_key: string }>(
-        `SELECT file_name, mime_type, storage_key FROM folio.files WHERE id = $1`,
-        [fileToken],
-      )
+      await this.pool
+        .query<QueryResultRow & { id: string; file_name: string; mime_type: string; storage_key: string; asset_purpose?: string }>(
+          `SELECT id, file_name, mime_type, storage_key, asset_purpose FROM folio.files WHERE id = $1`,
+          [fileToken],
+        )
+        .catch(() =>
+          this.pool.query<QueryResultRow & { id: string; file_name: string; mime_type: string; storage_key: string }>(
+            `SELECT id, file_name, mime_type, storage_key FROM folio.files WHERE id = $1`,
+            [fileToken],
+          ),
+        )
     ).rows[0]
     if (!row) throw new HttpError(404, '附件不存在')
+
+    // P0-1: Refuse isolated financial invoice/payment originals via generic Folio attachment download.
+    if (row.asset_purpose && row.asset_purpose !== 'general') {
+      throw new HttpError(403, '该财务票据附件受权限隔离保护，请通过对应业务入口查看')
+    }
+    const checkIsolatedRef = async (sql: string) => {
+      try {
+        const res = await this.pool.query(sql, [row.id])
+        return (res.rowCount ?? 0) > 0
+      } catch {
+        return false
+      }
+    }
+    if (
+      (await checkIsolatedRef(`SELECT 1 FROM pacta.invoice_submissions WHERE folio_file_id = $1 LIMIT 1`)) ||
+      (await checkIsolatedRef(`SELECT 1 FROM public.ar_ap_invoices WHERE folio_file_id = $1 LIMIT 1`)) ||
+      (await checkIsolatedRef(`SELECT 1 FROM public.ar_ap_payments WHERE folio_file_id = $1 LIMIT 1`))
+    ) {
+      throw new HttpError(403, '该财务票据附件受权限隔离保护，请通过对应业务入口查看')
+    }
+
     const fullPath = path.join(this.storageDir, path.basename(row.storage_key))
     try {
       const data = readFileSync(fullPath)

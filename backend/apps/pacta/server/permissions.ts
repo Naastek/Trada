@@ -6,6 +6,7 @@ export const PACTA_PERMISSION_CATALOG = [
   { key: 'pacta.contracts.read', label: '合同台账与对账：查看', group: '合同与对账' },
   { key: 'pacta.contracts.write', label: '合同归组与运费杂费：编辑', group: '合同与对账' },
   { key: 'pacta.contracts.assign_owner', label: '合同归组：指派业务负责人', group: '合同与对账' },
+  { key: 'pacta.invoices.submit', label: '发票单据：上传与提交核验', group: '合同与对账' },
   { key: 'pacta.customer_scope.all', label: '往来集团范围：查看全部集团', group: '数据范围与治理' },
   { key: 'pacta.signature.manage', label: '个人签名：维护', group: '印章与签名' },
   { key: 'pacta.admin.stamps', label: '企业印章：管理', group: '印章与签名' },
@@ -32,6 +33,7 @@ const roleDefaultPermissions: Record<PactaRole, PactaPermissionKey[]> = {
     'pacta.fulfillment.write',
     'pacta.contracts.read',
     'pacta.contracts.write',
+    'pacta.invoices.submit',
     'pacta.signature.manage',
   ],
 }

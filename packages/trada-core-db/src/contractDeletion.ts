@@ -16,10 +16,12 @@ export type ContractReferenceBlockerCategory =
   | 'child_contracts'
   | 'pacta_allocations'
   | 'pacta_pending_unique_ref'
+  | 'pacta_invoice_submissions'
   | 'deal_grouped'
   | 'contract_links'
   | 'executions'
   | 'settlements'
+  | 'ar_ap_finance'
   | 'other_costs'
   | 'legal_events_or_amounts'
   | 'revisions_or_price_history'
@@ -278,6 +280,7 @@ export async function saveAndUpsertFolioFile(
       sha256: input.sha256,
       storageKey: input.storageKey,
       ownerAuthUserId: input.ownerAuthUserId,
+      assetPurpose: input.assetPurpose,
     })
 
     // If dedup reused an existing row whose storageKey differs (e.g. legacy extension/path),
@@ -388,6 +391,58 @@ async function countLiveFileReferencesForCleanup(
       [storageKey, baseName],
     )
     total += Number(draftRows.rows[0]?.cnt ?? 0)
+    if (total > 0) return total
+  }
+
+  // Protect AR/AP invoice submissions, invoices, and payment slips from orphan file cleanup.
+  if (await hasTable(client, 'pacta', 'invoice_submissions')) {
+    const subRows = await client
+      .query<QueryResultRow & { cnt: string | number }>(
+        `SELECT count(*) AS cnt
+         FROM pacta.invoice_submissions s
+         JOIN folio.files f ON f.id = s.folio_file_id
+         WHERE f.storage_key = $1
+            OR f.storage_key = $2
+            OR f.storage_key LIKE '%/' || $2
+            OR ($3 <> '' AND s.file_sha256 = $3)`,
+        [storageKey, baseName, sha256],
+      )
+      .catch(() => ({ rows: [{ cnt: 0 }] }))
+    total += Number(subRows.rows[0]?.cnt ?? 0)
+    if (total > 0) return total
+  }
+
+  if (await hasTable(client, 'public', 'ar_ap_invoices')) {
+    const invRows = await client
+      .query<QueryResultRow & { cnt: string | number }>(
+        `SELECT count(*) AS cnt
+         FROM public.ar_ap_invoices i
+         JOIN folio.files f ON f.id = i.folio_file_id
+         WHERE f.storage_key = $1
+            OR f.storage_key = $2
+            OR f.storage_key LIKE '%/' || $2
+            OR ($3 <> '' AND f.sha256 = $3)`,
+        [storageKey, baseName, sha256],
+      )
+      .catch(() => ({ rows: [{ cnt: 0 }] }))
+    total += Number(invRows.rows[0]?.cnt ?? 0)
+    if (total > 0) return total
+  }
+
+  if (await hasTable(client, 'public', 'ar_ap_payments')) {
+    const payRows = await client
+      .query<QueryResultRow & { cnt: string | number }>(
+        `SELECT count(*) AS cnt
+         FROM public.ar_ap_payments p
+         JOIN folio.files f ON f.id = p.folio_file_id
+         WHERE f.storage_key = $1
+            OR f.storage_key = $2
+            OR f.storage_key LIKE '%/' || $2
+            OR ($3 <> '' AND f.sha256 = $3)`,
+        [storageKey, baseName, sha256],
+      )
+      .catch(() => ({ rows: [{ cnt: 0 }] }))
+    total += Number(payRows.rows[0]?.cnt ?? 0)
   }
 
   return total
@@ -765,6 +820,109 @@ export async function inspectFolioContractReferences(
     }
   }
 
+  // 4. pacta_invoice_submissions referencing this contract
+  if (await hasTable(client, 'pacta', 'invoice_submission_links')) {
+    const subRows = (
+      await client
+        .query<QueryResultRow & { code: string; status: string; customer_group_id: string | null }>(
+          `SELECT DISTINCT s.code, s.status, s.customer_group_id
+           FROM pacta.invoice_submission_links l
+           JOIN pacta.invoice_submissions s ON s.id = l.submission_id
+           WHERE l.link_kind = 'folio_contract'
+             AND l.target_id = $1
+             AND s.is_active_submission = true
+           ORDER BY s.code ASC`,
+          [contractId],
+        )
+        .catch(() => ({ rows: [] as Array<{ code: string; status: string; customer_group_id: string | null }> }))
+    ).rows
+    if (subRows.length > 0) {
+      blockers.push({
+        category: 'pacta_invoice_submissions',
+        label: '发票投递关联',
+        count: subRows.length,
+        summary: `当前有 ${subRows.length} 笔活跃发票投递单关联此合同，请先撤回或由财务处理后再删除`,
+        references: subRows.slice(0, 20).map((r) => ({
+          code: r.code,
+          status: r.status === 'posted' ? '已入账' : '待财务核验',
+          customerGroupId: r.customer_group_id,
+        })),
+      })
+    }
+  }
+
+  // 5. Richer AR/AP contract-level advance invoices & prelinked payments
+  if (await hasTable(client, 'public', 'legal_contracts')) {
+    const legalContracts = (
+      await client
+        .query<QueryResultRow & { id: string; owner_auth_user_id: string | null }>(
+          `SELECT id, owner_auth_user_id FROM public.legal_contracts WHERE folio_contract_id = $1`,
+          [contractId],
+        )
+        .catch(() => ({ rows: [] as Array<{ id: string; owner_auth_user_id: string | null }> }))
+    ).rows
+    if (legalContracts.length > 0) {
+      const lcIds = legalContracts.map((r) => r.id)
+      const ownerByLc = new Map(legalContracts.map((r) => [r.id, r.owner_auth_user_id ?? null]))
+      const ph = lcIds.map((_, i) => `$${i + 1}`).join(', ')
+      const arApRefs: Array<{ code?: string; title?: string; status?: string; ownerAuthUserId?: string | null }> = []
+
+      if (await hasTable(client, 'public', 'ar_ap_invoice_allocations')) {
+        const invAllocs = (
+          await client
+            .query<QueryResultRow & { legal_contract_id: string; invoice_code: string; status: string }>(
+              `SELECT DISTINCT a.legal_contract_id, i.code AS invoice_code, i.status
+               FROM public.ar_ap_invoice_allocations a
+               JOIN public.ar_ap_invoices i ON i.id = a.invoice_id
+               WHERE a.legal_contract_id IN (${ph})
+                 AND a.is_active = true
+                 AND i.status <> 'voided'`,
+              lcIds,
+            )
+            .catch(() => ({ rows: [] as Array<{ legal_contract_id: string; invoice_code: string; status: string }> }))
+        ).rows
+        for (const r of invAllocs) {
+          arApRefs.push({
+            code: r.invoice_code,
+            status: '发票分摊',
+            ownerAuthUserId: ownerByLc.get(r.legal_contract_id) ?? null,
+          })
+        }
+      }
+
+      if (await hasTable(client, 'public', 'ar_ap_payments')) {
+        const prePays = (
+          await client
+            .query<QueryResultRow & { prelinked_contract_id: string; code: string; status: string }>(
+              `SELECT prelinked_contract_id, code, status
+               FROM public.ar_ap_payments
+               WHERE prelinked_contract_id IN (${ph})
+                 AND status <> 'voided'`,
+              lcIds,
+            )
+            .catch(() => ({ rows: [] as Array<{ prelinked_contract_id: string; code: string; status: string }> }))
+        ).rows
+        for (const r of prePays) {
+          arApRefs.push({
+            code: r.code,
+            status: '预收付挂账',
+            ownerAuthUserId: ownerByLc.get(r.prelinked_contract_id) ?? null,
+          })
+        }
+      }
+
+      if (arApRefs.length > 0) {
+        blockers.push({
+          category: 'ar_ap_finance',
+          label: '财务发票与预收付关联',
+          count: arApRefs.length,
+          summary: `当前存在 ${arApRefs.length} 条财务发票分摊或预收付挂账关联此合同，请先由财务在 Richer 解除关联后再删除`,
+          references: arApRefs.slice(0, 20),
+        })
+      }
+    }
+  }
+
   return {
     deletable: blockers.length === 0,
     blockers,
@@ -795,7 +953,11 @@ export function redactContractReferenceBlockers(
       }
     }
 
-    if (blocker.category === 'pacta_allocations' || blocker.category === 'pacta_pending_unique_ref') {
+    if (
+      blocker.category === 'pacta_allocations' ||
+      blocker.category === 'pacta_pending_unique_ref' ||
+      blocker.category === 'pacta_invoice_submissions'
+    ) {
       const canInspectPacta = scope.isPlatformAdmin || (scope.pacta.allowed && scope.pacta.canReadFulfillment)
       const allowedGroupSet = new Set(scope.pacta.customerGroupIds)
       const visibleRefs: Array<{ code?: string; title?: string; status?: string }> = []

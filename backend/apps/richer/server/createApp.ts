@@ -33,6 +33,16 @@ import type { InputDraftRepository } from './inputDraftRepository.js'
 import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
 import { visibleOwnerAuthUserIds } from './postgresRepositoryHelpers.js'
 import { registerRicherContractEditorRoutes } from './registerContractEditorRoutes.js'
+import { ArApRepository } from './arApRepository.js'
+import { ArApOpeningImportService } from './arApOpeningImport.js'
+import { createArApRouter } from './arApRoutes.js'
+import {
+  MAX_INVOICE_PDF_PAGES,
+  sanitizeInvoiceRecognitionForPacta,
+  SettingsBackedInvoiceRecognizer,
+  type InvoiceRecognizer,
+} from './invoiceRecognition.js'
+import { validatedDocument } from './documentStorage.js'
 import type { Pool, PoolClient } from 'pg'
 
 const appDefinition = getTradaApp("richer")
@@ -50,9 +60,11 @@ export type CreateAppOptions = {
   storageDir?: string
   folioStorageDir?: string
   contractRecognizer?: ContractRecognizer
+  invoiceRecognizer?: InvoiceRecognizer
   contractVisionPreparer?: ContractVisionPreparer
   apiSettingsStore?: ApiSettingsStore
   inputDraftRepository?: InputDraftRepository
+  arApRepository?: ArApRepository
   createBusinessRepositoryForTransaction?: (client: PoolClient) => RicherBusinessRepository
   auth?: RicherAuthOptions
 }
@@ -434,6 +446,25 @@ export function createApp(options: CreateAppOptions = {}) {
           next(error)
         }
       })
+
+      const effectiveInvoiceRecognizer =
+        options.invoiceRecognizer ??
+        (options.apiSettingsStore ? new SettingsBackedInvoiceRecognizer(options.apiSettingsStore) : undefined)
+      const arApRepo = options.arApRepository ?? new ArApRepository(corePool)
+      const openingImportService = new ArApOpeningImportService(corePool, arApRepo)
+      app.use(
+        '/api/ar-ap',
+        createArApRouter({
+          pool: corePool,
+          arApRepository: arApRepo,
+          openingImportService,
+          documentStorage: options.documentStorage,
+          storageDir: options.storageDir,
+          folioStorageDir: options.folioStorageDir,
+          invoiceRecognizer: effectiveInvoiceRecognizer,
+          visionPreparer: options.contractVisionPreparer,
+        }),
+      )
     }
 
     const loadDraftRecognitionFile = options.inputDraftRepository
@@ -545,6 +576,54 @@ export function createApp(options: CreateAppOptions = {}) {
             },
           },
         })
+      } catch (error) {
+        next(error)
+      }
+    })
+    app.get('/internal/platform/invoice-recognition/status', async (_request, response, next) => {
+      try {
+        const effectiveInvRec =
+          options.invoiceRecognizer ??
+          (options.apiSettingsStore ? new SettingsBackedInvoiceRecognizer(options.apiSettingsStore) : undefined)
+        const isConfigured = effectiveInvRec
+          ? (typeof effectiveInvRec.isConfigured === 'function' ? await effectiveInvRec.isConfigured() : true)
+          : false
+        const status = options.apiSettingsStore ? await options.apiSettingsStore.getStatus().catch(() => null) : null
+        response.json({
+          available: Boolean(isConfigured && options.contractVisionPreparer),
+          provider: 'qwen',
+          model: status?.enabled ? status.model : null,
+        })
+      } catch (error) {
+        next(error)
+      }
+    })
+    app.post('/internal/platform/invoice-recognition/preview', async (request, response, next) => {
+      try {
+        const effectiveInvRec =
+          options.invoiceRecognizer ??
+          (options.apiSettingsStore ? new SettingsBackedInvoiceRecognizer(options.apiSettingsStore) : undefined)
+        const visionPreparer = options.contractVisionPreparer
+        if (!effectiveInvRec || !visionPreparer) {
+          throw new HttpError(503, '发票 AI 识别服务尚未配置')
+        }
+        const body = (request.body ?? {}) as Record<string, unknown>
+        const base64 = typeof body.base64 === 'string' ? body.base64.trim() : ''
+        const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim() : ''
+        const fileName = typeof body.fileName === 'string' && body.fileName.trim() ? body.fileName.trim() : 'invoice'
+        const buffer = validatedDocument({ base64, mimeType })
+        const visual = await visionPreparer.prepare({
+          data: buffer,
+          mimeType: mimeType as 'application/pdf' | 'image/png' | 'image/jpeg',
+          fileName,
+          maxPages: MAX_INVOICE_PDF_PAGES,
+        })
+        const fullRecognition = await effectiveInvRec.recognize({
+          documentImages: visual.images,
+        })
+        // 1B HARD BOUNDARY: Strip ALL financial fields (amount/tax/price/currency/items) before returning to Pacta!
+        const preview = sanitizeInvoiceRecognitionForPacta(fullRecognition)
+        response.json({ preview })
       } catch (error) {
         next(error)
       }

@@ -25,6 +25,7 @@ export interface MissingOrderContractInfo {
 export type SoftDeletePactaBatchResult =
   | { outcome: 'not_found' }
   | { outcome: 'expired' }
+  | { outcome: 'blocked'; batchId: string; batchCode: string; reason: string }
   | {
       outcome: 'already_deleted'
       batchId: string
@@ -63,6 +64,7 @@ export type PurgeSinglePactaBatchResult =
   | { outcome: 'not_found' }
   | { outcome: 'not_deleted' }
   | { outcome: 'not_expired' }
+  | { outcome: 'blocked'; reason: string }
   | { outcome: 'purged'; enqueuedFiles: number }
 
 export interface PurgePactaBatchesBatchResult {
@@ -352,9 +354,205 @@ async function purgeRicherDerivedRowsForBatch(
   }
 }
 
+const FINANCE_LOCK_BLOCK_MESSAGE =
+  '该订单已进入财务对账或开票核销流程，如需变更请联系财务先在 Richer 解除对应关联或重开对账单'
+
 /**
- * Soft-deletes a Pacta dispatch batch into the 30-day recycle bin (minimal mode: no finance blocks).
- * Immediately hides derived Richer records and releases contract deletion blockers.
+ * Checks whether a Pacta dispatch batch (or any of its fulfillment lines / vehicle groups)
+ * is financially locked by Richer AR/AP, legacy confirmed settlements, or active invoice submissions.
+ * Always returns a zero-amount redacted reason when blocked.
+ */
+export async function inspectDispatchBatchFinanceLock(
+  client: Queryable,
+  batchId: string,
+): Promise<{ locked: boolean; reason: string | null }> {
+  const { lineIds, vehicleGroupIds } = await collectBatchSubIds(client, batchId)
+
+  // 1. Check zero-amount Pacta finance micro-status projection table
+  if (await hasTable(client, 'pacta', 'order_finance_status_projections')) {
+    if (lineIds.length > 0) {
+      const ph = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+      const row = await client
+        .query(
+          `SELECT 1 FROM pacta.order_finance_status_projections
+           WHERE target_kind = 'fulfillment_line' AND target_id IN (${ph}) AND is_locked = true
+           LIMIT 1`,
+          lineIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+    if (vehicleGroupIds.length > 0) {
+      const ph = vehicleGroupIds.map((_, i) => `$${i + 1}`).join(', ')
+      const row = await client
+        .query(
+          `SELECT 1 FROM pacta.order_finance_status_projections
+           WHERE target_kind = 'vehicle_group' AND target_id IN (${ph}) AND is_locked = true
+           LIMIT 1`,
+          vehicleGroupIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+  }
+
+  // 2. Check active Pacta invoice submissions referencing this batch, its lines, or vehicle groups
+  if (await hasTable(client, 'pacta', 'invoice_submission_links')) {
+    const batchSub = await client
+      .query(
+        `SELECT 1 FROM pacta.invoice_submission_links l
+         JOIN pacta.invoice_submissions s ON s.id = l.submission_id
+         WHERE l.link_kind = 'dispatch_batch' AND l.target_id = $1 AND s.is_active_submission = true
+         LIMIT 1`,
+        [batchId],
+      )
+      .catch(() => ({ rowCount: 0 }))
+    if (batchSub.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+
+    if (lineIds.length > 0) {
+      const ph = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+      const lineSub = await client
+        .query(
+          `SELECT 1 FROM pacta.invoice_submission_links l
+           JOIN pacta.invoice_submissions s ON s.id = l.submission_id
+           WHERE l.link_kind = 'fulfillment_line' AND l.target_id IN (${ph}) AND s.is_active_submission = true
+           LIMIT 1`,
+          lineIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (lineSub.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+    if (vehicleGroupIds.length > 0) {
+      const ph = vehicleGroupIds.map((_, i) => `$${i + 1}`).join(', ')
+      const vgSub = await client
+        .query(
+          `SELECT 1 FROM pacta.invoice_submission_links l
+           JOIN pacta.invoice_submissions s ON s.id = l.submission_id
+           WHERE l.link_kind = 'vehicle_group' AND l.target_id IN (${ph}) AND s.is_active_submission = true
+           LIMIT 1`,
+          vehicleGroupIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (vgSub.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+  }
+
+  // 3. Check Richer AR/AP ledger and legacy confirmed settlement locks on derived executions / freight orders
+  const execIds = await findRicherExecutionIdsForBatch(client, lineIds, vehicleGroupIds)
+  if (execIds.length > 0) {
+    const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+    if (await hasTable(client, 'public', 'ar_ap_statement_lines')) {
+      const stmtRow = await client
+        .query(
+          `SELECT 1 FROM public.ar_ap_statement_lines
+           WHERE is_active_head = true
+             AND source_type IN ('execution_sale', 'execution_purchase')
+             AND source_id IN (${ph})
+           LIMIT 1`,
+          execIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (stmtRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+    if (await hasTable(client, 'public', 'ar_ap_invoice_allocations')) {
+      const invRow = await client
+        .query(
+          `SELECT 1 FROM public.ar_ap_invoice_allocations
+           WHERE is_active = true
+             AND source_type IN ('execution_sale', 'execution_purchase')
+             AND source_id IN (${ph})
+           LIMIT 1`,
+          execIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (invRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+    if (await hasTable(client, 'public', 'ar_ap_payment_allocations')) {
+      const payRow = await client
+        .query(
+          `SELECT 1 FROM public.ar_ap_payment_allocations
+           WHERE is_active = true
+             AND source_type IN ('execution_sale', 'execution_purchase')
+             AND source_id IN (${ph})
+           LIMIT 1`,
+          execIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (payRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+    if (await hasTable(client, 'public', 'settlement_lines')) {
+      const legacyRow = await client
+        .query(
+          `SELECT 1 FROM public.settlement_lines sl
+           JOIN public.settlement_revisions sr ON sr.id = sl.revision_id
+           JOIN public.settlement_periods sp ON sp.id = sr.period_id
+           WHERE sl.execution_id IN (${ph}) AND sp.status = 'confirmed'
+           LIMIT 1`,
+          execIds,
+        )
+        .catch(() => ({ rowCount: 0 }))
+      if (legacyRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+  }
+
+  if (
+    vehicleGroupIds.length > 0 &&
+    (await hasTable(client, 'public', 'freight_orders')) &&
+    (await hasColumn(client, 'public.freight_orders', 'pacta_vehicle_group_id'))
+  ) {
+    const vPh = vehicleGroupIds.map((_, i) => `$${i + 1}`).join(', ')
+    const freightIds = (
+      await client
+        .query<QueryResultRow & { id: string }>(
+          `SELECT id FROM public.freight_orders WHERE pacta_vehicle_group_id IN (${vPh})`,
+          vehicleGroupIds,
+        )
+        .catch(() => ({ rows: [] as Array<{ id: string }> }))
+    ).rows.map((r) => r.id)
+    if (freightIds.length > 0) {
+      const fPh = freightIds.map((_, i) => `$${i + 1}`).join(', ')
+      if (await hasTable(client, 'public', 'ar_ap_statement_lines')) {
+        const row = await client
+          .query(
+            `SELECT 1 FROM public.ar_ap_statement_lines
+             WHERE is_active_head = true AND source_type = 'freight_order' AND source_id IN (${fPh})
+             LIMIT 1`,
+            freightIds,
+          )
+          .catch(() => ({ rowCount: 0 }))
+        if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+      }
+      if (await hasTable(client, 'public', 'ar_ap_invoice_allocations')) {
+        const row = await client
+          .query(
+            `SELECT 1 FROM public.ar_ap_invoice_allocations
+             WHERE is_active = true AND source_type = 'freight_order' AND source_id IN (${fPh})
+             LIMIT 1`,
+            freightIds,
+          )
+          .catch(() => ({ rowCount: 0 }))
+        if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+      }
+      if (await hasTable(client, 'public', 'ar_ap_payment_allocations')) {
+        const row = await client
+          .query(
+            `SELECT 1 FROM public.ar_ap_payment_allocations
+             WHERE is_active = true AND source_type = 'freight_order' AND source_id IN (${fPh})
+             LIMIT 1`,
+            freightIds,
+          )
+          .catch(() => ({ rowCount: 0 }))
+        if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+      }
+    }
+  }
+
+  return { locked: false, reason: null }
+}
+
+/**
+ * Soft-deletes a Pacta dispatch batch into the 30-day recycle bin.
+ * Enforces finance lock checks under the shared `pacta:batch-lifecycle:<batchId>` lock.
  */
 export async function softDeletePactaDispatchBatch(
   poolOrClient: Queryable,
@@ -402,6 +600,16 @@ export async function softDeletePactaDispatchBatch(
         batchCode: locked.code,
         deletedAt: toIso(locked.deleted_at),
         purgeAt: toIso(locked.purge_at),
+      }
+    }
+
+    const financeLock = await inspectDispatchBatchFinanceLock(client, input.id)
+    if (financeLock.locked) {
+      return {
+        outcome: 'blocked',
+        batchId: locked.id,
+        batchCode: locked.code,
+        reason: financeLock.reason ?? FINANCE_LOCK_BLOCK_MESSAGE,
       }
     }
 
@@ -782,6 +990,14 @@ export async function purgeDeletedDispatchBatchById(
     }
     if (!bypassRetention && !lockedRow.is_expired) {
       return { outcome: 'not_expired' }
+    }
+
+    const financeLock = await inspectDispatchBatchFinanceLock(client, batchId)
+    if (financeLock.locked) {
+      return {
+        outcome: 'blocked',
+        reason: financeLock.reason ?? FINANCE_LOCK_BLOCK_MESSAGE,
+      }
     }
 
     const { lineIds, vehicleGroupIds } = await collectBatchSubIds(client, batchId)

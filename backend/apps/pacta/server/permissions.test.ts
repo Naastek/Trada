@@ -17,6 +17,7 @@ describe('Pacta granular permissions', () => {
       'pacta.fulfillment.write',
       'pacta.contracts.read',
       'pacta.contracts.write',
+      'pacta.invoices.submit',
       'pacta.signature.manage',
     ])
   })
