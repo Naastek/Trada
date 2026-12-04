@@ -4,10 +4,14 @@ import {
   acquireCanonicalSourceAndBatchLocks,
   folioEntityName,
   folioGroupName,
+  formatFenToMoney,
+  inspectBusinessCostClosedPeriod,
   inspectBusinessCostFinanceLock,
   listContractFulfillmentSummaries,
   listPriceFreeFolioContracts,
+  parseMoneyToFen,
   safeCoreTableColumns,
+  summarizeBusinessCostEntries,
   toDateOnly,
   type Queryable,
 } from '@trada/core-db'
@@ -124,10 +128,13 @@ export interface PactaOtherCostItemView {
   periodEnd: string | null
   expectedPaymentDate: string | null
   notes: string
-  estimatedAmount: string
-  actualAmount: string
-  offsetAmount: string
-  effectiveAmount: string
+  estimatedAmount: string | null
+  actualAmount: string | null
+  offsetAmount: string | null
+  effectiveAmount: string | null
+  scopedAllocatedTotal?: string | null
+  orderAllocations?: PactaBusinessExpenseView['orderAllocations']
+  isScopeTruncated?: boolean
   status: 'estimated' | 'actual' | 'reconciled'
   createdAt: string
   updatedAt: string
@@ -1496,91 +1503,40 @@ export class PactaBusinessStore {
       return { items: [], deals: [], contracts: [] }
     }
 
-    const itemCols = await safeCoreTableColumns(this.pool, 'public', 'other_cost_items')
-    const [itemsRes, entriesRes, dealsWorkspace, richerToFolioGroupMap] = await Promise.all([
-      this.pool.query<
-        QueryResultRow & {
-          id: string
-          deal_id: string | null
-          deal_name: string | null
-          deal_code: string | null
-          deal_customer_group_id: string | null
-          contract_id: string | null
-          contract_number: string | null
-          cost_type: string
-          label: string
-          currency: string
-          period_start: string | Date | null
-          period_end: string | Date | null
-          expected_payment_date: string | Date | null
-          notes: string
-          created_at: Date | string
-          updated_at: Date | string
-        }
-      >(
-        `SELECT oci.id, oci.deal_id, td.name AS deal_name, td.code AS deal_code,
-                td.customer_group_id AS deal_customer_group_id,
-                oci.contract_id, lc.contract_number,
-                oci.cost_type, oci.label, oci.currency,
-                oci.period_start, oci.period_end, oci.expected_payment_date,
-                oci.notes, oci.created_at, oci.updated_at
-         FROM other_cost_items oci
-         LEFT JOIN trade_deals td ON td.id = oci.deal_id
-         LEFT JOIN legal_contracts lc ON lc.id = oci.contract_id
-         ${itemCols.has('deleted_at') ? 'WHERE oci.deleted_at IS NULL' : ''}
-         ORDER BY oci.created_at DESC`,
-      ),
-      this.pool.query<
-        QueryResultRow & {
-          cost_item_id: string
-          entry_type: 'estimate' | 'actual' | 'offset'
-          amount: string
-        }
-      >('SELECT cost_item_id, entry_type, amount FROM other_cost_entries ORDER BY created_at ASC'),
+    // Hard Constraint #6: Reuse unified business expense scope-clipping & authorized subtotal
+    // so legacy GET /api/costs/other NEVER leaks cross-group full expense totals!
+    const [unifiedWorkspace, dealsWorkspace] = await Promise.all([
+      this.unifiedCosts.listBusinessExpensesWorkspace(actor),
       this.listDealsWorkspace(actor),
-      this.loadCustomerGroupFolioIdMap(),
     ])
 
-    const entriesByItem = new Map<string, Array<{ entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>>()
-    for (const e of entriesRes.rows) {
-      const list = entriesByItem.get(e.cost_item_id) ?? []
-      list.push(e)
-      entriesByItem.set(e.cost_item_id, list)
-    }
-
-    const items: PactaOtherCostItemView[] = []
-    for (const row of itemsRes.rows) {
-      if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(row.deal_customer_group_id, richerToFolioGroupMap))) continue
-      const entries = entriesByItem.get(row.id) ?? []
-      const est = entries.filter((e) => e.entry_type === 'estimate').reduce((s, e) => s + toNum(e.amount), 0)
-      const act = entries.filter((e) => e.entry_type === 'actual').reduce((s, e) => s + toNum(e.amount), 0)
-      const off = entries.filter((e) => e.entry_type === 'offset').reduce((s, e) => s + toNum(e.amount), 0)
-      const effective = est + act - off
-      const status: 'estimated' | 'actual' | 'reconciled' =
-        act > 0 && est > 0 ? 'reconciled' : act > 0 ? 'actual' : 'estimated'
-
-      items.push({
-        id: row.id,
-        dealId: row.deal_id,
-        dealName: row.deal_name?.trim() || row.deal_code || null,
-        contractId: row.contract_id,
-        contractNumber: row.contract_number,
-        costType: row.cost_type,
-        label: row.label,
-        currency: row.currency,
-        periodStart: toDateOnly(row.period_start),
-        periodEnd: toDateOnly(row.period_end),
-        expectedPaymentDate: toDateOnly(row.expected_payment_date),
-        notes: row.notes ?? '',
-        estimatedAmount: round2(est),
-        actualAmount: round2(act),
-        offsetAmount: round2(off),
-        effectiveAmount: round2(effective),
-        status,
-        createdAt: toIso(row.created_at),
-        updatedAt: toIso(row.updated_at),
-      })
-    }
+    const items: PactaOtherCostItemView[] = unifiedWorkspace.items.map((u) => {
+      const primaryContract = u.contracts[0] ?? null
+      return {
+        id: u.id,
+        dealId: u.dealId,
+        dealName: u.dealName,
+        contractId: primaryContract?.legalContractId ?? null,
+        contractNumber: primaryContract?.contractNumber ?? null,
+        costType: u.costType,
+        label: u.label,
+        currency: u.currency,
+        periodStart: u.periodStart,
+        periodEnd: u.periodEnd,
+        expectedPaymentDate: u.expectedPaymentDate,
+        notes: u.notes,
+        estimatedAmount: u.isScopeTruncated ? null : (u.estimatedAmount ?? '0.00'),
+        actualAmount: u.isScopeTruncated ? null : (u.actualAmount ?? '0.00'),
+        offsetAmount: u.isScopeTruncated ? null : (u.offsetAmount ?? '0.00'),
+        effectiveAmount: u.isScopeTruncated ? null : (u.effectiveAmount ?? '0.00'),
+        scopedAllocatedTotal: u.scopedAllocatedTotal,
+        orderAllocations: u.orderAllocations,
+        isScopeTruncated: u.isScopeTruncated,
+        status: u.status,
+        createdAt: u.createdAt,
+        updatedAt: u.updatedAt,
+      }
+    })
 
     const allContracts = [
       ...dealsWorkspace.deals.flatMap((d) => d.contracts),
@@ -1662,6 +1618,16 @@ export class PactaBusinessStore {
         if (deal.status !== 'active') throw new HttpError(409, '已归档的合同归组不能新增费用')
       }
 
+      const closedCheck = await inspectBusinessCostClosedPeriod(client, {
+        occurredOn,
+        currency,
+        dealIds: resolvedDealId ? [resolvedDealId] : [],
+        contractIds: resolvedContractId ? [resolvedContractId] : [],
+      })
+      if (closedCheck.locked) {
+        throw new HttpError(409, closedCheck.reason ?? '所选发生日期所属期间已关账，禁止新增费用')
+      }
+
       await client.query(
         `INSERT INTO other_cost_items (
            id, deal_id, contract_id, cost_type, label, currency,
@@ -1718,42 +1684,98 @@ export class PactaBusinessStore {
     const notes = (input.notes ?? '').trim().slice(0, 500)
 
     await this.store.withTransaction(async (client) => {
-      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '核平该业务费用')
       await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
+      const item = (
+        await client.query<{ id: string }>('SELECT id FROM other_cost_items WHERE id = $1 FOR UPDATE', [costItemId])
+      ).rows[0]
+      if (!item) throw new HttpError(404, '杂费记录不存在')
+
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '核平该业务费用')
+
       const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
       if (lock.locked) {
         throw new HttpError(409, lock.reason ?? '该费用已进入财务对账、开票或付款流程，禁止修改')
       }
 
-      const item = (
-        await client.query<{ id: string }>('SELECT id FROM other_cost_items WHERE id = $1', [costItemId])
-      ).rows[0]
-      if (!item) throw new HttpError(404, '杂费记录不存在')
-
+      const entryCols = await safeCoreTableColumns(client, 'public', 'other_cost_entries')
       const entries = (
-        await client.query<{ entry_type: string; amount: string }>(
-          'SELECT entry_type, amount FROM other_cost_entries WHERE cost_item_id = $1',
+        await client.query<
+          QueryResultRow & {
+            id: string
+            entry_type: string
+            amount: string
+            idempotency_key: string | null
+            reversal_of_entry_id?: string | null
+          }
+        >(
+          `SELECT id, entry_type, amount, idempotency_key
+                  ${entryCols.has('reversal_of_entry_id') ? ', reversal_of_entry_id' : ''}
+           FROM other_cost_entries
+           WHERE cost_item_id = $1
+           ORDER BY created_at ASC, id ASC`,
           [costItemId],
         )
       ).rows
-      const est = entries.filter((e) => e.entry_type === 'estimate').reduce((s, e) => s + toNum(e.amount), 0)
-      const off = entries.filter((e) => e.entry_type === 'offset').reduce((s, e) => s + toNum(e.amount), 0)
-      const unoffsetEstimate = Math.max(0, Math.round((est - off) * 100) / 100)
+      const { netEstimateFen, netActualFen } = summarizeBusinessCostEntries(entries)
+      const targetActualFen = parseMoneyToFen(round2(actualAmount))
       const key = `pacta-reconcile:${costItemId}:${Date.now()}`
 
-      await client.query(
-        `INSERT INTO other_cost_entries (
-           id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
-         ) VALUES ($1,$2,'actual',$3,$4,$5,$6,$7)`,
-        [randomUUID(), costItemId, round2(actualAmount), occurredOn, notes, actor.authUserId, key],
-      )
-      if (unoffsetEstimate > 0) {
+      if (netActualFen === 0n) {
         await client.query(
           `INSERT INTO other_cost_entries (
              id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
-           ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
-          [randomUUID(), costItemId, round2(unoffsetEstimate), occurredOn, notes || '实际账单冲抵原预估', actor.authUserId, key],
+           ) VALUES ($1,$2,'actual',$3,$4,$5,$6,$7)`,
+          [randomUUID(), costItemId, formatFenToMoney(targetActualFen), occurredOn, notes, actor.authUserId, `${key}:actual`],
         )
+        if (netEstimateFen > 0n) {
+          await client.query(
+            `INSERT INTO other_cost_entries (
+               id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
+            [
+              randomUUID(),
+              costItemId,
+              formatFenToMoney(netEstimateFen),
+              occurredOn,
+              notes || '实际账单冲抵原预估',
+              actor.authUserId,
+              `${key}:est_offset`,
+            ],
+          )
+        }
+      } else {
+        if (netEstimateFen > 0n) {
+          await client.query(
+            `INSERT INTO other_cost_entries (
+               id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
+            [
+              randomUUID(),
+              costItemId,
+              formatFenToMoney(netEstimateFen),
+              occurredOn,
+              notes || '实际账单结清残余预估',
+              actor.authUserId,
+              `${key}:est_offset`,
+            ],
+          )
+        }
+        const diffFen = targetActualFen - netActualFen
+        if (diffFen > 0n) {
+          await client.query(
+            `INSERT INTO other_cost_entries (
+               id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,'actual',$3,$4,$5,$6,$7)`,
+            [randomUUID(), costItemId, formatFenToMoney(diffFen), occurredOn, notes || '实际金额调增', actor.authUserId, `${key}:actual_delta`],
+          )
+        } else if (diffFen < 0n) {
+          await client.query(
+            `INSERT INTO other_cost_entries (
+               id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
+            [randomUUID(), costItemId, formatFenToMoney(-diffFen), occurredOn, notes || '实际金额调减', actor.authUserId, `${key}:act_offset`],
+          )
+        }
       }
       if (expectedPaymentDate !== null) {
         await client.query(

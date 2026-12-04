@@ -883,7 +883,8 @@ export async function loadBillableSourceValuations(
 
       for (const fo of freightRows) {
         if (filter.sourceIds && !filter.sourceIds.includes(fo.id)) continue
-        if (migratedFreightOrderIds.has(fo.id) && filter.sourceType !== 'freight_order') continue
+        // Hard Constraint #3: Migrated freight orders ALWAYS resolve live valuation from unified `other_cost_items`
+        if (migratedFreightOrderIds.has(fo.id)) continue
         const meta = freightMeta.get(fo.id)
         const ownEntityId = meta && meta.ownEntityIds.size === 1 ? [...meta.ownEntityIds][0]! : null
         const currency = isCurrency(fo.currency) ? fo.currency : null
@@ -932,11 +933,11 @@ export async function loadBillableSourceValuations(
   }
 
   // 2B. Unified Business Costs (`other_cost_items`, payable to payee_party_id when borne_by = 'company')
-  // Policy A-1 & A-3: Both estimated and actual company-borne expenses enter the payable pool;
-  // missing own_entity_id -> pending_own_entity, missing payee_party_id -> pending_party, else ready.
+  // Policy A-1 & A-3 & Hard Constraint #3: Both estimated and actual company-borne expenses enter the payable pool;
+  // also resolves migrated `freight_order` queries onto live unified cost valuations without mutating legacy keys.
   if (
     (!filter.direction || filter.direction === 'payable') &&
-    (!filter.sourceType || filter.sourceType === 'other_cost_item')
+    (!filter.sourceType || filter.sourceType === 'other_cost_item' || filter.sourceType === 'freight_order')
   ) {
     const ociCols = ociColsPre
     if (ociCols.size > 0 && ociCols.has('borne_by')) {
@@ -1036,7 +1037,12 @@ export async function loadBillableSourceValuations(
         }
 
         for (const item of costRows) {
-          if (filter.sourceIds && !filter.sourceIds.includes(item.id)) continue
+          if (filter.sourceType === 'freight_order') {
+            if (!item.legacy_freight_order_id) continue
+            if (filter.sourceIds && !filter.sourceIds.includes(item.legacy_freight_order_id)) continue
+          } else if (filter.sourceIds && !filter.sourceIds.includes(item.id)) {
+            continue
+          }
           const effective = roundToMoney(effectiveByCost.get(item.id) ?? ZERO_DEC)
           if (effective.units <= 0n) continue
           const ownEntityId = item.own_entity_id ?? item.contract_own_entity_id ?? null

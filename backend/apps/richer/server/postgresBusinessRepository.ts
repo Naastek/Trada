@@ -16,7 +16,7 @@ import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustom
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
 import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,summarizeReportingOtherCostAdjustments } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
 
 
@@ -639,8 +639,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
     const visibleContracts = filterContractsForReporting(contracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
     const visibleContractIds = new Set(visibleContracts.map(contract => contract.id))
-    const executions = (await loadExecutions(this.pool, actor)).filter(execution => {
-      if (month && !execution.executionDate.startsWith(`${month}-`)) return false
+    const allVisibleExecutions = (await loadExecutions(this.pool, actor)).filter(execution => {
       if (execution.dealId) return dealIds.has(execution.dealId)
       // Include ungrouped Pacta executions whose purchase or sale contract matches current reporting filters.
       return Boolean(
@@ -648,6 +647,15 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         || (execution.saleContractId && visibleContractIds.has(execution.saleContractId)),
       )
     })
+    const executionMonthById = new Map(allVisibleExecutions.map(e => [e.id, e.executionDate.slice(0, 7)]))
+    const executionDealIdById = new Map(
+      allVisibleExecutions
+        .filter((e): e is typeof e & { dealId: string } => Boolean(e.dealId))
+        .map(e => [e.id, e.dealId]),
+    )
+    const executions = month
+      ? allVisibleExecutions.filter(execution => execution.executionDate.startsWith(`${month}-`))
+      : allVisibleExecutions
     const amountContexts = visibleContracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
     const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
       await loadOtherCosts(this.pool, actor),
@@ -691,7 +699,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
-    const currencySet = new Set([...contexts.map(context => context.currency), ...amountContexts.map(context => context.item.currency), ...otherCostContexts.map(context => context.item.currency)])
+    const analyticsOptions = { month, allDealsById: dealsById, executionMonthById, executionDealIdById }
+    const otherCostAdj = summarizeReportingOtherCostAdjustments(otherCostContexts, analyticsOptions)
+    const currencySet = new Set<Currency>([
+      ...contexts.map(context => context.currency),
+      ...amountContexts.map(context => context.item.currency),
+      ...otherCostAdj.totalContractOnlyByCurrency.keys(),
+      ...otherCostAdj.totalCrossMonthDeltaByCurrency.keys(),
+    ])
     const currency = currencySet.size > 1 ? 'MIXED' : currencySet.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
     const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map(execution => DecimalValue.parse(selector(execution)))).toString(2)
@@ -699,7 +714,11 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const estimatedRevenueAmount = mixed ? null : sum(execution => execution.profitSnapshot.revenueAmount)
     const contractAmountSummary = buildContractAmountSummary(amountContexts, currency)
     const baseContributionMarginAmount = mixed ? null : sum(execution => execution.profitSnapshot.contributionMarginAmount)
-    const otherCostAmount = mixed ? null : sumDecimals(otherCostContexts.map(context => DecimalValue.parse(context.item.effectiveAmount))).toString(2)
+    const otherCostAmount = mixed
+      ? null
+      : (otherCostAdj.totalContractOnlyByCurrency.get(currency) ?? DecimalValue.parse('0'))
+          .add(otherCostAdj.totalCrossMonthDeltaByCurrency.get(currency) ?? DecimalValue.parse('0'))
+          .toString(2)
     const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).subtract(DecimalValue.parse(otherCostAmount!)).toString(2)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
@@ -716,7 +735,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       executionCount: executions.length,
       fullCyclePortfolio: buildFullCyclePortfolio(deals, visibleContracts, otherCostContexts),
       contractAnalysis: buildContractAnalysis(deals, visibleContracts, contractAnalysisOtherCostContexts, { month, parties, products, freightOrders }),
-      ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders),
+      ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders, analyticsOptions),
       generatedAt: new Date().toISOString()
     }
   }

@@ -12,7 +12,7 @@ import {
   safeCoreTableExists,
   type BusinessCostCurrency,
 } from './businessCosts.js'
-import { ensureUnifiedBusinessCostSchema, nextPactaCode, type Queryable } from './sequences.js'
+import { acquireAdvisoryXactLock, ensureUnifiedBusinessCostSchema, nextPactaCode, type Queryable } from './sequences.js'
 
 export interface LegacyFreightBaselineRow {
   freightOrderId: string
@@ -105,7 +105,14 @@ export interface MigrationRollbackResult {
   deletedMigratedCostItems: number
   restoredStatementLines: number
   incrementalRecords: Array<{
-    kind: 'other_cost_entry' | 'ar_ap_statement_line' | 'ar_ap_invoice_allocation' | 'ar_ap_payment_allocation' | 'pacta_invoice_submission' | 'cost_item_modified'
+    kind:
+      | 'other_cost_entry'
+      | 'ar_ap_statement_line'
+      | 'ar_ap_invoice_allocation'
+      | 'ar_ap_payment_allocation'
+      | 'pacta_invoice_submission'
+      | 'payment_reminder_settlement'
+      | 'cost_item_modified'
     costItemId: string
     recordId: string
     detail: string
@@ -388,10 +395,19 @@ async function computeRawArApFreightBalance(
     }
   }
 
+  const aliasSet = new Set(aliases.map((a) => `${a.sourceType}:${a.sourceId}`))
+  const isAliasMatch = (sourceType: string | null | undefined, sourceId: string | null | undefined): boolean =>
+    Boolean(sourceType && sourceId && aliasSet.has(`${sourceType}:${sourceId}`))
+
   let directPaidFen = 0n
   let invoicePaidFen = 0n
+  let refundedFen = 0n
   if (await safeCoreTableExists(client, 'public', 'ar_ap_payment_allocations')) {
+    const paCols = await safeCoreTableColumns(client, 'public', 'ar_ap_payment_allocations')
+    const hasExplicitBreakdown = paCols.has('explicit_source_breakdown')
     const { clause, params } = buildWhere('pa')
+
+    // 1. Direct payments targeting this source (`source_direct`, not transferred to invoice)
     const directRows = (
       await client.query<QueryResultRow & { allocated_amount: string }>(
         `SELECT pa.allocated_amount
@@ -406,12 +422,109 @@ async function computeRawArApFreightBalance(
     ).rows
     for (const r of directRows) directPaidFen += parseMoneyToFen(r.allocated_amount)
 
-    if (invoiceIds.size > 0) {
+    // 2. Direct payments targeting a statement containing this source (`statement_direct`, allocated per source!)
+    if (stmtIds.size > 0 && paCols.has('statement_id')) {
+      const stmtList = [...stmtIds]
+      const sPh = stmtList.map((_, i) => `$${i + 1}`).join(', ')
+      const stmtPayRows = (
+        await client.query<
+          QueryResultRow & {
+            statement_id: string
+            allocated_amount: string
+            explicit_source_breakdown?: Array<{ sourceType?: string; sourceId?: string; amount?: string | number }> | null
+          }
+        >(
+          `SELECT pa.statement_id, pa.allocated_amount
+                  ${hasExplicitBreakdown ? ', pa.explicit_source_breakdown' : ''}
+           FROM public.ar_ap_payment_allocations pa
+           JOIN public.ar_ap_payments p ON p.id = pa.payment_id
+           WHERE pa.is_active = true AND p.status <> 'voided'
+             AND pa.target_kind = 'statement_direct'
+             AND pa.transferred_to_allocation_id IS NULL
+             AND pa.statement_id IN (${sPh})`,
+          stmtList,
+        )
+      ).rows
+
+      if (stmtPayRows.length > 0) {
+        const implicitStmtPaid = new Map<string, bigint>()
+        for (const r of stmtPayRows) {
+          const breakdown = Array.isArray(r.explicit_source_breakdown) ? r.explicit_source_breakdown : null
+          if (breakdown && breakdown.length > 0) {
+            for (const b of breakdown) {
+              if (isAliasMatch(b.sourceType, b.sourceId) && b.amount != null) {
+                directPaidFen += parseMoneyToFen(b.amount)
+              }
+            }
+          } else {
+            const sid = String(r.statement_id)
+            implicitStmtPaid.set(sid, (implicitStmtPaid.get(sid) ?? 0n) + parseMoneyToFen(r.allocated_amount))
+          }
+        }
+        // Deterministically split implicit statement-level payments across all active lines on each statement
+        for (const [sid, implicitFen] of implicitStmtPaid.entries()) {
+          if (implicitFen <= 0n) continue
+          const allStmtLines = (
+            await client.query<QueryResultRow & { source_type: string; source_id: string; confirmed_line_amount: string }>(
+              `SELECT source_type, source_id, confirmed_line_amount
+               FROM public.ar_ap_statement_lines
+               WHERE statement_id = $1 AND is_active_head = true`,
+              [sid],
+            )
+          ).rows
+          const weightByKey = new Map<string, bigint>()
+          for (const sl of allStmtLines) {
+            const key = isAliasMatch(sl.source_type, sl.source_id)
+              ? '__target__'
+              : `${sl.source_type}:${sl.source_id}`
+            const w = parseMoneyToFen(sl.confirmed_line_amount)
+            if (w > 0n) weightByKey.set(key, (weightByKey.get(key) ?? 0n) + w)
+          }
+          const weights = [...weightByKey.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, weight]) => ({ key, weight }))
+          if (weights.length > 0 && weightByKey.has('__target__')) {
+            const split = allocateFenByWeights(implicitFen, weights)
+            directPaidFen += split.get('__target__') ?? 0n
+          }
+        }
+      }
+    }
+
+    // 3. Invoice payments strictly allocated per source on each shared invoice (NEVER double-count across sibling sources!)
+    if (invoiceIds.size > 0 && (await safeCoreTableExists(client, 'public', 'ar_ap_invoice_allocations'))) {
       const invList = [...invoiceIds]
       const ph = invList.map((_, i) => `$${i + 1}`).join(', ')
+      const allInvAllocRows = (
+        await client.query<QueryResultRow & { invoice_id: string; source_type: string; source_id: string; allocated_amount: string }>(
+          `SELECT invoice_id, source_type, source_id, allocated_amount
+           FROM public.ar_ap_invoice_allocations
+           WHERE is_active = true AND invoice_id IN (${ph})`,
+          invList,
+        )
+      ).rows
+      const invSourcesByInv = new Map<string, Map<string, bigint>>()
+      for (const a of allInvAllocRows) {
+        const iid = String(a.invoice_id)
+        const key = isAliasMatch(a.source_type, a.source_id) ? '__target__' : `${a.source_type}:${a.source_id}`
+        let srcMap = invSourcesByInv.get(iid)
+        if (!srcMap) {
+          srcMap = new Map()
+          invSourcesByInv.set(iid, srcMap)
+        }
+        srcMap.set(key, (srcMap.get(key) ?? 0n) + parseMoneyToFen(a.allocated_amount))
+      }
+
       const invPayRows = (
-        await client.query<QueryResultRow & { invoice_id: string; allocated_amount: string }>(
+        await client.query<
+          QueryResultRow & {
+            invoice_id: string
+            allocated_amount: string
+            explicit_source_breakdown?: Array<{ sourceType?: string; sourceId?: string; amount?: string | number }> | null
+          }
+        >(
           `SELECT pa.invoice_id, pa.allocated_amount
+                  ${hasExplicitBreakdown ? ', pa.explicit_source_breakdown' : ''}
            FROM public.ar_ap_payment_allocations pa
            JOIN public.ar_ap_payments p ON p.id = pa.payment_id
            WHERE pa.is_active = true AND p.status <> 'voided'
@@ -420,12 +533,82 @@ async function computeRawArApFreightBalance(
           invList,
         )
       ).rows
-      for (const r of invPayRows) invoicePaidFen += parseMoneyToFen(r.allocated_amount)
+
+      const implicitByInv = new Map<string, bigint>()
+      const explicitByInvSource = new Map<string, bigint>()
+      for (const r of invPayRows) {
+        const iid = String(r.invoice_id)
+        const breakdown = Array.isArray(r.explicit_source_breakdown) ? r.explicit_source_breakdown : null
+        if (breakdown && breakdown.length > 0) {
+          for (const b of breakdown) {
+            if (!b.sourceType || !b.sourceId || b.amount == null) continue
+            const amtFen = parseMoneyToFen(b.amount)
+            const key = isAliasMatch(b.sourceType, b.sourceId) ? '__target__' : `${b.sourceType}:${b.sourceId}`
+            explicitByInvSource.set(`${iid}::${key}`, (explicitByInvSource.get(`${iid}::${key}`) ?? 0n) + amtFen)
+            if (key === '__target__') {
+              invoicePaidFen += amtFen
+            }
+          }
+        } else {
+          implicitByInv.set(iid, (implicitByInv.get(iid) ?? 0n) + parseMoneyToFen(r.allocated_amount))
+        }
+      }
+
+      for (const [iid, implicitFen] of implicitByInv.entries()) {
+        if (implicitFen <= 0n) continue
+        const srcMap = invSourcesByInv.get(iid)
+        if (!srcMap || !srcMap.has('__target__')) continue
+        const remWeights: Array<{ key: string; weight: bigint }> = []
+        const grossWeights: Array<{ key: string; weight: bigint }> = []
+        for (const [key, allocFen] of [...srcMap.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+          if (allocFen > 0n) grossWeights.push({ key, weight: allocFen })
+          const alreadyExplicit = explicitByInvSource.get(`${iid}::${key}`) ?? 0n
+          const rem = allocFen > alreadyExplicit ? allocFen - alreadyExplicit : 0n
+          if (rem > 0n) remWeights.push({ key, weight: rem })
+        }
+        const weights = remWeights.length > 0 ? remWeights : grossWeights
+        if (weights.length > 0 && weights.some((w) => w.key === '__target__')) {
+          const split = allocateFenByWeights(implicitFen, weights)
+          invoicePaidFen += split.get('__target__') ?? 0n
+        }
+      }
+    }
+
+    // 4. Subtract active refunds linked to this source
+    const refundRows = (
+      await client.query<
+        QueryResultRow & {
+          source_type: string | null
+          source_id: string | null
+          allocated_amount: string
+          explicit_source_breakdown?: Array<{ sourceType?: string; sourceId?: string; amount?: string | number }> | null
+        }
+      >(
+        `SELECT pa.source_type, pa.source_id, pa.allocated_amount
+                ${hasExplicitBreakdown ? ', pa.explicit_source_breakdown' : ''}
+         FROM public.ar_ap_payment_allocations pa
+         JOIN public.ar_ap_payments p ON p.id = pa.payment_id
+         WHERE pa.is_active = true AND p.status <> 'voided'
+           AND pa.target_kind = 'payment_refund'`,
+      )
+    ).rows
+    for (const r of refundRows) {
+      const breakdown = Array.isArray(r.explicit_source_breakdown) ? r.explicit_source_breakdown : null
+      if (breakdown && breakdown.length > 0) {
+        for (const b of breakdown) {
+          if (isAliasMatch(b.sourceType, b.sourceId) && b.amount != null) {
+            refundedFen += parseMoneyToFen(b.amount)
+          }
+        }
+      } else if (isAliasMatch(r.source_type, r.source_id)) {
+        refundedFen += parseMoneyToFen(r.allocated_amount)
+      }
     }
   }
 
-  const paid = directPaidFen + invoicePaidFen
-  const remainingFen = effectiveFen > paid ? effectiveFen - paid : 0n
+  const grossPaid = directPaidFen + invoicePaidFen
+  const netPaid = grossPaid > refundedFen ? grossPaid - refundedFen : 0n
+  const remainingFen = effectiveFen > netPaid ? effectiveFen - netPaid : 0n
   return { reconciledFen, invoicedFen, directPaidFen, invoicePaidFen, remainingFen }
 }
 
@@ -1404,8 +1587,30 @@ export async function verifyBusinessCostMigrationConservation(
  */
 export async function rollbackMigratedFreightInQuiescentWindow(
   client: Queryable,
-  options: { migrationCutoffAt: string },
+  options: {
+    migrationCutoffAt: string
+    /**
+     * Hard Constraint #4: Direct rollback is STRICTLY limited to a write-paused migration window.
+     * Callers MUST explicitly hold and confirm write-freeze protection (`writeFreezeActive: true`).
+     */
+    writeFreezeActive?: boolean
+    writeFreezeLockKey?: string
+  },
 ): Promise<MigrationRollbackResult> {
+  if (options.writeFreezeActive !== true) {
+    return {
+      rolledBack: false,
+      blocked: true,
+      reason: '直接回退仅允许在仍持有停写保护的迁移窗口内执行（需显式传入 writeFreezeActive: true），已中止回退',
+      deletedMigratedCostItems: 0,
+      restoredStatementLines: 0,
+      incrementalRecords: [],
+    }
+  }
+
+  // Acquire exclusive transaction advisory lock for the migration rollback window
+  await acquireAdvisoryXactLock(client, options.writeFreezeLockKey ?? 'trada:business_costs_migration_window')
+
   const migratedRows = (
     await client.query<
       QueryResultRow & { id: string; legacy_freight_order_id: string; updated_at: Date | string }
@@ -1543,6 +1748,59 @@ export async function rollbackMigratedFreightInQuiescentWindow(
         recordId: String(r.id),
         detail: `切换后新关联 Pacta 发票投递单 ${r.submission_id}`,
       })
+    }
+  }
+
+  // 5. Detect post-migration payment_reminder_settlements on `cost:<id>` that did NOT exist identically on `freight:<legacyId>`
+  if (await safeCoreTableExists(client, 'public', 'payment_reminder_settlements')) {
+    const costKeys = migratedIds.map((id) => `cost:${id}`)
+    const legacyByCostId = new Map(migratedRows.map((r) => [String(r.id), String(r.legacy_freight_order_id)]))
+    const legacyKeys = migratedRows.map((r) => `freight:${r.legacy_freight_order_id}`)
+    const allKeys = [...costKeys, ...legacyKeys]
+    const kPh = allKeys.map((_, i) => `$${i + 1}`).join(', ')
+    const remRows = (
+      await client.query<
+        QueryResultRow & {
+          reminder_key: string
+          direction: string
+          settled_at: Date | string
+          settled_by_auth_user_id: string
+          note: string | null
+        }
+      >(
+        `SELECT reminder_key, direction, settled_at, settled_by_auth_user_id, note
+         FROM public.payment_reminder_settlements
+         WHERE reminder_key IN (${kPh})`,
+        allKeys,
+      )
+    ).rows
+    const remByKey = new Map(remRows.map((r) => [String(r.reminder_key), r]))
+    const toTs = (v: Date | string) => {
+      const ms = new Date(v).getTime()
+      return Number.isFinite(ms) ? ms : String(v)
+    }
+
+    for (const cid of migratedIds) {
+      const newRem = remByKey.get(`cost:${cid}`)
+      if (!newRem) continue
+      const legacyId = legacyByCostId.get(cid)
+      const oldRem = legacyId ? remByKey.get(`freight:${legacyId}`) : undefined
+      const isIdenticalCopy =
+        Boolean(oldRem) &&
+        oldRem!.direction === newRem.direction &&
+        oldRem!.settled_by_auth_user_id === newRem.settled_by_auth_user_id &&
+        (oldRem!.note ?? '') === (newRem.note ?? '') &&
+        toTs(oldRem!.settled_at) === toTs(newRem.settled_at)
+      if (!isIdenticalCopy) {
+        incrementalRecords.push({
+          kind: 'payment_reminder_settlement',
+          costItemId: cid,
+          recordId: `cost:${cid}`,
+          detail: oldRem
+            ? `切换后付款提醒结清记录被修改（cost:${cid} 与原 freight:${legacyId} 不一致）`
+            : `切换后新办付款提醒结清记录（cost:${cid}）`,
+        })
+      }
     }
   }
 

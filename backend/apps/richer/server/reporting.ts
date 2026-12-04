@@ -175,9 +175,10 @@ export function deriveCashBaseDates(execution: Execution, periods: SettlementPer
   }
 }
 
-export function classifyBusinessHealth(contributionMarginAmount: string, marginRate: string): BusinessHealth {
+export function classifyBusinessHealth(contributionMarginAmount: string, marginRate: string | null): BusinessHealth {
   const margin = DecimalValue.parse(contributionMarginAmount)
   if (DecimalValue.fromUnits(0n).isGreaterThan(margin)) return 'loss'
+  if (marginRate === null) return 'healthy'
   if (DecimalValue.parse(HEALTHY_MARGIN_RATE_THRESHOLD_PERCENT).isGreaterThan(DecimalValue.parse(marginRate))) return 'thin'
   return 'healthy'
 }
@@ -475,17 +476,147 @@ export function calculateEstimatedPeakCashOccupation(
   }
 }
 
+export interface ReportingAnalyticsOptions {
+  month?: string
+  allDealsById?: Map<string, TradeDeal>
+  executionMonthById?: Map<string, string>
+  executionDealIdById?: Map<string, string>
+}
+
+/**
+ * Hard Constraint #2:
+ * Computes cross-month allocation ledger deltas strictly grouped by
+ * `(execution, currency, effective_month)` and rolled up per `(dealId, currency)`.
+ * - When `month` is provided, ONLY deltas whose `effectiveMonth === month` are included
+ *   (so locked prior months are NEVER polluted by later-month adjustments, and the adjustment
+ *   month ALWAYS shows its net delta even with zero new executions in that month).
+ * - When `month` is omitted (full-cycle), ALL cross-month deltas (`effectiveMonth !== execMonth`)
+ *   are included so full-cycle profit = execution snapshots + subsequent cross-month deltas.
+ */
+export function summarizeReportingOtherCostAdjustments(
+  otherCosts: ReportingOtherCostContext[],
+  options: ReportingAnalyticsOptions = {},
+): {
+  uniqueOtherCosts: ReportingOtherCostContext[]
+  contractOnlyByDealCurrency: Map<string, DecimalValue>
+  crossMonthDeltaByDealCurrency: Map<string, DecimalValue>
+  crossMonthLedgerBuckets: Map<string, { executionId: string | null; dealId: string | null; currency: Currency; effectiveMonth: string; delta: DecimalValue }>
+  totalContractOnlyByCurrency: Map<Currency, DecimalValue>
+  totalCrossMonthDeltaByCurrency: Map<Currency, DecimalValue>
+} {
+  const uniqueOtherCosts: ReportingOtherCostContext[] = []
+  const seenIds = new Set<string>()
+  for (const ctx of otherCosts) {
+    if (ctx.item.borneBy && ctx.item.borneBy !== 'company') continue
+    if (seenIds.has(ctx.item.id)) continue
+    seenIds.add(ctx.item.id)
+    uniqueOtherCosts.push(ctx)
+  }
+
+  const contractOnlyByDealCurrency = new Map<string, DecimalValue>()
+  const crossMonthDeltaByDealCurrency = new Map<string, DecimalValue>()
+  const crossMonthLedgerBuckets = new Map<
+    string,
+    { executionId: string | null; dealId: string | null; currency: Currency; effectiveMonth: string; delta: DecimalValue }
+  >()
+  const totalContractOnlyByCurrency = new Map<Currency, DecimalValue>()
+  const totalCrossMonthDeltaByCurrency = new Map<Currency, DecimalValue>()
+
+  const addMap = <K>(map: Map<K, DecimalValue>, key: K, val: DecimalValue) => {
+    const prev = map.get(key)
+    map.set(key, prev ? prev.add(val) : val)
+  }
+
+  for (const ctx of uniqueOtherCosts) {
+    const { item } = ctx
+    const scope = item.allocationScope ?? 'contract_only'
+    if (scope === 'contract_only') {
+      const amt = DecimalValue.parse(item.effectiveAmount)
+      if (!amt.isZero()) {
+        addMap(totalContractOnlyByCurrency, item.currency, amt)
+        const did = ctx.deal?.id ?? item.dealId ?? null
+        if (did) {
+          addMap(contractOnlyByDealCurrency, `${did}\u0000${item.currency}`, amt)
+        }
+      }
+      continue
+    }
+
+    // order_allocated: aggregate ledger deltas strictly by (execution, currency, effective_month)
+    for (const ledger of item.allocationLedgerEntries ?? []) {
+      if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
+      if (options.month && ledger.effectiveMonth !== options.month) continue
+      const execMonth = ledger.executionId ? options.executionMonthById?.get(ledger.executionId) : undefined
+      // Same-month adjustments on unlocked executions are already reflected in execution-month profit_snapshots
+      if (execMonth && ledger.effectiveMonth === execMonth) continue
+
+      const delta = DecimalValue.parse(ledger.deltaAmount)
+      if (delta.isZero()) continue
+
+      const resolvedDealId =
+        ledger.dealId ??
+        (ledger.executionId ? options.executionDealIdById?.get(ledger.executionId) : undefined) ??
+        item.dealId ??
+        ctx.deal?.id ??
+        null
+      const bucketKey = `${ledger.executionId ?? ''}\u0000${ledger.currency}\u0000${ledger.effectiveMonth}`
+      const existingBucket = crossMonthLedgerBuckets.get(bucketKey)
+      if (existingBucket) {
+        existingBucket.delta = existingBucket.delta.add(delta)
+      } else {
+        crossMonthLedgerBuckets.set(bucketKey, {
+          executionId: ledger.executionId ?? null,
+          dealId: resolvedDealId,
+          currency: ledger.currency,
+          effectiveMonth: ledger.effectiveMonth,
+          delta,
+        })
+      }
+
+      addMap(totalCrossMonthDeltaByCurrency, ledger.currency, delta)
+      if (resolvedDealId) {
+        addMap(crossMonthDeltaByDealCurrency, `${resolvedDealId}\u0000${ledger.currency}`, delta)
+      }
+    }
+  }
+
+  return {
+    uniqueOtherCosts,
+    contractOnlyByDealCurrency,
+    crossMonthDeltaByDealCurrency,
+    crossMonthLedgerBuckets,
+    totalContractOnlyByCurrency,
+    totalCrossMonthDeltaByCurrency,
+  }
+}
+
 export function buildReportingAnalytics(
   contexts: ReportingExecutionContext[],
   contractAmounts: ReportingContractAmountContext[] = [],
   otherCosts: ReportingOtherCostContext[] = [],
   freightOrders: FreightOrder[] = [],
+  options: ReportingAnalyticsOptions = {},
 ) {
   const portfolioBuckets = new Map<string, ReportingExecutionContext[]>()
   const cashBuckets = new Map<string, ReportingExecutionContext[]>()
   const trendBuckets = new Map<string, ReportingExecutionContext[]>()
+  const fallbackExecMonthById = new Map<string, string>(options.executionMonthById ?? [])
+  const fallbackExecDealIdById = new Map<string, string>(options.executionDealIdById ?? [])
+  const dealLookup = new Map<string, TradeDeal>(options.allDealsById ?? [])
+
+  for (const ctx of otherCosts) {
+    if (ctx.deal && !dealLookup.has(ctx.deal.id)) dealLookup.set(ctx.deal.id, ctx.deal)
+  }
+
   for (const context of contexts) {
+    if (!fallbackExecMonthById.has(context.execution.id)) {
+      fallbackExecMonthById.set(context.execution.id, context.execution.executionDate.slice(0, 7))
+    }
     if (context.deal) {
+      if (!dealLookup.has(context.deal.id)) dealLookup.set(context.deal.id, context.deal)
+      if (!fallbackExecDealIdById.has(context.execution.id)) {
+        fallbackExecDealIdById.set(context.execution.id, context.deal.id)
+      }
       const portfolioKey = `${context.deal.id}\u0000${context.currency}\u0000${context.quantityUnit}`
       portfolioBuckets.set(portfolioKey, [...(portfolioBuckets.get(portfolioKey) ?? []), context])
       const cashKey = `${context.deal.id}\u0000${context.currency}`
@@ -495,15 +626,13 @@ export function buildReportingAnalytics(
     trendBuckets.set(trendKey, [...(trendBuckets.get(trendKey) ?? []), context])
   }
 
+  const adjSummary = summarizeReportingOtherCostAdjustments(otherCosts, {
+    ...options,
+    executionMonthById: fallbackExecMonthById,
+    executionDealIdById: fallbackExecDealIdById,
+  })
+  const uniqueOtherCostsList = adjSummary.uniqueOtherCosts
   const appliedDealCurrencyCosts = new Set<string>()
-  const uniqueOtherCostsList: ReportingOtherCostContext[] = []
-  const seenAnalyticsCostIds = new Set<string>()
-  for (const ctx of otherCosts) {
-    if (ctx.item.borneBy && ctx.item.borneBy !== 'company') continue
-    if (seenAnalyticsCostIds.has(ctx.item.id)) continue
-    seenAnalyticsCostIds.add(ctx.item.id)
-    uniqueOtherCostsList.push(ctx)
-  }
 
   const portfolio: PortfolioHealthRow[] = [...portfolioBuckets.values()].map(rows => {
     const first = rows[0]!
@@ -513,44 +642,20 @@ export function buildReportingAnalytics(
     const purchase = sum(rows.map(({ execution }) => execution.profitSnapshot.purchaseCostAmount))
     const freight = sum(rows.map(({ execution }) => execution.profitSnapshot.freightCostAmount))
 
-    // Apply contract_only same-currency costs once per (deal, currency) without dropping multi-unit deals,
-    // and NEVER double-deduct order_allocated costs already subtracted in profit_snapshots!
+    // Apply contract_only same-currency costs & cross-month ledger deltas once per (deal, currency)
+    // without dropping multi-unit deals, and NEVER double-deduct order_allocated costs already in profit_snapshots!
     const dealCurrencyKey = `${deal.id}\u0000${first.currency}`
     const shouldApplyDealLevel = !appliedDealCurrencyCosts.has(dealCurrencyKey)
     appliedDealCurrencyCosts.add(dealCurrencyKey)
 
     const dealExecIds = new Set(rows.map(({ execution }) => execution.id))
-    const dealExecMonthById = new Map(rows.map(({ execution }) => [execution.id, execution.executionDate.slice(0, 7)]))
 
-    const contractOnlyCosts = shouldApplyDealLevel
-      ? uniqueOtherCostsList
-          .filter(
-            (context) =>
-              (context.item.allocationScope ?? 'contract_only') === 'contract_only' &&
-              context.deal?.id === deal.id &&
-              context.item.currency === first.currency,
-          )
-          .map((context) => context.item.effectiveAmount)
-      : []
-
-    // Hard Constraint #2: Cross-month allocation ledger deltas (locked prior month untouched; delta applied cleanly)
-    const crossMonthDeltas: string[] = []
-    if (shouldApplyDealLevel) {
-      for (const { item } of uniqueOtherCostsList) {
-        if (item.allocationScope !== 'order_allocated' || item.currency !== first.currency) continue
-        for (const ledger of item.allocationLedgerEntries ?? []) {
-          if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
-          const belongsToDeal =
-            ledger.dealId === deal.id || (ledger.executionId ? dealExecIds.has(ledger.executionId) : false)
-          if (!belongsToDeal) continue
-          const execMonth = ledger.executionId ? dealExecMonthById.get(ledger.executionId) : null
-          // Only add ledger deltas whose effective month differs from the execution's own month (locked prior month!)
-          if (execMonth && ledger.effectiveMonth !== execMonth) {
-            crossMonthDeltas.push(ledger.deltaAmount)
-          }
-        }
-      }
-    }
+    const relationshipCosts = shouldApplyDealLevel
+      ? (adjSummary.contractOnlyByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
+      : DecimalValue.parse('0')
+    const crossMonthDeltaTotal = shouldApplyDealLevel
+      ? (adjSummary.crossMonthDeltaByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
+      : DecimalValue.parse('0')
 
     // Policy A-2: Foreign-currency costs are strictly isolated and returned side-by-side (never FX-guessed)
     const foreignByCurrency = new Map<Currency, { amount: DecimalValue; count: number }>()
@@ -579,9 +684,9 @@ export function buildReportingAnalytics(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, info]) => ({ currency, amount: info.amount.toString(2), count: info.count }))
 
-    const relationshipCosts = sum(contractOnlyCosts)
-    const crossMonthDeltaTotal = sum(crossMonthDeltas)
-    const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount)).add(relationshipCosts)
+    const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount))
+      .add(relationshipCosts)
+      .add(crossMonthDeltaTotal)
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
       .subtract(relationshipCosts)
       .subtract(crossMonthDeltaTotal)
@@ -644,7 +749,54 @@ export function buildReportingAnalytics(
         warnings: [`${first.currency} 资金占用暂未建立独立现金事件口径`],
       },
     }
-  }).sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
+  })
+
+  // Hard Constraint #2: Emit adjustment-only portfolio rows for deals that have cross-month cost deltas
+  // in the queried month even when that deal has ZERO new executions in that month!
+  for (const [dealCurrencyKey, crossMonthDeltaTotal] of adjSummary.crossMonthDeltaByDealCurrency.entries()) {
+    if (appliedDealCurrencyCosts.has(dealCurrencyKey) || crossMonthDeltaTotal.isZero()) continue
+    const [dealId, currencyStr] = dealCurrencyKey.split('\u0000')
+    const deal = dealId ? dealLookup.get(dealId) : undefined
+    if (!deal) continue
+    const rowCurrency = currencyStr as Currency
+    const relationshipCosts = adjSummary.contractOnlyByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
+    appliedDealCurrencyCosts.add(dealCurrencyKey)
+    const direct = relationshipCosts.add(crossMonthDeltaTotal)
+    const margin = DecimalValue.parse('0').subtract(direct)
+    portfolio.push({
+      dealId: deal.id,
+      code: deal.code,
+      category: deal.category,
+      productId: deal.productId,
+      productName: deal.productName,
+      customerPartyId: deal.customerPartyId,
+      customerName: deal.customerName,
+      customerGroupId: deal.customerGroupId,
+      customerGroupName: deal.customerGroupName,
+      ownerAuthUserId: deal.ownerAuthUserId,
+      currency: rowCurrency,
+      quantityUnit: '件',
+      quantity: '0.000',
+      revenueAmount: '0.00',
+      purchaseCostAmount: '0.00',
+      freightCostAmount: '0.00',
+      directCostAmount: direct.toString(2),
+      contributionMarginAmount: margin.toString(2),
+      marginRate: '0.00',
+      unitMargin: '0.00',
+      crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2),
+      health: classifyBusinessHealth(margin.toString(2), null),
+      cashOccupation: {
+        currency: rowCurrency,
+        peakAmount: null,
+        peakDate: null,
+        coverage: 'unavailable' as const,
+        warnings: ['本月仅含跨月业务费用调整，无新增执行现金流'],
+      },
+    })
+  }
+
+  portfolio.sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
   const marginTrend: MarginTrendPoint[] = [...trendBuckets.values()].map(rows => {
     const quantity = sum(rows.map(({ execution }) => execution.quantity))

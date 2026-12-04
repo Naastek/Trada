@@ -12,6 +12,7 @@ import {
   resolveCanonicalBusinessCostSource,
   safeCoreTableColumns,
   safeCoreTableExists,
+  summarizeBusinessCostEntries,
   type BusinessCostAllocationBasis,
   type BusinessCostCurrency,
 } from '@trada/core-db'
@@ -23,58 +24,6 @@ const VALID_CURRENCIES = new Set(['CNY', 'USD', 'HKD', 'EUR'])
 
 function toCurrency(value: unknown): BusinessCostCurrency {
   return typeof value === 'string' && VALID_CURRENCIES.has(value) ? (value as BusinessCostCurrency) : 'CNY'
-}
-
-/**
- * Classifies current net actual vs remaining un-offset estimate accurately across
- * confirm -> reopen -> re-confirm cycles by inspecting entry idempotency keys & reversal links.
- */
-function summarizeBusinessCostEntries(
-  entries: ReadonlyArray<{
-    id: string
-    entry_type: string
-    amount: string
-    idempotency_key: string | null
-    reversal_of_entry_id?: string | null
-  }>,
-): {
-  netEstimateFen: bigint
-  netActualFen: bigint
-  effectiveFen: bigint
-} {
-  const byId = new Map(entries.map((e) => [e.id, e]))
-  let estFen = 0n
-  let actFen = 0n
-  let estOffsetFen = 0n
-  let actOffsetFen = 0n
-
-  for (const e of entries) {
-    const fen = parseMoneyToFen(e.amount)
-    const key = e.idempotency_key ?? ''
-    if (e.entry_type === 'estimate') {
-      estFen += fen
-    } else if (e.entry_type === 'actual') {
-      actFen += fen
-    } else if (e.entry_type === 'offset') {
-      // Determine whether this offset reduced an actual entry or an estimate entry
-      const reversedOriginal = e.reversal_of_entry_id ? byId.get(e.reversal_of_entry_id) : null
-      const isActualOffset =
-        key.includes(':act_offset') ||
-        key.includes(':reopen_rev_actual:') ||
-        key.includes(':void_rev_actual:') ||
-        reversedOriginal?.entry_type === 'actual'
-      if (isActualOffset) {
-        actOffsetFen += fen
-      } else {
-        estOffsetFen += fen
-      }
-    }
-  }
-
-  const netEstimateFen = estFen > estOffsetFen ? estFen - estOffsetFen : 0n
-  const netActualFen = actFen - actOffsetFen
-  const effectiveFen = estFen + actFen - estOffsetFen - actOffsetFen
-  return { netEstimateFen, netActualFen, effectiveFen }
 }
 
 /**

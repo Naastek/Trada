@@ -32,11 +32,15 @@ async function createPactaUnifiedCostFixture() {
       id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active'
     );
     CREATE TABLE IF NOT EXISTS public.parties (
-      id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active'
+      id text PRIMARY KEY, name text NOT NULL, customer_group_id text, status text NOT NULL DEFAULT 'active'
+    );
+    CREATE TABLE IF NOT EXISTS public.customer_groups (
+      id text PRIMARY KEY, name text NOT NULL, folio_group_id text
     );
     CREATE TABLE IF NOT EXISTS public.trade_deals (
-      id text PRIMARY KEY, code text NOT NULL, name text, customer_group_id text,
-      owner_auth_user_id text NOT NULL DEFAULT 'admin-1', status text NOT NULL DEFAULT 'active'
+      id text PRIMARY KEY, code text NOT NULL, name text, trade_type text, customer_group_id text,
+      owner_auth_user_id text NOT NULL DEFAULT 'admin-1', status text NOT NULL DEFAULT 'active',
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE IF NOT EXISTS public.legal_contracts (
       id text PRIMARY KEY, direction text NOT NULL DEFAULT 'sale', folio_contract_kind text,
@@ -44,7 +48,7 @@ async function createPactaUnifiedCostFixture() {
       currency text NOT NULL DEFAULT 'CNY', signed_date date, effective_date date, expiry_date date,
       status text NOT NULL DEFAULT 'effective', current_revision integer NOT NULL DEFAULT 1,
       owner_auth_user_id text NOT NULL DEFAULT 'admin-1', folio_contract_id text, folio_code text,
-      deal_id text
+      deal_id text, party_id text, own_entity_id text, created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE IF NOT EXISTS public.executions (
       id text PRIMARY KEY, deal_id text, purchase_contract_id text, sale_contract_id text,
@@ -422,5 +426,138 @@ describe('Pacta Unified Business Expenses — Policy A-1, Hard Constraint #6 & 4
       .send({ actualAmount: '480.00', occurredOn: '2026-07-10', payeePartyId: 'carrier-1', ownEntityId: 'oe-1' })
       .expect(409)
     await request(appSalesA).delete(`/api/costs/expenses/${expenseId}`).expect(409)
+  })
+
+  it('[Blockers #1, #2 & #6 Regression] blocks creating actual expense in closed period or mutating currency, clips legacy GET /api/costs/other cross-group totals, and re-checks full scope under lock', async () => {
+    const { appAdmin, appSalesA, pool, batchA, batchB } = await createPactaUnifiedCostFixture()
+
+    // Setup a confirmed payable statement closing 2026-07-01..2026-07-31 for (oe-1, carrier-1, CNY)
+    await pool.query(`
+      INSERT INTO public.ar_ap_statements VALUES ('st-closed-jul', 'AP-JUL', 'payable', 'oe-1', 'carrier-1', 'CNY', '2026-07-01', '2026-07-31', 'confirmed');
+    `)
+
+    // Blocker #1: Creating actual expense in closed period MUST return 409!
+    await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: '倒填关账期实际运费',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        entryType: 'actual',
+        grossAmount: '300.00',
+        occurredOn: '2026-07-15',
+        payeePartyId: 'carrier-1',
+        ownEntityId: 'oe-1',
+        orderAllocations: [{ dispatchBatchId: batchA.id }],
+      })
+      .expect(409)
+
+    // Blocker #1: Creating actual expense with non-existent resolved payeePartyId in open month -> 400 inside tx!
+    await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: '无效服务商实际运费',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        entryType: 'actual',
+        grossAmount: '300.00',
+        occurredOn: '2026-08-05',
+        payeePartyId: 'non-existent-carrier',
+        ownEntityId: 'oe-1',
+        orderAllocations: [{ dispatchBatchId: batchA.id }],
+      })
+      .expect(400)
+
+    // Create valid actual expense (100.00) in open month 2026-08, then adjust down to 90.00
+    const actRes = await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: '八月实际运费',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        entryType: 'actual',
+        grossAmount: '100.00',
+        occurredOn: '2026-08-05',
+        payeePartyId: 'carrier-1',
+        ownEntityId: 'oe-1',
+        orderAllocations: [{ dispatchBatchId: batchA.id }],
+      })
+      .expect(201)
+    const actId = actRes.body.item.id
+
+    // Blocker #2: Mutating currency (CNY -> USD) on expense with existing entries MUST fail with 400!
+    await request(appSalesA)
+      .patch(`/api/costs/expenses/${actId}`)
+      .send({ currency: 'USD', occurredOn: '2026-08-06' })
+      .expect(400)
+
+    // Blocker #1: Adjusting actual 100 -> 90 writes an explicit :act_offset entry so Richer confirm NEVER double-deducts
+    await request(appSalesA)
+      .patch(`/api/costs/expenses/${actId}`)
+      .send({ grossAmount: '90.00', occurredOn: '2026-08-06' })
+      .expect(200)
+    const offsetEntry = (
+      await pool.query<{ entry_type: string; amount: string; idempotency_key: string }>(
+        `SELECT entry_type, amount, idempotency_key FROM public.other_cost_entries WHERE cost_item_id = $1 AND entry_type = 'offset'`,
+        [actId],
+      )
+    ).rows[0]!
+    expect(Number(offsetEntry.amount)).toBe(10)
+    expect(offsetEntry.idempotency_key).toContain(':act_offset')
+
+    // Blocker #6: Cross-group pooled cost whose header deal belongs to Group A MUST NOT leak full total via legacy GET /api/costs/other!
+    await pool.query(`
+      INSERT INTO public.customer_groups (id, name, folio_group_id) VALUES ('grp-a', 'A集团', 'grp-a');
+      INSERT INTO public.trade_deals (id, code, name, customer_group_id, status)
+      VALUES ('deal-group-a', 'D-GA', '集团A归组', 'grp-a', 'active');
+    `)
+    const pooledRes = await request(appAdmin)
+      .post('/api/costs/expenses')
+      .send({
+        dealId: 'deal-group-a',
+        costType: 'freight',
+        label: '表头A但AB拼单运费',
+        allocationScope: 'order_allocated',
+        allocationBasis: 'auto_tonnage',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '1000.00',
+        occurredOn: '2026-08-08',
+        payeePartyId: 'carrier-1',
+        ownEntityId: 'oe-1',
+        orderAllocations: [{ dispatchBatchId: batchA.id }, { dispatchBatchId: batchB.id }],
+      })
+      .expect(201)
+    const pooledId = pooledRes.body.item.id
+
+    const legacyListA = await request(appSalesA).get('/api/costs/other').expect(200)
+    const legacyItemA = legacyListA.body.items.find((i: { id: string }) => i.id === pooledId)
+    expect(legacyItemA).toBeTruthy()
+    expect(legacyItemA.isScopeTruncated).toBe(true)
+    expect(legacyItemA.effectiveAmount).toBeNull()
+    expect(legacyItemA.estimatedAmount).toBeNull()
+    expect(legacyItemA.actualAmount).toBeNull()
+    expect(legacyItemA.scopedAllocatedTotal).toBe('600.00')
+    expect(legacyItemA.orderAllocations).toHaveLength(1)
+    expect(JSON.stringify(legacyItemA)).not.toContain('1000.00')
+    expect(JSON.stringify(legacyItemA)).not.toContain('400.00')
+
+    // Blocker #6: After single-group expense expands to Group B, write routes re-check full scope under lock -> 403!
+    await request(appAdmin)
+      .patch(`/api/costs/expenses/${actId}`)
+      .send({
+        occurredOn: '2026-08-09',
+        orderAllocations: [{ dispatchBatchId: batchA.id }, { dispatchBatchId: batchB.id }],
+      })
+      .expect(200)
+    await request(appSalesA).patch(`/api/costs/expenses/${actId}`).send({ label: '锁内应拦截' }).expect(403)
+    await request(appSalesA)
+      .post(`/api/costs/expenses/${actId}/reconcile`)
+      .send({ actualAmount: '90.00', occurredOn: '2026-08-10', payeePartyId: 'carrier-1', ownEntityId: 'oe-1' })
+      .expect(403)
+    await request(appSalesA).delete(`/api/costs/expenses/${actId}`).expect(403)
   })
 })

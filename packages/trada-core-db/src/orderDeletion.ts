@@ -319,9 +319,37 @@ async function collectRelatedBusinessCostsForBatch(
     }
   }
 
+  const ledgerByCost = new Map<
+    string,
+    Array<{ dispatch_batch_id: string | null; fulfillment_line_id: string | null; execution_id: string | null }>
+  >()
+  if (await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')) {
+    const ledgerRows = (
+      await client.query<
+        QueryResultRow & {
+          cost_item_id: string
+          dispatch_batch_id: string | null
+          fulfillment_line_id: string | null
+          execution_id: string | null
+        }
+      >(
+        `SELECT cost_item_id, dispatch_batch_id, fulfillment_line_id, execution_id
+         FROM public.other_cost_allocation_ledger
+         WHERE cost_item_id IN (${cPh})`,
+        ids,
+      )
+    ).rows
+    for (const r of ledgerRows) {
+      const list = ledgerByCost.get(r.cost_item_id) ?? []
+      list.push(r)
+      ledgerByCost.set(r.cost_item_id, list)
+    }
+  }
+
   const results: RelatedBatchBusinessCost[] = []
   for (const item of items) {
     const allocs = allocsByCost.get(item.id) ?? []
+    const ledgerEntries = ledgerByCost.get(item.id) ?? []
     let isSharedAcrossBatches = Number(item.external_shared_tonnage ?? 0) > 0
     if (!isSharedAcrossBatches) {
       for (const a of allocs) {
@@ -334,6 +362,25 @@ async function collectRelatedBusinessCostsForBatch(
           break
         }
         if (!a.dispatch_batch_id && !a.fulfillment_line_id && a.legacy_execution_id && !execIdSet.has(a.legacy_execution_id)) {
+          isSharedAcrossBatches = true
+          break
+        }
+      }
+    }
+    // Hard Constraint #5: Also inspect ALL historical allocation ledger rows!
+    // If this cost item EVER belonged to another batch/line/execution (e.g. shared A+B then reallocated to B),
+    // deleting or purging B MUST NOT soft-delete the cost item or wipe A's historical ledger & reversal rows!
+    if (!isSharedAcrossBatches) {
+      for (const l of ledgerEntries) {
+        if (l.dispatch_batch_id && l.dispatch_batch_id !== batchId) {
+          isSharedAcrossBatches = true
+          break
+        }
+        if (l.fulfillment_line_id && !lineIdSet.has(l.fulfillment_line_id)) {
+          isSharedAcrossBatches = true
+          break
+        }
+        if (l.execution_id && !execIdSet.has(l.execution_id)) {
           isSharedAcrossBatches = true
           break
         }
@@ -539,6 +586,33 @@ async function purgeRicherDerivedRowsForBatch(
           execIds,
         )
       ).rows.map((r) => r.id)
+    }
+
+    // Hard Constraint #5: Never physically delete executions still anchored by preserved cross-batch cost ledgers/allocations
+    if (targetExecIds.length > 0) {
+      const anchoredExecIds = new Set<string>()
+      const tPh = targetExecIds.map((_, i) => `$${i + 1}`).join(', ')
+      if (await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')) {
+        const rows = (
+          await client.query<QueryResultRow & { execution_id: string }>(
+            `SELECT DISTINCT execution_id FROM public.other_cost_allocation_ledger WHERE execution_id IN (${tPh})`,
+            targetExecIds,
+          )
+        ).rows
+        for (const r of rows) anchoredExecIds.add(String(r.execution_id))
+      }
+      if (await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')) {
+        const rows = (
+          await client.query<QueryResultRow & { legacy_execution_id: string }>(
+            `SELECT DISTINCT legacy_execution_id FROM public.other_cost_order_allocations WHERE legacy_execution_id IN (${tPh})`,
+            targetExecIds,
+          )
+        ).rows
+        for (const r of rows) anchoredExecIds.add(String(r.legacy_execution_id))
+      }
+      if (anchoredExecIds.size > 0) {
+        targetExecIds = targetExecIds.filter((id) => !anchoredExecIds.has(id))
+      }
     }
 
     if (targetExecIds.length > 0) {

@@ -1867,6 +1867,8 @@ export class ArApRepository {
         const seen = new Set<string>()
         const seenCanonical = new Set<string>()
         const preparedLines: Array<{
+          sourceType: ArApSourceType
+          sourceId: string
           val: BillableSourceValuation
           canonicalKey: string
           systemAmt: string
@@ -1887,6 +1889,7 @@ export class ArApRepository {
 
           const val =
             valMap.get(sk) ??
+            valMap.get(canon.canonicalKey) ??
             (canon.costItemId ? valMap.get(sourceKey('other_cost_item', canon.costItemId)) : undefined)
           if (!val) throw new HttpError(404, `源单 ${line.sourceType}:${line.sourceId} 不存在或方向不匹配`)
           if (val.ownEntityId !== ownEntityId || val.partyId !== partyId || val.currency !== currency) {
@@ -1927,6 +1930,8 @@ export class ArApRepository {
           }
           const confirmedDec = sysDec.add(adjDec)
           preparedLines.push({
+            sourceType: line.sourceType,
+            sourceId: line.sourceId,
             val,
             canonicalKey: canon.canonicalKey,
             systemAmt: sysDec.toString(2),
@@ -1951,8 +1956,8 @@ export class ArApRepository {
               [
                 randomUUID(),
                 statementId,
-                pl.val.sourceType,
-                pl.val.sourceId,
+                pl.sourceType,
+                pl.sourceId,
                 pl.canonicalKey,
                 pl.val.legalContractId,
                 pl.val.dealId,
@@ -1975,8 +1980,8 @@ export class ArApRepository {
               [
                 randomUUID(),
                 statementId,
-                pl.val.sourceType,
-                pl.val.sourceId,
+                pl.sourceType,
+                pl.sourceId,
                 pl.val.legalContractId,
                 pl.val.dealId,
                 pl.val.settledQuantity,
@@ -2076,12 +2081,27 @@ export class ArApRepository {
           )
 
           const valuations = await loadBillableSourceValuations(client, { direction: stmt.direction as ArApDirection })
-          const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
+          const valMap = new Map<string, BillableSourceValuation>()
+          for (const v of valuations) {
+            valMap.set(sourceKey(v.sourceType, v.sourceId), v)
+            if (v.legacyFreightOrderId) {
+              valMap.set(sourceKey('freight_order', v.legacyFreightOrderId), v)
+            }
+          }
+          const slCols = await getTableColumns(client, 'public', 'ar_ap_statement_lines')
+          const hasCanonicalCol = slCols.has('canonical_source_key')
           const linkedVals: BillableSourceValuation[] = []
+          const canonicalKeyByLineId = new Map<string, string>()
           let totalGross = ZERO_DEC
 
           for (const l of lines) {
-            const val = valMap.get(sourceKey(String(l.source_type), String(l.source_id)))
+            // Hard Constraint #3: Resolve live valuation via unified canonical identity while preserving legacy source_type/source_id keys!
+            const canon = await resolveCanonicalBusinessCostSource(client, String(l.source_type), String(l.source_id))
+            canonicalKeyByLineId.set(String(l.id), canon.canonicalKey)
+            const val =
+              valMap.get(sourceKey(String(l.source_type), String(l.source_id))) ??
+              valMap.get(canon.canonicalKey) ??
+              (canon.costItemId ? valMap.get(sourceKey('other_cost_item', canon.costItemId)) : undefined)
             if (!val) throw new HttpError(409, `源单 ${l.source_type}:${l.source_id} 已失效，请重核对账单`)
             if (val.valuationStatus !== 'ready' || val.billableAmount === null) {
               throw new HttpError(409, `源单 ${val.reference} 最新核算状态为 ${val.valuationStatus}，请刷新对账单后重新确认`)
@@ -2122,31 +2142,68 @@ export class ArApRepository {
             ],
           )
 
-          // Freeze immutable snapshot lines for this revision
+          // Freeze immutable snapshot lines for this revision (preserving legacy source_type/source_id keys!)
           for (const l of lines) {
-            await client.query(
-              `INSERT INTO ar_ap_statement_lines (
-                 id, statement_id, revision_number, is_active_head, source_type, source_id,
-                 legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
-                 system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
-               ) VALUES ($1,$2,$3,false,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-              [
-                randomUUID(),
-                statementId,
-                nextRevision,
-                l.source_type,
-                l.source_id,
-                l.legal_contract_id,
-                l.deal_id,
-                l.settled_quantity,
-                l.quantity_unit,
-                l.unit_price,
-                l.system_estimated_amount,
-                l.adjustment_amount,
-                l.adjustment_reason,
-                l.confirmed_line_amount,
-              ],
-            )
+            const lineCanonicalKey =
+              (typeof l.canonical_source_key === 'string' && l.canonical_source_key) ||
+              canonicalKeyByLineId.get(String(l.id)) ||
+              sourceKey(String(l.source_type), String(l.source_id))
+            if (hasCanonicalCol) {
+              if (!l.canonical_source_key || l.canonical_source_key !== lineCanonicalKey) {
+                await client.query(
+                  `UPDATE ar_ap_statement_lines SET canonical_source_key = $2 WHERE id = $1`,
+                  [l.id, lineCanonicalKey],
+                )
+              }
+              await client.query(
+                `INSERT INTO ar_ap_statement_lines (
+                   id, statement_id, revision_number, is_active_head, source_type, source_id, canonical_source_key,
+                   legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+                   system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+                 ) VALUES ($1,$2,$3,false,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+                [
+                  randomUUID(),
+                  statementId,
+                  nextRevision,
+                  l.source_type,
+                  l.source_id,
+                  lineCanonicalKey,
+                  l.legal_contract_id,
+                  l.deal_id,
+                  l.settled_quantity,
+                  l.quantity_unit,
+                  l.unit_price,
+                  l.system_estimated_amount,
+                  l.adjustment_amount,
+                  l.adjustment_reason,
+                  l.confirmed_line_amount,
+                ],
+              )
+            } else {
+              await client.query(
+                `INSERT INTO ar_ap_statement_lines (
+                   id, statement_id, revision_number, is_active_head, source_type, source_id,
+                   legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+                   system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+                 ) VALUES ($1,$2,$3,false,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+                [
+                  randomUUID(),
+                  statementId,
+                  nextRevision,
+                  l.source_type,
+                  l.source_id,
+                  l.legal_contract_id,
+                  l.deal_id,
+                  l.settled_quantity,
+                  l.quantity_unit,
+                  l.unit_price,
+                  l.system_estimated_amount,
+                  l.adjustment_amount,
+                  l.adjustment_reason,
+                  l.confirmed_line_amount,
+                ],
+              )
+            }
           }
 
           // Hard Constraints #1 & #2: Atomically reconcile linked unified business costs inside THIS confirmation tx

@@ -59,6 +59,93 @@ export interface BusinessCostFinanceLockResult {
 }
 
 /**
+ * Unified classification of net estimate vs net actual vs effective amount across
+ * Pacta edit/reconcile and Richer statement confirm/reopen/void cycles.
+ *
+ * Guarantees the invariant: `netEstimateFen + netActualFen === effectiveFen` (when non-negative).
+ * - Explicit actual offsets (`:act_offset`, `:reopen_rev_actual:`, `:void_rev_actual:`, or reversal of actual)
+ *   always reduce `runningActual`.
+ * - Explicit estimate offsets (`:est_offset`, `:reopen_rev_estimate:`, `:void_rev_estimate:`, or reversal of estimate)
+ *   reduce `runningEstimate` first, overflowing into `runningActual` if needed.
+ * - Legacy/untagged offsets consume remaining `runningEstimate` first, and any excess reduces `runningActual`
+ *   so adjusting an actual-only cost (e.g. actual 100 -> offset 10) ALWAYS reduces `netActualFen` to 90.
+ */
+export function summarizeBusinessCostEntries(
+  entries: ReadonlyArray<{
+    id?: string | null
+    entry_type: string
+    amount: string | number
+    idempotency_key?: string | null
+    reversal_of_entry_id?: string | null
+  }>,
+): {
+  netEstimateFen: bigint
+  netActualFen: bigint
+  effectiveFen: bigint
+  totalEstimateFen: bigint
+  totalActualFen: bigint
+  totalOffsetFen: bigint
+} {
+  const byId = new Map<string, { entry_type: string }>()
+  for (const e of entries) {
+    if (e.id) byId.set(String(e.id), e)
+  }
+  let totalEstimateFen = 0n
+  let totalActualFen = 0n
+  let totalOffsetFen = 0n
+  let runningEstimateFen = 0n
+  let runningActualFen = 0n
+
+  for (const e of entries) {
+    const fen = parseMoneyToFen(e.amount)
+    const key = e.idempotency_key ?? ''
+    if (e.entry_type === 'estimate') {
+      totalEstimateFen += fen
+      runningEstimateFen += fen
+    } else if (e.entry_type === 'actual') {
+      totalActualFen += fen
+      runningActualFen += fen
+    } else if (e.entry_type === 'offset') {
+      totalOffsetFen += fen
+      const reversedOriginal = e.reversal_of_entry_id ? byId.get(String(e.reversal_of_entry_id)) : null
+      const isExplicitActualOffset =
+        key.includes(':act_offset') ||
+        key.includes(':reopen_rev_actual:') ||
+        key.includes(':void_rev_actual:') ||
+        reversedOriginal?.entry_type === 'actual'
+      const isExplicitEstimateOffset =
+        key.includes(':est_offset') ||
+        key.includes(':reopen_rev_estimate:') ||
+        key.includes(':void_rev_estimate:') ||
+        reversedOriginal?.entry_type === 'estimate'
+
+      if (isExplicitActualOffset && !isExplicitEstimateOffset) {
+        runningActualFen -= fen
+      } else {
+        // Explicit estimate offset or untagged/legacy offset: consume remaining estimate first,
+        // then apply any remaining portion against actual so actual adjustments never vanish.
+        const fromEstimate = runningEstimateFen > 0n ? (fen <= runningEstimateFen ? fen : runningEstimateFen) : 0n
+        runningEstimateFen -= fromEstimate
+        const overflow = fen - fromEstimate
+        if (overflow > 0n) {
+          runningActualFen -= overflow
+        }
+      }
+    }
+  }
+
+  const effectiveFen = totalEstimateFen + totalActualFen - totalOffsetFen
+  return {
+    netEstimateFen: runningEstimateFen > 0n ? runningEstimateFen : 0n,
+    netActualFen: runningActualFen,
+    effectiveFen,
+    totalEstimateFen,
+    totalActualFen,
+    totalOffsetFen,
+  }
+}
+
+/**
  * Transaction-safe table existence check compatible with PostgreSQL 16+ and pg-mem.
  * Never swallows real query errors on existing tables.
  */
@@ -904,78 +991,151 @@ export async function inspectBusinessCostFinanceLock(
 
   // Level 4: Closed period check on occurredOn
   if (options.occurredOn && itemRow) {
-    const occurredDate = options.occurredOn.slice(0, 10)
-    const occurredMonth = occurredDate.slice(0, 7)
-
-    if (
-      itemRow.own_entity_id &&
-      itemRow.payee_party_id &&
-      (await safeCoreTableExists(client, 'public', 'ar_ap_statements'))
-    ) {
-      const params: unknown[] = [itemRow.own_entity_id, itemRow.payee_party_id, itemRow.currency, occurredDate]
-      let excludeClause = ''
-      if (options.allowInsideStatementConfirmId) {
-        params.push(options.allowInsideStatementConfirmId)
-        excludeClause = `AND id <> $5`
-      }
-      const closedStmt = await client.query(
-        `SELECT 1 FROM public.ar_ap_statements
-         WHERE direction = 'payable'
-           AND own_entity_id = $1
-           AND party_id = $2
-           AND currency = $3
-           AND status = 'confirmed'
-           AND $4::date BETWEEN period_start AND period_end
-           ${excludeClause}
-         LIMIT 1`,
-        params,
-      )
-      if (closedStmt.rowCount) {
-        return {
-          locked: true,
-          level: 'closed_period',
-          reason: '所选发生日期所属期间已完成财务关账或利润核实锁定，禁止倒填或篡改历史账期',
-          statementId: null,
-          statementCode: null,
-        }
+    const dealIds = new Set<string>()
+    if (itemRow.deal_id) dealIds.add(itemRow.deal_id)
+    const contractIds: string[] = []
+    if (itemRow.contract_id) contractIds.push(itemRow.contract_id)
+    if (await safeCoreTableExists(client, 'public', 'other_cost_contracts')) {
+      const occRows = (
+        await client.query<QueryResultRow & { legal_contract_id: string; deal_id: string | null }>(
+          `SELECT occ.legal_contract_id, lc.deal_id
+           FROM public.other_cost_contracts occ
+           LEFT JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id
+           WHERE occ.cost_item_id = $1`,
+          [costItemId],
+        )
+      ).rows
+      for (const r of occRows) {
+        if (r.legal_contract_id) contractIds.push(String(r.legal_contract_id))
+        if (r.deal_id) dealIds.add(String(r.deal_id))
       }
     }
+    const closed = await inspectBusinessCostClosedPeriod(client, {
+      occurredOn: options.occurredOn,
+      currency: itemRow.currency,
+      ownEntityId: itemRow.own_entity_id ?? null,
+      payeePartyId: itemRow.payee_party_id ?? null,
+      dealIds: [...dealIds],
+      contractIds,
+      excludeStatementId: options.allowInsideStatementConfirmId ?? null,
+    })
+    if (closed.locked) return closed
+  }
 
-    // Check verified profit declarations for linked deal(s) on occurredMonth
-    const vpdCols = await safeCoreTableColumns(client, 'public', 'verified_profit_declarations')
-    if (vpdCols.has('deal_id') && vpdCols.has('month') && vpdCols.has('currency')) {
-      const dealIds = new Set<string>()
-      if (itemRow.deal_id) dealIds.add(itemRow.deal_id)
-      if (await safeCoreTableExists(client, 'public', 'other_cost_contracts')) {
-        const occDeals = (
-          await client.query<QueryResultRow & { deal_id: string | null }>(
-            `SELECT DISTINCT lc.deal_id
-             FROM public.other_cost_contracts occ
-             JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id
-             WHERE occ.cost_item_id = $1 AND lc.deal_id IS NOT NULL`,
-            [costItemId],
-          )
-        ).rows
-        for (const r of occDeals) if (r.deal_id) dealIds.add(String(r.deal_id))
+  return {
+    locked: false,
+    level: 'none',
+    reason: null,
+    statementId: null,
+    statementCode: null,
+  }
+}
+
+/**
+ * Checks whether a business cost occurrence date falls inside a closed payable statement period
+ * or a verified profit declaration month (used both on create and on edit/reconcile/confirm).
+ */
+export async function inspectBusinessCostClosedPeriod(
+  client: Queryable,
+  input: {
+    occurredOn: string
+    currency: string
+    ownEntityId?: string | null
+    payeePartyId?: string | null
+    dealIds?: ReadonlyArray<string>
+    contractIds?: ReadonlyArray<string>
+    executionIds?: ReadonlyArray<string>
+    excludeStatementId?: string | null
+  },
+): Promise<BusinessCostFinanceLockResult> {
+  const occurredDate = input.occurredOn.slice(0, 10)
+  const occurredMonth = occurredDate.slice(0, 7)
+
+  // Resolve effective ownEntityId from contract if omitted
+  let effectiveOwnEntityId = input.ownEntityId ?? null
+  const dealIds = new Set<string>((input.dealIds ?? []).filter(Boolean))
+  const uniqueContractIds = [...new Set((input.contractIds ?? []).filter(Boolean))]
+  if (uniqueContractIds.length > 0 && (await safeCoreTableExists(client, 'public', 'legal_contracts'))) {
+    const ph = uniqueContractIds.map((_, i) => `$${i + 1}`).join(', ')
+    const lcRows = (
+      await client.query<QueryResultRow & { deal_id: string | null; own_entity_id: string | null }>(
+        `SELECT deal_id, own_entity_id FROM public.legal_contracts WHERE id IN (${ph})`,
+        uniqueContractIds,
+      )
+    ).rows
+    for (const r of lcRows) {
+      if (r.deal_id) dealIds.add(String(r.deal_id))
+      if (!effectiveOwnEntityId && r.own_entity_id) effectiveOwnEntityId = String(r.own_entity_id)
+    }
+  }
+
+  const uniqueExecIds = [...new Set((input.executionIds ?? []).filter(Boolean))]
+  if (uniqueExecIds.length > 0 && (await safeCoreTableExists(client, 'public', 'executions'))) {
+    const ph = uniqueExecIds.map((_, i) => `$${i + 1}`).join(', ')
+    const exRows = (
+      await client.query<QueryResultRow & { deal_id: string | null }>(
+        `SELECT deal_id FROM public.executions WHERE id IN (${ph}) AND deal_id IS NOT NULL`,
+        uniqueExecIds,
+      )
+    ).rows
+    for (const r of exRows) {
+      if (r.deal_id) dealIds.add(String(r.deal_id))
+    }
+  }
+
+  // 1. Confirmed AR/AP payable statement period lock
+  if (
+    effectiveOwnEntityId &&
+    input.payeePartyId &&
+    (await safeCoreTableExists(client, 'public', 'ar_ap_statements'))
+  ) {
+    const params: unknown[] = [effectiveOwnEntityId, input.payeePartyId, input.currency, occurredDate]
+    let excludeClause = ''
+    if (input.excludeStatementId) {
+      params.push(input.excludeStatementId)
+      excludeClause = `AND id <> $5`
+    }
+    const closedStmt = await client.query(
+      `SELECT 1 FROM public.ar_ap_statements
+       WHERE direction = 'payable'
+         AND own_entity_id = $1
+         AND party_id = $2
+         AND currency = $3
+         AND status = 'confirmed'
+         AND $4::date BETWEEN period_start AND period_end
+         ${excludeClause}
+       LIMIT 1`,
+      params,
+    )
+    if (closedStmt.rowCount) {
+      return {
+        locked: true,
+        level: 'closed_period',
+        reason: '所选发生日期所属期间已完成财务关账或利润核实锁定，禁止倒填或篡改历史账期',
+        statementId: null,
+        statementCode: null,
       }
-      if (dealIds.size > 0) {
-        const list = [...dealIds]
-        const ph = list.map((_, i) => `$${i + 3}`).join(', ')
-        const vpd = await client.query(
-          `SELECT 1 FROM public.verified_profit_declarations
-           WHERE month = $1::date AND currency = $2 AND deal_id IN (${ph})
-           LIMIT 1`,
-          [`${occurredMonth}-01`, itemRow.currency, ...list],
-        )
-        if (vpd.rowCount) {
-          return {
-            locked: true,
-            level: 'closed_period',
-            reason: '所选发生日期所属期间已完成财务关账或利润核实锁定，禁止倒填或篡改历史账期',
-            statementId: null,
-            statementCode: null,
-          }
-        }
+    }
+  }
+
+  // 2. Verified profit declarations lock for linked deals on occurredMonth
+  const vpdCols = await safeCoreTableColumns(client, 'public', 'verified_profit_declarations')
+  if (dealIds.size > 0 && vpdCols.has('deal_id') && vpdCols.has('month') && vpdCols.has('currency')) {
+    const list = [...dealIds]
+    const ph = list.map((_, i) => `$${i + 3}`).join(', ')
+    const vpd = await client.query(
+      `SELECT 1 FROM public.verified_profit_declarations
+       WHERE month = $1::date AND currency = $2 AND deal_id IN (${ph})
+       LIMIT 1`,
+      [`${occurredMonth}-01`, input.currency, ...list],
+    )
+    if (vpd.rowCount) {
+      return {
+        locked: true,
+        level: 'closed_period',
+        reason: '所选发生日期所属期间已完成财务关账或利润核实锁定，禁止倒填或篡改历史账期',
+        statementId: null,
+        statementCode: null,
       }
     }
   }
@@ -1026,15 +1186,24 @@ export async function recordBusinessCostAllocationLedgerDiffs(
         fulfillment_line_id: string | null
         execution_id: string | null
         deal_id: string | null
+        currency: string
         delta_amount: string
       }
     >(
-      `SELECT target_key, dispatch_batch_id, fulfillment_line_id, execution_id, deal_id, delta_amount
+      `SELECT target_key, dispatch_batch_id, fulfillment_line_id, execution_id, deal_id, currency, delta_amount
        FROM public.other_cost_allocation_ledger
        WHERE cost_item_id = $1`,
       [input.costItemId],
     )
   ).rows
+
+  for (const r of existingRows) {
+    if (String(r.currency) !== input.currency) {
+      throw new Error(
+        `业务费用分摊账本币种不可变：已有账本币种 ${r.currency} 与本次写入币种 ${input.currency} 冲突，请冲销后按新币种重新建单`,
+      )
+    }
+  }
 
   const currentByKey = new Map<
     string,
@@ -1122,6 +1291,7 @@ export async function computeSameCurrencyOrderCostsForExecution(
     pactaFulfillmentLineId: string | null
     quantity: string
     currency: string
+    executionMonth?: string | null
   },
 ): Promise<{
   sameCurrencyFreightFen: bigint
@@ -1133,8 +1303,112 @@ export async function computeSameCurrencyOrderCostsForExecution(
   const foreignCurrencyCosts: Array<{ costItemId: string; costType: BusinessCostType; currency: string; amount: string }> = []
 
   const hasOrderAllocs = await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')
+  const hasAllocLedger = await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')
   const ociCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
   const migratedFreightIds = new Set<string>()
+  const ledgerCoveredCostIds = new Set<string>()
+
+  // If a fulfillment_line split into multiple executions, deterministically split the line allocation by execution.quantity
+  let siblingExecWeights: Array<{ key: string; weight: bigint }> | null = null
+  const loadSiblingWeights = async () => {
+    if (siblingExecWeights !== null || !execution.pactaFulfillmentLineId) return siblingExecWeights
+    const execCols = await safeCoreTableColumns(client, 'public', 'executions')
+    const sibRows = (
+      await client.query<QueryResultRow & { id: string; quantity: string }>(
+        `SELECT id, quantity
+         FROM public.executions
+         WHERE pacta_fulfillment_line_id = $1
+           ${execCols.has('deleted_at') ? 'AND deleted_at IS NULL' : ''}
+         ORDER BY id ASC`,
+        [execution.pactaFulfillmentLineId],
+      )
+    ).rows
+    siblingExecWeights =
+      sibRows.length > 1
+        ? sibRows.map((s) => ({
+            key: String(s.id),
+            weight: parseWeightToTenThousandths(s.quantity),
+          }))
+        : []
+    return siblingExecWeights
+  }
+
+  // Hard Constraint #2: When executionMonth is given and ledger rows exist, sum ONLY ledger deltas
+  // with `effective_month <= executionMonth` so later-month adjustments NEVER leak back into an earlier
+  // month's profit_snapshot (they are attributed strictly to their own effective_month in reporting!).
+  if (execution.executionMonth && hasAllocLedger && ociCols.has('borne_by') && ociCols.has('allocation_scope')) {
+    const conds: string[] = ['l.execution_id = $1']
+    const params: unknown[] = [execution.id]
+    if (execution.pactaFulfillmentLineId) {
+      params.push(execution.pactaFulfillmentLineId)
+      conds.push(`l.fulfillment_line_id = $${params.length}`)
+    }
+    const ledgerRows = (
+      await client.query<
+        QueryResultRow & {
+          cost_item_id: string
+          fulfillment_line_id: string | null
+          execution_id: string | null
+          effective_month: string
+          delta_amount: string
+          cost_type: BusinessCostType
+          currency: string
+          legacy_freight_order_id: string | null
+        }
+      >(
+        `SELECT l.cost_item_id, l.fulfillment_line_id, l.execution_id, l.effective_month, l.delta_amount,
+                oci.cost_type, oci.currency, oci.legacy_freight_order_id
+         FROM public.other_cost_allocation_ledger l
+         JOIN public.other_cost_items oci ON oci.id = l.cost_item_id
+         WHERE oci.borne_by = 'company'
+           AND oci.allocation_scope = 'order_allocated'
+           AND (${conds.join(' OR ')})`,
+        params,
+      )
+    ).rows
+
+    if (ledgerRows.length > 0) {
+      const weights = await loadSiblingWeights()
+      const sumByCost = new Map<
+        string,
+        { fen: bigint; costType: BusinessCostType; currency: string }
+      >()
+      for (const lr of ledgerRows) {
+        ledgerCoveredCostIds.add(String(lr.cost_item_id))
+        if (lr.legacy_freight_order_id) migratedFreightIds.add(String(lr.legacy_freight_order_id))
+        if (String(lr.effective_month) > execution.executionMonth) continue
+        let deltaFen = parseMoneyToFen(lr.delta_amount)
+        if (lr.fulfillment_line_id && !lr.execution_id && weights && weights.length > 1) {
+          const splitMap = allocateFenByWeights(deltaFen, weights)
+          deltaFen = splitMap.get(execution.id) ?? 0n
+        }
+        const cur = sumByCost.get(String(lr.cost_item_id))
+        if (cur) {
+          cur.fen += deltaFen
+        } else {
+          sumByCost.set(String(lr.cost_item_id), {
+            fen: deltaFen,
+            costType: lr.cost_type,
+            currency: String(lr.currency),
+          })
+        }
+      }
+      for (const [costItemId, info] of sumByCost.entries()) {
+        if (info.fen === 0n) continue
+        if (info.currency === execution.currency) {
+          if (info.costType === 'freight') sameCurrencyFreightFen += info.fen
+          else sameCurrencyOtherDirectFen += info.fen
+        } else {
+          foreignCurrencyCosts.push({
+            costItemId,
+            costType: info.costType,
+            currency: info.currency,
+            amount: formatFenToMoney(info.fen),
+          })
+        }
+      }
+    }
+  }
 
   if (hasOrderAllocs && ociCols.has('borne_by') && ociCols.has('allocation_scope')) {
     const conds: string[] = ['a.legacy_execution_id = $1']
@@ -1169,33 +1443,17 @@ export async function computeSameCurrencyOrderCostsForExecution(
       )
     ).rows
 
-    // If a fulfillment_line split into multiple executions, deterministically split the line allocation by execution.quantity
-    let siblingExecWeights: Array<{ key: string; weight: bigint }> | null = null
-    if (execution.pactaFulfillmentLineId && allocRows.some((r) => r.fulfillment_line_id === execution.pactaFulfillmentLineId)) {
-      const execCols = await safeCoreTableColumns(client, 'public', 'executions')
-      const sibRows = (
-        await client.query<QueryResultRow & { id: string; quantity: string }>(
-          `SELECT id, quantity
-           FROM public.executions
-           WHERE pacta_fulfillment_line_id = $1
-             ${execCols.has('deleted_at') ? 'AND deleted_at IS NULL' : ''}
-           ORDER BY id ASC`,
-          [execution.pactaFulfillmentLineId],
-        )
-      ).rows
-      if (sibRows.length > 1) {
-        siblingExecWeights = sibRows.map((s) => ({
-          key: String(s.id),
-          weight: parseWeightToTenThousandths(s.quantity),
-        }))
-      }
-    }
+    const weights =
+      allocRows.some((r) => !ledgerCoveredCostIds.has(String(r.cost_item_id)) && r.fulfillment_line_id === execution.pactaFulfillmentLineId)
+        ? await loadSiblingWeights()
+        : null
 
     for (const r of allocRows) {
       if (r.legacy_freight_order_id) migratedFreightIds.add(String(r.legacy_freight_order_id))
+      if (ledgerCoveredCostIds.has(String(r.cost_item_id))) continue
       let shareFen = parseMoneyToFen(r.allocated_amount)
-      if (r.fulfillment_line_id && siblingExecWeights && siblingExecWeights.length > 1) {
-        const splitMap = allocateFenByWeights(shareFen, siblingExecWeights)
+      if (r.fulfillment_line_id && weights && weights.length > 1) {
+        const splitMap = allocateFenByWeights(shareFen, weights)
         shareFen = splitMap.get(execution.id) ?? 0n
       }
       if (shareFen === 0n) continue
@@ -1368,6 +1626,7 @@ export async function refreshUnsealedSnapshotsForExecutions(
       pactaFulfillmentLineId: e.pacta_fulfillment_line_id ?? null,
       quantity: String(e.quantity),
       currency: String(e.currency),
+      executionMonth: execDateStr.slice(0, 7),
     })
 
     const revFen = parseMoneyToFen(latestSnap.revenue_amount)

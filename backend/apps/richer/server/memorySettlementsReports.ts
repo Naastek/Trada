@@ -25,7 +25,7 @@ VerifiedProfitReview
 import { isGlobalReader } from './domain.js'
 import { HttpError } from './httpError.js'
 import { cleanText,dateValue,decimal,normalizedReportingFilters } from './memoryRepositoryHelpers.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,summarizeReportingOtherCostAdjustments } from './reporting.js'
 import { decimalString } from './validation.js'
 import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
@@ -292,7 +292,16 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
     const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
     const partyById = new Map(parties.map(party => [party.id, party]))
-    const executions = (await this.listExecutions(actor)).filter(execution => Boolean(execution.dealId) && dealIds.has(execution.dealId!) && (!month || execution.executionDate.startsWith(`${month}-`)))
+    const allVisibleExecutions = (await this.listExecutions(actor)).filter(execution => Boolean(execution.dealId) && dealIds.has(execution.dealId!))
+    const executionMonthById = new Map(allVisibleExecutions.map(e => [e.id, e.executionDate.slice(0, 7)]))
+    const executionDealIdById = new Map(
+      allVisibleExecutions
+        .filter((e): e is typeof e & { dealId: string } => Boolean(e.dealId))
+        .map(e => [e.id, e.dealId]),
+    )
+    const executions = month
+      ? allVisibleExecutions.filter(execution => execution.executionDate.startsWith(`${month}-`))
+      : allVisibleExecutions
     const contracts = filterContractsForReporting(allContracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
     const visibleContractIds = new Set(contracts.map(contract => contract.id))
     const amountContexts = contracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
@@ -322,7 +331,14 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
     })
     const executionIds = new Set(executions.map(execution => execution.id))
     const confirmedPeriods = settlements.filter(period => period.status === 'confirmed')
-    const currencies = new Set([...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : (execution.dealId ? this.deals.get(execution.dealId)?.currency : 'CNY')), ...amountContexts.map(context => context.item.currency), ...otherCostContexts.map(context => context.item.currency)].filter((value): value is Currency => Boolean(value)))
+    const analyticsOptions = { month, allDealsById: dealsById, executionMonthById, executionDealIdById }
+    const otherCostAdj = summarizeReportingOtherCostAdjustments(otherCostContexts, analyticsOptions)
+    const currencies = new Set<Currency>([
+      ...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : (execution.dealId ? this.deals.get(execution.dealId)?.currency : 'CNY')),
+      ...amountContexts.map(context => context.item.currency),
+      ...otherCostAdj.totalContractOnlyByCurrency.keys(),
+      ...otherCostAdj.totalCrossMonthDeltaByCurrency.keys(),
+    ].filter((value): value is Currency => Boolean(value)))
     const currency = currencies.size > 1 ? 'MIXED' : currencies.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
     const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map((execution) => DecimalValue.parse(selector(execution)))).toString(2)
@@ -332,7 +348,11 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
     const estimatedRevenueAmount = mixed ? null : sum((row) => row.profitSnapshot.revenueAmount)
     const contractAmountSummary = buildContractAmountSummary(amountContexts, currency)
     const baseContributionMarginAmount = mixed ? null : sum((row) => row.profitSnapshot.contributionMarginAmount)
-    const otherCostAmount = mixed ? null : sumDecimals(otherCostContexts.map(context => DecimalValue.parse(context.item.effectiveAmount))).toString(2)
+    const otherCostAmount = mixed
+      ? null
+      : (otherCostAdj.totalContractOnlyByCurrency.get(currency) ?? DecimalValue.parse('0'))
+          .add(otherCostAdj.totalCrossMonthDeltaByCurrency.get(currency) ?? DecimalValue.parse('0'))
+          .toString(2)
     const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).subtract(DecimalValue.parse(otherCostAmount!)).toString(2)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
@@ -340,7 +360,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(sum((row) => row.profitSnapshot.allocatedDirectCostAmount)).add(DecimalValue.parse(otherCostAmount!)).toString(2), estimatedContributionMarginAmount, estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).concat(DecimalValue.parse(otherCostAmount!).multiply(DecimalValue.parse('-1')))).toString(2),
       contractAmountSummary,
-      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, contractAnalysisOtherCostContexts, { month, parties, products }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, contractAnalysisOtherCostContexts, { month, parties, products }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders, analyticsOptions), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
 

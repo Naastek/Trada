@@ -6,6 +6,7 @@ import {
   findExecutionIdsForBusinessCost,
   folioEntityName,
   formatFenToMoney,
+  inspectBusinessCostClosedPeriod,
   inspectBusinessCostFinanceLock,
   nextPactaCode,
   parseMoneyToFen,
@@ -13,6 +14,7 @@ import {
   refreshUnsealedSnapshotsForExecutions,
   safeCoreTableColumns,
   safeCoreTableExists,
+  summarizeBusinessCostEntries,
   toDateOnly,
   type BusinessCostAllocationBasis,
   type BusinessCostAllocationScope,
@@ -1251,6 +1253,16 @@ export class PactaUnifiedCostService {
       const payeePartyId = await resolvePayeePartyId(client, input.payeePartyId)
       const ownEntityId = await resolveOwnEntityId(client, input.ownEntityId)
 
+      // Hard Constraint #1 & Policy A-1: Re-validate final resolved payee & ownEntity inside tx
+      if (borneBy === 'company' && entryType === 'actual') {
+        if (!payeePartyId) {
+          throw new HttpError(400, '我方承担的实际费用必须填写有效的收款服务商')
+        }
+        if (!ownEntityId) {
+          throw new HttpError(400, '我方承担的实际费用必须填写有效的我方付款主体')
+        }
+      }
+
       const rawContractIds = [
         ...(input.contractIds ?? []),
         ...(input.contractId?.trim() ? [input.contractId.trim()] : []),
@@ -1294,6 +1306,22 @@ export class PactaUnifiedCostService {
         }
       } else if (!resolvedDealId && resolvedContracts.length === 0) {
         throw new HttpError(400, '合同级费用请至少关联一个合同归组或合同')
+      }
+
+      // Hard Constraint #1: Block creating business costs into a closed payable period or verified profit month
+      const closedCheck = await inspectBusinessCostClosedPeriod(client, {
+        occurredOn,
+        currency,
+        ownEntityId,
+        payeePartyId,
+        dealIds: resolvedDealId ? [resolvedDealId] : [],
+        contractIds: resolvedContracts.map((c) => c.legalContractId),
+        executionIds: (computedAllocation?.allocations ?? [])
+          .map((a) => a.legacyExecutionId)
+          .filter((id): id is string => Boolean(id)),
+      })
+      if (closedCheck.locked) {
+        throw new HttpError(409, closedCheck.reason ?? '所选发生日期所属期间已关账，禁止新增业务费用')
       }
 
       const effectiveBusinessAmount = computedAllocation
@@ -1408,10 +1436,7 @@ export class PactaUnifiedCostService {
     }
 
     await this.store.withTransaction(async (client) => {
-      // Hard Constraint #6: Full scope check on all existing linked objects
-      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '编辑该业务费用')
-
-      // Hard Constraint #1 & #3: Unified lock + 4-level finance lock check
+      // Hard Constraint #1, #3 & #6: Acquire unified lock + row lock FIRST, then re-verify full-object scope under lock!
       await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
 
       const item = (
@@ -1422,6 +1447,8 @@ export class PactaUnifiedCostService {
       ).rows[0]
       if (!item) throw new HttpError(404, '业务费用记录不存在或已删除')
 
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '编辑该业务费用')
+
       const occurredOn = input.occurredOn
         ? requireDate(input.occurredOn, '调整发生日期')
         : new Date().toISOString().slice(0, 10)
@@ -1430,23 +1457,28 @@ export class PactaUnifiedCostService {
         throw new HttpError(409, lock.reason ?? '该业务费用已锁定，禁止修改')
       }
 
+      const entryCols = await safeCoreTableColumns(client, 'public', 'other_cost_entries')
       const entries = (
-        await client.query<QueryResultRow & { entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>(
-          `SELECT entry_type, amount FROM public.other_cost_entries WHERE cost_item_id = $1`,
+        await client.query<
+          QueryResultRow & {
+            id: string
+            entry_type: 'estimate' | 'actual' | 'offset'
+            amount: string
+            idempotency_key: string | null
+            reversal_of_entry_id?: string | null
+          }
+        >(
+          `SELECT id, entry_type, amount, idempotency_key
+                  ${entryCols.has('reversal_of_entry_id') ? ', reversal_of_entry_id' : ''}
+           FROM public.other_cost_entries
+           WHERE cost_item_id = $1
+           ORDER BY created_at ASC, id ASC`,
           [costItemId],
         )
       ).rows
-      let estFen = 0n
-      let actFen = 0n
-      let offFen = 0n
-      for (const e of entries) {
-        const fen = parseMoneyToFen(e.amount)
-        if (e.entry_type === 'estimate') estFen += fen
-        else if (e.entry_type === 'actual') actFen += fen
-        else if (e.entry_type === 'offset') offFen += fen
-      }
-      const prevEffectiveFen = estFen + actFen - offFen
-      const hasActualEntry = actFen > 0n
+      const entrySummary = summarizeBusinessCostEntries(entries)
+      const prevEffectiveFen = entrySummary.effectiveFen
+      const hasActualEntry = entrySummary.netActualFen > 0n
 
       const nextCostType =
         input.costType !== undefined
@@ -1472,6 +1504,10 @@ export class PactaUnifiedCostService {
                 throw new HttpError(400, '币种无效')
               })()
           : String(item.currency)
+      // Hard Constraint #2: Never allow mutating currency once cost entries exist (prevents header/ledger currency split)
+      if (nextCurrency !== String(item.currency) && entries.length > 0) {
+        throw new HttpError(400, '已生成流水的业务费用禁止直接修改币种，请删除或冲销后按正确币种重新登记')
+      }
       const nextBorneBy: BusinessCostBorneBy =
         input.borneBy !== undefined
           ? VALID_BORNE_BY.has(input.borneBy)
@@ -1587,9 +1623,27 @@ export class PactaUnifiedCostService {
       let diffEntryId: string | null = null
 
       if (deltaFen !== 0n) {
+        // Re-check closed period against final nextOwnEntityId / nextPayeePartyId / nextCurrency
+        const closedAfterEdit = await inspectBusinessCostClosedPeriod(client, {
+          occurredOn,
+          currency: nextCurrency,
+          ownEntityId: nextOwnEntityId,
+          payeePartyId: nextPayeePartyId,
+          dealIds: item.deal_id ? [String(item.deal_id)] : [],
+          contractIds: input.contractIds ? input.contractIds : item.contract_id ? [String(item.contract_id)] : [],
+        })
+        if (closedAfterEdit.locked) {
+          throw new HttpError(409, closedAfterEdit.reason ?? '所选调整发生日期所属期间已关账，禁止修改')
+        }
         diffEntryId = randomUUID()
         const adjType = deltaFen > 0n ? (hasActualEntry ? 'actual' : 'estimate') : 'offset'
         const absFen = deltaFen > 0n ? deltaFen : -deltaFen
+        const entryKey =
+          adjType === 'offset'
+            ? hasActualEntry
+              ? `${opKey}:act_offset`
+              : `${opKey}:est_offset`
+            : `${opKey}:${adjType}`
         await client.query(
           `INSERT INTO public.other_cost_entries (
              id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
@@ -1602,7 +1656,7 @@ export class PactaUnifiedCostService {
             occurredOn,
             input.notes?.trim() || '业务费用调整差额',
             actor.authUserId,
-            opKey,
+            entryKey,
           ],
         )
       }
@@ -1709,15 +1763,8 @@ export class PactaUnifiedCostService {
     const notes = (input.notes ?? '').trim().slice(0, 500)
 
     await this.store.withTransaction(async (client) => {
-      // Hard Constraint #6: Full scope check on all linked objects
-      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '核平该业务费用')
-
-      // Hard Constraint #1 & #3: Unified lock + 4-level finance lock check
+      // Hard Constraint #1, #3 & #6: Acquire unified lock + row lock FIRST, then re-verify full-object scope under lock!
       await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
-      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
-      if (lock.locked) {
-        throw new HttpError(409, lock.reason ?? '该业务费用已锁定，无法核平')
-      }
 
       const item = (
         await client.query<QueryResultRow>(
@@ -1726,6 +1773,13 @@ export class PactaUnifiedCostService {
         )
       ).rows[0]
       if (!item) throw new HttpError(404, '业务费用记录不存在或已删除')
+
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '核平该业务费用')
+
+      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
+      if (lock.locked) {
+        throw new HttpError(409, lock.reason ?? '该业务费用已锁定，无法核平')
+      }
 
       const borneBy = String(item.borne_by ?? 'company') as BusinessCostBorneBy
       const nextPayeePartyId =
@@ -1745,6 +1799,19 @@ export class PactaUnifiedCostService {
       if (borneBy === 'company') {
         if (!nextPayeePartyId) throw new HttpError(400, '转实际账单前必须补齐收款服务商')
         if (!nextOwnEntityId) throw new HttpError(400, '转实际账单前必须补齐我方付款主体')
+      }
+
+      // Hard Constraint #1: Also validate closed period against the FINAL payeePartyId & ownEntityId
+      const closedAfterReconcile = await inspectBusinessCostClosedPeriod(client, {
+        occurredOn,
+        currency: String(item.currency),
+        ownEntityId: nextOwnEntityId,
+        payeePartyId: nextPayeePartyId,
+        dealIds: item.deal_id ? [String(item.deal_id)] : [],
+        contractIds: item.contract_id ? [String(item.contract_id)] : [],
+      })
+      if (closedAfterReconcile.locked) {
+        throw new HttpError(409, closedAfterReconcile.reason ?? '所选确认日期所属期间已关账，无法核平')
       }
 
       const allocationScope = (item.allocation_scope === 'order_allocated'
@@ -1801,35 +1868,37 @@ export class PactaUnifiedCostService {
         ? parseMoneyToFen(computedAllocation.effectiveBusinessAmount)
         : grossFen
 
+      const entryCols = await safeCoreTableColumns(client, 'public', 'other_cost_entries')
       const entries = (
-        await client.query<QueryResultRow & { entry_type: string; amount: string }>(
-          `SELECT entry_type, amount FROM public.other_cost_entries WHERE cost_item_id = $1`,
+        await client.query<
+          QueryResultRow & {
+            id: string
+            entry_type: string
+            amount: string
+            idempotency_key: string | null
+            reversal_of_entry_id?: string | null
+          }
+        >(
+          `SELECT id, entry_type, amount, idempotency_key
+                  ${entryCols.has('reversal_of_entry_id') ? ', reversal_of_entry_id' : ''}
+           FROM public.other_cost_entries
+           WHERE cost_item_id = $1
+           ORDER BY created_at ASC, id ASC`,
           [costItemId],
         )
       ).rows
-      let estFen = 0n
-      let actFen = 0n
-      let offFen = 0n
-      for (const e of entries) {
-        const fen = parseMoneyToFen(e.amount)
-        if (e.entry_type === 'estimate') estFen += fen
-        else if (e.entry_type === 'actual') actFen += fen
-        else if (e.entry_type === 'offset') offFen += fen
-      }
-
-      // Remaining un-offset estimate and current net actual
-      const netEstRemainingFen = estFen > offFen ? estFen - offFen : 0n
+      const { netEstimateFen: netEstRemainingFen, netActualFen } = summarizeBusinessCostEntries(entries)
       const opKey = `pacta-bc-reconcile:${costItemId}:${Date.now()}:${randomUUID().slice(0, 8)}`
       let primaryEntryId: string | null = null
 
-      if (actFen === 0n) {
+      if (netActualFen === 0n) {
         // Estimate -> Actual: record actual amount and offset ALL remaining estimate (including equal amount 100 -> 100!)
         primaryEntryId = randomUUID()
         await client.query(
           `INSERT INTO public.other_cost_entries (
              id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
            ) VALUES ($1,$2,'actual',$3,$4,$5,$6,$7)`,
-          [primaryEntryId, costItemId, formatFenToMoney(targetActualFen), occurredOn, notes, actor.authUserId, opKey],
+          [primaryEntryId, costItemId, formatFenToMoney(targetActualFen), occurredOn, notes, actor.authUserId, `${opKey}:actual`],
         )
         if (netEstRemainingFen > 0n) {
           await client.query(
@@ -1843,21 +1912,36 @@ export class PactaUnifiedCostService {
               occurredOn,
               notes || '实际账单冲抵原预估',
               actor.authUserId,
-              opKey,
+              `${opKey}:est_offset`,
             ],
           )
         }
       } else {
-        // Already actual: only post delta
-        const currentEffectiveFen = estFen + actFen - offFen
-        const diffFen = targetActualFen - currentEffectiveFen
+        // Already actual: offset any residual estimate first, then post exact actual delta with explicit :act_offset tag
+        if (netEstRemainingFen > 0n) {
+          await client.query(
+            `INSERT INTO public.other_cost_entries (
+               id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+             ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
+            [
+              randomUUID(),
+              costItemId,
+              formatFenToMoney(netEstRemainingFen),
+              occurredOn,
+              notes || '实际账单结清残余预估',
+              actor.authUserId,
+              `${opKey}:est_offset`,
+            ],
+          )
+        }
+        const diffFen = targetActualFen - netActualFen
         if (diffFen > 0n) {
           primaryEntryId = randomUUID()
           await client.query(
             `INSERT INTO public.other_cost_entries (
                id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
              ) VALUES ($1,$2,'actual',$3,$4,$5,$6,$7)`,
-            [primaryEntryId, costItemId, formatFenToMoney(diffFen), occurredOn, notes || '实际金额调增', actor.authUserId, opKey],
+            [primaryEntryId, costItemId, formatFenToMoney(diffFen), occurredOn, notes || '实际金额调增', actor.authUserId, `${opKey}:actual_delta`],
           )
         } else if (diffFen < 0n) {
           primaryEntryId = randomUUID()
@@ -1865,7 +1949,7 @@ export class PactaUnifiedCostService {
             `INSERT INTO public.other_cost_entries (
                id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
              ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
-            [primaryEntryId, costItemId, formatFenToMoney(-diffFen), occurredOn, notes || '实际金额调减', actor.authUserId, opKey],
+            [primaryEntryId, costItemId, formatFenToMoney(-diffFen), occurredOn, notes || '实际金额调减', actor.authUserId, `${opKey}:act_offset`],
           )
         }
       }
@@ -1945,16 +2029,8 @@ export class PactaUnifiedCostService {
     }
 
     await this.store.withTransaction(async (client) => {
-      // Hard Constraint #6: Full scope check on all linked objects
-      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '删除该业务费用')
-
-      // Hard Constraint #1 & #3: Unified lock + 4-level finance lock check
+      // Hard Constraint #1, #3 & #6: Acquire unified lock + row lock FIRST, then re-verify full-object scope under lock!
       await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
-      const today = new Date().toISOString().slice(0, 10)
-      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn: today })
-      if (lock.locked) {
-        throw new HttpError(409, lock.reason ?? '该业务费用已锁定，禁止删除')
-      }
 
       const item = (
         await client.query<QueryResultRow & { id: string; currency: string; allocation_scope?: string }>(
@@ -1963,6 +2039,14 @@ export class PactaUnifiedCostService {
         )
       ).rows[0]
       if (!item) throw new HttpError(404, '业务费用记录不存在或已删除')
+
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '删除该业务费用')
+
+      const today = new Date().toISOString().slice(0, 10)
+      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn: today })
+      if (lock.locked) {
+        throw new HttpError(409, lock.reason ?? '该业务费用已锁定，禁止删除')
+      }
 
       const execIds = await findExecutionIdsForBusinessCost(client, costItemId)
       await client.query(

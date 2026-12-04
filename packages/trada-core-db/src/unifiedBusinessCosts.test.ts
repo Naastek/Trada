@@ -15,10 +15,12 @@ import {
   purgeDeletedDispatchBatchById,
   purgeExpiredDeletedContracts,
   purgeExpiredPactaDispatchBatches,
+  recordBusinessCostAllocationLedgerDiffs,
   restorePactaDispatchBatch,
   rollbackMigratedFreightInQuiescentWindow,
   softDeleteFolioContract,
   softDeletePactaDispatchBatch,
+  summarizeBusinessCostEntries,
   verifyBusinessCostMigrationConservation,
 } from './index.js'
 
@@ -332,6 +334,13 @@ async function createCoreTestPool(): Promise<Pool> {
       allocated_amount numeric(18,2) NOT NULL DEFAULT '0.00',
       is_active boolean NOT NULL DEFAULT true
     );
+    CREATE TABLE public.payment_reminder_settlements (
+      reminder_key text PRIMARY KEY,
+      direction text NOT NULL,
+      settled_at timestamptz NOT NULL DEFAULT now(),
+      settled_by_auth_user_id text NOT NULL,
+      note text NOT NULL DEFAULT ''
+    );
   `)
 
   await ensureUnifiedBusinessCostSchema(pool)
@@ -468,8 +477,16 @@ describe('Unified Business Costs — Core DB Hard Constraints (#4 & #5) and Migr
       SET allocated_amount = CASE WHEN legacy_execution_id = 'exec-1' THEN '300.00' ELSE '200.00' END
       WHERE cost_item_id = (SELECT id FROM public.other_cost_items WHERE legacy_freight_order_id = 'fo-1')
     `)
+    // Rollback without explicit write-freeze guard MUST be blocked!
+    const rollbackNoFreeze = await rollbackMigratedFreightInQuiescentWindow(pool, {
+      migrationCutoffAt: mig1.migrationCutoffAt,
+    })
+    expect(rollbackNoFreeze.rolledBack).toBe(false)
+    expect(rollbackNoFreeze.blocked).toBe(true)
+
     const rollbackOk = await rollbackMigratedFreightInQuiescentWindow(pool, {
       migrationCutoffAt: mig1.migrationCutoffAt,
+      writeFreezeActive: true,
     })
     expect(rollbackOk.rolledBack).toBe(true)
     expect(rollbackOk.blocked).toBe(false)
@@ -488,12 +505,109 @@ describe('Unified Business Costs — Core DB Hard Constraints (#4 & #5) and Migr
     )
     const rollbackBlocked = await rollbackMigratedFreightInQuiescentWindow(pool, {
       migrationCutoffAt: mig3.migrationCutoffAt,
+      writeFreezeActive: true,
     })
     expect(rollbackBlocked.rolledBack).toBe(false)
     expect(rollbackBlocked.blocked).toBe(true)
     expect(rollbackBlocked.incrementalRecords.some((r) => r.recordId === 'post-cutover-entry-1')).toBe(true)
     const remainingMigrated = await pool.query(`SELECT count(*) AS cnt FROM public.other_cost_items WHERE legacy_freight_order_id IS NOT NULL`)
     expect(Number(remainingMigrated.rows[0].cnt)).toBe(4)
+  })
+
+  it('[Blocker #4 & #2 Regression] allocates shared-invoice & statement_direct payments per source without double-counting, blocks rollback on post-migration payment reminder settlement, and forbids ledger currency mutation', async () => {
+    const pool = await createCoreTestPool()
+
+    await pool.query(`
+      INSERT INTO public.own_entities VALUES ('oe-s1', '我方主体S');
+      INSERT INTO public.parties VALUES ('carrier-s1', '冷链物流S');
+      INSERT INTO public.trade_deals VALUES ('deal-s1', 'D-S1', '合票归组', 'u1', 'CNY', 'active');
+      INSERT INTO public.legal_contracts (id, folio_contract_id, deal_id, direction, contract_number, currency, own_entity_id, owner_auth_user_id)
+      VALUES ('lc-s1', 'fc-s1', 'deal-s1', 'sale', 'SC-S1', 'CNY', 'oe-s1', 'u1');
+      INSERT INTO public.executions (id, deal_id, sale_contract_id, execution_date, quantity)
+      VALUES ('ex-s1', 'deal-s1', 'lc-s1', '2026-04-10', '10.000'),
+             ('ex-s2', 'deal-s1', 'lc-s1', '2026-04-11', '10.000');
+      INSERT INTO public.freight_orders (id, carrier_party_id, reference, amount, currency, borne_by, expected_payment_date)
+      VALUES ('fo-share-a', 'carrier-s1', 'FRT-SA', '60.00', 'CNY', 'company', '2026-04-30'),
+             ('fo-share-b', 'carrier-s1', 'FRT-SB', '60.00', 'CNY', 'company', '2026-04-30');
+      INSERT INTO public.freight_allocations (id, freight_order_id, execution_id, amount, basis, weight_value)
+      VALUES ('fa-sa', 'fo-share-a', 'ex-s1', '60.00', 'received_tonnage', '10.0000'),
+             ('fa-sb', 'fo-share-b', 'ex-s2', '60.00', 'received_tonnage', '10.0000');
+
+      -- Both freight orders billed on ONE statement, share ONE invoice (50 each -> 100 total, paid 100 on invoice),
+      -- PLUS a 20.00 statement_direct payment (10 each)!
+      INSERT INTO public.ar_ap_statements VALUES ('st-shared', 'AP-SH', 'payable', 'oe-s1', 'carrier-s1', 'CNY', '2026-04-01', '2026-04-30', 'confirmed');
+      INSERT INTO public.ar_ap_statement_lines (id, statement_id, revision_number, is_active_head, source_type, source_id, confirmed_line_amount)
+      VALUES ('sl-sa', 'st-shared', 0, true, 'freight_order', 'fo-share-a', '60.00'),
+             ('sl-sb', 'st-shared', 0, true, 'freight_order', 'fo-share-b', '60.00');
+      INSERT INTO public.ar_ap_invoices VALUES ('inv-shared', 'INV-SH', 'CNY', 'posted');
+      INSERT INTO public.ar_ap_invoice_allocations (id, invoice_id, statement_id, source_type, source_id, allocated_amount, is_active)
+      VALUES ('ia-sa', 'inv-shared', 'st-shared', 'freight_order', 'fo-share-a', '50.00', true),
+             ('ia-sb', 'inv-shared', 'st-shared', 'freight_order', 'fo-share-b', '50.00', true);
+      INSERT INTO public.ar_ap_payments
+      VALUES ('pay-inv-sh', 'PAY-INV', 'CNY', NULL, 'allocated'),
+             ('pay-stmt-sh', 'PAY-STMT', 'CNY', NULL, 'allocated');
+      INSERT INTO public.ar_ap_payment_allocations (id, payment_id, target_kind, invoice_id, statement_id, allocated_amount, is_active)
+      VALUES ('pa-inv-sh', 'pay-inv-sh', 'invoice', 'inv-shared', NULL, '100.00', true),
+             ('pa-stmt-sh', 'pay-stmt-sh', 'statement_direct', NULL, 'st-shared', '20.00', true);
+    `)
+
+    const baseline = await capturePreMigrationBaseline(pool)
+    const rowA = baseline.arApFreightLedgers.find((r) => r.legacyFreightOrderId === 'fo-share-a')!
+    const rowB = baseline.arApFreightLedgers.find((r) => r.legacyFreightOrderId === 'fo-share-b')!
+    // MUST allocate 50.00 per freight order (NOT 100.00 each!) and include 10.00 statement_direct each!
+    expect(rowA.invoicePaidAmount).toBe('50.00')
+    expect(rowB.invoicePaidAmount).toBe('50.00')
+    expect(rowA.directPaidAmount).toBe('10.00')
+    expect(rowB.directPaidAmount).toBe('10.00')
+    expect(rowA.remainingAmount).toBe('0.00')
+    expect(rowB.remainingAmount).toBe('0.00')
+
+    const mig = await migrateLegacyFreightToBusinessCosts(pool, { actorAuthUserId: 'sys-mig' })
+    const report = await verifyBusinessCostMigrationConservation(pool, baseline)
+    expect(report.passed).toBe(true)
+
+    // Verify post-migration payment_reminder_settlement on cost:<id> blocks rollback and is NOT deleted!
+    const migratedAId = (
+      await pool.query<{ id: string }>(`SELECT id FROM public.other_cost_items WHERE legacy_freight_order_id = 'fo-share-a'`)
+    ).rows[0]!.id
+    await pool.query(
+      `INSERT INTO public.payment_reminder_settlements (reminder_key, direction, settled_at, settled_by_auth_user_id, note)
+       VALUES ($1, 'payable', now(), 'fin-1', '切换后新办结清')`,
+      [`cost:${migratedAId}`],
+    )
+    const rbReminder = await rollbackMigratedFreightInQuiescentWindow(pool, {
+      migrationCutoffAt: mig.migrationCutoffAt,
+      writeFreezeActive: true,
+    })
+    expect(rbReminder.rolledBack).toBe(false)
+    expect(rbReminder.blocked).toBe(true)
+    expect(rbReminder.incrementalRecords.some((r) => r.kind === 'payment_reminder_settlement' && r.recordId === `cost:${migratedAId}`)).toBe(true)
+    const stillSettled = await pool.query(
+      `SELECT reminder_key FROM public.payment_reminder_settlements WHERE reminder_key = $1`,
+      [`cost:${migratedAId}`],
+    )
+    expect(stillSettled.rowCount).toBe(1)
+
+    // Verify ledger rejects currency mutation (CNY -> USD)
+    await expect(
+      recordBusinessCostAllocationLedgerDiffs(pool, {
+        costItemId: migratedAId,
+        currency: 'USD',
+        effectiveMonth: '2026-05',
+        entryKind: 'reallocation',
+        idempotencyKey: 'bad-currency-change',
+        nextTargets: [],
+      }),
+    ).rejects.toThrow(/币种不可变/)
+
+    // Verify unified entry summarizer classifies untagged offset on actual 100 -> 90 cleanly
+    const sum = summarizeBusinessCostEntries([
+      { id: 'e1', entry_type: 'actual', amount: '100.00', idempotency_key: 'init' },
+      { id: 'e2', entry_type: 'offset', amount: '10.00', idempotency_key: 'pacta-bc-edit:legacy-untagged' },
+    ])
+    expect(sum.netEstimateFen).toBe(0n)
+    expect(sum.netActualFen).toBe(9000n)
+    expect(sum.effectiveFen).toBe(9000n)
   })
 
   it('[Hard Constraint #5] protects contracts from soft-delete, manual purge, and expired purge across direct contract_id, other_cost_contracts, and both ends of contract_link_id', async () => {
@@ -676,5 +790,59 @@ describe('Unified Business Costs — Core DB Hard Constraints (#4 & #5) and Migr
     expect(purgeSolo.outcome).toBe('purged')
     const soloGone = await pool.query(`SELECT id FROM public.other_cost_items WHERE id = 'ci-solo'`)
     expect(soloGone.rowCount).toBe(0)
+  })
+
+  it('[Blocker #5 Regression] preserves historical cross-batch allocation ledger when a cost originally shared by A & B is later reallocated solely to B and B is deleted/purged', async () => {
+    const pool = await createCoreTestPool()
+
+    await pool.query(`
+      INSERT INTO public.trade_deals VALUES ('deal-h', 'D-H', '历史共享归组', 'u1', 'CNY', 'active');
+      INSERT INTO public.legal_contracts (id, folio_contract_id, deal_id, contract_number, currency)
+      VALUES ('lc-h', 'fc-h', 'deal-h', 'SC-H', 'CNY');
+      INSERT INTO pacta.dispatch_batches (id, code, customer_group_id)
+      VALUES ('b-hist-a', 'PD-HA', 'g1'),
+             ('b-hist-b', 'PD-HB', 'g1');
+      INSERT INTO pacta.fulfillment_lines (id, dispatch_batch_id, ordered_qty_ton)
+      VALUES ('fl-ha', 'b-hist-a', '10'),
+             ('fl-hb', 'b-hist-b', '10');
+      INSERT INTO public.executions (id, deal_id, sale_contract_id, pacta_fulfillment_line_id, execution_date, quantity)
+      VALUES ('ex-ha', 'deal-h', 'lc-h', 'fl-ha', '2026-04-10', '10.000'),
+             ('ex-hb', 'deal-h', 'lc-h', 'fl-hb', '2026-04-11', '10.000');
+
+      -- Cost initially shared 50/50 between A and B, then fully reallocated to B (100.00),
+      -- leaving only B in current other_cost_order_allocations, while ledger holds A (+50, -50) & B (+50, +50)!
+      INSERT INTO public.other_cost_items (id, code, cost_type, label, currency, allocation_scope, borne_by)
+      VALUES ('ci-hist-shared', 'BC-HIST', 'freight', '曾共享后重摊运费', 'CNY', 'order_allocated', 'company');
+      INSERT INTO public.other_cost_order_allocations (id, cost_item_id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id, weight_ton, weight_source, allocated_amount)
+      VALUES ('oca-hb-only', 'ci-hist-shared', 'b-hist-b', 'fl-hb', 'ex-hb', '10', 'ordered_tonnage', '100.00');
+      INSERT INTO public.other_cost_allocation_ledger (id, cost_item_id, target_key, dispatch_batch_id, fulfillment_line_id, execution_id, deal_id, currency, effective_month, delta_amount, entry_kind, idempotency_key)
+      VALUES ('led-a-init', 'ci-hist-shared', 'line:fl-ha', 'b-hist-a', 'fl-ha', 'ex-ha', 'deal-h', 'CNY', '2026-04', '50.00', 'initial', 'k-init'),
+             ('led-b-init', 'ci-hist-shared', 'line:fl-hb', 'b-hist-b', 'fl-hb', 'ex-hb', 'deal-h', 'CNY', '2026-04', '50.00', 'initial', 'k-init'),
+             ('led-a-rev',  'ci-hist-shared', 'line:fl-ha', 'b-hist-a', 'fl-ha', 'ex-ha', 'deal-h', 'CNY', '2026-05', '-50.00', 'reallocation', 'k-realloc'),
+             ('led-b-add',  'ci-hist-shared', 'line:fl-hb', 'b-hist-b', 'fl-hb', 'ex-hb', 'deal-h', 'CNY', '2026-05', '50.00', 'reallocation', 'k-realloc');
+    `)
+
+    // 1. Attempting to soft-delete B while active cost has A's historical ledger -> blocked!
+    const delBBlocked = await softDeletePactaDispatchBatch(pool, { id: 'b-hist-b', actorAuthUserId: 'u1' })
+    expect(delBBlocked.outcome).toBe('blocked')
+
+    // 2. Even after the cost is manually soft-deleted and B is soft-deleted + physically purged,
+    //    cost item & ALL of A's historical ledger (+50, -50) MUST survive intact!
+    await pool.query(`UPDATE public.other_cost_items SET deleted_at = now(), deleted_reason = 'user_deleted' WHERE id = 'ci-hist-shared'`)
+    const delBOk = await softDeletePactaDispatchBatch(pool, { id: 'b-hist-b', actorAuthUserId: 'u1' })
+    expect(delBOk.outcome).toBe('deleted')
+
+    const purgeB = await purgeDeletedDispatchBatchById(pool, 'b-hist-b', { bypassRetentionWindow: true })
+    expect(purgeB.outcome).toBe('purged')
+
+    const survivingCost = await pool.query(`SELECT id FROM public.other_cost_items WHERE id = 'ci-hist-shared'`)
+    expect(survivingCost.rowCount).toBe(1)
+    const survivingALedger = (
+      await pool.query<{ id: string; delta_amount: string }>(
+        `SELECT id, delta_amount FROM public.other_cost_allocation_ledger WHERE cost_item_id = 'ci-hist-shared' AND dispatch_batch_id = 'b-hist-a' ORDER BY effective_month ASC`,
+      )
+    ).rows
+    expect(survivingALedger).toHaveLength(2)
+    expect(survivingALedger.map((r) => Number(r.delta_amount))).toEqual([50, -50])
   })
 })

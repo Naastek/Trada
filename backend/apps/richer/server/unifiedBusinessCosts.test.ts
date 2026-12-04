@@ -2,6 +2,7 @@ import { DataType, newDb } from 'pg-mem'
 import type { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
 import {
+  computeSameCurrencyOrderCostsForExecution,
   ensureCoreSchema,
   ensureUnifiedBusinessCostSchema,
   migrateLegacyFreightToBusinessCosts,
@@ -9,7 +10,7 @@ import {
 import { ArApRepository } from './arApRepository.js'
 import { ensureArApSchema } from './arApSchemaBootstrap.js'
 import type { Execution, FreightOrder, OtherCostItem, RicherActor, SettlementPeriod, TradeDeal, VerifiedProfitDeclaration } from './domain.js'
-import { buildReportingAnalytics, calculateEstimatedPeakCashOccupation } from './reporting.js'
+import { buildReportingAnalytics, calculateEstimatedPeakCashOccupation, summarizeReportingOtherCostAdjustments } from './reporting.js'
 import { buildContributionReport } from './verifiedProfit.js'
 
 const financeActor: RicherActor = {
@@ -582,5 +583,214 @@ describe('Richer Unified Business Costs — Hard Constraints #1, #2, #3 & Polici
     expect(unifiedRow!.remainingClaimAmount).toBe('250.00')
     // Legacy freight_order is NOT duplicated alongside other_cost_item in billable sources
     expect(ledgerMap.has('freight_order:fo-u1')).toBe(false)
+  })
+
+  it('[Blocker #1 Regression] does NOT double-deduct an actual cost already adjusted 100->90 in Pacta when finance confirms at 90', async () => {
+    const { pool, repo } = await createRicherUnifiedCostEnv()
+
+    // Case A: Pacta adjusted actual 100 -> 90 via an UNTAGGED offset (10.00)
+    // Case B: Pacta adjusted actual 100 -> 90 via a TAGGED :act_offset (10.00)
+    await pool.query(`
+      INSERT INTO other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by, own_entity_id, payee_party_id, gross_amount)
+      VALUES ('ci-adj-untagged', 'BC-ADJ1', 'deal-1', 'lc-sale-1', 'freight', '实结调减-无标签', 'CNY', 'contract_only', 'company', 'oe-1', 'carrier-1', '90.00'),
+             ('ci-adj-tagged',   'BC-ADJ2', 'deal-1', 'lc-sale-1', 'freight', '实结调减-带标签', 'CNY', 'contract_only', 'company', 'oe-1', 'carrier-1', '90.00');
+      INSERT INTO other_cost_entries (id, cost_item_id, entry_type, amount, occurred_on, idempotency_key)
+      VALUES ('e-au-1', 'ci-adj-untagged', 'actual', '100.00', '2026-04-01', 'pacta-bc:ci-adj-untagged:init'),
+             ('e-au-2', 'ci-adj-untagged', 'offset', '10.00',  '2026-04-05', 'pacta-bc-edit:ci-adj-untagged:legacy'),
+             ('e-at-1', 'ci-adj-tagged',   'actual', '100.00', '2026-04-01', 'pacta-bc:ci-adj-tagged:init'),
+             ('e-at-2', 'ci-adj-tagged',   'offset', '10.00',  '2026-04-05', 'pacta-bc-edit:ci-adj-tagged:act_offset');
+    `)
+
+    const stmt = await repo.createStatement(financeActor, {
+      direction: 'payable',
+      ownEntityId: 'oe-1',
+      partyId: 'carrier-1',
+      currency: 'CNY',
+      periodStart: '2026-04-01',
+      periodEnd: '2026-04-30',
+      lines: [
+        { sourceType: 'other_cost_item', sourceId: 'ci-adj-untagged' },
+        { sourceType: 'other_cost_item', sourceId: 'ci-adj-tagged' },
+      ],
+    })
+    await repo.confirmStatement(financeActor, stmt.id, { idempotencyKey: 'cfm-no-double-deduct', reason: '按90确认' })
+
+    const sumEffective = async (costId: string) => {
+      const rows = (await pool.query<{ entry_type: string; amount: string }>(`SELECT entry_type, amount FROM other_cost_entries WHERE cost_item_id = $1`, [costId])).rows
+      return rows.reduce((s, r) => s + (r.entry_type === 'offset' ? -Number(r.amount) : Number(r.amount)), 0)
+    }
+    expect(await sumEffective('ci-adj-untagged')).toBe(90)
+    expect(await sumEffective('ci-adj-tagged')).toBe(90)
+  })
+
+  it('[Blocker #2 Regression] isolates April profit from May cross-month -10 delta, shows May net adjustment even with zero May executions, and conserves full-cycle total', async () => {
+    const { pool } = await createRicherUnifiedCostEnv()
+
+    await pool.query(`
+      INSERT INTO executions (id, deal_id, sale_contract_id, execution_date, quantity, reference)
+      VALUES ('ex-apr-1', 'deal-1', 'lc-sale-1', '2026-04-10', '10.000', 'EX-A1'),
+             ('ex-apr-2', 'deal-1', 'lc-sale-1', '2026-04-11', '10.000', 'EX-A2');
+      INSERT INTO other_cost_items (id, code, deal_id, cost_type, label, currency, allocation_scope, borne_by, own_entity_id, payee_party_id, gross_amount)
+      VALUES ('ci-apr-may', 'BC-AM', 'deal-1', 'freight', '跨月实结运费', 'CNY', 'order_allocated', 'company', 'oe-1', 'carrier-1', '90.00');
+      INSERT INTO other_cost_order_allocations (id, cost_item_id, legacy_execution_id, weight_ton, weight_source, allocated_amount)
+      VALUES ('oca-am1', 'ci-apr-may', 'ex-apr-1', '10.0000', 'received_tonnage', '45.00'),
+             ('oca-am2', 'ci-apr-may', 'ex-apr-2', '10.0000', 'received_tonnage', '45.00');
+      INSERT INTO other_cost_allocation_ledger (id, cost_item_id, target_key, execution_id, deal_id, currency, effective_month, delta_amount, entry_kind, idempotency_key)
+      VALUES ('l-a1', 'ci-apr-may', 'exec:ex-apr-1', 'ex-apr-1', 'deal-1', 'CNY', '2026-04', '50.00', 'initial', 'init'),
+             ('l-a2', 'ci-apr-may', 'exec:ex-apr-2', 'ex-apr-2', 'deal-1', 'CNY', '2026-04', '50.00', 'initial', 'init'),
+             ('l-m1', 'ci-apr-may', 'exec:ex-apr-1', 'ex-apr-1', 'deal-1', 'CNY', '2026-05', '-5.00', 'reconcile_delta', 'rec'),
+             ('l-m2', 'ci-apr-may', 'exec:ex-apr-2', 'ex-apr-2', 'deal-1', 'CNY', '2026-05', '-5.00', 'reconcile_delta', 'rec');
+    `)
+
+    // Execution-month snapshot calculation for April MUST stay 50.00 per execution (excluding May -5.00!)
+    const apr1Costs = await computeSameCurrencyOrderCostsForExecution(pool, {
+      id: 'ex-apr-1',
+      pactaFulfillmentLineId: null,
+      quantity: '10.000',
+      currency: 'CNY',
+      executionMonth: '2026-04',
+    })
+    expect(apr1Costs.sameCurrencyFreightFen).toBe(5000n)
+
+    const deal: TradeDeal = {
+      id: 'deal-1', code: 'D-01', name: '跨月归组', productId: 'p1', productName: '薯条', category: '冻品',
+      customerGroupId: 'g1', customerGroupName: '集团A', businessPortfolioId: null, businessPortfolioName: null,
+      customerPartyId: 'cust-1', customerName: '客户A', ownerAuthUserId: 'fin-1',
+      committedQuantity: null, executionStartDate: null, executionEndDate: null, currency: 'CNY', status: 'active',
+      currentTermsVersion: 1, terms: [], createdAt: '2026-04-01T00:00:00Z', updatedAt: '2026-04-01T00:00:00Z',
+    }
+    const makeAprExec = (id: string, date: string): Execution => ({
+      id, dealId: 'deal-1', purchaseContractId: null, purchaseContractRevisionId: null,
+      saleContractId: 'lc-sale-1', saleContractRevisionId: null, termsVersion: 1,
+      executionDate: date, quantity: '10.000', quantityUnit: '吨', reference: id,
+      profitSnapshot: {
+        id: `ps-${id}`, executionId: id, revision: 1, policyVersion: 'v1', termsVersion: 1,
+        taxBasis: 'tax_inclusive', quantity: '10.000',
+        revenueAmount: '200.00', purchaseCostAmount: '100.00', freightCostAmount: '50.00',
+        allocatedDirectCostAmount: '0.00', contributionMarginAmount: '50.00', contributionMarginRate: '25.00',
+        inputHash: 'h', createdAt: `${date}T00:00:00Z`,
+      },
+      createdAt: `${date}T00:00:00Z`,
+    })
+    const aprContexts = [makeAprExec('ex-apr-1', '2026-04-10'), makeAprExec('ex-apr-2', '2026-04-11')].map((execution) => ({
+      execution, deal, currency: 'CNY' as const, quantityUnit: '吨',
+      purchasePaymentDays: 10, salePaymentDays: 30, purchaseCashBaseDate: '2026-04-10', saleCashBaseDate: '2026-04-10',
+    }))
+    const costItem: OtherCostItem = {
+      id: 'ci-apr-may', code: 'BC-AM', dealId: 'deal-1', contractId: 'lc-sale-1',
+      costType: 'freight', label: '跨月实结运费', currency: 'CNY',
+      allocationScope: 'order_allocated', borneBy: 'company',
+      periodStart: null, periodEnd: null, expectedPaymentDate: '2026-05-15', notes: '',
+      createdByAuthUserId: 'fin-1', createdAt: '2026-04-10T00:00:00Z', updatedAt: '2026-05-05T00:00:00Z',
+      entries: [], estimatedAmount: '100.00', actualAmount: '90.00', offsetAmount: '100.00', effectiveAmount: '90.00', status: 'reconciled',
+      allocationLedgerEntries: [
+        { id: 'l-a1', costItemId: 'ci-apr-may', targetKey: 'exec:ex-apr-1', dispatchBatchId: null, fulfillmentLineId: null, executionId: 'ex-apr-1', dealId: 'deal-1', currency: 'CNY', effectiveMonth: '2026-04', deltaAmount: '50.00', entryKind: 'initial', sourceEntryId: null, sourceStatementId: null, sourceStatementRevision: null, createdAt: '2026-04-10T00:00:00Z' },
+        { id: 'l-a2', costItemId: 'ci-apr-may', targetKey: 'exec:ex-apr-2', dispatchBatchId: null, fulfillmentLineId: null, executionId: 'ex-apr-2', dealId: 'deal-1', currency: 'CNY', effectiveMonth: '2026-04', deltaAmount: '50.00', entryKind: 'initial', sourceEntryId: null, sourceStatementId: null, sourceStatementRevision: null, createdAt: '2026-04-10T00:00:00Z' },
+        { id: 'l-m1', costItemId: 'ci-apr-may', targetKey: 'exec:ex-apr-1', dispatchBatchId: null, fulfillmentLineId: null, executionId: 'ex-apr-1', dealId: 'deal-1', currency: 'CNY', effectiveMonth: '2026-05', deltaAmount: '-5.00', entryKind: 'reconcile_delta', sourceEntryId: null, sourceStatementId: null, sourceStatementRevision: null, createdAt: '2026-05-05T00:00:00Z' },
+        { id: 'l-m2', costItemId: 'ci-apr-may', targetKey: 'exec:ex-apr-2', dispatchBatchId: null, fulfillmentLineId: null, executionId: 'ex-apr-2', dealId: 'deal-1', currency: 'CNY', effectiveMonth: '2026-05', deltaAmount: '-5.00', entryKind: 'reconcile_delta', sourceEntryId: null, sourceStatementId: null, sourceStatementRevision: null, createdAt: '2026-05-05T00:00:00Z' },
+      ],
+    }
+    const allDealsById = new Map([[deal.id, deal]])
+    const executionMonthById = new Map([['ex-apr-1', '2026-04'], ['ex-apr-2', '2026-04']])
+    const executionDealIdById = new Map([['ex-apr-1', 'deal-1'], ['ex-apr-2', 'deal-1']])
+
+    // 1. Query April (2026-04): MUST NOT pull in May's -10.00! Margin = 50 + 50 = 100.00
+    const aprAnalytics = buildReportingAnalytics(aprContexts, [], [{ item: costItem, deal, quantityUnit: '吨' }], [], {
+      month: '2026-04', allDealsById, executionMonthById, executionDealIdById,
+    })
+    expect(aprAnalytics.portfolio).toHaveLength(1)
+    expect(aprAnalytics.portfolio[0]!.contributionMarginAmount).toBe('100.00')
+    expect(aprAnalytics.portfolio[0]!.crossMonthCostAdjustmentAmount).toBeUndefined()
+
+    // 2. Query May (2026-05) with ZERO May executions: MUST still emit adjustment row (-10.00 cost -> +10.00 margin)!
+    const mayAnalytics = buildReportingAnalytics([], [], [{ item: costItem, deal, quantityUnit: '吨' }], [], {
+      month: '2026-05', allDealsById, executionMonthById, executionDealIdById,
+    })
+    expect(mayAnalytics.portfolio).toHaveLength(1)
+    expect(mayAnalytics.portfolio[0]!.dealId).toBe('deal-1')
+    expect(mayAnalytics.portfolio[0]!.crossMonthCostAdjustmentAmount).toBe('-10.00')
+    expect(mayAnalytics.portfolio[0]!.contributionMarginAmount).toBe('10.00')
+    const maySummary = summarizeReportingOtherCostAdjustments([{ item: costItem, deal, quantityUnit: '吨' }], {
+      month: '2026-05', allDealsById, executionMonthById, executionDealIdById,
+    })
+    expect(maySummary.totalCrossMonthDeltaByCurrency.get('CNY')?.toString(2)).toBe('-10.00')
+
+    // 3. Full-cycle (no month filter): April 100.00 + May +10.00 = 110.00 (= 400 - 200 - 90)
+    const fullAnalytics = buildReportingAnalytics(aprContexts, [], [{ item: costItem, deal, quantityUnit: '吨' }], [], {
+      allDealsById, executionMonthById, executionDealIdById,
+    })
+    expect(fullAnalytics.portfolio[0]!.contributionMarginAmount).toBe('110.00')
+    expect(fullAnalytics.portfolio[0]!.crossMonthCostAdjustmentAmount).toBe('-10.00')
+  })
+
+  it('[Blocker #3 Regression] confirms pre-migration legacy freight_order draft statement and re-confirms reopened legacy freight_order statement while preserving legacy row keys', async () => {
+    const { pool, repo } = await createRicherUnifiedCostEnv()
+
+    await pool.query(`
+      INSERT INTO executions (id, deal_id, sale_contract_id, execution_date, quantity, reference)
+      VALUES ('ex-lg1', 'deal-1', 'lc-sale-1', '2026-04-10', '10.000', 'EX-LG1'),
+             ('ex-lg2', 'deal-1', 'lc-sale-1', '2026-04-11', '10.000', 'EX-LG2');
+      INSERT INTO freight_orders (id, carrier_party_id, reference, amount, currency, borne_by, expected_payment_date)
+      VALUES ('fo-draft-1', 'carrier-1', 'FRT-DR', '300.00', 'CNY', 'company', '2026-04-30'),
+             ('fo-reopen-1', 'carrier-1', 'FRT-RO', '500.00', 'CNY', 'company', '2026-04-30');
+      INSERT INTO freight_allocations (id, freight_order_id, execution_id, amount, basis, weight_value)
+      VALUES ('fa-lg1', 'fo-draft-1', 'ex-lg1', '300.00', 'received_tonnage', '10.0000'),
+             ('fa-lg2', 'fo-reopen-1', 'ex-lg2', '500.00', 'received_tonnage', '10.0000');
+    `)
+
+    // Pre-migration: create ONE draft statement and ONE confirmed statement using legacy `freight_order` keys
+    const draftStmt = await repo.createStatement(financeActor, {
+      direction: 'payable', ownEntityId: 'oe-1', partyId: 'carrier-1', currency: 'CNY',
+      periodStart: '2026-04-01', periodEnd: '2026-04-15',
+      lines: [{ sourceType: 'freight_order', sourceId: 'fo-draft-1' }],
+    })
+    const confirmedStmt = await repo.createStatement(financeActor, {
+      direction: 'payable', ownEntityId: 'oe-1', partyId: 'carrier-1', currency: 'CNY',
+      periodStart: '2026-04-16', periodEnd: '2026-04-30',
+      lines: [{ sourceType: 'freight_order', sourceId: 'fo-reopen-1' }],
+    })
+    await repo.confirmStatement(financeActor, confirmedStmt.id, { idempotencyKey: 'pre-mig-cfm', reason: '迁前确认' })
+
+    // Run migration to unified business costs
+    const mig = await migrateLegacyFreightToBusinessCosts(pool, { actorAuthUserId: 'sys-mig' })
+    expect(mig.migratedFreightOrders).toBe(2)
+
+    const draftMigratedId = (await pool.query<{ id: string }>(`SELECT id FROM other_cost_items WHERE legacy_freight_order_id = 'fo-draft-1'`)).rows[0]!.id
+    const reopenMigratedId = (await pool.query<{ id: string }>(`SELECT id FROM other_cost_items WHERE legacy_freight_order_id = 'fo-reopen-1'`)).rows[0]!.id
+
+    // A. Confirm pre-migration draft statement -> MUST succeed without "源单已失效" and preserve freight_order key!
+    await repo.confirmStatement(financeActor, draftStmt.id, { idempotencyKey: 'post-mig-cfm-draft', reason: '迁后确认旧草稿' })
+    const draftLine = (
+      await pool.query<{ source_type: string; source_id: string; canonical_source_key: string }>(
+        `SELECT source_type, source_id, canonical_source_key FROM ar_ap_statement_lines WHERE statement_id = $1 AND revision_number = 0`,
+        [draftStmt.id],
+      )
+    ).rows[0]!
+    expect(draftLine.source_type).toBe('freight_order')
+    expect(draftLine.source_id).toBe('fo-draft-1')
+    expect(draftLine.canonical_source_key).toBe(`other_cost_item:${draftMigratedId}`)
+
+    // B. Reopen pre-migration confirmed statement -> edit adjustment to 480.00 -> re-confirm!
+    await repo.reopenStatement(financeActor, confirmedStmt.id, '重核运费')
+    await repo.updateStatement(financeActor, confirmedStmt.id, {
+      lines: [{ sourceType: 'freight_order', sourceId: 'fo-reopen-1', adjustmentAmount: '-20.00', adjustmentReason: '核减20元' }],
+    })
+    await repo.confirmStatement(financeActor, confirmedStmt.id, { idempotencyKey: 'post-mig-recfm', reason: '重核再确认' })
+
+    const reopenedLine = (
+      await pool.query<{ source_type: string; source_id: string; canonical_source_key: string; confirmed_line_amount: string }>(
+        `SELECT source_type, source_id, canonical_source_key, confirmed_line_amount FROM ar_ap_statement_lines WHERE statement_id = $1 AND revision_number = 0`,
+        [confirmedStmt.id],
+      )
+    ).rows[0]!
+    expect(reopenedLine.source_type).toBe('freight_order')
+    expect(reopenedLine.source_id).toBe('fo-reopen-1')
+    expect(reopenedLine.canonical_source_key).toBe(`other_cost_item:${reopenMigratedId}`)
+    expect(Number(reopenedLine.confirmed_line_amount)).toBe(480)
+
+    // Cost item effective total reflects 480.00 cleanly!
+    const entryRows = (await pool.query<{ entry_type: string; amount: string }>(`SELECT entry_type, amount FROM other_cost_entries WHERE cost_item_id = $1`, [reopenMigratedId])).rows
+    const eff = entryRows.reduce((s, r) => s + (r.entry_type === 'offset' ? -Number(r.amount) : Number(r.amount)), 0)
+    expect(eff).toBe(480)
   })
 })
