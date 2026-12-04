@@ -115,6 +115,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
   afterEach(() => {
     cleanup()
     clearAllPactaCaches()
+    window.localStorage?.clear?.()
     vi.restoreAllMocks()
   })
 
@@ -681,5 +682,175 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       )
       expect(putCall).toBeTruthy()
     })
+  })
+
+  it('shows zero-amount 开票状态/收付状态 MicroStatus in ContractDetailTabPanel and supports 提交关联发票 shortcut', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({
+      batches: [
+        {
+          id: 'batch-1',
+          code: 'DB-000011',
+          sourceKind: 'pacta_native',
+          sourceExportKey: null,
+          exportRevision: 1,
+          businessType: 'normal_trade',
+          attributionStatus: 'matched',
+          attributionReason: null,
+          fulfillmentStatus: 'dispatched',
+          revisionAlert: null,
+          customerGroupId: null,
+          customerGroupName: '塔斯汀',
+          customerEntityId: null,
+          customerEntityName: null,
+          receivingCompanyName: '塔斯汀总仓',
+          upstreamEntityId: null,
+          upstreamEntityName: null,
+          pickupServiceEntityId: null,
+          deliveryServiceEntityId: null,
+          shipFromWarehouseId: null,
+          shipFromWarehouseName: '星双耀上海大仓',
+          shipFromWarehouseKind: 'xsy_port_warehouse',
+          shipFromWarehouseRaw: null,
+          shipToLocationId: null,
+          shipToLocationName: '塔斯汀总仓',
+          shipToWarehouseRaw: null,
+          destinationCity: '上海',
+          receiverName: null,
+          receiverPhone: null,
+          receiverAddress: null,
+          customerReceivingTime: null,
+          orderDate: '2026-04-10',
+          fillDate: null,
+          pickupDate: '2026-04-11',
+          shippingDate: '2026-04-11',
+          arrivalDate: null,
+          actualReceivedDate: null,
+          rawUpstreamContractNumber: null,
+          rawDownstreamContractNumber: null,
+          notes: null,
+          createdAt: '2026-04-10T02:00:00Z',
+          updatedAt: '2026-04-10T02:00:00Z',
+          vehicles: [],
+          documents: [],
+          lines: [
+            {
+              id: 'fl-1',
+              lineNo: 1,
+              vehicleGroupId: null,
+              vehicleCode: null,
+              vehicleNumber: '沪A12345',
+              productId: 'prod-1',
+              productCode: 'FP-000002',
+              productName: '黄维艺起酥油 16KG/箱',
+              productSpec: '16 kg/箱',
+              packageUnit: '箱',
+              unitWeightKg: 16,
+              orderedBoxQty: 716050,
+              orderedQtyTon: 11456.8,
+              pickupBoxQty: 716050,
+              pickupQtyTon: 11456.8,
+              pickupStatus: 'picked_up',
+              receivedBoxQty: null,
+              receivedQtyTon: null,
+              varianceBoxQty: null,
+              varianceReason: null,
+              receiptStatus: 'pending_receipt',
+              batchText: null,
+              pickupNotes: null,
+              deliveryNotes: null,
+              allocations: [],
+              financeStatus: {
+                receivable: null,
+                payable: {
+                  reconciliationStatus: 'reconciled',
+                  invoiceStatus: 'partially_invoiced',
+                  settlementStatus: 'unsettled',
+                  isLocked: true,
+                  updatedAt: '2026-04-12T00:00:00Z',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/contract-editor/bootstrap')) {
+        return new Response(
+          JSON.stringify({
+            nextCode: 'FC-000012',
+            nextSequence: 12,
+            currencies: ['CNY'],
+            recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+            permissions: { canCreate: true, canEdit: true, canUpload: true },
+            groups: [],
+            entities: [],
+            products: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/contract-editor/contracts/fc-11')) {
+        return new Response(
+          JSON.stringify({
+            contract: {
+              id: 'fc-11',
+              code: 'FC-000011',
+              title: '采购合同2026041004',
+              contractKind: 'purchase',
+              documentNature: 'framework',
+              status: 'active',
+              signedDate: '2026-04-10',
+              effectiveDate: null,
+              expiryDate: null,
+              currency: 'CNY',
+              totalAmount: null,
+              commercialTermsScope: 'unified',
+              taxBasis: 'tax_inclusive',
+              tradeTerm: null,
+              priceBasis: 'delivered',
+              paymentDays: null,
+              customerGroupId: null,
+              parentContractId: null,
+              notes: '',
+              version: 1,
+              ownEntityIds: ['own-1'],
+              counterpartyEntityIds: [],
+              productIds: ['prod-1'],
+              productQuotas: [],
+              files: [],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+
+    render(
+      <ContractsOrdersPage
+        kindFilter="all"
+        onKindFilterChange={() => {}}
+        onOpenDispatchBatch={() => {}}
+        onLaunchOrderEntry={() => {}}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    const cell = await screen.findByText('采购合同2026041004')
+    await user.click(cell)
+
+    expect(await screen.findByText('部分开票')).toBeInTheDocument()
+    expect(screen.getByText('未收付')).toBeInTheDocument()
+
+    const submitBtn = await screen.findByRole('button', { name: '提交关联发票' })
+    await user.click(submitBtn)
+
+    const modal = await screen.findByRole('dialog', { name: /提交关联发票 · FC-000011/ })
+    expect(within(modal).getByText(/FC-000011 · 采购合同2026041004/)).toBeInTheDocument()
   })
 })

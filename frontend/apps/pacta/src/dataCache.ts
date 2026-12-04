@@ -5,6 +5,7 @@ import type {
   PactaContractSummary,
   PactaDealsPayload,
   PactaDispatchBatch,
+  PactaInvoiceSubmission,
   PactaOtherCostItemView,
   PactaPendingAttributionItem,
   PactaUserProfile,
@@ -59,6 +60,12 @@ export const pactaPreferencesCache: SessionSwrCache<{
   key: 'pacta.preferences.v2',
 })
 
+export const pactaInvoiceSubmissionsCache: SessionSwrCache<{
+  submissions: PactaInvoiceSubmission[]
+}> = createSessionSwrCache({
+  key: 'pacta.invoice_submissions.v1',
+})
+
 export function getContractsCache(
   kind: 'all' | 'sale' | 'purchase',
   status: 'active' | 'archived' | 'deleted' = 'active',
@@ -93,6 +100,7 @@ export function clearPactaListCaches(): void {
   pactaFreightCache.clear()
   pactaOtherCostsCache.clear()
   pactaVariancesCache.clear()
+  pactaInvoiceSubmissionsCache.clear()
 }
 
 export function clearAllPactaCaches(): void {

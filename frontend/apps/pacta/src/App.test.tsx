@@ -536,6 +536,37 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
     if (url.includes('/admin/users')) {
       return new Response(JSON.stringify({ users: [mockBootstrap.preferences] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
+    if (url.includes('/invoice-submissions')) {
+      return new Response(
+        JSON.stringify({
+          submissions: [
+            {
+              id: 'sub-ret-1',
+              code: 'PI-000009',
+              submissionKind: 'sale_invoice',
+              fileName: 'returned.pdf',
+              mimeType: 'application/pdf',
+              byteSize: 1024,
+              fileSha256: 'sha-ret',
+              customerGroupId: 'grp-zx',
+              counterpartyEntityId: 'cust-1',
+              status: 'returned',
+              submitterNote: '',
+              returnReasonCode: 'unclear_scan',
+              returnReasonLabel: '发票扫描件/图片不清晰，无法辨认',
+              previewRecognition: null,
+              submittedByAuthUserId: 'admin-1',
+              submittedByDisplayName: '系统管理员',
+              reviewedAt: '2026-06-11T00:00:00Z',
+              createdAt: '2026-06-10T00:00:00Z',
+              updatedAt: '2026-06-11T00:00:00Z',
+              links: [{ linkKind: 'folio_contract', targetId: 'c-old' }],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/trada/passauth/api/')) {
       return new Response(JSON.stringify({ theme: 'turquoise' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -791,5 +822,22 @@ describe('Pacta App workspace', () => {
 
     await user.click(screen.getByRole('tab', { name: '合同管理' }))
     expect((await screen.findAllByText('新建采购框架合同 CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
+  })
+
+  it('navigates to 发票提交 from 费用与差额 sidebar group and shows returned badge count', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
+    const navButtons = screen.getAllByRole('button', { name: /发票提交/ })
+    expect(navButtons.length).toBeGreaterThan(0)
+    await waitFor(() => {
+      expect(screen.getByText('已退回发票，1 条待处理')).toBeInTheDocument()
+    })
+
+    await user.click(navButtons[0]!)
+    expect(await screen.findByRole('heading', { name: '上传并提交发票' })).toBeInTheDocument()
+    expect(await screen.findByText('PI-000009')).toBeInTheDocument()
+    expect(window.location.search).toContain('view=invoices')
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Edit3, FileText, Layers, PackageX, Paperclip, Plus, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Edit3, FileText, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
@@ -17,17 +18,28 @@ import {
 } from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
-import { getContractsCache } from '../dataCache'
+import { getContractsCache, getDispatchesCache } from '../dataCache'
 import { formatPactaDateTime, PACTA_TIME_ZONE } from '../utils/format'
+import {
+  canSubmitInvoices,
+  ORDER_INVOICE_MICRO_STATUS_META,
+  ORDER_SETTLEMENT_MICRO_STATUS_META,
+  resolveOrderFinanceMicroStatus,
+} from '../utils/invoiceSubmission'
 import type {
+  PactaActor,
   PactaCatalog,
   PactaContractOrderItem,
   PactaContractSummary,
   PactaDispatchBatch,
+  PactaInvoiceMicroStatus,
   PactaMissingOrderContract,
+  PactaSettlementMicroStatus,
+  PactaTargetFinanceStatusBundle,
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
+import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 import { ReceiptConfirmModal, type ReceiptModalMode, type ReceiptModalTarget } from './ReceiptConfirmModal'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
@@ -57,6 +69,8 @@ interface OrderRow {
   contract: PactaContractSummary
   order: PactaContractOrderItem
   statusKey: OrderStatusKey
+  invoiceStatus: PactaInvoiceMicroStatus
+  settlementStatus: PactaSettlementMicroStatus
 }
 
 const ORDER_STATUS_LABELS: Record<OrderStatusKey, string> = {
@@ -97,34 +111,55 @@ function classifyOrderStatus(order: PactaContractOrderItem): OrderStatusKey {
   return 'pending_pickup'
 }
 
+const FALLBACK_ACTOR: PactaActor = {
+  authUserId: '',
+  username: '',
+  displayName: '',
+  isPlatformAdmin: false,
+  role: 'dispatcher',
+  customerGroupIds: [],
+  phone: '',
+}
+
 export function OrdersPage({
+  actor = FALLBACK_ACTOR,
   catalog,
   refreshKey = 0,
   onLaunchOrderEntry,
   onOpenDispatchBatch,
   onOpenVariances,
+  onInvoiceSubmitted,
   onDataChanged,
 }: {
+  actor?: PactaActor
   catalog: PactaCatalog
   refreshKey?: number
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenDispatchBatch: (batchId: string) => void
   onOpenVariances?: () => void
+  onInvoiceSubmitted?: () => void
   onDataChanged: () => void
 }) {
+  const readOnlyPreview = isReadOnlyPreviewActive()
+  const hasInvoicePermission = canSubmitInvoices(actor)
   const ordersCache = getContractsCache('all', 'active')
+  const dispatchesCache = getDispatchesCache('all')
   const [contracts, setContracts] = useState<PactaContractSummary[]>(() => ordersCache.read()?.contracts ?? [])
+  const [batches, setBatches] = useState<PactaDispatchBatch[]>(() => dispatchesCache.read()?.batches ?? [])
   const [deletedBatches, setDeletedBatches] = useState<PactaDispatchBatch[]>([])
   const [lifecycleFilter, setLifecycleFilter] = useState<OrderLifecycleFilter>('active')
   const [loading, setLoading] = useState(() => !ordersCache.read())
   const [error, setError] = useState('')
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>('all')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
-  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([])
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string[]>([])
+  const [settlementStatusFilter, setSettlementStatusFilter] = useState<string[]>([])
+  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([])
   const [batchTabOpen, setBatchTabOpen] = useState(false)
   const [batchTabDirty, setBatchTabDirty] = useState(false)
   const [activeTab, setActiveTab] = useState<OrdersViewTab>('list')
   const [receiptTarget, setReceiptTarget] = useState<ReceiptModalTarget | null>(null)
+  const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
   const [restoreChoiceDialog, setRestoreChoiceDialog] = useState<{
     batchId: string
     batchCode: string
@@ -170,9 +205,16 @@ export function OrdersPage({
       setError('')
     }
     try {
-      const data = await api.listContracts({ kind: 'all', status: 'active' })
+      const [data, dispatchData] = await Promise.all([
+        api.listContracts({ kind: 'all', status: 'active' }),
+        api.listDispatches({ stage: 'all' }).catch(() => null),
+      ])
       ordersCache.write(data)
       setContracts(data.contracts)
+      if (dispatchData?.batches) {
+        dispatchesCache.write(dispatchData)
+        setBatches(dispatchData.batches)
+      }
     } catch (cause) {
       if (!background) {
         setError(cause instanceof ApiError ? cause.message : '加载订单台账失败')
@@ -204,27 +246,47 @@ export function OrdersPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, lifecycleFilter])
 
+  const financeStatusByLineId = useMemo(() => {
+    const map = new Map<string, PactaTargetFinanceStatusBundle>()
+    for (const batch of batches) {
+      for (const line of batch.lines) {
+        if (line.financeStatus) {
+          map.set(line.id, line.financeStatus)
+        }
+      }
+    }
+    return map
+  }, [batches])
+
   const rows = useMemo<OrderRow[]>(() => {
     const out: OrderRow[] = []
     for (const contract of contracts) {
       for (const order of contract.orders) {
+        const micro = resolveOrderFinanceMicroStatus(
+          order.contractDirection,
+          financeStatusByLineId.get(order.fulfillmentLineId),
+        )
         out.push({
           contract,
           order,
           statusKey: classifyOrderStatus(order),
+          invoiceStatus: micro.invoiceStatus,
+          settlementStatus: micro.settlementStatus,
         })
       }
     }
     return out
-  }, [contracts])
+  }, [contracts, financeStatusByLineId])
 
   const filteredRows = useMemo(() => {
-    return rows.filter(({ contract, statusKey }) => {
+    return rows.filter(({ contract, statusKey, invoiceStatus, settlementStatus }) => {
       if (kindFilter !== 'all' && contract.contractKind !== kindFilter) return false
       if (statusFilter.length && !statusFilter.includes(statusKey)) return false
+      if (invoiceStatusFilter.length && !invoiceStatusFilter.includes(invoiceStatus)) return false
+      if (settlementStatusFilter.length && !settlementStatusFilter.includes(settlementStatus)) return false
       return true
     })
-  }, [rows, kindFilter, statusFilter])
+  }, [rows, kindFilter, statusFilter, invoiceStatusFilter, settlementStatusFilter])
 
   const activeFilters = useMemo<TableActiveFilter[]>(() => {
     const list: TableActiveFilter[] = []
@@ -236,8 +298,28 @@ export function OrdersPage({
         onRemove: () => setStatusFilter([]),
       })
     }
+    if (invoiceStatusFilter.length) {
+      list.push({
+        key: 'invoiceStatus',
+        label: '开票状态',
+        value: invoiceStatusFilter
+          .map((v) => ORDER_INVOICE_MICRO_STATUS_META[v as PactaInvoiceMicroStatus]?.label ?? v)
+          .join('、'),
+        onRemove: () => setInvoiceStatusFilter([]),
+      })
+    }
+    if (settlementStatusFilter.length) {
+      list.push({
+        key: 'settlementStatus',
+        label: '收付状态',
+        value: settlementStatusFilter
+          .map((v) => ORDER_SETTLEMENT_MICRO_STATUS_META[v as PactaSettlementMicroStatus]?.label ?? v)
+          .join('、'),
+        onRemove: () => setSettlementStatusFilter([]),
+      })
+    }
     return list
-  }, [statusFilter])
+  }, [statusFilter, invoiceStatusFilter, settlementStatusFilter])
 
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -367,14 +449,49 @@ export function OrdersPage({
   }
 
   const pendingSelectedBatchIds = useMemo(() => {
-    const validPending = new Set(
-      rows.filter(({ order }) => order.pickupStatus === 'pending_pickup').map(({ order }) => order.dispatchBatchId),
-    )
-    return selectedBatchIds.filter((id) => validPending.has(id))
-  }, [rows, selectedBatchIds])
+    const selectedSet = new Set(selectedLineIds)
+    const batchIds = rows
+      .filter(({ order }) => selectedSet.has(order.fulfillmentLineId) && order.pickupStatus === 'pending_pickup')
+      .map(({ order }) => order.dispatchBatchId)
+    return [...new Set(batchIds)]
+  }, [rows, selectedLineIds])
+
+  const selectedInvoiceRows = useMemo(() => {
+    const selectedSet = new Set(selectedLineIds)
+    const seen = new Set<string>()
+    const out: OrderRow[] = []
+    for (const row of rows) {
+      if (!selectedSet.has(row.order.fulfillmentLineId)) continue
+      if (seen.has(row.order.fulfillmentLineId)) continue
+      seen.add(row.order.fulfillmentLineId)
+      out.push(row)
+    }
+    return out
+  }, [rows, selectedLineIds])
+
+  const openInvoiceModalForOrders = (targetRows: OrderRow[]) => {
+    if (targetRows.length === 0) return
+    const firstDir = targetRows[0]!.order.contractDirection
+    const allPurchase = targetRows.every((r) => r.order.contractDirection === 'purchase')
+    const initialKind = allPurchase || firstDir === 'purchase' ? 'purchase_invoice' : 'sale_invoice'
+    setInvoiceModalRequest({
+      mode: 'create',
+      title:
+        targetRows.length === 1
+          ? `提交关联发票 · ${targetRows[0]!.order.batchCode}`
+          : `提交关联发票（已选 ${targetRows.length} 笔订单）`,
+      initialKind,
+      initialLinks: targetRows.map((r) => ({
+        linkKind: 'fulfillment_line',
+        targetId: r.order.fulfillmentLineId,
+      })),
+    })
+  }
 
   const resetAllFilters = () => {
     setStatusFilter([])
+    setInvoiceStatusFilter([])
+    setSettlementStatusFilter([])
   }
 
   const openBatchEntryTab = () => {
@@ -437,6 +554,16 @@ export function OrdersPage({
                   }
                 >
                   拼车派单制单 ({pendingSelectedBatchIds.length})
+                </Button>
+              ) : null}
+              {selectedInvoiceRows.length >= 1 ? (
+                <Button
+                  variant="secondary"
+                  icon={<Receipt size={14} aria-hidden="true" />}
+                  disabled={readOnlyPreview || !hasInvoicePermission}
+                  onClick={() => openInvoiceModalForOrders(selectedInvoiceRows)}
+                >
+                  提交关联发票 ({selectedInvoiceRows.length})
                 </Button>
               ) : null}
               <Button
@@ -669,25 +796,22 @@ export function OrdersPage({
                 groupable: false,
                 getValue: ({ order }) => order.batchCode,
                 render: ({ order }) => {
-                  const isPendingPickup = order.pickupStatus === 'pending_pickup'
-                  const checked = selectedBatchIds.includes(order.dispatchBatchId)
+                  const checked = selectedLineIds.includes(order.fulfillmentLineId)
                   return (
                     <div className="pacta-contract-cell">
-                      {isPendingPickup ? (
-                        <Checkbox
-                          ariaLabel={`选择批次 ${order.batchCode} 参与拼车`}
-                          checked={checked}
-                          onCheckedChange={(next) =>
-                            setSelectedBatchIds((prev) =>
-                              next
-                                ? prev.includes(order.dispatchBatchId)
-                                  ? prev
-                                  : [...prev, order.dispatchBatchId]
-                                : prev.filter((id) => id !== order.dispatchBatchId),
-                            )
-                          }
-                        />
-                      ) : null}
+                      <Checkbox
+                        ariaLabel={`选择订单 ${order.batchCode}`}
+                        checked={checked}
+                        onCheckedChange={(next) =>
+                          setSelectedLineIds((prev) =>
+                            next
+                              ? prev.includes(order.fulfillmentLineId)
+                                ? prev
+                                : [...prev, order.fulfillmentLineId]
+                              : prev.filter((id) => id !== order.fulfillmentLineId),
+                          )
+                        }
+                      />
                       <div className="pacta-cell-stack">
                         <span className="pacta-code-inline">
                           <span className="pacta-row-code">{order.batchCode}</span>
@@ -748,6 +872,60 @@ export function OrdersPage({
                             : '待排车'}
                   </MicroStatus>
                 ),
+              },
+              {
+                key: 'invoiceStatus',
+                title: '开票状态',
+                width: 'status',
+                minWidth: 108,
+                filterType: 'enum',
+                getValue: ({ invoiceStatus }) => ORDER_INVOICE_MICRO_STATUS_META[invoiceStatus].label,
+                filterActive: invoiceStatusFilter.length > 0,
+                filterAriaLabel: '开票状态',
+                filterControl: ({ close }) => (
+                  <TableFilterOptions
+                    label="开票状态"
+                    options={(Object.keys(ORDER_INVOICE_MICRO_STATUS_META) as PactaInvoiceMicroStatus[]).map((k) => ({
+                      value: k,
+                      label: ORDER_INVOICE_MICRO_STATUS_META[k].label,
+                    }))}
+                    value={invoiceStatusFilter}
+                    onChange={setInvoiceStatusFilter}
+                    allowMultiSelect
+                    onRequestClose={close}
+                  />
+                ),
+                render: ({ invoiceStatus }) => {
+                  const meta = ORDER_INVOICE_MICRO_STATUS_META[invoiceStatus]
+                  return <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
+                },
+              },
+              {
+                key: 'settlementStatus',
+                title: '收付状态',
+                width: 'status',
+                minWidth: 108,
+                filterType: 'enum',
+                getValue: ({ settlementStatus }) => ORDER_SETTLEMENT_MICRO_STATUS_META[settlementStatus].label,
+                filterActive: settlementStatusFilter.length > 0,
+                filterAriaLabel: '收付状态',
+                filterControl: ({ close }) => (
+                  <TableFilterOptions
+                    label="收付状态"
+                    options={(Object.keys(ORDER_SETTLEMENT_MICRO_STATUS_META) as PactaSettlementMicroStatus[]).map((k) => ({
+                      value: k,
+                      label: ORDER_SETTLEMENT_MICRO_STATUS_META[k].label,
+                    }))}
+                    value={settlementStatusFilter}
+                    onChange={setSettlementStatusFilter}
+                    allowMultiSelect
+                    onRequestClose={close}
+                  />
+                ),
+                render: ({ settlementStatus }) => {
+                  const meta = ORDER_SETTLEMENT_MICRO_STATUS_META[settlementStatus]
+                  return <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
+                },
               },
               {
                 key: 'contract',
@@ -904,8 +1082,16 @@ export function OrdersPage({
                 title: ({ order }) => order.batchCode,
                 subtitle: ({ contract, order }) => `${order.productName} · ${contract.title || contract.code}`,
                 label: ({ order }) => `批次 ${order.batchCode} 操作`,
-                items: ({ contract, order, statusKey }) => {
+                items: ({ contract, order, statusKey, invoiceStatus, settlementStatus }) => {
                   const items: DataTableRowContextMenuItem[] = []
+                  if (!readOnlyPreview && hasInvoicePermission) {
+                    items.push({
+                      key: 'submit-invoice',
+                      label: '提交关联发票',
+                      icon: <Receipt size={14} aria-hidden="true" />,
+                      onSelect: () => openInvoiceModalForOrders([{ contract, order, statusKey, invoiceStatus, settlementStatus }]),
+                    })
+                  }
                   if (order.pickupStatus === 'pending_pickup') {
                     items.push({
                       key: 'dispatch',
@@ -1070,6 +1256,19 @@ export function OrdersPage({
           </>
         ) : null}
       </Modal>
+
+      <InvoiceSubmissionModal
+        request={invoiceModalRequest}
+        actor={actor}
+        contracts={contracts}
+        batches={batches}
+        onClose={() => setInvoiceModalRequest(null)}
+        onSubmitted={() => {
+          setSelectedLineIds([])
+          onInvoiceSubmitted?.()
+          onDataChanged()
+        }}
+      />
 
       {confirmDialog}
     </>

@@ -9,6 +9,7 @@ import {
   Coins,
   FileCheck2,
   FilePenLine,
+  FileSpreadsheet,
   FileText,
   LogOut,
   Package,
@@ -35,6 +36,7 @@ import {
   SidebarUserMenuAction,
 } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
@@ -55,6 +57,7 @@ import {
   pactaBootstrapCache,
   pactaDealsCache,
   pactaFreightCache,
+  pactaInvoiceSubmissionsCache,
   pactaOtherCostsCache,
   pactaVariancesCache,
 } from './dataCache'
@@ -69,6 +72,7 @@ const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/foli
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
 const loadAllocationMatrixPage = () => import('./components/AllocationMatrixPage').then((m) => ({ default: m.AllocationMatrixPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
+const loadInvoiceSubmissionsPage = () => import('./components/InvoiceSubmissionsPage').then((m) => ({ default: m.InvoiceSubmissionsPage }))
 const loadOrdersPage = () => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage }))
 const loadPactaDraftWorkbenchPage = () => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage }))
 const loadPactaSettingsPage = () => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage }))
@@ -80,6 +84,7 @@ const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
 const AllocationMatrixPage = lazy(loadAllocationMatrixPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
+const InvoiceSubmissionsPage = lazy(loadInvoiceSubmissionsPage)
 const OrdersPage = lazy(loadOrdersPage)
 const PactaDraftWorkbenchPage = lazy(loadPactaDraftWorkbenchPage)
 const PactaSettingsPage = lazy(loadPactaSettingsPage)
@@ -94,6 +99,7 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   freight: { load: loadCostsVariancesPage, priority: 1 },
   'other-costs': { load: loadCostsVariancesPage, priority: 1 },
   variances: { load: loadCostsVariancesPage, priority: 1 },
+  invoices: { load: loadInvoiceSubmissionsPage, priority: 1 },
   'folio-groups': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-counterparties': { load: loadFolioCatalogWorkspace, priority: 2 },
   'folio-own-entities': { load: loadFolioCatalogWorkspace, priority: 2 },
@@ -113,6 +119,7 @@ type PactaView =
   | 'freight'
   | 'other-costs'
   | 'variances'
+  | 'invoices'
   | 'folio-groups'
   | 'folio-counterparties'
   | 'folio-own-entities'
@@ -136,6 +143,7 @@ const VALID_VIEWS: readonly PactaView[] = [
   'freight',
   'other-costs',
   'variances',
+  'invoices',
   'folio-groups',
   'folio-counterparties',
   'folio-own-entities',
@@ -216,9 +224,26 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [returnedInvoiceCount, setReturnedInvoiceCount] = useState<number>(() => {
+    const cached = pactaInvoiceSubmissionsCache.read()?.submissions
+    return cached ? cached.filter((s) => s.status === 'returned').length : 0
+  })
 
   const actor = bootstrap?.actor ?? null
   const isAdmin = Boolean(actor && (actor.isPlatformAdmin || actor.role === 'admin'))
+
+  const refreshReturnedInvoiceCount = useCallback(async (authUserIdOverride?: string | null) => {
+    const uid = authUserIdOverride ?? pactaBootstrapCache.read()?.actor.authUserId
+    try {
+      const res = await api.listInvoiceSubmissions()
+      if (Array.isArray(res?.submissions)) {
+        pactaInvoiceSubmissionsCache.write(res, uid)
+        setReturnedInvoiceCount(res.submissions.filter((s) => s.status === 'returned').length)
+      }
+    } catch {
+      // Non-blocking badge update
+    }
+  }, [])
 
   useEffect(() => {
     const clearAll = () => {
@@ -258,6 +283,7 @@ export default function App() {
       pactaBootstrapCache.write(data, data.actor.authUserId)
       setAuthStatus(0)
       setError('')
+      void refreshReturnedInvoiceCount(data.actor.authUserId)
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearShellSessionSnapshot()
@@ -271,7 +297,7 @@ export default function App() {
     } finally {
       if (!background) setLoading(false)
     }
-  }, [])
+  }, [refreshReturnedInvoiceCount])
 
   useEffect(() => {
     void loadBootstrap({ background: Boolean(initialBootSnapshot) })
@@ -503,6 +529,7 @@ export default function App() {
       'freight',
       'other-costs',
       'variances',
+      'invoices',
       'folio-groups',
       'folio-counterparties',
       'folio-own-entities',
@@ -585,7 +612,7 @@ export default function App() {
     const shellGroups = [
       { label: '合同与业务', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同管理', icon: FileCheck2 }] },
       { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }] },
-      { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
+      { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }, { key: 'invoices', label: '发票提交', icon: FileSpreadsheet }] },
     ]
     const shellFolioItems = [
       { key: 'folio-groups', label: '往来集团', icon: Users },
@@ -676,6 +703,8 @@ export default function App() {
     key: PactaView
     label: string
     icon: typeof FileCheck2
+    badgeCount?: number
+    badgeLabel?: string
   }
 
   const contractNavItems: NavItem[] = [
@@ -693,6 +722,13 @@ export default function App() {
     { key: 'freight', label: '整车运费', icon: Receipt },
     { key: 'other-costs', label: '业务杂费', icon: Coins },
     { key: 'variances', label: '货损与差额', icon: AlertTriangle },
+    {
+      key: 'invoices',
+      label: '发票提交',
+      icon: FileSpreadsheet,
+      badgeCount: returnedInvoiceCount,
+      badgeLabel: '已退回发票',
+    },
   ]
 
   const folioNavItems: NavItem[] = [
@@ -725,6 +761,7 @@ export default function App() {
         >
           <Icon size={17} aria-hidden="true" />
           <span>{item.label}</span>
+          {item.badgeCount ? <PendingCountBadge count={item.badgeCount} label={item.badgeLabel} /> : null}
         </button>
       )
     })
@@ -743,6 +780,7 @@ export default function App() {
         >
           <Icon size={17} aria-hidden="true" />
           <span>{item.label}</span>
+          {item.badgeCount ? <PendingCountBadge count={item.badgeCount} label={item.badgeLabel} /> : null}
         </button>
       )
     })
@@ -879,6 +917,7 @@ export default function App() {
                     }}
                     onOpenDispatchBatch={openDispatchBatch}
                     onLaunchOrderEntry={launchOrderEntry}
+                    onInvoiceSubmitted={() => void refreshReturnedInvoiceCount()}
                     onDataChanged={() => void loadBootstrap({ background: true })}
                   />
                 </Suspense>
@@ -942,11 +981,13 @@ export default function App() {
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <OrdersPage
+                    actor={bootstrap.actor}
                     catalog={bootstrap.catalog}
                     refreshKey={dataRefreshKey}
                     onLaunchOrderEntry={launchOrderEntry}
                     onOpenDispatchBatch={openDispatchBatch}
                     onOpenVariances={() => setView('variances')}
+                    onInvoiceSubmitted={() => void refreshReturnedInvoiceCount()}
                     onDataChanged={() => {
                       setDataRefreshKey((k) => k + 1)
                       void loadBootstrap({ background: true })
@@ -976,6 +1017,20 @@ export default function App() {
                 </div>
               ) : null,
             )}
+
+            {effectiveVisitedViews.has('invoices') ? (
+              <div hidden={view !== 'invoices'} style={view === 'invoices' ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载发票提交…" />}>
+                  <InvoiceSubmissionsPage
+                    actor={bootstrap.actor}
+                    refreshKey={dataRefreshKey}
+                    onSubmissionsChanged={(items) =>
+                      setReturnedInvoiceCount(items.filter((s) => s.status === 'returned').length)
+                    }
+                  />
+                </Suspense>
+              </div>
+            ) : null}
 
             {mountedFolioCatalog ? (
               <div hidden={!activeFolioCatalog} style={activeFolioCatalog ? undefined : { display: 'none' }}>

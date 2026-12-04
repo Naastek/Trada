@@ -19,6 +19,8 @@ export interface PactaActor {
   role: PactaRole
   customerGroupIds: string[]
   phone: string
+  subordinateAuthUserIds?: string[]
+  permissionKeys?: string[]
 }
 
 export interface PactaCatalogGroup {
@@ -332,6 +334,7 @@ export interface PactaDispatchLine {
   deliveryNotes: string | null
   allocations: PactaDispatchLineAllocation[]
   receiptFiles?: PactaReceiptFileSummary[]
+  financeStatus?: PactaTargetFinanceStatusBundle
 }
 
 export interface PactaDispatchBatch {
@@ -766,4 +769,87 @@ export interface PactaAllocationMatrixResult {
   perspective: 'purchase' | 'sales'
   summary: PactaAllocationMatrixSummary
   rows: PactaAllocationMatrixRow[]
+}
+
+export type PactaReconciliationStatus = 'unreconciled' | 'reconciling' | 'reconciled'
+export type PactaInvoiceMicroStatus = 'uninvoiced' | 'partially_invoiced' | 'invoiced'
+export type PactaSettlementMicroStatus = 'unsettled' | 'partially_settled' | 'settled'
+
+/**
+ * Strictly zero-amount finance micro-status projected from Richer into Pacta.
+ */
+export interface PactaOrderFinanceMicroStatus {
+  reconciliationStatus: PactaReconciliationStatus
+  invoiceStatus: PactaInvoiceMicroStatus
+  settlementStatus: PactaSettlementMicroStatus
+  isLocked: boolean
+  updatedAt: string
+}
+
+export interface PactaTargetFinanceStatusBundle {
+  receivable: PactaOrderFinanceMicroStatus | null
+  payable: PactaOrderFinanceMicroStatus | null
+}
+
+export type PactaInvoiceSubmissionKind = 'sale_invoice' | 'purchase_invoice' | 'freight_invoice'
+export type PactaInvoiceSubmissionStatus = 'pending_verification' | 'posted' | 'returned' | 'withdrawn'
+export type PactaInvoiceSubmissionLinkKind = 'dispatch_batch' | 'fulfillment_line' | 'vehicle_group' | 'folio_contract'
+
+export interface PactaInvoicePreviewField {
+  value: string | null
+  sourceText: null
+  confidence: 'high' | 'medium' | 'low'
+}
+
+/**
+ * 1B strictly zero-amount AI recognition preview payload.
+ */
+export interface PactaInvoicePreviewPayload {
+  invoiceKind: PactaInvoicePreviewField
+  invoiceCode: PactaInvoicePreviewField
+  invoiceNumber: PactaInvoicePreviewField
+  issueDate: PactaInvoicePreviewField
+  sellerName: PactaInvoicePreviewField
+  sellerTaxId: PactaInvoicePreviewField
+  buyerName: PactaInvoicePreviewField
+  buyerTaxId: PactaInvoicePreviewField
+  warnings: string[]
+  provider: 'qwen'
+  model: string
+}
+
+export interface PactaInvoicePreviewRecognizeResult {
+  preview: PactaInvoicePreviewPayload | null
+  fileSha256: string
+  duplicateWarning: string | null
+  fallbackToManual: boolean
+  warning: string | null
+}
+
+export interface PactaInvoiceSubmissionLink {
+  linkKind: PactaInvoiceSubmissionLinkKind
+  targetId: string
+}
+
+export interface PactaInvoiceSubmission {
+  id: string
+  code: string
+  submissionKind: PactaInvoiceSubmissionKind
+  fileName: string
+  mimeType: string
+  byteSize: number
+  fileSha256: string
+  customerGroupId: string | null
+  counterpartyEntityId: string | null
+  status: PactaInvoiceSubmissionStatus
+  submitterNote: string
+  returnReasonCode: string | null
+  returnReasonLabel: string | null
+  previewRecognition: PactaInvoicePreviewPayload | null
+  submittedByAuthUserId: string
+  submittedByDisplayName: string | null
+  reviewedAt: string | null
+  createdAt: string
+  updatedAt: string
+  links: PactaInvoiceSubmissionLink[]
 }

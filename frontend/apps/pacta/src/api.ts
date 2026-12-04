@@ -19,6 +19,7 @@ import {
   pactaBootstrapCache,
   pactaDealsCache,
   pactaFreightCache,
+  pactaInvoiceSubmissionsCache,
   pactaOtherCostsCache,
   pactaPendingCache,
   pactaPreferencesCache,
@@ -36,6 +37,11 @@ import type {
   PactaDealSummary,
   PactaDealsPayload,
   PactaDispatchBatch,
+  PactaInvoicePreviewPayload,
+  PactaInvoicePreviewRecognizeResult,
+  PactaInvoiceSubmission,
+  PactaInvoiceSubmissionKind,
+  PactaInvoiceSubmissionLink,
   PactaOtherCostItemView,
   PactaPendingAttributionItem,
   PactaReceiptFileSummary,
@@ -783,4 +789,67 @@ export const api = {
     if (params.warehouseId) qs.set('warehouseId', params.warehouseId)
     return requestJson<import('./types').PactaAllocationMatrixResult>(`/allocation-matrix?${qs.toString()}`)
   },
+
+  // Invoice Submissions (1B strictly zero-amount)
+  listInvoiceSubmissions: () =>
+    dedupedRead('invoice-submissions', () =>
+      conditionalGet<{ submissions: PactaInvoiceSubmission[] }>(
+        '/invoice-submissions',
+        pactaInvoiceSubmissionsCache,
+      ),
+    ),
+
+  previewRecognizeInvoice: (input: { base64: string; mimeType: string; fileName: string }) =>
+    requestJson<PactaInvoicePreviewRecognizeResult>('/invoice-submissions/preview-recognize', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  createInvoiceSubmission: async (input: {
+    submissionKind: PactaInvoiceSubmissionKind
+    base64: string
+    mimeType: string
+    fileName: string
+    links: PactaInvoiceSubmissionLink[]
+    submitterNote?: string
+    previewRecognition?: PactaInvoicePreviewPayload | null
+  }) => {
+    const res = await requestJson<{ submission: PactaInvoiceSubmission }>('/invoice-submissions', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    pactaInvoiceSubmissionsCache.clear()
+    return res
+  },
+
+  withdrawInvoiceSubmission: async (submissionId: string) => {
+    const res = await requestJson<{ submission: PactaInvoiceSubmission }>(
+      `/invoice-submissions/${encodeURIComponent(submissionId)}/withdraw`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+    pactaInvoiceSubmissionsCache.clear()
+    return res
+  },
+
+  resubmitInvoiceSubmission: async (
+    submissionId: string,
+    input: {
+      base64?: string
+      mimeType?: string
+      fileName?: string
+      links?: PactaInvoiceSubmissionLink[]
+      submitterNote?: string
+      previewRecognition?: PactaInvoicePreviewPayload | null
+    },
+  ) => {
+    const res = await requestJson<{ submission: PactaInvoiceSubmission }>(
+      `/invoice-submissions/${encodeURIComponent(submissionId)}/resubmit`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+    pactaInvoiceSubmissionsCache.clear()
+    return res
+  },
+
+  invoiceSubmissionFileUrl: (submissionId: string) =>
+    transport.apiUrl(`/invoice-submissions/${encodeURIComponent(submissionId)}/file`),
 }

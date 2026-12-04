@@ -280,6 +280,7 @@ export function ContractsOrdersPage({
   onOpenDispatchBatch,
   onLaunchOrderEntry,
   onOpenContractEntry,
+  onInvoiceSubmitted,
   onDataChanged,
 }: {
   actor?: PactaActor
@@ -298,6 +299,7 @@ export function ContractsOrdersPage({
   onOpenDispatchBatch: (batchId: string) => void
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenContractEntry?: () => void
+  onInvoiceSubmitted?: () => void
   onDataChanged: () => void
 }) {
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -2118,6 +2120,8 @@ export function ContractsOrdersPage({
             <ContractDetailTabPanel
               active={isCurrent}
               actionsSlot={tabsActionsSlot}
+              actor={actor}
+              allContracts={contracts}
               contractId={tab.contractId}
               summary={detailSummary}
               initialEditMode={tab.enterEditMode}
@@ -2153,6 +2157,7 @@ export function ContractsOrdersPage({
                   prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),
                 )
               }
+              onInvoiceSubmitted={onInvoiceSubmitted}
               onDataChanged={() => {
                 void loadContracts()
                 void loadDeals()

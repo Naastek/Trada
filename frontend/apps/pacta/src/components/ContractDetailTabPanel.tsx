@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   Pencil,
+  Receipt,
   RefreshCw,
   Save,
   Truck,
@@ -37,14 +38,25 @@ import {
   PRICE_OPTIONS,
   TAX_OPTIONS,
 } from '../../../../integrations/contractEntry/model'
-import { SESSION_EXPIRED_EVENT, toast } from '../api'
+import { api, SESSION_EXPIRED_EVENT, toast } from '../api'
+import { getDispatchesCache } from '../dataCache'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import type {
+  PactaActor,
   PactaContractOrderItem,
   PactaContractProductProgress,
   PactaContractSummary,
+  PactaDispatchBatch,
+  PactaTargetFinanceStatusBundle,
 } from '../types'
 import { formatBoxQty, formatQtyPair, formatTonQty } from '../utils/format'
+import {
+  canSubmitInvoices,
+  ORDER_INVOICE_MICRO_STATUS_META,
+  ORDER_SETTLEMENT_MICRO_STATUS_META,
+  resolveOrderFinanceMicroStatus,
+} from '../utils/invoiceSubmission'
+import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
 
@@ -82,6 +94,8 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 export interface ContractDetailTabPanelProps {
   active?: boolean
   actionsSlot?: HTMLElement | null
+  actor?: PactaActor | null
+  allContracts?: ReadonlyArray<PactaContractSummary>
   contractId: string
   summary: PactaContractSummary | null
   initialEditMode?: boolean
@@ -94,12 +108,15 @@ export interface ContractDetailTabPanelProps {
   onCancelBatch: (batchId: string, batchCode: string) => Promise<void>
   onContractMetadataLoaded?: (contract: ContractEditorContract) => void
   onDirtyChange?: (dirty: boolean) => void
+  onInvoiceSubmitted?: () => void
   onDataChanged: () => void
 }
 
 export function ContractDetailTabPanel({
   active = true,
   actionsSlot = null,
+  actor = null,
+  allContracts = [],
   contractId,
   summary,
   initialEditMode = false,
@@ -112,6 +129,7 @@ export function ContractDetailTabPanel({
   onCancelBatch,
   onContractMetadataLoaded,
   onDirtyChange,
+  onInvoiceSubmitted,
   onDataChanged,
 }: ContractDetailTabPanelProps) {
   const editorApi = useMemo(
@@ -136,6 +154,8 @@ export function ContractDetailTabPanel({
   const [archiveModalOpen, setArchiveModalOpen] = useState(false)
   const [archiveIdleChildren, setArchiveIdleChildren] = useState(false)
   const [archiving, setArchiving] = useState(false)
+  const [batches, setBatches] = useState<PactaDispatchBatch[]>(() => getDispatchesCache('all').read()?.batches ?? [])
+  const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
 
   const onContractMetadataLoadedRef = useRef(onContractMetadataLoaded)
   useEffect(() => {
@@ -156,13 +176,18 @@ export function ContractDetailTabPanel({
     setLoadingDetail(true)
     setDetailError('')
     try {
-      const [bootData, contractRes] = await Promise.all([
+      const [bootData, contractRes, dispatchRes] = await Promise.all([
         editorApi.bootstrap(),
         editorApi.getContract(contractId),
+        api.listDispatches({ stage: 'all' }).catch(() => null),
       ])
       setBootstrap(bootData)
       setDetailContract(contractRes.contract)
       onContractMetadataLoadedRef.current?.(contractRes.contract)
+      if (dispatchRes?.batches) {
+        getDispatchesCache('all').write(dispatchRes)
+        setBatches(dispatchRes.batches)
+      }
     } catch (cause) {
       setDetailError(cause instanceof Error ? cause.message : '加载合同详情失败')
     } finally {
@@ -211,6 +236,17 @@ export function ContractDetailTabPanel({
   }, [])
 
   const canEdit = !readOnlyPreview && Boolean(bootstrap?.permissions.canEdit)
+  const canSubmitInvoice = !readOnlyPreview && (actor ? canSubmitInvoices(actor) : true)
+
+  const financeStatusByLineId = useMemo(() => {
+    const map = new Map<string, PactaTargetFinanceStatusBundle>()
+    for (const batch of batches) {
+      for (const line of batch.lines) {
+        if (line.financeStatus) map.set(line.id, line.financeStatus)
+      }
+    }
+    return map
+  }, [batches])
 
   const handleExitEditMode = async () => {
     if (isDirty) {
@@ -373,6 +409,22 @@ export function ContractDetailTabPanel({
       {onOpenOtherCosts && resolvedStatus === 'active' ? (
         <Button icon={<Coins size={14} aria-hidden="true" />} onClick={onOpenOtherCosts}>
           业务杂费
+        </Button>
+      ) : null}
+      {resolvedStatus === 'active' ? (
+        <Button
+          icon={<Receipt size={14} aria-hidden="true" />}
+          disabled={!canSubmitInvoice}
+          onClick={() =>
+            setInvoiceModalRequest({
+              mode: 'create',
+              title: `提交关联发票 · ${resolvedCode || resolvedTitle}`,
+              initialKind: resolvedKind === 'purchase' ? 'purchase_invoice' : 'sale_invoice',
+              initialLinks: [{ linkKind: 'folio_contract', targetId: contractId }],
+            })
+          }
+        >
+          提交关联发票
         </Button>
       ) : null}
       {canEdit ? (
@@ -902,6 +954,34 @@ export function ContractDetailTabPanel({
                   },
                 },
                 {
+                  key: 'invoiceStatus',
+                  title: '开票状态',
+                  width: 'status',
+                  pixelWidth: 108,
+                  render: (order) => {
+                    const micro = resolveOrderFinanceMicroStatus(
+                      order.contractDirection,
+                      financeStatusByLineId.get(order.fulfillmentLineId),
+                    )
+                    const meta = ORDER_INVOICE_MICRO_STATUS_META[micro.invoiceStatus]
+                    return <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
+                  },
+                },
+                {
+                  key: 'settlementStatus',
+                  title: '收付状态',
+                  width: 'status',
+                  pixelWidth: 108,
+                  render: (order) => {
+                    const micro = resolveOrderFinanceMicroStatus(
+                      order.contractDirection,
+                      financeStatusByLineId.get(order.fulfillmentLineId),
+                    )
+                    const meta = ORDER_SETTLEMENT_MICRO_STATUS_META[micro.settlementStatus]
+                    return <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
+                  },
+                },
+                {
                   key: 'dates',
                   title: '日期（下单 / 提货 / 到货）',
                   width: 'date',
@@ -957,7 +1037,7 @@ export function ContractDetailTabPanel({
                   key: 'actions',
                   title: '操作',
                   width: 'actions',
-                  pixelWidth: 168,
+                  pixelWidth: 212,
                   align: 'right',
                   resizable: false,
                   render: (order) => (
@@ -970,6 +1050,20 @@ export function ContractDetailTabPanel({
                           排车制单
                         </TextAction>
                       ) : null}
+                      <TextAction
+                        icon={<Receipt size={13} aria-hidden="true" />}
+                        disabled={!canSubmitInvoice}
+                        onClick={() =>
+                          setInvoiceModalRequest({
+                            mode: 'create',
+                            title: `提交关联发票 · ${order.batchCode}`,
+                            initialKind: order.contractDirection === 'purchase' ? 'purchase_invoice' : 'sale_invoice',
+                            initialLinks: [{ linkKind: 'fulfillment_line', targetId: order.fulfillmentLineId }],
+                          })
+                        }
+                      >
+                        提交发票
+                      </TextAction>
                       <TextAction
                         danger
                         onClick={() => void onCancelBatch(order.dispatchBatchId, order.batchCode)}
@@ -1019,6 +1113,17 @@ export function ContractDetailTabPanel({
           </Checkbox>
         </div>
       </Modal>
+      <InvoiceSubmissionModal
+        request={invoiceModalRequest}
+        actor={actor}
+        contracts={allContracts.length ? allContracts : summary ? [summary] : []}
+        batches={batches}
+        onClose={() => setInvoiceModalRequest(null)}
+        onSubmitted={() => {
+          onInvoiceSubmitted?.()
+          onDataChanged()
+        }}
+      />
     </Page>
     </>
   )
