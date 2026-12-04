@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, QueryResultRow } from 'pg'
 import {
+  inspectBusinessCostFinanceLock,
+  isExecutionMonthLocked,
+  safeCoreTableColumns,
+  safeCoreTableExists,
+} from './businessCosts.js'
+import {
   acquireFileStorageLocks,
   enqueueFileCleanupJob,
   restoreFolioContract,
@@ -113,18 +119,7 @@ function toIso(value: unknown): string {
 }
 
 async function hasTable(client: Queryable, schema: string, tableName: string): Promise<boolean> {
-  try {
-    const res = await client.query<QueryResultRow & { exists: boolean }>(
-      `SELECT to_regclass($1) IS NOT NULL AS exists`,
-      [`${schema}.${tableName}`],
-    )
-    return Boolean(res.rows[0]?.exists)
-  } catch {
-    return client
-      .query(`SELECT 1 FROM ${schema}.${tableName} LIMIT 0`)
-      .then(() => true)
-      .catch(() => false)
-  }
+  return safeCoreTableExists(client, schema, tableName)
 }
 
 async function hasColumn(client: Queryable, table: string, column: string): Promise<boolean> {
@@ -185,6 +180,175 @@ async function findRicherExecutionIdsForBatch(
   return [...ids]
 }
 
+interface RelatedBatchBusinessCost {
+  id: string
+  deletedAt: string | null
+  deletedReason: string | null
+  isSharedAcrossBatches: boolean
+}
+
+async function collectRelatedBusinessCostsForBatch(
+  client: Queryable,
+  batchId: string,
+  lineIds: string[],
+  vehicleGroupIds: string[],
+  execIds: string[],
+): Promise<RelatedBatchBusinessCost[]> {
+  if (!(await safeCoreTableExists(client, 'public', 'other_cost_items'))) return []
+  const itemCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
+  const costIds = new Set<string>()
+
+  if (await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')) {
+    const conds: string[] = ['dispatch_batch_id = $1']
+    const params: unknown[] = [batchId]
+    if (lineIds.length > 0) {
+      const ph = lineIds.map((_, i) => `$${params.length + i + 1}`).join(', ')
+      conds.push(`fulfillment_line_id IN (${ph})`)
+      params.push(...lineIds)
+    }
+    if (execIds.length > 0) {
+      const ph = execIds.map((_, i) => `$${params.length + i + 1}`).join(', ')
+      conds.push(`legacy_execution_id IN (${ph})`)
+      params.push(...execIds)
+    }
+    const rows = (
+      await client.query<QueryResultRow & { cost_item_id: string }>(
+        `SELECT DISTINCT cost_item_id
+         FROM public.other_cost_order_allocations
+         WHERE ${conds.join(' OR ')}`,
+        params,
+      )
+    ).rows
+    for (const r of rows) costIds.add(String(r.cost_item_id))
+  }
+
+  if (await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')) {
+    const conds: string[] = ['dispatch_batch_id = $1']
+    const params: unknown[] = [batchId]
+    if (lineIds.length > 0) {
+      const ph = lineIds.map((_, i) => `$${params.length + i + 1}`).join(', ')
+      conds.push(`fulfillment_line_id IN (${ph})`)
+      params.push(...lineIds)
+    }
+    if (execIds.length > 0) {
+      const ph = execIds.map((_, i) => `$${params.length + i + 1}`).join(', ')
+      conds.push(`execution_id IN (${ph})`)
+      params.push(...execIds)
+    }
+    const rows = (
+      await client.query<QueryResultRow & { cost_item_id: string }>(
+        `SELECT DISTINCT cost_item_id
+         FROM public.other_cost_allocation_ledger
+         WHERE ${conds.join(' OR ')}`,
+        params,
+      )
+    ).rows
+    for (const r of rows) costIds.add(String(r.cost_item_id))
+  }
+
+  if (vehicleGroupIds.length > 0 && itemCols.has('legacy_vehicle_group_id')) {
+    const ph = vehicleGroupIds.map((_, i) => `$${i + 1}`).join(', ')
+    const rows = (
+      await client.query<QueryResultRow & { id: string }>(
+        `SELECT id FROM public.other_cost_items WHERE legacy_vehicle_group_id IN (${ph})`,
+        vehicleGroupIds,
+      )
+    ).rows
+    for (const r of rows) costIds.add(String(r.id))
+  }
+
+  if (execIds.length > 0 && itemCols.has('legacy_execution_id')) {
+    const ph = execIds.map((_, i) => `$${i + 1}`).join(', ')
+    const rows = (
+      await client.query<QueryResultRow & { id: string }>(
+        `SELECT id FROM public.other_cost_items WHERE legacy_execution_id IN (${ph})`,
+        execIds,
+      )
+    ).rows
+    for (const r of rows) costIds.add(String(r.id))
+  }
+
+  if (costIds.size === 0) return []
+  const ids = [...costIds]
+  const cPh = ids.map((_, i) => `$${i + 1}`).join(', ')
+  const items = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        deleted_at?: Date | string | null
+        deleted_reason?: string | null
+        external_shared_tonnage?: string | number | null
+      }
+    >(
+      `SELECT id
+              ${itemCols.has('deleted_at') ? ', deleted_at' : ''}
+              ${itemCols.has('deleted_reason') ? ', deleted_reason' : ''}
+              ${itemCols.has('external_shared_tonnage') ? ', external_shared_tonnage' : ''}
+       FROM public.other_cost_items
+       WHERE id IN (${cPh})`,
+      ids,
+    )
+  ).rows
+
+  const lineIdSet = new Set(lineIds)
+  const execIdSet = new Set(execIds)
+  const allocsByCost = new Map<
+    string,
+    Array<{ dispatch_batch_id: string | null; fulfillment_line_id: string | null; legacy_execution_id: string | null }>
+  >()
+  if (await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')) {
+    const allocRows = (
+      await client.query<
+        QueryResultRow & {
+          cost_item_id: string
+          dispatch_batch_id: string | null
+          fulfillment_line_id: string | null
+          legacy_execution_id: string | null
+        }
+      >(
+        `SELECT cost_item_id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id
+         FROM public.other_cost_order_allocations
+         WHERE cost_item_id IN (${cPh})`,
+        ids,
+      )
+    ).rows
+    for (const r of allocRows) {
+      const list = allocsByCost.get(r.cost_item_id) ?? []
+      list.push(r)
+      allocsByCost.set(r.cost_item_id, list)
+    }
+  }
+
+  const results: RelatedBatchBusinessCost[] = []
+  for (const item of items) {
+    const allocs = allocsByCost.get(item.id) ?? []
+    let isSharedAcrossBatches = Number(item.external_shared_tonnage ?? 0) > 0
+    if (!isSharedAcrossBatches) {
+      for (const a of allocs) {
+        if (a.dispatch_batch_id && a.dispatch_batch_id !== batchId) {
+          isSharedAcrossBatches = true
+          break
+        }
+        if (a.fulfillment_line_id && !lineIdSet.has(a.fulfillment_line_id)) {
+          isSharedAcrossBatches = true
+          break
+        }
+        if (!a.dispatch_batch_id && !a.fulfillment_line_id && a.legacy_execution_id && !execIdSet.has(a.legacy_execution_id)) {
+          isSharedAcrossBatches = true
+          break
+        }
+      }
+    }
+    results.push({
+      id: item.id,
+      deletedAt: item.deleted_at ? toIso(item.deleted_at) : null,
+      deletedReason: item.deleted_reason ?? null,
+      isSharedAcrossBatches,
+    })
+  }
+  return results
+}
+
 async function hideRicherDerivedRowsForBatch(
   client: Queryable,
   batchId: string,
@@ -228,6 +392,24 @@ async function hideRicherDerivedRowsForBatch(
        WHERE pacta_vehicle_group_id IN (${ph}) AND deleted_at IS NULL`,
       [reason, ...vehicleGroupIds],
     )
+  }
+
+  // Soft-delete only batch-exclusive, non-shared business costs (never touch cross-batch shared costs)
+  const relatedCosts = await collectRelatedBusinessCostsForBatch(client, batchId, lineIds, vehicleGroupIds, execIds)
+  const itemCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
+  if (relatedCosts.length > 0 && itemCols.has('deleted_at') && itemCols.has('deleted_reason')) {
+    const exclusiveActiveIds = relatedCosts
+      .filter((c) => !c.deletedAt && !c.isSharedAcrossBatches)
+      .map((c) => c.id)
+    if (exclusiveActiveIds.length > 0) {
+      const ph = exclusiveActiveIds.map((_, i) => `$${i + 2}`).join(', ')
+      await client.query(
+        `UPDATE public.other_cost_items
+         SET deleted_at = now(), deleted_reason = $1
+         WHERE id IN (${ph}) AND deleted_at IS NULL`,
+        [reason, ...exclusiveActiveIds],
+      )
+    }
   }
 }
 
@@ -289,15 +471,64 @@ async function restoreRicherDerivedRowsForBatch(
       vehicleGroupIds,
     )
   }
+
+  const relatedCosts = await collectRelatedBusinessCostsForBatch(client, batchId, lineIds, vehicleGroupIds, execIds)
+  const itemCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
+  if (relatedCosts.length > 0 && itemCols.has('deleted_at') && itemCols.has('deleted_reason')) {
+    const restorableIds = relatedCosts
+      .filter((c) => c.deletedReason === 'batch_recycle_bin' && !c.isSharedAcrossBatches)
+      .map((c) => c.id)
+    if (restorableIds.length > 0) {
+      const ph = restorableIds.map((_, i) => `$${i + 1}`).join(', ')
+      await client.query(
+        `UPDATE public.other_cost_items
+         SET deleted_at = NULL, deleted_reason = NULL
+         WHERE id IN (${ph}) AND deleted_reason = 'batch_recycle_bin'`,
+        restorableIds,
+      )
+    }
+  }
 }
 
 async function purgeRicherDerivedRowsForBatch(
   client: Queryable,
+  batchId: string,
   lineIds: string[],
   vehicleGroupIds: string[],
   onlyRecycleBin = false,
 ): Promise<void> {
   const execIds = await findRicherExecutionIdsForBatch(client, lineIds, vehicleGroupIds)
+  const relatedCosts = await collectRelatedBusinessCostsForBatch(client, batchId, lineIds, vehicleGroupIds, execIds)
+
+  // Clean batch-exclusive, non-shared business costs before deleting executions
+  if (relatedCosts.length > 0) {
+    const hasLedger = await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')
+    const hasOrderAllocs = await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')
+    const hasContracts = await safeCoreTableExists(client, 'public', 'other_cost_contracts')
+    const hasEntries = await safeCoreTableExists(client, 'public', 'other_cost_entries')
+
+    for (const cost of relatedCosts) {
+      if (cost.isSharedAcrossBatches) continue
+      if (onlyRecycleBin && cost.deletedReason !== 'batch_recycle_bin') continue
+      const lock = await inspectBusinessCostFinanceLock(client, cost.id)
+      if (lock.locked) continue
+
+      if (hasLedger) {
+        await client.query(`DELETE FROM public.other_cost_allocation_ledger WHERE cost_item_id = $1`, [cost.id])
+      }
+      if (hasOrderAllocs) {
+        await client.query(`DELETE FROM public.other_cost_order_allocations WHERE cost_item_id = $1`, [cost.id])
+      }
+      if (hasContracts) {
+        await client.query(`DELETE FROM public.other_cost_contracts WHERE cost_item_id = $1`, [cost.id])
+      }
+      if (hasEntries) {
+        await client.query(`DELETE FROM public.other_cost_entries WHERE cost_item_id = $1`, [cost.id])
+      }
+      await client.query(`DELETE FROM public.other_cost_items WHERE id = $1`, [cost.id])
+    }
+  }
+
   if (execIds.length > 0) {
     let targetExecIds = execIds
     if (onlyRecycleBin && (await hasColumn(client, 'public.executions', 'deleted_reason'))) {
@@ -543,6 +774,111 @@ export async function inspectDispatchBatchFinanceLock(
           )
           .catch(() => ({ rowCount: 0 }))
         if (row.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+      }
+    }
+  }
+
+  // 4. Hard Constraint #5: Execution-level check for locked accounting/verified periods,
+  //    cross-batch shared business cost allocations, and historical finance references on unified business costs.
+  if (execIds.length > 0 && (await safeCoreTableExists(client, 'public', 'executions'))) {
+    const execCols = await safeCoreTableColumns(client, 'public', 'executions')
+    const hasLegalContracts = await safeCoreTableExists(client, 'public', 'legal_contracts')
+    if (execCols.has('execution_date')) {
+      const ePh = execIds.map((_, i) => `$${i + 1}`).join(', ')
+      const selectCols = [
+        'e.id',
+        execCols.has('deal_id') ? 'e.deal_id' : 'NULL::text AS deal_id',
+        execCols.has('purchase_contract_id') ? 'e.purchase_contract_id' : 'NULL::text AS purchase_contract_id',
+        execCols.has('sale_contract_id') ? 'e.sale_contract_id' : 'NULL::text AS sale_contract_id',
+        'e.execution_date',
+        hasLegalContracts && execCols.has('sale_contract_id') && execCols.has('purchase_contract_id')
+          ? `COALESCE(sc.currency, pc.currency, 'CNY') AS currency`
+          : `'CNY'::text AS currency`,
+      ]
+      const joinClause =
+        hasLegalContracts && execCols.has('sale_contract_id') && execCols.has('purchase_contract_id')
+          ? `LEFT JOIN public.legal_contracts sc ON sc.id = e.sale_contract_id
+             LEFT JOIN public.legal_contracts pc ON pc.id = e.purchase_contract_id`
+          : ''
+      const execRows = (
+        await client.query<
+          QueryResultRow & {
+            id: string
+            deal_id: string | null
+            purchase_contract_id: string | null
+            sale_contract_id: string | null
+            execution_date: string | Date
+            currency: string | null
+          }
+        >(
+          `SELECT ${selectCols.join(', ')}
+           FROM public.executions e
+           ${joinClause}
+           WHERE e.id IN (${ePh})`,
+          execIds,
+        )
+      ).rows
+      for (const ex of execRows) {
+        if (!ex.execution_date) continue
+        const execDateStr =
+          ex.execution_date instanceof Date ? ex.execution_date.toISOString().slice(0, 10) : String(ex.execution_date).slice(0, 10)
+        const lockedMonth = await isExecutionMonthLocked(client, {
+          executionId: ex.id,
+          dealId: ex.deal_id ?? null,
+          purchaseContractId: ex.purchase_contract_id ?? null,
+          saleContractId: ex.sale_contract_id ?? null,
+          executionDate: execDateStr,
+          currency: ex.currency ?? 'CNY',
+        })
+        if (lockedMonth) {
+          return {
+            locked: true,
+            reason: '该订单已进入已关账期或已核实利润月份，禁止删除或清理',
+          }
+        }
+      }
+    }
+  }
+
+  const relatedCosts = await collectRelatedBusinessCostsForBatch(client, batchId, lineIds, vehicleGroupIds, execIds)
+  if (relatedCosts.length > 0) {
+    const costIds = relatedCosts.map((c) => c.id)
+    const cPh = costIds.map((_, i) => `$${i + 1}`).join(', ')
+
+    if (await safeCoreTableExists(client, 'pacta', 'order_finance_status_projections')) {
+      const projRow = await client.query(
+        `SELECT 1 FROM pacta.order_finance_status_projections
+         WHERE target_kind = 'other_cost_item' AND target_id IN (${cPh}) AND is_locked = true
+         LIMIT 1`,
+        costIds,
+      )
+      if (projRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+
+    if (await safeCoreTableExists(client, 'pacta', 'invoice_submission_links')) {
+      const subRow = await client.query(
+        `SELECT 1 FROM pacta.invoice_submission_links l
+         JOIN pacta.invoice_submissions s ON s.id = l.submission_id
+         WHERE l.link_kind = 'other_cost_item' AND l.target_id IN (${cPh}) AND s.is_active_submission = true
+         LIMIT 1`,
+        costIds,
+      )
+      if (subRow.rowCount) return { locked: true, reason: FINANCE_LOCK_BLOCK_MESSAGE }
+    }
+
+    for (const cost of relatedCosts) {
+      if (!cost.deletedAt && cost.isSharedAcrossBatches) {
+        return {
+          locked: true,
+          reason: '该订单关联跨单共享分摊的业务费用，请先在业务费用中移除本订单并重算剩余分摊后再删除',
+        }
+      }
+      const lock = await inspectBusinessCostFinanceLock(client, cost.id)
+      if (lock.locked) {
+        return {
+          locked: true,
+          reason: lock.reason ?? FINANCE_LOCK_BLOCK_MESSAGE,
+        }
       }
     }
   }
@@ -887,7 +1223,7 @@ export async function restorePactaDispatchBatch(
 
     if (detachedToPendingAttribution) {
       const { lineIds, vehicleGroupIds } = await collectBatchSubIds(client, locked.id)
-      await purgeRicherDerivedRowsForBatch(client, lineIds, vehicleGroupIds, true)
+      await purgeRicherDerivedRowsForBatch(client, locked.id, lineIds, vehicleGroupIds, true)
     } else {
       await restoreRicherDerivedRowsForBatch(client, locked.id, locked.fulfillment_status)
     }
@@ -1027,7 +1363,7 @@ export async function purgeDeletedDispatchBatchById(
       : []
 
     // 2. Clean Richer derived rows
-    await purgeRicherDerivedRowsForBatch(client, lineIds, vehicleGroupIds, false)
+    await purgeRicherDerivedRowsForBatch(client, batchId, lineIds, vehicleGroupIds, false)
 
     // 3. Delete Pacta batch (cascades vehicle_groups, fulfillment_lines, contract_allocations, dispatch_documents, receipt_files)
     if (await hasTable(client, 'pacta', 'fulfillment_line_receipt_files')) {

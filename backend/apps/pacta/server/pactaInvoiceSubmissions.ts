@@ -18,6 +18,7 @@ import { requireActor, requirePermission, type AuthenticatedRequest, type PactaA
 import type { PactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import { assertActorCanAccessBusinessCostFully } from './pactaUnifiedCosts.js'
 
 const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024
 const ALLOWED_INVOICE_MIME = new Set(['application/pdf', 'image/png', 'image/jpeg'])
@@ -27,6 +28,7 @@ const VALID_LINK_KINDS = new Set<PactaSubmissionLinkKind>([
   'fulfillment_line',
   'vehicle_group',
   'folio_contract',
+  'other_cost_item',
 ])
 
 export interface PactaSubmissionLinkInput {
@@ -215,6 +217,17 @@ export class PactaInvoiceSubmissionStore {
         }
         if (!derivedCustomerGroupId && contractRow.customer_group_id) {
           derivedCustomerGroupId = contractRow.customer_group_id
+        }
+      } else if (typedKind === 'other_cost_item') {
+        // Hard Constraint #6: Validate EVERY linked order/contract/deal of the business cost item
+        const { derivedCustomerGroupId: costGroupId } = await assertActorCanAccessBusinessCostFully(
+          this.pool,
+          actor,
+          targetId,
+          '为该业务费用提交发票',
+        )
+        if (!derivedCustomerGroupId && costGroupId) {
+          derivedCustomerGroupId = costGroupId
         }
       }
 

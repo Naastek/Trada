@@ -2,6 +2,9 @@ import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
+  computeSameCurrencyOrderCostsForExecution,
+  formatFenToMoney,
+  isExecutionMonthLocked,
   isTonUnit,
   listActiveOverrideRetroactiveGrants,
   listContractFulfillmentSummaries,
@@ -1170,14 +1173,19 @@ export async function syncPactaFulfillmentsWithClient(
         }
       }
 
-      const freightAmounts = (
-        await client.query<{ amount: string | number }>(
-          `select fa.amount from freight_allocations fa
-           join freight_orders fo on fo.id = fa.freight_order_id
-           where fa.execution_id = $1 and fo.borne_by = 'company'`,
-          [existing.id],
-        )
-      ).rows.map((r) => String(r.amount))
+      const execCurrency = saleContract?.currency ?? purchaseContract?.currency ?? 'CNY'
+      const orderCosts = await computeSameCurrencyOrderCostsForExecution(client, {
+        id: existing.id,
+        pactaFulfillmentLineId: item.fulfillmentLineId,
+        quantity: quantityStr,
+        currency: execCurrency,
+      })
+      const freightAmounts =
+        orderCosts.sameCurrencyFreightFen > 0n ? [formatFenToMoney(orderCosts.sameCurrencyFreightFen)] : []
+      const allocatedDirectCostAmount =
+        orderCosts.sameCurrencyOtherDirectFen > 0n
+          ? formatFenToMoney(orderCosts.sameCurrencyOtherDirectFen)
+          : existing.profitSnapshot.allocatedDirectCostAmount
 
       const nextSnapshot = businessProfitSnapshot({
         executionId: existing.id,
@@ -1190,7 +1198,7 @@ export async function syncPactaFulfillmentsWithClient(
         revenueAmount: effectiveRevenueAmount,
         purchasePriceBasis,
         salePriceBasis,
-        allocatedDirectCostAmount: existing.profitSnapshot.allocatedDirectCostAmount,
+        allocatedDirectCostAmount,
         companyFreightAmounts: freightAmounts,
         revision: existing.profitSnapshot.revision + 1,
       })
@@ -1199,6 +1207,7 @@ export async function syncPactaFulfillmentsWithClient(
         existing.profitSnapshot.revenueAmount === nextSnapshot.revenueAmount
         && existing.profitSnapshot.purchaseCostAmount === nextSnapshot.purchaseCostAmount
         && existing.profitSnapshot.freightCostAmount === nextSnapshot.freightCostAmount
+        && existing.profitSnapshot.allocatedDirectCostAmount === nextSnapshot.allocatedDirectCostAmount
         && existing.quantity === quantityStr
       const metadataUnchanged =
         (existing.settlementQtyStatus ?? null) === evaluated.settlementQtyStatus
@@ -1299,7 +1308,17 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       if (!financialUnchanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
-        await insertSnapshot(client, nextSnapshot)
+        const lockedMonth = await isExecutionMonthLocked(client, {
+          executionId: existing.id,
+          dealId,
+          purchaseContractId: purchaseContract?.id ?? null,
+          saleContractId: saleContract?.id ?? null,
+          executionDate: existing.executionDate,
+          currency: execCurrency,
+        })
+        if (!lockedMonth) {
+          await insertSnapshot(client, nextSnapshot)
+        }
       }
       await audit(client, actor, 'execution.pacta_resynced', 'execution', existing.id)
       updatedCount++

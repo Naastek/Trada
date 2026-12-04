@@ -197,25 +197,52 @@ export const contractLinks = pgTable('contract_links', {
 
 export const otherCostItems = pgTable('other_cost_items', {
   id: text('id').primaryKey(),
+  code: text('code'),
+  referenceNo: text('reference_no').notNull().default(''),
   dealId: text('deal_id').references(() => tradeDeals.id),
   contractId: text('contract_id').references(() => legalContracts.id),
   contractLinkId: text('contract_link_id').references(() => contractLinks.id),
   costType: text('cost_type').notNull(),
   label: text('label').notNull(),
   currency: text('currency').notNull(),
+  allocationScope: text('allocation_scope').notNull().default('contract_only'),
+  allocationBasis: text('allocation_basis'),
+  borneBy: text('borne_by').notNull().default('company'),
+  ownEntityId: text('own_entity_id').references(() => ownEntities.id),
+  payeePartyId: text('payee_party_id').references(() => parties.id),
+  grossAmount: numeric('gross_amount', { precision: 18, scale: 2 }),
+  externalSharedTonnage: numeric('external_shared_tonnage', { precision: 12, scale: 3 }),
+  externalSharedAmount: numeric('external_shared_amount', { precision: 18, scale: 2 }),
+  externalTonnageNote: text('external_tonnage_note'),
+  legacyFreightOrderId: text('legacy_freight_order_id'),
+  legacyVehicleGroupId: text('legacy_vehicle_group_id'),
   periodStart: date('period_start'),
   periodEnd: date('period_end'),
   expectedPaymentDate: date('expected_payment_date'),
   notes: text('notes').notNull().default(''),
   createdByAuthUserId: text('created_by_auth_user_id').notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedByAuthUserId: text('deleted_by_auth_user_id'),
+  deletedReason: text('deleted_reason'),
   ...timestamps,
 }, (table) => [
+  uniqueIndex('uq_other_cost_items_code').on(table.code).where(sql`${table.code} is not null`),
+  uniqueIndex('uq_other_cost_items_legacy_freight').on(table.legacyFreightOrderId).where(sql`${table.legacyFreightOrderId} is not null`),
   index('idx_other_cost_items_deal').on(table.dealId),
   index('idx_other_cost_items_contract').on(table.contractId),
   index('idx_other_cost_items_link').on(table.contractLinkId),
   index('idx_other_cost_items_type').on(table.costType),
+  index('idx_other_cost_items_payee').on(table.payeePartyId),
+  index('idx_other_cost_items_own_entity').on(table.ownEntityId),
+  index('idx_other_cost_items_legacy_vg').on(table.legacyVehicleGroupId),
   check('chk_other_cost_items_type', sql`${table.costType} in ('freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'sample', 'other')`),
   check('chk_other_cost_items_currency', sql`${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`),
+  check('chk_other_cost_items_allocation_scope', sql`${table.allocationScope} in ('contract_only', 'order_allocated')`),
+  check('chk_other_cost_items_allocation_basis', sql`${table.allocationBasis} is null or ${table.allocationBasis} in ('auto_tonnage', 'received_tonnage', 'dispatched_tonnage', 'manual_override', 'quantity')`),
+  check('chk_other_cost_items_borne_by', sql`${table.borneBy} in ('company', 'supplier', 'customer')`),
+  check('chk_other_cost_items_gross_amount', sql`${table.grossAmount} is null or ${table.grossAmount} >= 0`),
+  check('chk_other_cost_items_ext_tonnage', sql`${table.externalSharedTonnage} is null or ${table.externalSharedTonnage} >= 0`),
+  check('chk_other_cost_items_ext_amount', sql`${table.externalSharedAmount} is null or ${table.externalSharedAmount} >= 0`),
   check('chk_other_cost_items_dates', sql`${table.periodStart} is null or ${table.periodEnd} is null or ${table.periodEnd} >= ${table.periodStart}`),
 ])
 
@@ -226,15 +253,83 @@ export const otherCostEntries = pgTable('other_cost_entries', {
   amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
   occurredOn: date('occurred_on').notNull(),
   evidenceDocumentId: text('evidence_document_id'),
+  sourceStatementId: text('source_statement_id').references(() => arApStatements.id),
+  sourceStatementRevision: integer('source_statement_revision'),
+  reversalOfEntryId: text('reversal_of_entry_id'),
   notes: text('notes').notNull().default(''),
   createdByAuthUserId: text('created_by_auth_user_id').notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('idx_other_cost_entries_item').on(table.costItemId),
+  index('idx_other_cost_entries_statement').on(table.sourceStatementId, table.sourceStatementRevision),
+  index('idx_other_cost_entries_reversal').on(table.reversalOfEntryId),
   uniqueIndex('uq_other_cost_entries_idempotency').on(table.costItemId, table.idempotencyKey, table.entryType),
   check('chk_other_cost_entries_type', sql`${table.entryType} in ('estimate', 'actual', 'offset')`),
   check('chk_other_cost_entries_amount', sql`${table.amount} >= 0`),
+])
+
+export const otherCostOrderAllocations = pgTable('other_cost_order_allocations', {
+  id: text('id').primaryKey(),
+  costItemId: text('cost_item_id').notNull().references(() => otherCostItems.id, { onDelete: 'cascade' }),
+  dispatchBatchId: text('dispatch_batch_id'),
+  fulfillmentLineId: text('fulfillment_line_id'),
+  legacyExecutionId: text('legacy_execution_id').references(() => executions.id),
+  weightTon: numeric('weight_ton', { precision: 18, scale: 4 }),
+  weightSource: text('weight_source').notNull().default('received_tonnage'),
+  allocatedAmount: numeric('allocated_amount', { precision: 18, scale: 2 }).notNull(),
+  isManualOverride: boolean('is_manual_override').notNull().default(false),
+  effectiveMonth: text('effective_month'),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex('uq_other_cost_order_alloc_line').on(table.costItemId, table.fulfillmentLineId).where(sql`${table.fulfillmentLineId} is not null`),
+  uniqueIndex('uq_other_cost_order_alloc_exec').on(table.costItemId, table.legacyExecutionId).where(sql`${table.legacyExecutionId} is not null`),
+  index('idx_other_cost_order_alloc_cost').on(table.costItemId),
+  index('idx_other_cost_order_alloc_batch').on(table.dispatchBatchId),
+  index('idx_other_cost_order_alloc_line').on(table.fulfillmentLineId),
+  index('idx_other_cost_order_alloc_exec').on(table.legacyExecutionId),
+  check('chk_other_cost_order_alloc_target', sql`${table.fulfillmentLineId} is not null or ${table.legacyExecutionId} is not null`),
+  check('chk_other_cost_order_alloc_weight_src', sql`${table.weightSource} in ('received_tonnage', 'dispatched_tonnage', 'ordered_tonnage', 'manual', 'legacy_quantity')`),
+  check('chk_other_cost_order_alloc_amount', sql`${table.allocatedAmount} >= 0`),
+])
+
+export const otherCostAllocationLedger = pgTable('other_cost_allocation_ledger', {
+  id: text('id').primaryKey(),
+  costItemId: text('cost_item_id').notNull().references(() => otherCostItems.id, { onDelete: 'cascade' }),
+  targetKey: text('target_key').notNull(),
+  dispatchBatchId: text('dispatch_batch_id'),
+  fulfillmentLineId: text('fulfillment_line_id'),
+  executionId: text('execution_id').references(() => executions.id),
+  dealId: text('deal_id').references(() => tradeDeals.id),
+  currency: text('currency').notNull(),
+  effectiveMonth: text('effective_month').notNull(),
+  deltaAmount: numeric('delta_amount', { precision: 18, scale: 2 }).notNull(),
+  entryKind: text('entry_kind').notNull(),
+  sourceEntryId: text('source_entry_id').references(() => otherCostEntries.id),
+  sourceStatementId: text('source_statement_id').references(() => arApStatements.id),
+  sourceStatementRevision: integer('source_statement_revision'),
+  idempotencyKey: text('idempotency_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_other_cost_alloc_ledger_idem').on(table.costItemId, table.idempotencyKey, table.targetKey, table.effectiveMonth),
+  index('idx_other_cost_alloc_ledger_cost').on(table.costItemId, table.effectiveMonth),
+  index('idx_other_cost_alloc_ledger_exec_month').on(table.executionId, table.currency, table.effectiveMonth),
+  index('idx_other_cost_alloc_ledger_line_month').on(table.fulfillmentLineId, table.currency, table.effectiveMonth),
+  check('chk_other_cost_alloc_ledger_currency', sql`${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`),
+  check('chk_other_cost_alloc_ledger_kind', sql`${table.entryKind} in ('initial', 'reallocation', 'reconcile_delta', 'reopen_reversal', 'void_reversal', 'migration')`),
+])
+
+export const otherCostContracts = pgTable('other_cost_contracts', {
+  costItemId: text('cost_item_id').notNull().references(() => otherCostItems.id, { onDelete: 'cascade' }),
+  legalContractId: text('legal_contract_id').notNull().references(() => legalContracts.id),
+  folioContractId: text('folio_contract_id'),
+  sourceRole: text('source_role').notNull().default('derived_from_order'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ name: 'pk_other_cost_contracts', columns: [table.costItemId, table.legalContractId] }),
+  index('idx_other_cost_contracts_legal').on(table.legalContractId),
+  index('idx_other_cost_contracts_folio').on(table.folioContractId),
+  check('chk_other_cost_contracts_role', sql`${table.sourceRole} in ('explicit_contract', 'derived_from_order')`),
 ])
 
 export const directCosts = pgTable('direct_costs', {
@@ -314,6 +409,8 @@ export const freightOrders = pgTable('freight_orders', {
   externalSharedAmount: numeric('external_shared_amount', { precision: 18, scale: 2 }),
   externalTonnageNote: text('external_tonnage_note'),
   status: text('status').notNull().default('allocated'),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedReason: text('deleted_reason'),
   idempotencyKey: text('idempotency_key').notNull().unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -522,7 +619,7 @@ export const folioReferenceSnapshots = pgTable('folio_reference_snapshots', {
 }, (table) => [
   uniqueIndex('uq_folio_reference_snapshot_owner_source_current').on(table.ownerType, table.ownerId, table.sourceTable, table.sourceRecordId).where(sql`${table.isCurrent}`),
   index('idx_folio_reference_snapshot_owner').on(table.ownerType, table.ownerId),
-  check('chk_folio_reference_snapshot_owner', sql`${table.ownerType} in ('trade_deal', 'legal_contract_revision', 'freight_order', 'input_draft')`),
+  check('chk_folio_reference_snapshot_owner', sql`${table.ownerType} in ('trade_deal', 'legal_contract_revision', 'freight_order', 'other_cost_item', 'input_draft')`),
   check('chk_folio_reference_snapshot_mode', sql`${table.selectionMode} in ('initial', 'reselect')`),
 ])
 
@@ -648,6 +745,7 @@ export const arApStatementLines = pgTable('ar_ap_statement_lines', {
   isActiveHead: boolean('is_active_head').notNull().default(true),
   sourceType: text('source_type').notNull(),
   sourceId: text('source_id').notNull(),
+  canonicalSourceKey: text('canonical_source_key'),
   legalContractId: text('legal_contract_id').references(() => legalContracts.id),
   dealId: text('deal_id').references(() => tradeDeals.id),
   settledQuantity: numeric('settled_quantity', { precision: 18, scale: 3 }),
@@ -660,8 +758,9 @@ export const arApStatementLines = pgTable('ar_ap_statement_lines', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex('uq_ar_ap_statement_active_source').on(table.sourceType, table.sourceId).where(sql`${table.isActiveHead}`),
+  uniqueIndex('uq_ar_ap_statement_active_canonical_source').on(table.canonicalSourceKey).where(sql`${table.isActiveHead} and ${table.canonicalSourceKey} is not null`),
   index('idx_ar_ap_statement_lines_statement').on(table.statementId, table.revisionNumber),
-  check('chk_ar_ap_statement_lines_source_type', sql`${table.sourceType} in ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'contract_amount_item')`),
+  check('chk_ar_ap_statement_lines_source_type', sql`${table.sourceType} in ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'other_cost_item', 'contract_amount_item')`),
   check('chk_ar_ap_statement_lines_revision', sql`${table.revisionNumber} >= 0`),
 ])
 

@@ -2,7 +2,7 @@ import { isGlobalReader } from './domain.js'
 import { createHash,randomUUID } from 'node:crypto'
 
 import pg,{ type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import { toDateOnly } from '@trada/core-db'
+import { safeCoreTableColumns, safeCoreTableExists, toDateOnly } from '@trada/core-db'
 
 
 import type { ExecutionBasisInput } from './businessRepository.js'
@@ -733,15 +733,24 @@ export type OtherCostEntryRow = QueryResultRow & {
 
 
 export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, filters: { dealId?: string; contractId?: string; contractLinkId?: string; id?: string } = {}) {
+  const itemCols = await safeCoreTableColumns(queryable, 'public', 'other_cost_items')
+  const entryCols = await safeCoreTableColumns(queryable, 'public', 'other_cost_entries')
+  const hasOrderAllocs = await safeCoreTableExists(queryable, 'public', 'other_cost_order_allocations')
+  const hasLedger = await safeCoreTableExists(queryable, 'public', 'other_cost_allocation_ledger')
+  const hasCostContracts = await safeCoreTableExists(queryable, 'public', 'other_cost_contracts')
+
   const params: unknown[] = []
   const clauses: string[] = []
+  if (itemCols.has('deleted_at')) {
+    clauses.push('oci.deleted_at is null')
+  }
   if (filters.dealId) {
     params.push(filters.dealId)
-    clauses.push(`(lc_direct.deal_id=$${params.length} or oci.deal_id=$${params.length} or cl.deal_id=$${params.length})`)
+    clauses.push(`(lc_direct.deal_id=$${params.length} or oci.deal_id=$${params.length} or cl.deal_id=$${params.length}${hasOrderAllocs ? ` or exists(select 1 from other_cost_order_allocations oca join executions ex_a on ex_a.id=oca.legacy_execution_id where oca.cost_item_id=oci.id and ex_a.deal_id=$${params.length})` : ''})`)
   }
   if (filters.contractId) {
     params.push(filters.contractId)
-    clauses.push(`oci.contract_id=$${params.length}`)
+    clauses.push(`(oci.contract_id=$${params.length}${hasCostContracts ? ` or exists(select 1 from other_cost_contracts occ where occ.cost_item_id=oci.id and occ.legal_contract_id=$${params.length})` : ''})`)
   }
   if (filters.contractLinkId) {
     params.push(filters.contractLinkId)
@@ -751,15 +760,37 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
     params.push(filters.id)
     clauses.push(`oci.id=$${params.length}`)
   }
-  if (!isGlobalReader(actor)) {
-    params.push(visibleOwnerAuthUserIds(actor))
-    clauses.push(`coalesce(td_contract.owner_auth_user_id, lc_direct.owner_auth_user_id, td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any($${params.length}::text[])`)
+  const visibleOwners = !isGlobalReader(actor) ? visibleOwnerAuthUserIds(actor) : null
+  if (visibleOwners) {
+    params.push(visibleOwners)
+    const p = `$${params.length}::text[]`
+    const allocOwnerClause = hasOrderAllocs
+      ? ` or exists(select 1 from other_cost_order_allocations oca left join executions ex_a on ex_a.id=oca.legacy_execution_id left join trade_deals td_a on td_a.id=ex_a.deal_id left join legal_contracts lc_as on lc_as.id=ex_a.sale_contract_id left join legal_contracts lc_ap on lc_ap.id=ex_a.purchase_contract_id where oca.cost_item_id=oci.id and coalesce(td_a.owner_auth_user_id, lc_as.owner_auth_user_id, lc_ap.owner_auth_user_id)=any(${p}))`
+      : ''
+    const contractMapOwnerClause = hasCostContracts
+      ? ` or exists(select 1 from other_cost_contracts occ join legal_contracts lc_m on lc_m.id=occ.legal_contract_id left join trade_deals td_m on td_m.id=lc_m.deal_id where occ.cost_item_id=oci.id and coalesce(td_m.owner_auth_user_id, lc_m.owner_auth_user_id)=any(${p}))`
+      : ''
+    clauses.push(`(coalesce(td_contract.owner_auth_user_id, lc_direct.owner_auth_user_id, td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any(${p})${allocOwnerClause}${contractMapOwnerClause})`)
   }
   const where = clauses.length ? `where ${clauses.join(' and ')}` : ''
-  const items = (await queryable.query<OtherCostItemRow>(
+  const items = (await queryable.query<OtherCostItemRow & Record<string, unknown>>(
     `select oci.id,oci.contract_id,oci.contract_link_id,coalesce(lc_direct.deal_id,oci.deal_id,cl.deal_id) as deal_id,cl.purchase_contract_id,cl.sale_contract_id,
             oci.cost_type,oci.label,oci.currency,oci.period_start,oci.period_end,oci.expected_payment_date,oci.notes,
             oci.created_by_auth_user_id,oci.created_at,oci.updated_at
+            ${itemCols.has('code') ? ',oci.code' : ''}
+            ${itemCols.has('reference_no') ? ',oci.reference_no' : ''}
+            ${itemCols.has('allocation_scope') ? ',oci.allocation_scope' : ''}
+            ${itemCols.has('allocation_basis') ? ',oci.allocation_basis' : ''}
+            ${itemCols.has('borne_by') ? ',oci.borne_by' : ''}
+            ${itemCols.has('own_entity_id') ? ',oci.own_entity_id' : ''}
+            ${itemCols.has('payee_party_id') ? ',oci.payee_party_id' : ''}
+            ${itemCols.has('gross_amount') ? ',oci.gross_amount' : ''}
+            ${itemCols.has('external_shared_tonnage') ? ',oci.external_shared_tonnage' : ''}
+            ${itemCols.has('external_shared_amount') ? ',oci.external_shared_amount' : ''}
+            ${itemCols.has('external_tonnage_note') ? ',oci.external_tonnage_note' : ''}
+            ${itemCols.has('legacy_freight_order_id') ? ',oci.legacy_freight_order_id' : ''}
+            ${itemCols.has('legacy_vehicle_group_id') ? ',oci.legacy_vehicle_group_id' : ''}
+            ${itemCols.has('legacy_execution_id') ? ',oci.legacy_execution_id' : ''}
      from other_cost_items oci
      left join legal_contracts lc_direct on lc_direct.id=oci.contract_id
      left join trade_deals td_contract on td_contract.id=lc_direct.deal_id
@@ -770,15 +801,156 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
     params,
   )).rows
   if (!items.length) return []
-  const entries = (await queryable.query<OtherCostEntryRow>('select * from other_cost_entries where cost_item_id=any($1::text[]) order by created_at,id', [items.map(item => item.id)])).rows
+  const itemIds = items.map(item => item.id)
+  const entries = (await queryable.query<OtherCostEntryRow & Record<string, unknown>>(
+    `select id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,created_at
+            ${entryCols.has('source_statement_id') ? ',source_statement_id' : ''}
+            ${entryCols.has('source_statement_revision') ? ',source_statement_revision' : ''}
+            ${entryCols.has('reversal_of_entry_id') ? ',reversal_of_entry_id' : ''}
+     from other_cost_entries
+     where cost_item_id=any($1::text[])
+     order by created_at,id`,
+    [itemIds],
+  )).rows
+
+  const allocsByCost = new Map<string, NonNullable<OtherCostItem['orderAllocations']>>()
+  if (hasOrderAllocs) {
+    const visibleOwnerSet = visibleOwners ? new Set(visibleOwners) : null
+    const allocRows = (await queryable.query<QueryResultRow>(
+      `select oca.id,oca.cost_item_id,oca.dispatch_batch_id,oca.fulfillment_line_id,oca.legacy_execution_id,
+              oca.weight_ton,oca.weight_source,oca.allocated_amount,oca.is_manual_override,
+              coalesce(td_a.owner_auth_user_id, lc_as.owner_auth_user_id, lc_ap.owner_auth_user_id) as owner_auth_user_id
+       from other_cost_order_allocations oca
+       left join executions ex_a on ex_a.id=oca.legacy_execution_id
+       left join trade_deals td_a on td_a.id=ex_a.deal_id
+       left join legal_contracts lc_as on lc_as.id=ex_a.sale_contract_id
+       left join legal_contracts lc_ap on lc_ap.id=ex_a.purchase_contract_id
+       where oca.cost_item_id=any($1::text[])
+       order by oca.id`,
+      [itemIds],
+    )).rows
+    for (const r of allocRows) {
+      if (visibleOwnerSet && (!r.owner_auth_user_id || !visibleOwnerSet.has(String(r.owner_auth_user_id)))) continue
+      const list = allocsByCost.get(String(r.cost_item_id)) ?? []
+      list.push({
+        id: String(r.id),
+        costItemId: String(r.cost_item_id),
+        dispatchBatchId: r.dispatch_batch_id ? String(r.dispatch_batch_id) : null,
+        fulfillmentLineId: r.fulfillment_line_id ? String(r.fulfillment_line_id) : null,
+        legacyExecutionId: r.legacy_execution_id ? String(r.legacy_execution_id) : null,
+        weightTon: r.weight_ton != null ? String(r.weight_ton) : null,
+        weightSource: String(r.weight_source ?? 'manual'),
+        allocatedAmount: String(r.allocated_amount),
+        isManualOverride: Boolean(r.is_manual_override),
+      })
+      allocsByCost.set(String(r.cost_item_id), list)
+    }
+  }
+
+  const ledgerByCost = new Map<string, NonNullable<OtherCostItem['allocationLedgerEntries']>>()
+  if (hasLedger) {
+    const visibleOwnerSet = visibleOwners ? new Set(visibleOwners) : null
+    const ledgerRows = (await queryable.query<QueryResultRow>(
+      `select l.id,l.cost_item_id,l.target_key,l.dispatch_batch_id,l.fulfillment_line_id,l.execution_id,l.deal_id,
+              l.currency,l.effective_month,l.delta_amount,l.entry_kind,l.source_entry_id,
+              l.source_statement_id,l.source_statement_revision,l.idempotency_key,l.created_at,
+              coalesce(td_l.owner_auth_user_id, td_ex.owner_auth_user_id, lc_s.owner_auth_user_id, lc_p.owner_auth_user_id) as owner_auth_user_id
+       from other_cost_allocation_ledger l
+       left join trade_deals td_l on td_l.id=l.deal_id
+       left join executions ex on ex.id=l.execution_id
+       left join trade_deals td_ex on td_ex.id=ex.deal_id
+       left join legal_contracts lc_s on lc_s.id=ex.sale_contract_id
+       left join legal_contracts lc_p on lc_p.id=ex.purchase_contract_id
+       where l.cost_item_id=any($1::text[])
+       order by l.created_at,l.id`,
+      [itemIds],
+    )).rows
+    for (const r of ledgerRows) {
+      if (visibleOwnerSet && (!r.owner_auth_user_id || !visibleOwnerSet.has(String(r.owner_auth_user_id)))) continue
+      const list = ledgerByCost.get(String(r.cost_item_id)) ?? []
+      list.push({
+        id: String(r.id),
+        costItemId: String(r.cost_item_id),
+        targetKey: String(r.target_key),
+        dispatchBatchId: r.dispatch_batch_id ? String(r.dispatch_batch_id) : null,
+        fulfillmentLineId: r.fulfillment_line_id ? String(r.fulfillment_line_id) : null,
+        executionId: r.execution_id ? String(r.execution_id) : null,
+        dealId: r.deal_id ? String(r.deal_id) : null,
+        currency: r.currency as OtherCostItem['currency'],
+        effectiveMonth: String(r.effective_month),
+        deltaAmount: String(r.delta_amount),
+        entryKind: r.entry_kind as NonNullable<OtherCostItem['allocationLedgerEntries']>[number]['entryKind'],
+        sourceEntryId: r.source_entry_id ? String(r.source_entry_id) : null,
+        sourceStatementId: r.source_statement_id ? String(r.source_statement_id) : null,
+        sourceStatementRevision: r.source_statement_revision != null ? Number(r.source_statement_revision) : null,
+        idempotencyKey: String(r.idempotency_key),
+        createdAt: nowIso(r.created_at as Date),
+      })
+      ledgerByCost.set(String(r.cost_item_id), list)
+    }
+  }
+
+  const contractsByCost = new Map<string, string[]>()
+  if (hasCostContracts) {
+    const cRows = (await queryable.query<QueryResultRow & { cost_item_id: string; legal_contract_id: string | null }>(
+      `select cost_item_id, legal_contract_id from other_cost_contracts where cost_item_id=any($1::text[]) and legal_contract_id is not null`,
+      [itemIds],
+    )).rows
+    for (const r of cRows) {
+      if (!r.legal_contract_id) continue
+      const list = contractsByCost.get(r.cost_item_id) ?? []
+      list.push(r.legal_contract_id)
+      contractsByCost.set(r.cost_item_id, list)
+    }
+  }
+
   return items.map((item) => withOtherCostAmounts({
-    id: item.id, contractId: item.contract_id, contractLinkId: item.contract_link_id, dealId: item.deal_id, purchaseContractId: item.purchase_contract_id, saleContractId: item.sale_contract_id,
-    costType: item.cost_type, label: item.label, currency: item.currency, periodStart: toDateOnly(item.period_start), periodEnd: toDateOnly(item.period_end),
-    expectedPaymentDate: toDateOnly(item.expected_payment_date), notes: item.notes, createdByAuthUserId: item.created_by_auth_user_id,
-    createdAt: nowIso(item.created_at), updatedAt: nowIso(item.updated_at),
+    id: item.id,
+    code: item.code ? String(item.code) : null,
+    referenceNo: item.reference_no ? String(item.reference_no) : null,
+    contractId: item.contract_id,
+    contractLinkId: item.contract_link_id,
+    dealId: item.deal_id,
+    purchaseContractId: item.purchase_contract_id,
+    saleContractId: item.sale_contract_id,
+    costType: item.cost_type,
+    label: item.label,
+    currency: item.currency,
+    allocationScope: (item.allocation_scope === 'order_allocated' ? 'order_allocated' : 'contract_only') as OtherCostItem['allocationScope'],
+    allocationBasis: item.allocation_basis ? (String(item.allocation_basis) as OtherCostItem['allocationBasis']) : null,
+    borneBy: (item.borne_by === 'supplier' || item.borne_by === 'customer' ? item.borne_by : 'company') as OtherCostItem['borneBy'],
+    ownEntityId: item.own_entity_id ? String(item.own_entity_id) : null,
+    payeePartyId: item.payee_party_id ? String(item.payee_party_id) : null,
+    grossAmount: item.gross_amount != null ? String(item.gross_amount) : null,
+    externalSharedTonnage: item.external_shared_tonnage != null ? String(item.external_shared_tonnage) : null,
+    externalSharedAmount: item.external_shared_amount != null ? String(item.external_shared_amount) : null,
+    externalTonnageNote: item.external_tonnage_note ? String(item.external_tonnage_note) : null,
+    legacyFreightOrderId: item.legacy_freight_order_id ? String(item.legacy_freight_order_id) : null,
+    legacyVehicleGroupId: item.legacy_vehicle_group_id ? String(item.legacy_vehicle_group_id) : null,
+    legacyExecutionId: item.legacy_execution_id ? String(item.legacy_execution_id) : null,
+    periodStart: toDateOnly(item.period_start),
+    periodEnd: toDateOnly(item.period_end),
+    expectedPaymentDate: toDateOnly(item.expected_payment_date),
+    notes: item.notes,
+    createdByAuthUserId: item.created_by_auth_user_id,
+    createdAt: nowIso(item.created_at),
+    updatedAt: nowIso(item.updated_at),
+    orderAllocations: allocsByCost.get(item.id) ?? [],
+    allocationLedgerEntries: ledgerByCost.get(item.id) ?? [],
+    contractIds: contractsByCost.get(item.id) ?? (item.contract_id ? [item.contract_id] : []),
     entries: entries.filter(entry => entry.cost_item_id === item.id).map((entry): OtherCostEntry => ({
-      id: entry.id, costItemId: entry.cost_item_id, entryType: entry.entry_type, amount: String(entry.amount), occurredOn: toDateOnly(entry.occurred_on) ?? String(entry.occurred_on),
-      evidenceDocumentId: entry.evidence_document_id, notes: entry.notes, createdByAuthUserId: entry.created_by_auth_user_id, createdAt: nowIso(entry.created_at),
+      id: entry.id,
+      costItemId: entry.cost_item_id,
+      entryType: entry.entry_type,
+      amount: String(entry.amount),
+      occurredOn: toDateOnly(entry.occurred_on) ?? String(entry.occurred_on),
+      evidenceDocumentId: entry.evidence_document_id,
+      sourceStatementId: entry.source_statement_id ? String(entry.source_statement_id) : null,
+      sourceStatementRevision: entry.source_statement_revision != null ? Number(entry.source_statement_revision) : null,
+      reversalOfEntryId: entry.reversal_of_entry_id ? String(entry.reversal_of_entry_id) : null,
+      notes: entry.notes,
+      createdByAuthUserId: entry.created_by_auth_user_id,
+      createdAt: nowIso(entry.created_at),
     })),
   }))
 }

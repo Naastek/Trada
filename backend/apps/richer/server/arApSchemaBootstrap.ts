@@ -1,5 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
-import { acquireAdvisoryXactLock, ensureCoreSchema } from '@trada/core-db'
+import { acquireAdvisoryXactLock, ensureCoreSchema, ensureUnifiedBusinessCostSchema } from '@trada/core-db'
 
 export type ArApQueryable = Pick<Pool | PoolClient, 'query'>
 
@@ -50,7 +50,11 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
     .query(`SELECT 1 FROM ar_ap_idempotency_keys LIMIT 0`)
     .then(() => true)
     .catch(() => false)
-  if (ready) return
+  if (ready) {
+    await ensureArApStatementLineUnifiedSourceSchema(client)
+    await ensureUnifiedBusinessCostSchema(client)
+    return
+  }
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS ar_ap_import_batches (
@@ -126,8 +130,9 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
       statement_id text NOT NULL REFERENCES ar_ap_statements(id) ON DELETE CASCADE,
       revision_number integer NOT NULL DEFAULT 0 CHECK (revision_number >= 0),
       is_active_head boolean NOT NULL DEFAULT true,
-      source_type text NOT NULL CHECK (source_type IN ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'contract_amount_item')),
+      source_type text NOT NULL CHECK (source_type IN ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'other_cost_item', 'contract_amount_item')),
       source_id text NOT NULL,
+      canonical_source_key text,
       legal_contract_id text REFERENCES legal_contracts(id),
       deal_id text REFERENCES trade_deals(id),
       settled_quantity numeric(18, 3),
@@ -142,6 +147,11 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
   `)
   await client
     .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_ar_ap_statement_active_source ON ar_ap_statement_lines (source_type, source_id) WHERE is_active_head`)
+    .catch(() => {})
+  await client
+    .query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_ar_ap_statement_active_canonical_source ON ar_ap_statement_lines (canonical_source_key) WHERE is_active_head AND canonical_source_key IS NOT NULL`,
+    )
     .catch(() => {})
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_statement ON ar_ap_statement_lines (statement_id, revision_number)`)
 
@@ -336,4 +346,57 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
       PRIMARY KEY (scope, idempotency_key)
     )
   `)
+
+  await ensureUnifiedBusinessCostSchema(client)
+}
+
+async function ensureArApStatementLineUnifiedSourceSchema(client: ArApQueryable): Promise<void> {
+  const hasCanonical = await client
+    .query(`SELECT canonical_source_key FROM ar_ap_statement_lines LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasCanonical) {
+    await client
+      .query(`ALTER TABLE ar_ap_statement_lines ADD COLUMN canonical_source_key text`)
+      .catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+  }
+  await client
+    .query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_ar_ap_statement_active_canonical_source ON ar_ap_statement_lines (canonical_source_key) WHERE is_active_head AND canonical_source_key IS NOT NULL`,
+    )
+    .catch(() => {})
+  try {
+    const constraintRows = (
+      await client.query<QueryResultRow & { conname: string; condef: string }>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+         FROM pg_constraint c
+         JOIN pg_class r ON r.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = r.relnamespace
+         WHERE n.nspname = 'public' AND r.relname = 'ar_ap_statement_lines' AND c.contype = 'c'`,
+      )
+    ).rows
+    let hasOtherCostItem = false
+    for (const row of constraintRows) {
+      if (row.condef.includes('source_type')) {
+        if (row.condef.includes('other_cost_item')) {
+          hasOtherCostItem = true
+        } else {
+          await client.query(
+            `ALTER TABLE ar_ap_statement_lines DROP CONSTRAINT IF EXISTS "${row.conname.replace(/"/g, '""')}"`,
+          )
+        }
+      }
+    }
+    if (!hasOtherCostItem) {
+      await client.query(
+        `ALTER TABLE ar_ap_statement_lines ADD CONSTRAINT chk_ar_ap_statement_lines_source_type
+         CHECK (source_type IN ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'other_cost_item', 'contract_amount_item'))`,
+      )
+    }
+  } catch {
+    // pg-mem does not support pg_constraint inspection
+  }
 }

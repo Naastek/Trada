@@ -2,7 +2,9 @@ import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
 import {
+  acquireCanonicalSourceAndBatchLocks,
   findFolioContractByFileSha256,
+  inspectBusinessCostFinanceLock,
   softDeleteFolioContract,
   getFolioContract,
   resolveFolioRecordId,
@@ -324,6 +326,13 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
     return withTransaction(this.pool, async client => {
       const visible = (await loadOtherCosts(client, actor, { id }))[0]
       if (!visible) throw new HttpError(404, '其他成本不存在')
+      await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: id }])
+      const lockCheck = await inspectBusinessCostFinanceLock(client, id, {
+        occurredOn: typeof input.occurredOn === 'string' ? input.occurredOn : null,
+      })
+      if (lockCheck.locked) {
+        throw new HttpError(409, lockCheck.reason ?? '该费用已进入财务对账、开票或付款流程，禁止修改')
+      }
       let evidenceDocumentId: string
       if (visible.contractLinkId) {
         const link = await this.lockOtherCostLink(client, visible.contractLinkId, actor)

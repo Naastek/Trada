@@ -19,6 +19,7 @@ export type BillableValuationStatus =
   | 'pending_tax_rate'
   | 'pending_currency'
   | 'pending_own_entity'
+  | 'pending_party'
 
 export interface BillableSourceValuation {
   sourceType: ArApSourceType
@@ -52,6 +53,8 @@ export interface BillableSourceValuation {
   pactaFulfillmentLineId: string | null
   pactaVehicleGroupId: string | null
   pactaDispatchBatchId: string | null
+  /** Linked legacy freight_order ID when this other_cost_item was migrated from freight_orders */
+  legacyFreightOrderId?: string | null
   /** P1-1: True when this source already belongs to a legacy confirmed/under_review settlement_period */
   legacySettlementConflict: boolean
   legacySettlementPeriodId: string | null
@@ -791,7 +794,22 @@ export async function loadBillableSourceValuations(
     }
   }
 
-  // 2. Freight orders (payable to carrier_party_id when borne_by = 'company')
+  // Track legacy freight_orders already migrated to unified other_cost_items so they never appear twice
+  const migratedFreightOrderIds = new Set<string>()
+  const ociColsPre = await getTableColumns(client, 'public', 'other_cost_items')
+  if (ociColsPre.has('legacy_freight_order_id')) {
+    const migratedRows = (
+      await client.query<QueryResultRow & { legacy_freight_order_id: string }>(
+        `SELECT legacy_freight_order_id
+         FROM other_cost_items
+         WHERE legacy_freight_order_id IS NOT NULL
+           ${ociColsPre.has('deleted_at') ? 'AND deleted_at IS NULL' : ''}`,
+      )
+    ).rows
+    for (const r of migratedRows) migratedFreightOrderIds.add(String(r.legacy_freight_order_id))
+  }
+
+  // 2. Legacy Freight orders (payable to carrier_party_id when borne_by = 'company' AND not yet migrated to other_cost_items)
   if (
     (!filter.direction || filter.direction === 'payable') &&
     (!filter.sourceType || filter.sourceType === 'freight_order')
@@ -865,6 +883,7 @@ export async function loadBillableSourceValuations(
 
       for (const fo of freightRows) {
         if (filter.sourceIds && !filter.sourceIds.includes(fo.id)) continue
+        if (migratedFreightOrderIds.has(fo.id) && filter.sourceType !== 'freight_order') continue
         const meta = freightMeta.get(fo.id)
         const ownEntityId = meta && meta.ownEntityIds.size === 1 ? [...meta.ownEntityIds][0]! : null
         const currency = isCurrency(fo.currency) ? fo.currency : null
@@ -908,6 +927,171 @@ export async function loadBillableSourceValuations(
           legacySettlementConflict: false,
           legacySettlementPeriodId: null,
         })
+      }
+    }
+  }
+
+  // 2B. Unified Business Costs (`other_cost_items`, payable to payee_party_id when borne_by = 'company')
+  // Policy A-1 & A-3: Both estimated and actual company-borne expenses enter the payable pool;
+  // missing own_entity_id -> pending_own_entity, missing payee_party_id -> pending_party, else ready.
+  if (
+    (!filter.direction || filter.direction === 'payable') &&
+    (!filter.sourceType || filter.sourceType === 'other_cost_item')
+  ) {
+    const ociCols = ociColsPre
+    if (ociCols.size > 0 && ociCols.has('borne_by')) {
+      const hasDeleted = ociCols.has('deleted_at')
+      const hasOrderAllocs = (await getTableColumns(client, 'public', 'other_cost_order_allocations')).size > 0
+      const costRows = (
+        await client.query<
+          QueryResultRow & {
+            id: string
+            code?: string | null
+            reference_no?: string | null
+            deal_id: string | null
+            contract_id: string | null
+            cost_type: string
+            label: string
+            currency: string
+            borne_by: string
+            own_entity_id: string | null
+            payee_party_id: string | null
+            expected_payment_date: Date | string | null
+            legacy_freight_order_id: string | null
+            legacy_vehicle_group_id: string | null
+            created_at: Date | string
+            contract_own_entity_id: string | null
+            folio_contract_id: string | null
+            owner_auth_user_id: string | null
+          }
+        >(
+          `SELECT oci.id,
+                  ${ociCols.has('code') ? 'oci.code' : 'NULL::text AS code'},
+                  ${ociCols.has('reference_no') ? 'oci.reference_no' : 'NULL::text AS reference_no'},
+                  oci.deal_id, oci.contract_id, oci.cost_type, oci.label, oci.currency,
+                  oci.borne_by, oci.own_entity_id, oci.payee_party_id,
+                  oci.expected_payment_date,
+                  ${ociCols.has('legacy_freight_order_id') ? 'oci.legacy_freight_order_id' : 'NULL::text AS legacy_freight_order_id'},
+                  ${ociCols.has('legacy_vehicle_group_id') ? 'oci.legacy_vehicle_group_id' : 'NULL::text AS legacy_vehicle_group_id'},
+                  oci.created_at,
+                  lc.own_entity_id AS contract_own_entity_id,
+                  lc.folio_contract_id,
+                  COALESCE(td.owner_auth_user_id, lc.owner_auth_user_id) AS owner_auth_user_id
+           FROM other_cost_items oci
+           LEFT JOIN legal_contracts lc ON lc.id = oci.contract_id
+           LEFT JOIN trade_deals td ON td.id = COALESCE(oci.deal_id, lc.deal_id)
+           WHERE oci.borne_by = 'company' ${hasDeleted ? 'AND oci.deleted_at IS NULL' : ''}`,
+        )
+      ).rows
+
+      if (costRows.length > 0) {
+        const costIds = costRows.map((r) => r.id)
+        const cPh = costIds.map((_, i) => `$${i + 1}`).join(', ')
+        const entryRows = (
+          await client.query<QueryResultRow & { cost_item_id: string; entry_type: string; amount: string; occurred_on: Date | string }>(
+            `SELECT cost_item_id, entry_type, amount, occurred_on
+             FROM other_cost_entries
+             WHERE cost_item_id IN (${cPh})
+             ORDER BY occurred_on DESC, created_at DESC`,
+            costIds,
+          )
+        ).rows
+        const effectiveByCost = new Map<string, DecimalValue>()
+        const latestOccurredByCost = new Map<string, string>()
+        for (const e of entryRows) {
+          const cid = String(e.cost_item_id)
+          const amt = roundToMoney(DecimalValue.parse(toDecStr(e.amount) ?? '0', { nonNegative: true }))
+          const cur = effectiveByCost.get(cid) ?? ZERO_DEC
+          effectiveByCost.set(cid, e.entry_type === 'offset' ? cur.subtract(amt) : cur.add(amt))
+          if (!latestOccurredByCost.has(cid)) {
+            const d = toDateStr(e.occurred_on)
+            if (d) latestOccurredByCost.set(cid, d)
+          }
+        }
+
+        const batchByCost = new Map<string, string | null>()
+        const ownerByCostFromAlloc = new Map<string, string | null>()
+        if (hasOrderAllocs) {
+          const allocMetaRows = (
+            await client.query<QueryResultRow & { cost_item_id: string; dispatch_batch_id: string | null; owner_auth_user_id: string | null }>(
+              `SELECT oca.cost_item_id, oca.dispatch_batch_id,
+                      COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+               FROM other_cost_order_allocations oca
+               LEFT JOIN executions e ON e.id = oca.legacy_execution_id
+               LEFT JOIN trade_deals td ON td.id = e.deal_id
+               LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+               LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+               WHERE oca.cost_item_id IN (${cPh})`,
+              costIds,
+            )
+          ).rows
+          for (const r of allocMetaRows) {
+            if (!batchByCost.has(r.cost_item_id) && r.dispatch_batch_id) {
+              batchByCost.set(r.cost_item_id, r.dispatch_batch_id)
+            }
+            if (!ownerByCostFromAlloc.has(r.cost_item_id) && r.owner_auth_user_id) {
+              ownerByCostFromAlloc.set(r.cost_item_id, r.owner_auth_user_id)
+            }
+          }
+        }
+
+        for (const item of costRows) {
+          if (filter.sourceIds && !filter.sourceIds.includes(item.id)) continue
+          const effective = roundToMoney(effectiveByCost.get(item.id) ?? ZERO_DEC)
+          if (effective.units <= 0n) continue
+          const ownEntityId = item.own_entity_id ?? item.contract_own_entity_id ?? null
+          const partyId = item.payee_party_id ?? null
+          const currency = isCurrency(item.currency) ? item.currency : null
+          const valuationStatus: BillableValuationStatus = !ownEntityId
+            ? 'pending_own_entity'
+            : !partyId
+              ? 'pending_party'
+              : !currency
+                ? 'pending_currency'
+                : 'ready'
+          const valuationNote = !ownEntityId
+            ? '业务费用缺少我方付款主体，待补齐后方可进入应付对账'
+            : !partyId
+              ? '业务费用缺少收款服务商，待补齐后方可进入应付对账'
+              : !currency
+                ? '业务费用缺少币种，待补齐'
+                : null
+
+          results.push({
+            sourceType: 'other_cost_item',
+            sourceId: item.id,
+            direction: 'payable',
+            ownEntityId,
+            partyId,
+            customerTitleId: null,
+            currency,
+            legalContractId: item.contract_id,
+            folioContractId: item.folio_contract_id,
+            dealId: item.deal_id,
+            ownerAuthUserId: item.owner_auth_user_id ?? ownerByCostFromAlloc.get(item.id) ?? null,
+            sourceDate: latestOccurredByCost.get(item.id) ?? toDateStr(item.created_at),
+            dueDate: toDateStr(item.expected_payment_date),
+            dueDateBasis: item.expected_payment_date ? 'business_cost_expected_payment_date' : null,
+            reference: item.reference_no || item.code || item.label || item.id.slice(0, 8),
+            productName: item.label || '业务费用',
+            billableAmount: valuationStatus === 'ready' ? effective.toString(2) : null,
+            taxExclusiveAmount: null,
+            taxAmount: null,
+            taxBasis: 'tax_inclusive',
+            taxRate: null,
+            settledQuantity: null,
+            quantityUnit: null,
+            unitPrice: null,
+            valuationStatus,
+            valuationNote,
+            pactaFulfillmentLineId: null,
+            pactaVehicleGroupId: item.legacy_vehicle_group_id ?? null,
+            pactaDispatchBatchId: batchByCost.get(item.id) ?? null,
+            legacyFreightOrderId: item.legacy_freight_order_id ?? null,
+            legacySettlementConflict: false,
+            legacySettlementPeriodId: null,
+          })
+        }
       }
     }
   }

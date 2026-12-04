@@ -130,6 +130,17 @@ export function createArApRouter(options: CreateArApRouterOptions) {
     }
   })
 
+  router.patch('/statements/:id', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      assertNotReadonlyPreview(request, '修改对账单')
+      const actor = requireRicherActor(request)
+      const statement = await arApRepository.updateStatement(actor, String(request.params.id), request.body ?? {})
+      response.json({ statement })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   router.post('/statements/:id/submit-review', async (request: RicherAuthenticatedRequest, response, next) => {
     try {
       assertNotReadonlyPreview(request, '提交对账单核对')

@@ -83,6 +83,20 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       }
       return [{ execution: effectiveDealId === execution.dealId ? execution : { ...execution, dealId: effectiveDealId }, currency }]
     })
+    // Normalize ungrouped contract costs (dealId IS NULL) onto synthetic DIRECT-M2M deal so they are never silently dropped
+    const normalizedOtherCosts = otherCosts.map((item) => {
+      if (item.dealId && dealsById.has(item.dealId)) return item
+      const hasLinkedContract = Boolean(
+        (item.contractId && allContractsById.has(item.contractId)) ||
+          (item.contractIds ?? []).some((cid) => allContractsById.has(cid)),
+      )
+      if (!item.dealId && (hasLinkedContract || item.allocationScope === 'order_allocated')) {
+        hasDirectUngrouped = true
+        return { ...item, dealId: DIRECT_UNGROUPED_DEAL_ID }
+      }
+      return item
+    })
+
     const effectiveDeals = hasDirectUngrouped
       ? [
           ...deals,
@@ -117,7 +131,7 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       executions,
       freightOrders,
       settlements,
-      otherCosts,
+      otherCosts: normalizedOtherCosts,
       contractAmountItems: contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
       declarations,
     }

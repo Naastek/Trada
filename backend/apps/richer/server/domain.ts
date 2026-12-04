@@ -439,12 +439,46 @@ export type OtherCostEntry = {
   amount: string
   occurredOn: string
   evidenceDocumentId: string | null
+  sourceStatementId?: string | null
+  sourceStatementRevision?: number | null
+  reversalOfEntryId?: string | null
   notes: string
   createdByAuthUserId: string
   createdAt: string
 }
+export type OtherCostOrderAllocation = {
+  id: string
+  costItemId: string
+  dispatchBatchId: string | null
+  fulfillmentLineId: string | null
+  legacyExecutionId: string | null
+  weightTon: string | null
+  weightSource: string
+  allocatedAmount: string
+  isManualOverride: boolean
+}
+export type OtherCostAllocationLedgerEntry = {
+  id: string
+  costItemId: string
+  targetKey: string
+  dispatchBatchId: string | null
+  fulfillmentLineId: string | null
+  executionId: string | null
+  dealId: string | null
+  currency: Currency
+  effectiveMonth: string
+  deltaAmount: string
+  entryKind: 'initial' | 'reallocation' | 'reconcile_delta' | 'reopen_reversal' | 'void_reversal' | 'migration'
+  sourceEntryId: string | null
+  sourceStatementId: string | null
+  sourceStatementRevision: number | null
+  idempotencyKey: string
+  createdAt: string
+}
 export type OtherCostItem = {
   id: string
+  code?: string | null
+  referenceNo?: string | null
   contractId?: string | null
   contractLinkId: string | null
   dealId: string | null
@@ -453,11 +487,27 @@ export type OtherCostItem = {
   costType: OtherCostType
   label: string
   currency: Currency
+  allocationScope?: 'contract_only' | 'order_allocated'
+  allocationBasis?: 'auto_tonnage' | 'received_tonnage' | 'dispatched_tonnage' | 'manual_override' | 'quantity' | null
+  borneBy?: 'company' | 'supplier' | 'customer'
+  ownEntityId?: string | null
+  payeePartyId?: string | null
+  grossAmount?: string | null
+  externalSharedTonnage?: string | null
+  externalSharedAmount?: string | null
+  externalTonnageNote?: string | null
+  legacyFreightOrderId?: string | null
+  legacyVehicleGroupId?: string | null
+  legacyExecutionId?: string | null
+  deletedAt?: string | null
   periodStart: string | null
   periodEnd: string | null
   expectedPaymentDate: string | null
   notes: string
   entries: OtherCostEntry[]
+  orderAllocations?: OtherCostOrderAllocation[]
+  allocationLedgerEntries?: OtherCostAllocationLedgerEntry[]
+  contractIds?: string[]
   estimatedAmount: string
   actualAmount: string
   offsetAmount: string
@@ -959,6 +1009,8 @@ export type PortfolioHealthRow = {
   contributionMarginAmount: string
   marginRate: string
   unitMargin: string
+  crossMonthCostAdjustmentAmount?: string
+  foreignCurrencyCosts?: Array<{ currency: Currency; amount: string; count: number }>
   health: BusinessHealth
   cashOccupation: BusinessCashOccupation
 }

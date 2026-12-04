@@ -68,6 +68,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     await ensureFolioFieldOptionsSchema(client)
     await ensureFolioRoleModelMigrated(client)
     await ensureOriginalContractNumberMerged(client)
+    await ensureUnifiedBusinessCostSchema(client)
     return
   }
 
@@ -292,12 +293,14 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   await ensureContractHierarchyAndM2mSchema(client)
   await ensureFolioFieldOptionsSchema(client)
   await ensureFolioRoleModelMigrated(client)
+  await ensureUnifiedBusinessCostSchema(client)
 }
 
 export const PACTA_SEQUENCE_MAP = {
   batches: { prefix: 'PD', sequenceName: 'pacta_seq_pd', padLength: 6 },
   vehicles: { prefix: 'PV', sequenceName: 'pacta_seq_pv', padLength: 6 },
   invoiceSubmissions: { prefix: 'PI', sequenceName: 'pacta_seq_pi', padLength: 6 },
+  businessCosts: { prefix: 'BC', sequenceName: 'pacta_seq_bc', padLength: 6 },
 } as const
 
 export type PactaSequenceKind = keyof typeof PACTA_SEQUENCE_MAP
@@ -324,6 +327,7 @@ export async function syncPactaSequencesToMax(poolOrClient: Queryable): Promise<
     batches: 'pacta.dispatch_batches',
     vehicles: 'pacta.vehicle_groups',
     invoiceSubmissions: 'pacta.invoice_submissions',
+    businessCosts: 'public.other_cost_items',
   }
 
   for (const kind of Object.keys(PACTA_SEQUENCE_MAP) as PactaSequenceKind[]) {
@@ -1584,7 +1588,7 @@ export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<vo
       CREATE TABLE IF NOT EXISTS pacta.invoice_submission_links (
         id text PRIMARY KEY,
         submission_id text NOT NULL REFERENCES pacta.invoice_submissions(id) ON DELETE CASCADE,
-        link_kind text NOT NULL CHECK (link_kind IN ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract')),
+        link_kind text NOT NULL CHECK (link_kind IN ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract', 'other_cost_item')),
         target_id text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       )
@@ -1595,6 +1599,38 @@ export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<vo
     await client.query(
       `CREATE INDEX IF NOT EXISTS idx_pacta_invoice_submission_links_target ON pacta.invoice_submission_links (link_kind, target_id)`,
     )
+  } else {
+    try {
+      const constraintRows = (
+        await client.query<QueryResultRow & { conname: string; condef: string }>(
+          `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+           FROM pg_constraint c
+           JOIN pg_class r ON r.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = r.relnamespace
+           WHERE n.nspname = 'pacta' AND r.relname = 'invoice_submission_links' AND c.contype = 'c'`,
+        )
+      ).rows
+      let hasUpdatedLinkKind = false
+      for (const row of constraintRows) {
+        if (row.condef.includes('link_kind')) {
+          if (row.condef.includes('other_cost_item')) {
+            hasUpdatedLinkKind = true
+          } else {
+            await client.query(
+              `ALTER TABLE pacta.invoice_submission_links DROP CONSTRAINT IF EXISTS "${row.conname.replace(/"/g, '""')}"`,
+            )
+          }
+        }
+      }
+      if (!hasUpdatedLinkKind) {
+        await client.query(
+          `ALTER TABLE pacta.invoice_submission_links ADD CONSTRAINT chk_pacta_invoice_submission_links_kind
+           CHECK (link_kind IN ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract', 'other_cost_item'))`,
+        )
+      }
+    } catch {
+      // pg-mem does not support pg_constraint inspection
+    }
   }
 
   const hasProjections = await client
@@ -1604,7 +1640,7 @@ export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<vo
   if (!hasProjections) {
     await client.query(`
       CREATE TABLE IF NOT EXISTS pacta.order_finance_status_projections (
-        target_kind text NOT NULL CHECK (target_kind IN ('fulfillment_line', 'vehicle_group')),
+        target_kind text NOT NULL CHECK (target_kind IN ('fulfillment_line', 'vehicle_group', 'other_cost_item')),
         target_id text NOT NULL,
         direction text NOT NULL CHECK (direction IN ('receivable', 'payable')),
         reconciliation_status text NOT NULL DEFAULT 'unreconciled' CHECK (reconciliation_status IN ('unreconciled', 'reconciling', 'reconciled')),
@@ -1618,6 +1654,297 @@ export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<vo
     await client.query(
       `CREATE INDEX IF NOT EXISTS idx_pacta_finance_proj_target ON pacta.order_finance_status_projections (target_kind, target_id)`,
     )
+  } else {
+    try {
+      const constraintRows = (
+        await client.query<QueryResultRow & { conname: string; condef: string }>(
+          `SELECT c.conname, pg_get_constraintdef(c.oid) AS condef
+           FROM pg_constraint c
+           JOIN pg_class r ON r.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = r.relnamespace
+           WHERE n.nspname = 'pacta' AND r.relname = 'order_finance_status_projections' AND c.contype = 'c'`,
+        )
+      ).rows
+      let hasUpdatedTargetKind = false
+      for (const row of constraintRows) {
+        if (row.condef.includes('target_kind')) {
+          if (row.condef.includes('other_cost_item')) {
+            hasUpdatedTargetKind = true
+          } else {
+            await client.query(
+              `ALTER TABLE pacta.order_finance_status_projections DROP CONSTRAINT IF EXISTS "${row.conname.replace(/"/g, '""')}"`,
+            )
+          }
+        }
+      }
+      if (!hasUpdatedTargetKind) {
+        await client.query(
+          `ALTER TABLE pacta.order_finance_status_projections ADD CONSTRAINT chk_pacta_finance_proj_target_kind
+           CHECK (target_kind IN ('fulfillment_line', 'vehicle_group', 'other_cost_item'))`,
+        )
+      }
+    } catch {
+      // pg-mem does not support pg_constraint inspection
+    }
+  }
+}
+
+/**
+ * Strictly additive, idempotent schema bootstrapper for Unified Business Costs (TRADA-36 / 0046).
+ * Compatible with both PostgreSQL 16+ and pg-mem (never adds inline CHECK on ALTER TABLE ADD COLUMN).
+ */
+export async function ensureUnifiedBusinessCostSchema(client: Queryable): Promise<void> {
+  // Always ensure BC sequence exists
+  const seqExists = await client
+    .query(
+      `SELECT 1 FROM information_schema.sequences WHERE sequence_schema = 'public' AND sequence_name = 'pacta_seq_bc' LIMIT 1`,
+    )
+    .catch(() => ({ rowCount: 0 }))
+  if (!seqExists.rowCount) {
+    await client.query(`CREATE SEQUENCE IF NOT EXISTS public.pacta_seq_bc`).catch((error: unknown) => {
+      const msg = error instanceof Error ? error.message : String(error)
+      if (!msg.includes('already exists') && !msg.includes('checkAstCoverage') && !msg.includes('.options')) throw error
+    })
+  }
+
+  const hasOtherCostItems = await client
+    .query(`SELECT 1 FROM public.other_cost_items LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasOtherCostItems) return
+
+  const addColIfMissing = async (table: string, col: string, ddl: string) => {
+    const exists = await client
+      .query(`SELECT ${col} FROM ${table} LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!exists) {
+      await client.query(ddl).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists')) throw error
+      })
+    }
+  }
+
+  await addColIfMissing('public.other_cost_items', 'code', `ALTER TABLE public.other_cost_items ADD COLUMN code text`)
+  await addColIfMissing(
+    'public.other_cost_items',
+    'reference_no',
+    `ALTER TABLE public.other_cost_items ADD COLUMN reference_no text NOT NULL DEFAULT ''`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'allocation_scope',
+    `ALTER TABLE public.other_cost_items ADD COLUMN allocation_scope text NOT NULL DEFAULT 'contract_only'`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'allocation_basis',
+    `ALTER TABLE public.other_cost_items ADD COLUMN allocation_basis text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'borne_by',
+    `ALTER TABLE public.other_cost_items ADD COLUMN borne_by text NOT NULL DEFAULT 'company'`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'own_entity_id',
+    `ALTER TABLE public.other_cost_items ADD COLUMN own_entity_id text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'payee_party_id',
+    `ALTER TABLE public.other_cost_items ADD COLUMN payee_party_id text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'gross_amount',
+    `ALTER TABLE public.other_cost_items ADD COLUMN gross_amount numeric(18, 2)`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'external_shared_tonnage',
+    `ALTER TABLE public.other_cost_items ADD COLUMN external_shared_tonnage numeric(12, 3)`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'external_shared_amount',
+    `ALTER TABLE public.other_cost_items ADD COLUMN external_shared_amount numeric(18, 2)`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'external_tonnage_note',
+    `ALTER TABLE public.other_cost_items ADD COLUMN external_tonnage_note text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'legacy_freight_order_id',
+    `ALTER TABLE public.other_cost_items ADD COLUMN legacy_freight_order_id text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'legacy_vehicle_group_id',
+    `ALTER TABLE public.other_cost_items ADD COLUMN legacy_vehicle_group_id text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'deleted_at',
+    `ALTER TABLE public.other_cost_items ADD COLUMN deleted_at timestamptz`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'deleted_by_auth_user_id',
+    `ALTER TABLE public.other_cost_items ADD COLUMN deleted_by_auth_user_id text`,
+  )
+  await addColIfMissing(
+    'public.other_cost_items',
+    'deleted_reason',
+    `ALTER TABLE public.other_cost_items ADD COLUMN deleted_reason text`,
+  )
+
+  await client
+    .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_other_cost_items_code ON public.other_cost_items (code) WHERE code IS NOT NULL`)
+    .catch(() => {})
+  await client
+    .query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_other_cost_items_legacy_freight ON public.other_cost_items (legacy_freight_order_id) WHERE legacy_freight_order_id IS NOT NULL`,
+    )
+    .catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_items_payee ON public.other_cost_items (payee_party_id)`).catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_items_own_entity ON public.other_cost_items (own_entity_id)`).catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_items_legacy_vg ON public.other_cost_items (legacy_vehicle_group_id)`).catch(() => {})
+
+  const hasEntries = await client
+    .query(`SELECT 1 FROM public.other_cost_entries LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (hasEntries) {
+    await addColIfMissing(
+      'public.other_cost_entries',
+      'source_statement_id',
+      `ALTER TABLE public.other_cost_entries ADD COLUMN source_statement_id text`,
+    )
+    await addColIfMissing(
+      'public.other_cost_entries',
+      'source_statement_revision',
+      `ALTER TABLE public.other_cost_entries ADD COLUMN source_statement_revision integer`,
+    )
+    await addColIfMissing(
+      'public.other_cost_entries',
+      'reversal_of_entry_id',
+      `ALTER TABLE public.other_cost_entries ADD COLUMN reversal_of_entry_id text`,
+    )
+    await client
+      .query(
+        `CREATE INDEX IF NOT EXISTS idx_other_cost_entries_statement ON public.other_cost_entries (source_statement_id, source_statement_revision)`,
+      )
+      .catch(() => {})
+    await client
+      .query(`CREATE INDEX IF NOT EXISTS idx_other_cost_entries_reversal ON public.other_cost_entries (reversal_of_entry_id)`)
+      .catch(() => {})
+  }
+
+  const hasOrderAllocs = await client
+    .query(`SELECT 1 FROM public.other_cost_order_allocations LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasOrderAllocs) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.other_cost_order_allocations (
+        id text PRIMARY KEY,
+        cost_item_id text NOT NULL REFERENCES public.other_cost_items(id) ON DELETE CASCADE,
+        dispatch_batch_id text,
+        fulfillment_line_id text,
+        legacy_execution_id text,
+        weight_ton numeric(18, 4),
+        weight_source text NOT NULL DEFAULT 'received_tonnage' CHECK (weight_source IN ('received_tonnage', 'dispatched_tonnage', 'ordered_tonnage', 'manual', 'legacy_quantity')),
+        allocated_amount numeric(18, 2) NOT NULL CHECK (allocated_amount >= 0),
+        is_manual_override boolean NOT NULL DEFAULT false,
+        effective_month text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (fulfillment_line_id IS NOT NULL OR legacy_execution_id IS NOT NULL)
+      )
+    `)
+    await client
+      .query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_other_cost_order_alloc_line ON public.other_cost_order_allocations (cost_item_id, fulfillment_line_id) WHERE fulfillment_line_id IS NOT NULL`,
+      )
+      .catch(() => {})
+    await client
+      .query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_other_cost_order_alloc_exec ON public.other_cost_order_allocations (cost_item_id, legacy_execution_id) WHERE legacy_execution_id IS NOT NULL`,
+      )
+      .catch(() => {})
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_order_alloc_cost ON public.other_cost_order_allocations (cost_item_id)`).catch(() => {})
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_order_alloc_batch ON public.other_cost_order_allocations (dispatch_batch_id)`).catch(() => {})
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_order_alloc_line ON public.other_cost_order_allocations (fulfillment_line_id)`).catch(() => {})
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_order_alloc_exec ON public.other_cost_order_allocations (legacy_execution_id)`).catch(() => {})
+  }
+
+  const hasAllocLedger = await client
+    .query(`SELECT 1 FROM public.other_cost_allocation_ledger LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasAllocLedger) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.other_cost_allocation_ledger (
+        id text PRIMARY KEY,
+        cost_item_id text NOT NULL REFERENCES public.other_cost_items(id) ON DELETE CASCADE,
+        target_key text NOT NULL,
+        dispatch_batch_id text,
+        fulfillment_line_id text,
+        execution_id text,
+        deal_id text,
+        currency text NOT NULL CHECK (currency IN ('CNY', 'USD', 'HKD', 'EUR')),
+        effective_month text NOT NULL,
+        delta_amount numeric(18, 2) NOT NULL,
+        entry_kind text NOT NULL CHECK (entry_kind IN ('initial', 'reallocation', 'reconcile_delta', 'reopen_reversal', 'void_reversal', 'migration')),
+        source_entry_id text,
+        source_statement_id text,
+        source_statement_revision integer,
+        idempotency_key text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `)
+    await client
+      .query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS uq_other_cost_alloc_ledger_idem ON public.other_cost_allocation_ledger (cost_item_id, idempotency_key, target_key, effective_month)`,
+      )
+      .catch(() => {})
+    await client
+      .query(`CREATE INDEX IF NOT EXISTS idx_other_cost_alloc_ledger_cost ON public.other_cost_allocation_ledger (cost_item_id, effective_month)`)
+      .catch(() => {})
+    await client
+      .query(
+        `CREATE INDEX IF NOT EXISTS idx_other_cost_alloc_ledger_exec_month ON public.other_cost_allocation_ledger (execution_id, currency, effective_month)`,
+      )
+      .catch(() => {})
+    await client
+      .query(
+        `CREATE INDEX IF NOT EXISTS idx_other_cost_alloc_ledger_line_month ON public.other_cost_allocation_ledger (fulfillment_line_id, currency, effective_month)`,
+      )
+      .catch(() => {})
+  }
+
+  const hasCostContracts = await client
+    .query(`SELECT 1 FROM public.other_cost_contracts LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasCostContracts) {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.other_cost_contracts (
+        cost_item_id text NOT NULL REFERENCES public.other_cost_items(id) ON DELETE CASCADE,
+        legal_contract_id text NOT NULL,
+        folio_contract_id text,
+        source_role text NOT NULL DEFAULT 'derived_from_order' CHECK (source_role IN ('explicit_contract', 'derived_from_order')),
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (cost_item_id, legal_contract_id)
+      )
+    `)
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_legal ON public.other_cost_contracts (legal_contract_id)`).catch(() => {})
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_folio ON public.other_cost_contracts (folio_contract_id)`).catch(() => {})
   }
 }
 

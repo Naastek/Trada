@@ -1,7 +1,12 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient, type QueryResultRow } from 'pg'
-import { toDateOnly } from '@trada/core-db'
+import {
+  computeSameCurrencyOrderCostsForExecution,
+  formatFenToMoney,
+  isExecutionMonthLocked,
+  toDateOnly,
+} from '@trada/core-db'
 import type { AllocateVehicleFreightInput, CreateFreightInput } from './businessRepository.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import type { Currency, FreightAllocationBasis, FreightOrder, RicherActor } from './domain.js'
@@ -616,12 +621,45 @@ export async function repo_refreshSnapshot(
   overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {},
 ) {
   const execution = (await loadExecutions(client, { ...actor, role: 'admin' })).find((row) => row.id === executionId)!
-  const freight = (
-    await client.query<{ amount: string | number }>(
-      "select fa.amount from freight_allocations fa join freight_orders fo on fo.id=fa.freight_order_id where fa.execution_id=$1 and fo.borne_by='company'",
+  const currencyRow = (
+    await client.query<QueryResultRow & { currency: string | null }>(
+      `select coalesce(sc.currency, pc.currency, td.currency, 'CNY') as currency
+       from executions e
+       left join legal_contracts sc on sc.id = e.sale_contract_id
+       left join legal_contracts pc on pc.id = e.purchase_contract_id
+       left join trade_deals td on td.id = e.deal_id
+       where e.id = $1`,
       [executionId],
     )
-  ).rows.map((row) => String(row.amount))
+  ).rows[0]
+  const execCurrency = currencyRow?.currency ?? 'CNY'
+
+  // Hard Constraint #2: Never overwrite profit_snapshots for executions in locked accounting / verified months
+  if (execution.profitSnapshot) {
+    const lockedMonth = await isExecutionMonthLocked(client, {
+      executionId,
+      dealId: execution.dealId ?? null,
+      purchaseContractId: execution.purchaseContractId ?? null,
+      saleContractId: execution.saleContractId ?? null,
+      executionDate: execution.executionDate,
+      currency: execCurrency,
+    })
+    if (lockedMonth) return
+  }
+
+  const orderCosts = await computeSameCurrencyOrderCostsForExecution(client, {
+    id: executionId,
+    pactaFulfillmentLineId: execution.pactaFulfillmentLineId ?? null,
+    quantity: execution.quantity,
+    currency: execCurrency,
+  })
+  const freight = orderCosts.sameCurrencyFreightFen > 0n ? [formatFenToMoney(orderCosts.sameCurrencyFreightFen)] : []
+  const unifiedDirectCost =
+    orderCosts.sameCurrencyOtherDirectFen > 0n
+      ? formatFenToMoney(orderCosts.sameCurrencyOtherDirectFen)
+      : execution.pactaSyncKey
+        ? '0.00'
+        : execution.profitSnapshot.allocatedDirectCostAmount
 
   // Pacta-synced executions carry exact priced revenue & purchaseCostAmount on their snapshot (and may be single-sided or ungrouped).
   if (execution.pactaSyncKey) {
@@ -638,7 +676,7 @@ export async function repo_refreshSnapshot(
         revenueAmount: overrides.revenueAmount ?? execution.profitSnapshot.revenueAmount,
         purchasePriceBasis: 'delivered',
         salePriceBasis: 'delivered',
-        allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
+        allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? unifiedDirectCost,
         companyFreightAmounts: freight,
         revision: execution.profitSnapshot.revision + 1,
       }),

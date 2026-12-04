@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Pool, QueryResultRow } from 'pg'
+import {
+  inspectBusinessCostFinanceLock,
+  safeCoreTableColumns,
+  safeCoreTableExists,
+} from './businessCosts.js'
 import { matchContractByRef } from './contractRef.js'
 import {
   getFolioContract,
@@ -923,6 +928,142 @@ export async function inspectFolioContractReferences(
     }
   }
 
+  // 6. Hard Constraint #5: Unified business costs protection across direct contract_id,
+  //    other_cost_contracts mapping (legal_contract_id / folio_contract_id), and legacy
+  //    contract_link_id (both purchase_contract_id and sale_contract_id ends).
+  if (await safeCoreTableExists(client, 'public', 'other_cost_items')) {
+    const lcRows = (await safeCoreTableExists(client, 'public', 'legal_contracts'))
+      ? (
+          await client.query<QueryResultRow & { id: string; owner_auth_user_id: string | null }>(
+            `SELECT id, owner_auth_user_id FROM public.legal_contracts WHERE folio_contract_id = $1`,
+            [contractId],
+          )
+        ).rows
+      : []
+    const lcIds = lcRows.map((r) => r.id)
+    const ownerByLc = new Map(lcRows.map((r) => [r.id, r.owner_auth_user_id ?? null]))
+
+    const linkIds =
+      lcIds.length > 0 && (await safeCoreTableExists(client, 'public', 'contract_links'))
+        ? (
+            await client.query<QueryResultRow & { id: string }>(
+              `SELECT id FROM public.contract_links
+               WHERE purchase_contract_id IN (${lcIds.map((_, i) => `$${i + 1}`).join(', ')})
+                  OR sale_contract_id IN (${lcIds.map((_, i) => `$${i + 1}`).join(', ')})`,
+              lcIds,
+            )
+          ).rows.map((r) => r.id)
+        : []
+
+    const relatedCostIds = new Set<string>()
+    if (lcIds.length > 0) {
+      const ph = lcIds.map((_, i) => `$${i + 1}`).join(', ')
+      const directRows = (
+        await client.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM public.other_cost_items WHERE contract_id IN (${ph})`,
+          lcIds,
+        )
+      ).rows
+      for (const r of directRows) relatedCostIds.add(String(r.id))
+    }
+
+    if (await safeCoreTableExists(client, 'public', 'other_cost_contracts')) {
+      const params: unknown[] = [contractId]
+      let whereClause = `folio_contract_id = $1`
+      if (lcIds.length > 0) {
+        const ph = lcIds.map((_, i) => `$${i + 2}`).join(', ')
+        whereClause += ` OR legal_contract_id IN (${ph})`
+        params.push(...lcIds)
+      }
+      const mappedRows = (
+        await client.query<QueryResultRow & { cost_item_id: string }>(
+          `SELECT DISTINCT cost_item_id FROM public.other_cost_contracts WHERE ${whereClause}`,
+          params,
+        )
+      ).rows
+      for (const r of mappedRows) relatedCostIds.add(String(r.cost_item_id))
+    }
+
+    if (linkIds.length > 0) {
+      const ph = linkIds.map((_, i) => `$${i + 1}`).join(', ')
+      const linkedRows = (
+        await client.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM public.other_cost_items WHERE contract_link_id IN (${ph})`,
+          linkIds,
+        )
+      ).rows
+      for (const r of linkedRows) relatedCostIds.add(String(r.id))
+    }
+
+    if (relatedCostIds.size > 0) {
+      const costIds = [...relatedCostIds]
+      const cPh = costIds.map((_, i) => `$${i + 1}`).join(', ')
+      const itemCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
+      const hasEntriesTable = await safeCoreTableExists(client, 'public', 'other_cost_entries')
+      const entryCountByCost = new Map<string, number>()
+      if (hasEntriesTable) {
+        const entryRows = (
+          await client.query<QueryResultRow & { cost_item_id: string; cnt: string | number }>(
+            `SELECT cost_item_id, count(*) AS cnt
+             FROM public.other_cost_entries
+             WHERE cost_item_id IN (${cPh})
+             GROUP BY cost_item_id`,
+            costIds,
+          )
+        ).rows
+        for (const r of entryRows) {
+          entryCountByCost.set(String(r.cost_item_id), Number(r.cnt ?? 0))
+        }
+      }
+
+      const itemRows = (
+        await client.query<
+          QueryResultRow & {
+            id: string
+            code?: string | null
+            label: string
+            contract_id: string | null
+            deleted_at?: Date | string | null
+          }
+        >(
+          `SELECT id, label, contract_id
+                  ${itemCols.has('code') ? ', code' : ''}
+                  ${itemCols.has('deleted_at') ? ', deleted_at' : ''}
+           FROM public.other_cost_items
+           WHERE id IN (${cPh})
+           ORDER BY id ASC`,
+          costIds,
+        )
+      ).rows
+
+      const costRefs: ContractReferenceItem[] = []
+      for (const item of itemRows) {
+        const isDeleted = Boolean(item.deleted_at)
+        const entryCount = entryCountByCost.get(item.id) ?? 0
+        const financeLock = await inspectBusinessCostFinanceLock(client, item.id)
+        const hasActiveEntries = !isDeleted && entryCount > 0
+        if (hasActiveEntries || financeLock.locked) {
+          costRefs.push({
+            code: item.code ?? undefined,
+            title: item.label,
+            status: financeLock.locked ? '已关联财务票款或关账' : '存在有效费用流水',
+            ownerAuthUserId: (item.contract_id ? ownerByLc.get(item.contract_id) : null) ?? lcRows[0]?.owner_auth_user_id ?? null,
+          })
+        }
+      }
+
+      if (costRefs.length > 0) {
+        blockers.push({
+          category: 'other_costs',
+          label: '业务费用与票款关联',
+          count: costRefs.length,
+          summary: `当前存在 ${costRefs.length} 笔关联本合同的有效业务费用或财务票款证据，请先处理对应费用后再删除`,
+          references: costRefs.slice(0, 20),
+        })
+      }
+    }
+  }
+
   return {
     deletable: blockers.length === 0,
     blockers,
@@ -1402,6 +1543,11 @@ async function purgeRicherEmptyMirrorTree(
             )
           ).rows.map((r) => r.id)
         : []
+      const hasOtherCostContracts = await safeCoreTableExists(client, 'public', 'other_cost_contracts')
+      const hasOtherCostOrderAllocs = await safeCoreTableExists(client, 'public', 'other_cost_order_allocations')
+      const hasOtherCostLedger = await safeCoreTableExists(client, 'public', 'other_cost_allocation_ledger')
+      const itemCols = await safeCoreTableColumns(client, 'public', 'other_cost_items')
+
       const costItemIds = new Set<string>()
       for (const row of (
         await client.query<QueryResultRow & { id: string }>(
@@ -1410,6 +1556,18 @@ async function purgeRicherEmptyMirrorTree(
         )
       ).rows) {
         costItemIds.add(row.id)
+      }
+      if (hasOtherCostContracts) {
+        for (const row of (
+          await client.query<QueryResultRow & { cost_item_id: string }>(
+            `SELECT DISTINCT cost_item_id
+             FROM public.other_cost_contracts
+             WHERE legal_contract_id = $1 OR folio_contract_id = $2`,
+            [lcId, folioContractId],
+          )
+        ).rows) {
+          costItemIds.add(row.cost_item_id)
+        }
       }
       if (linkIds.length > 0) {
         const lPh = linkIds.map((_, i) => `$${i + 1}`).join(', ')
@@ -1422,13 +1580,109 @@ async function purgeRicherEmptyMirrorTree(
           costItemIds.add(row.id)
         }
       }
-      if (costItemIds.size > 0) {
-        const ids = [...costItemIds]
-        const cPh = ids.map((_, i) => `$${i + 1}`).join(', ')
-        if (hasOtherCostEntries) {
-          await client.query(`DELETE FROM public.other_cost_entries WHERE cost_item_id IN (${cPh})`, ids)
+
+      // Hard Constraint #5 defense-in-depth: never unconditionally delete business costs
+      // with active entries, finance evidence, or shared links to other contracts/orders.
+      for (const costId of costItemIds) {
+        const itemRow = (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              contract_id: string | null
+              contract_link_id: string | null
+              deleted_at?: Date | string | null
+            }
+          >(
+            `SELECT id, contract_id, contract_link_id
+                    ${itemCols.has('deleted_at') ? ', deleted_at' : ''}
+             FROM public.other_cost_items
+             WHERE id = $1`,
+            [costId],
+          )
+        ).rows[0]
+        if (!itemRow) continue
+
+        const entryCnt = hasOtherCostEntries
+          ? Number(
+              (
+                await client.query<QueryResultRow & { cnt: string | number }>(
+                  `SELECT count(*) AS cnt FROM public.other_cost_entries WHERE cost_item_id = $1`,
+                  [costId],
+                )
+              ).rows[0]?.cnt ?? 0,
+            )
+          : 0
+        const financeLock = await inspectBusinessCostFinanceLock(client, costId)
+        if ((!itemRow.deleted_at && entryCnt > 0) || financeLock.locked) {
+          throw new Error(
+            `Blocked physical purge of contract ${folioContractId}: protected business cost ${costId} still has active entries or finance evidence`,
+          )
         }
-        await client.query(`DELETE FROM public.other_cost_items WHERE id IN (${cPh})`, ids)
+
+        let sharedWithOthers = false
+        if (hasOtherCostContracts) {
+          const otherContractCnt = Number(
+            (
+              await client.query<QueryResultRow & { cnt: string | number }>(
+                `SELECT count(*) AS cnt
+                 FROM public.other_cost_contracts
+                 WHERE cost_item_id = $1
+                   AND COALESCE(legal_contract_id, '') <> $2
+                   AND COALESCE(folio_contract_id, '') <> $3`,
+                [costId, lcId, folioContractId],
+              )
+            ).rows[0]?.cnt ?? 0,
+          )
+          if (otherContractCnt > 0) sharedWithOthers = true
+        }
+        if (!sharedWithOthers && hasOtherCostOrderAllocs) {
+          const allocCnt = Number(
+            (
+              await client.query<QueryResultRow & { cnt: string | number }>(
+                `SELECT count(*) AS cnt
+                 FROM public.other_cost_order_allocations
+                 WHERE cost_item_id = $1`,
+                [costId],
+              )
+            ).rows[0]?.cnt ?? 0,
+          )
+          if (allocCnt > 0) sharedWithOthers = true
+        }
+        if (!sharedWithOthers && itemRow.contract_id && itemRow.contract_id !== lcId) {
+          sharedWithOthers = true
+        }
+
+        if (sharedWithOthers) {
+          // Detach only this contract's references; preserve the shared cost item.
+          if (hasOtherCostContracts) {
+            await client.query(
+              `DELETE FROM public.other_cost_contracts
+               WHERE cost_item_id = $1 AND (legal_contract_id = $2 OR folio_contract_id = $3)`,
+              [costId, lcId, folioContractId],
+            )
+          }
+          if (itemRow.contract_id === lcId) {
+            await client.query(`UPDATE public.other_cost_items SET contract_id = NULL WHERE id = $1`, [costId])
+          }
+          if (itemRow.contract_link_id && linkIds.includes(itemRow.contract_link_id)) {
+            await client.query(`UPDATE public.other_cost_items SET contract_link_id = NULL WHERE id = $1`, [costId])
+          }
+        } else {
+          // Safe to purge an isolated, non-shared, zero-finance draft/deleted cost item
+          if (hasOtherCostLedger) {
+            await client.query(`DELETE FROM public.other_cost_allocation_ledger WHERE cost_item_id = $1`, [costId])
+          }
+          if (hasOtherCostOrderAllocs) {
+            await client.query(`DELETE FROM public.other_cost_order_allocations WHERE cost_item_id = $1`, [costId])
+          }
+          if (hasOtherCostContracts) {
+            await client.query(`DELETE FROM public.other_cost_contracts WHERE cost_item_id = $1`, [costId])
+          }
+          if (hasOtherCostEntries) {
+            await client.query(`DELETE FROM public.other_cost_entries WHERE cost_item_id = $1`, [costId])
+          }
+          await client.query(`DELETE FROM public.other_cost_items WHERE id = $1`, [costId])
+        }
       }
     }
     if (hasContractLinks) {
@@ -1763,8 +2017,11 @@ export async function purgeDeletedContractById(
       [contractId],
     )
 
-    // 1. Clean Richer contract tree (if present)
+    // 1. Clean Richer contract tree (if present) and any remaining non-blocking other_cost_contracts mapping
     const richerOrphanFiles = await purgeRicherEmptyMirrorTree(client, contractId)
+    if (await safeCoreTableExists(client, 'public', 'other_cost_contracts')) {
+      await client.query(`DELETE FROM public.other_cost_contracts WHERE folio_contract_id = $1`, [contractId])
+    }
 
     // 2. Collect attached folio.files before deleting link rows
     const attachedFiles = (

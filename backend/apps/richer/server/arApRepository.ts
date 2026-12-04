@@ -2,13 +2,20 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   acquireAdvisoryXactLock,
+  acquireCanonicalSourceAndBatchLocks,
   acquireFulfillmentFinanceLocks,
   isInvoiceReturnReasonCode,
+  loadLegacyFreightAliasMap,
+  resolveCanonicalBusinessCostSource,
   type InvoiceReturnReasonCode,
   type PactaInvoiceMicroStatus,
   type PactaReconciliationStatus,
   type PactaSettlementMicroStatus,
 } from '@trada/core-db'
+import {
+  reconcileBusinessCostsOnStatementConfirm,
+  reverseBusinessCostsOnStatementReopenOrVoid,
+} from './arApBusinessCostSync.js'
 import type { RicherActor } from './domain.js'
 import { isOwnerVisibleToActor } from './domain.js'
 import { HttpError } from './httpError.js'
@@ -541,6 +548,10 @@ export class ArApRepository {
   ): Promise<void> {
     if (targets.length === 0) return
 
+    // Hard Constraint #3: Always acquire unified canonical source locks (`ar_ap:source:<canonicalKey>`)
+    // AND linked Pacta dispatch batch locks deterministically BEFORE reading valuations or ledger balances.
+    const resolved = await acquireCanonicalSourceAndBatchLocks(client, targets)
+
     const batchIdSet = new Set<string>()
     const execIds = [
       ...new Set(
@@ -552,12 +563,33 @@ export class ArApRepository {
     ]
     const freightIds = [
       ...new Set(
-        targets
-          .filter((t) => t.sourceType === 'freight_order')
-          .map((t) => t.sourceId)
-          .filter(Boolean),
+        [
+          ...targets.filter((t) => t.sourceType === 'freight_order').map((t) => t.sourceId),
+          ...resolved.map((r) => r.legacyFreightOrderId).filter((id): id is string => Boolean(id)),
+        ].filter(Boolean),
       ),
     ]
+    const costItemIds = [
+      ...new Set(resolved.map((r) => r.costItemId).filter((id): id is string => Boolean(id))),
+    ]
+
+    if (costItemIds.length > 0) {
+      const allocCols = await getTableColumns(client, 'public', 'other_cost_order_allocations')
+      if (allocCols.has('dispatch_batch_id')) {
+        const ph = costItemIds.map((_, i) => `$${i + 1}`).join(', ')
+        const rows = (
+          await client.query<QueryResultRow & { dispatch_batch_id: string | null }>(
+            `SELECT DISTINCT dispatch_batch_id
+             FROM public.other_cost_order_allocations
+             WHERE cost_item_id IN (${ph}) AND dispatch_batch_id IS NOT NULL`,
+            costItemIds,
+          )
+        ).rows
+        for (const r of rows) {
+          if (r.dispatch_batch_id) batchIdSet.add(String(r.dispatch_batch_id))
+        }
+      }
+    }
 
     if (execIds.length > 0) {
       const pactaLineCols = await getTableColumns(client, 'pacta', 'fulfillment_lines')
@@ -687,6 +719,17 @@ export class ArApRepository {
 
     const asOfDate = filter.asOfDate ?? null
 
+    // Hard Constraint #3: Map historical `freight_order` credentials onto their migrated canonical
+    // `other_cost_item` identity during ledger aggregation WITHOUT mutating historical rows.
+    const { freightIdToCostItemId } = await loadLegacyFreightAliasMap(client)
+    const canonicalSk = (st: string, sid: string): string => {
+      if (st === 'freight_order') {
+        const mapped = freightIdToCostItemId.get(sid)
+        if (mapped) return sourceKey('other_cost_item', mapped)
+      }
+      return sourceKey(st, sid)
+    }
+
     // 1. Active statement lines
     const stmtLines = (
       await client.query<
@@ -709,7 +752,7 @@ export class ArApRepository {
     ).rows
     const stmtLineBySource = new Map<string, (typeof stmtLines)[number]>()
     for (const row of stmtLines) {
-      stmtLineBySource.set(sourceKey(row.source_type, row.source_id), row)
+      stmtLineBySource.set(canonicalSk(row.source_type, row.source_id), row)
     }
 
     // 2. Active invoice allocations (normal positive + red_credit negative)
@@ -740,7 +783,7 @@ export class ArApRepository {
     for (const a of invAllocs) {
       const issueStr = toDateStr(a.issue_date)
       if (asOfDate && issueStr && issueStr > asOfDate) continue
-      const sk = sourceKey(a.source_type!, a.source_id!)
+      const sk = canonicalSk(a.source_type!, a.source_id!)
       const amt = roundToMoney(parseMoney(a.allocated_amount)).units
       netInvoicedBySource.set(sk, (netInvoicedBySource.get(sk) ?? 0n) + amt)
 
@@ -843,7 +886,7 @@ export class ArApRepository {
           continue
         }
         if (pa.source_type && pa.source_id) {
-          const sk = sourceKey(pa.source_type, pa.source_id)
+          const sk = canonicalSk(pa.source_type, pa.source_id)
           directSettledBySource.set(sk, (directSettledBySource.get(sk) ?? 0n) + amtUnits)
         }
       } else if (pa.target_kind === 'statement_direct') {
@@ -852,7 +895,7 @@ export class ArApRepository {
         }
         if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown)) {
           for (const item of pa.explicit_source_breakdown) {
-            const sk = sourceKey(item.sourceType, item.sourceId)
+            const sk = canonicalSk(item.sourceType, item.sourceId)
             const u = roundToMoney(parseMoney(item.amount)).units
             directSettledBySource.set(sk, (directSettledBySource.get(sk) ?? 0n) + u)
           }
@@ -861,7 +904,7 @@ export class ArApRepository {
         if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown) && pa.explicit_source_breakdown.length > 0) {
           invoiceExplicitPaid.set(pa.invoice_id, (invoiceExplicitPaid.get(pa.invoice_id) ?? 0n) + amtUnits)
           for (const item of pa.explicit_source_breakdown) {
-            const sk = sourceKey(item.sourceType, item.sourceId)
+            const sk = canonicalSk(item.sourceType, item.sourceId)
             const u = roundToMoney(parseMoney(item.amount)).units
             const invSrcKey = `${pa.invoice_id}::${sk}`
             explicitPaidByInvAndSource.set(invSrcKey, (explicitPaidByInvAndSource.get(invSrcKey) ?? 0n) + u)
@@ -873,12 +916,12 @@ export class ArApRepository {
       } else if (pa.target_kind === 'payment_refund') {
         if (pa.explicit_source_breakdown && Array.isArray(pa.explicit_source_breakdown)) {
           for (const item of pa.explicit_source_breakdown) {
-            const sk = sourceKey(item.sourceType, item.sourceId)
+            const sk = canonicalSk(item.sourceType, item.sourceId)
             const u = roundToMoney(parseMoney(item.amount)).units
             refundedBySource.set(sk, (refundedBySource.get(sk) ?? 0n) + u)
           }
         } else if (pa.source_type && pa.source_id) {
-          const sk = sourceKey(pa.source_type, pa.source_id)
+          const sk = canonicalSk(pa.source_type, pa.source_id)
           refundedBySource.set(sk, (refundedBySource.get(sk) ?? 0n) + amtUnits)
         }
       }
@@ -930,7 +973,8 @@ export class ArApRepository {
     }
 
     for (const val of valuations) {
-      const sk = sourceKey(val.sourceType, val.sourceId)
+      const rawSk = sourceKey(val.sourceType, val.sourceId)
+      const sk = canonicalSk(val.sourceType, val.sourceId)
       const stmtLine = stmtLineBySource.get(sk) ?? null
       const reconciliationStatus: PactaReconciliationStatus = !stmtLine
         ? 'unreconciled'
@@ -965,7 +1009,7 @@ export class ArApRepository {
         reconciliationStatus,
       })
 
-      map.set(sk, {
+      map.set(rawSk, {
         valuation: val,
         statementId: stmtLine?.statement_id ?? null,
         statementCode: stmtLine?.statement_code ?? null,
@@ -1004,11 +1048,18 @@ export class ArApRepository {
     if (projCols.size === 0) return
 
     const ledgerMap = await this.computeSourceLedgerMap(client)
+    const { freightIdToCostItemId } = await loadLegacyFreightAliasMap(client)
 
     // Collect affected (targetKind, targetId, direction) tuples
-    const affectedTuples = new Map<string, { targetKind: 'fulfillment_line' | 'vehicle_group'; targetId: string; direction: ArApDirection }>()
+    const affectedTuples = new Map<
+      string,
+      { targetKind: 'fulfillment_line' | 'vehicle_group' | 'other_cost_item'; targetId: string; direction: ArApDirection }
+    >()
     for (const t of targets) {
-      const row = ledgerMap.get(sourceKey(t.sourceType, t.sourceId))
+      const mappedCostId = t.sourceType === 'freight_order' ? freightIdToCostItemId.get(t.sourceId) : undefined
+      const row =
+        ledgerMap.get(sourceKey(t.sourceType, t.sourceId)) ??
+        (mappedCostId ? ledgerMap.get(sourceKey('other_cost_item', mappedCostId)) : undefined)
       if (!row) continue
       if (row.valuation.pactaFulfillmentLineId && (t.sourceType === 'execution_sale' || t.sourceType === 'execution_purchase')) {
         const key = `fulfillment_line:${row.valuation.pactaFulfillmentLineId}:${row.valuation.direction}`
@@ -1018,7 +1069,22 @@ export class ArApRepository {
           direction: row.valuation.direction,
         })
       }
-      if (row.valuation.pactaVehicleGroupId && t.sourceType === 'freight_order') {
+      if (row.valuation.sourceType === 'other_cost_item') {
+        const costKey = `other_cost_item:${row.valuation.sourceId}:payable`
+        affectedTuples.set(costKey, {
+          targetKind: 'other_cost_item',
+          targetId: row.valuation.sourceId,
+          direction: 'payable',
+        })
+        if (row.valuation.pactaVehicleGroupId) {
+          const vgKey = `vehicle_group:${row.valuation.pactaVehicleGroupId}:payable`
+          affectedTuples.set(vgKey, {
+            targetKind: 'vehicle_group',
+            targetId: row.valuation.pactaVehicleGroupId,
+            direction: 'payable',
+          })
+        }
+      } else if (row.valuation.pactaVehicleGroupId && t.sourceType === 'freight_order') {
         const key = `vehicle_group:${row.valuation.pactaVehicleGroupId}:payable`
         affectedTuples.set(key, {
           targetKind: 'vehicle_group',
@@ -1038,7 +1104,13 @@ export class ArApRepository {
             (r.valuation.sourceType === 'execution_sale' || r.valuation.sourceType === 'execution_purchase')
           )
         }
-        return r.valuation.pactaVehicleGroupId === tuple.targetId && r.valuation.sourceType === 'freight_order'
+        if (tuple.targetKind === 'other_cost_item') {
+          return r.valuation.sourceType === 'other_cost_item' && r.valuation.sourceId === tuple.targetId
+        }
+        return (
+          r.valuation.pactaVehicleGroupId === tuple.targetId &&
+          (r.valuation.sourceType === 'freight_order' || r.valuation.sourceType === 'other_cost_item')
+        )
       })
 
       if (siblingRows.length === 0) continue
@@ -1557,11 +1629,15 @@ export class ArApRepository {
 
       const valuations = await loadBillableSourceValuations(client, { direction })
       const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
+      const slCols = await getTableColumns(client, 'public', 'ar_ap_statement_lines')
+      const hasCanonicalCol = slCols.has('canonical_source_key')
 
       const seen = new Set<string>()
+      const seenCanonical = new Set<string>()
       const selectedSources: BillableSourceValuation[] = []
       const preparedLines: Array<{
         val: BillableSourceValuation
+        canonicalKey: string
         systemAmt: string
         adjAmt: string
         adjReason: string
@@ -1573,7 +1649,15 @@ export class ArApRepository {
         if (seen.has(sk)) throw new HttpError(400, '同一源单不能在同一对账单中重复添加')
         seen.add(sk)
 
-        const val = valMap.get(sk)
+        const canon = await resolveCanonicalBusinessCostSource(client, line.sourceType, line.sourceId)
+        if (seenCanonical.has(canon.canonicalKey)) {
+          throw new HttpError(400, '同一笔业务费用（含历史运费别名）不能在同一对账单中重复添加')
+        }
+        seenCanonical.add(canon.canonicalKey)
+
+        const val =
+          valMap.get(sk) ??
+          (canon.costItemId ? valMap.get(sourceKey('other_cost_item', canon.costItemId)) : undefined)
         if (!val) throw new HttpError(404, `源单 ${line.sourceType}:${line.sourceId} 不存在或方向不匹配`)
         if (val.ownEntityId !== input.ownEntityId || val.partyId !== input.partyId || val.currency !== currency) {
           throw new HttpError(400, `源单 ${val.reference} 的我方主体、往来主体或币种与对账单不一致`)
@@ -1586,12 +1670,25 @@ export class ArApRepository {
           throw new HttpError(409, `源单 ${val.reference} 已进入历史结算期间，禁止在新对账单中重复对账`)
         }
 
+        // Hard Constraint #3: Check unified canonical identity + all legacy aliases across active statements
+        const aliasConds: string[] = []
+        const aliasParams: unknown[] = []
+        for (const a of canon.aliasKeys) {
+          aliasParams.push(a.sourceType, a.sourceId)
+          aliasConds.push(`(source_type = $${aliasParams.length - 1} AND source_id = $${aliasParams.length})`)
+        }
+        if (hasCanonicalCol) {
+          aliasParams.push(canon.canonicalKey)
+          aliasConds.push(`canonical_source_key = $${aliasParams.length}`)
+        }
         const existingActive = await client.query(
-          `SELECT statement_id FROM ar_ap_statement_lines WHERE source_type = $1 AND source_id = $2 AND is_active_head = true LIMIT 1`,
-          [line.sourceType, line.sourceId],
+          `SELECT statement_id FROM ar_ap_statement_lines
+           WHERE is_active_head = true AND (${aliasConds.join(' OR ')})
+           LIMIT 1`,
+          aliasParams,
         )
         if (existingActive.rowCount) {
-          throw new HttpError(409, `源单 ${val.reference} 已归属其他活跃对账单，禁止重复对账`)
+          throw new HttpError(409, `源单 ${val.reference}（或其历史关联运费单）已归属其他活跃对账单，禁止重复对账`)
         }
 
         const sysDec = roundToMoney(parseMoney(val.billableAmount))
@@ -1604,6 +1701,7 @@ export class ArApRepository {
         selectedSources.push(val)
         preparedLines.push({
           val,
+          canonicalKey: canon.canonicalKey,
           systemAmt: sysDec.toString(2),
           adjAmt: adjDec.toString(2),
           adjReason,
@@ -1638,28 +1736,54 @@ export class ArApRepository {
       )
 
       for (const pl of preparedLines) {
-        await client.query(
-          `INSERT INTO ar_ap_statement_lines (
-             id, statement_id, revision_number, is_active_head, source_type, source_id,
-             legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
-             system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
-           ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-          [
-            randomUUID(),
-            id,
-            pl.val.sourceType,
-            pl.val.sourceId,
-            pl.val.legalContractId,
-            pl.val.dealId,
-            pl.val.settledQuantity,
-            pl.val.quantityUnit,
-            pl.val.unitPrice,
-            pl.systemAmt,
-            pl.adjAmt,
-            pl.adjReason,
-            pl.confirmedAmt,
-          ],
-        )
+        if (hasCanonicalCol) {
+          await client.query(
+            `INSERT INTO ar_ap_statement_lines (
+               id, statement_id, revision_number, is_active_head, source_type, source_id, canonical_source_key,
+               legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+               system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+             ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            [
+              randomUUID(),
+              id,
+              pl.val.sourceType,
+              pl.val.sourceId,
+              pl.canonicalKey,
+              pl.val.legalContractId,
+              pl.val.dealId,
+              pl.val.settledQuantity,
+              pl.val.quantityUnit,
+              pl.val.unitPrice,
+              pl.systemAmt,
+              pl.adjAmt,
+              pl.adjReason,
+              pl.confirmedAmt,
+            ],
+          )
+        } else {
+          await client.query(
+            `INSERT INTO ar_ap_statement_lines (
+               id, statement_id, revision_number, is_active_head, source_type, source_id,
+               legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+               system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+             ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+            [
+              randomUUID(),
+              id,
+              pl.val.sourceType,
+              pl.val.sourceId,
+              pl.val.legalContractId,
+              pl.val.dealId,
+              pl.val.settledQuantity,
+              pl.val.quantityUnit,
+              pl.val.unitPrice,
+              pl.systemAmt,
+              pl.adjAmt,
+              pl.adjReason,
+              pl.confirmedAmt,
+            ],
+          )
+        }
       }
 
       await this.syncPactaProjectionsForSources(
@@ -1670,6 +1794,209 @@ export class ArApRepository {
       return id
     })
 
+    return this.getStatement(actor, statementId)
+  }
+
+  async updateStatement(actor: RicherActor, statementId: string, input: UpdateStatementInput) {
+    this.assertManagePermission(actor)
+    await this.withTransaction(async (client) => {
+      const stmt = (
+        await client.query<QueryResultRow>(`SELECT * FROM ar_ap_statements WHERE id = $1 FOR UPDATE`, [statementId])
+      ).rows[0]
+      if (!stmt) throw new HttpError(404, '对账单不存在')
+      if (stmt.status !== 'draft' && stmt.status !== 'reopened') {
+        throw new HttpError(409, '仅草稿或已重开的对账单允许修改明细或金额')
+      }
+
+      const direction = stmt.direction as ArApDirection
+      const currency = stmt.currency as ArApCurrency
+      const ownEntityId = String(stmt.own_entity_id)
+      const partyId = String(stmt.party_id)
+      const nextPeriodStart = input.periodStart ? assertDate(input.periodStart, 'periodStart') : toDateStr(stmt.period_start)!
+      const nextPeriodEnd = input.periodEnd ? assertDate(input.periodEnd, 'periodEnd') : toDateStr(stmt.period_end)!
+      if (nextPeriodEnd < nextPeriodStart) throw new HttpError(400, '对账结束日期不能早于开始日期')
+      const nextDueDate = input.dueDate !== undefined ? (input.dueDate ? assertDate(input.dueDate, 'dueDate') : null) : toDateStr(stmt.due_date)
+
+      await acquireAdvisoryXactLock(client, `ar_ap:${ownEntityId}:${partyId}:${currency}`)
+
+      const existingLines = (
+        await client.query<QueryResultRow>(
+          `SELECT source_type, source_id FROM ar_ap_statement_lines
+           WHERE statement_id = $1 AND revision_number = 0 AND is_active_head = true`,
+          [statementId],
+        )
+      ).rows
+      const prevTargets = existingLines.map((l) => ({
+        sourceType: l.source_type as ArApSourceType,
+        sourceId: String(l.source_id),
+      }))
+      const nextTargets = input.lines
+        ? input.lines.map((l) => ({ sourceType: l.sourceType, sourceId: l.sourceId }))
+        : prevTargets
+      await this.resolveAndLockPactaBatchesForSources(client, [...prevTargets, ...nextTargets])
+
+      await client.query(
+        `UPDATE ar_ap_statements
+         SET period_start = $2,
+             period_end = $3,
+             due_date = $4,
+             due_date_basis = COALESCE($5, due_date_basis),
+             statement_document_id = CASE WHEN $6::boolean THEN $7 ELSE statement_document_id END,
+             notes = COALESCE($8, notes),
+             updated_at = now()
+         WHERE id = $1`,
+        [
+          statementId,
+          nextPeriodStart,
+          nextPeriodEnd,
+          nextDueDate,
+          input.dueDateBasis ?? null,
+          input.statementDocumentId !== undefined,
+          input.statementDocumentId ?? null,
+          input.notes !== undefined ? input.notes.trim() : null,
+        ],
+      )
+
+      if (input.lines) {
+        if (input.lines.length === 0) throw new HttpError(400, '对账单至少需要包含一条源单明细')
+        const valuations = await loadBillableSourceValuations(client, { direction })
+        const valMap = new Map(valuations.map((v) => [sourceKey(v.sourceType, v.sourceId), v]))
+        const slCols = await getTableColumns(client, 'public', 'ar_ap_statement_lines')
+        const hasCanonicalCol = slCols.has('canonical_source_key')
+
+        const seen = new Set<string>()
+        const seenCanonical = new Set<string>()
+        const preparedLines: Array<{
+          val: BillableSourceValuation
+          canonicalKey: string
+          systemAmt: string
+          adjAmt: string
+          adjReason: string
+          confirmedAmt: string
+        }> = []
+
+        for (const line of input.lines) {
+          const sk = sourceKey(line.sourceType, line.sourceId)
+          if (seen.has(sk)) throw new HttpError(400, '同一源单不能在同一对账单中重复添加')
+          seen.add(sk)
+          const canon = await resolveCanonicalBusinessCostSource(client, line.sourceType, line.sourceId)
+          if (seenCanonical.has(canon.canonicalKey)) {
+            throw new HttpError(400, '同一笔业务费用（含历史运费别名）不能在同一对账单中重复添加')
+          }
+          seenCanonical.add(canon.canonicalKey)
+
+          const val =
+            valMap.get(sk) ??
+            (canon.costItemId ? valMap.get(sourceKey('other_cost_item', canon.costItemId)) : undefined)
+          if (!val) throw new HttpError(404, `源单 ${line.sourceType}:${line.sourceId} 不存在或方向不匹配`)
+          if (val.ownEntityId !== ownEntityId || val.partyId !== partyId || val.currency !== currency) {
+            throw new HttpError(400, `源单 ${val.reference} 的我方主体、往来主体或币种与对账单不一致`)
+          }
+          if (val.valuationStatus !== 'ready' || val.billableAmount === null) {
+            throw new HttpError(400, `源单 ${val.reference} 尚缺少核算依据（${val.valuationNote ?? val.valuationStatus}），无法进入对账单`)
+          }
+          if (val.legacySettlementConflict) {
+            throw new HttpError(409, `源单 ${val.reference} 已进入历史结算期间，禁止在新对账单中重复对账`)
+          }
+
+          const aliasConds: string[] = []
+          const aliasParams: unknown[] = [statementId]
+          for (const a of canon.aliasKeys) {
+            aliasParams.push(a.sourceType, a.sourceId)
+            aliasConds.push(`(source_type = $${aliasParams.length - 1} AND source_id = $${aliasParams.length})`)
+          }
+          if (hasCanonicalCol) {
+            aliasParams.push(canon.canonicalKey)
+            aliasConds.push(`canonical_source_key = $${aliasParams.length}`)
+          }
+          const existingOther = await client.query(
+            `SELECT statement_id FROM ar_ap_statement_lines
+             WHERE statement_id <> $1 AND is_active_head = true AND (${aliasConds.join(' OR ')})
+             LIMIT 1`,
+            aliasParams,
+          )
+          if (existingOther.rowCount) {
+            throw new HttpError(409, `源单 ${val.reference}（或其历史关联运费单）已归属其他活跃对账单，禁止重复对账`)
+          }
+
+          const sysDec = roundToMoney(parseMoney(val.billableAmount))
+          const adjDec = line.adjustmentAmount ? roundToMoney(parseMoney(line.adjustmentAmount, '调整金额')) : ZERO_DEC
+          const adjReason = (line.adjustmentReason ?? '').trim()
+          if (adjDec.units !== 0n && !adjReason) {
+            throw new HttpError(400, `源单 ${val.reference} 存在调整金额时必须填写调整原因`)
+          }
+          const confirmedDec = sysDec.add(adjDec)
+          preparedLines.push({
+            val,
+            canonicalKey: canon.canonicalKey,
+            systemAmt: sysDec.toString(2),
+            adjAmt: adjDec.toString(2),
+            adjReason,
+            confirmedAmt: confirmedDec.toString(2),
+          })
+        }
+
+        await client.query(
+          `DELETE FROM ar_ap_statement_lines WHERE statement_id = $1 AND revision_number = 0 AND is_active_head = true`,
+          [statementId],
+        )
+        for (const pl of preparedLines) {
+          if (hasCanonicalCol) {
+            await client.query(
+              `INSERT INTO ar_ap_statement_lines (
+                 id, statement_id, revision_number, is_active_head, source_type, source_id, canonical_source_key,
+                 legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+                 system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+               ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+              [
+                randomUUID(),
+                statementId,
+                pl.val.sourceType,
+                pl.val.sourceId,
+                pl.canonicalKey,
+                pl.val.legalContractId,
+                pl.val.dealId,
+                pl.val.settledQuantity,
+                pl.val.quantityUnit,
+                pl.val.unitPrice,
+                pl.systemAmt,
+                pl.adjAmt,
+                pl.adjReason,
+                pl.confirmedAmt,
+              ],
+            )
+          } else {
+            await client.query(
+              `INSERT INTO ar_ap_statement_lines (
+                 id, statement_id, revision_number, is_active_head, source_type, source_id,
+                 legal_contract_id, deal_id, settled_quantity, quantity_unit, unit_price,
+                 system_estimated_amount, adjustment_amount, adjustment_reason, confirmed_line_amount
+               ) VALUES ($1,$2,0,true,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+              [
+                randomUUID(),
+                statementId,
+                pl.val.sourceType,
+                pl.val.sourceId,
+                pl.val.legalContractId,
+                pl.val.dealId,
+                pl.val.settledQuantity,
+                pl.val.quantityUnit,
+                pl.val.unitPrice,
+                pl.systemAmt,
+                pl.adjAmt,
+                pl.adjReason,
+                pl.confirmedAmt,
+              ],
+            )
+          }
+        }
+        await this.syncPactaProjectionsForSources(client, [
+          ...prevTargets,
+          ...preparedLines.map((p) => ({ sourceType: p.val.sourceType, sourceId: p.val.sourceId })),
+        ])
+      }
+      await this.writeAudit(client, actor, 'ar_ap.statement.updated', 'ar_ap_statement', statementId)
+    })
     return this.getStatement(actor, statementId)
   }
 
@@ -1822,6 +2149,21 @@ export class ArApRepository {
             )
           }
 
+          // Hard Constraints #1 & #2: Atomically reconcile linked unified business costs inside THIS confirmation tx
+          await reconcileBusinessCostsOnStatementConfirm(client, {
+            statementId,
+            revisionNumber: nextRevision,
+            confirmDate: toDateStr(stmt.period_end) ?? new Date().toISOString().slice(0, 10),
+            statementOwnEntityId: String(stmt.own_entity_id),
+            statementPartyId: String(stmt.party_id),
+            actorAuthUserId: actor.authUserId,
+            lines: lines.map((l) => ({
+              sourceType: String(l.source_type),
+              sourceId: String(l.source_id),
+              confirmedLineAmount: String(l.confirmed_line_amount),
+            })),
+          })
+
           await client.query(
             `UPDATE ar_ap_statements
              SET status = 'confirmed',
@@ -1857,20 +2199,30 @@ export class ArApRepository {
       if (!stmt) throw new HttpError(404, '对账单不存在')
       if (stmt.status !== 'confirmed') throw new HttpError(409, '仅已确认的对账单可重开')
 
-      await client.query(`UPDATE ar_ap_statements SET status = 'reopened', updated_at = now() WHERE id = $1`, [
-        statementId,
-      ])
-
       const lines = (
         await client.query<QueryResultRow>(
           `SELECT source_type, source_id FROM ar_ap_statement_lines WHERE statement_id = $1 AND is_active_head = true`,
           [statementId],
         )
       ).rows
-      await this.syncPactaProjectionsForSources(
-        client,
-        lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) })),
-      )
+      const targets = lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) }))
+      await this.resolveAndLockPactaBatchesForSources(client, targets)
+
+      // Hard Constraint #1: Post exact reversal entries & allocation ledger deltas for this statement revision
+      await reverseBusinessCostsOnStatementReopenOrVoid(client, {
+        statementId,
+        revisionNumber: Number(stmt.current_revision),
+        occurredOn: toDateStr(stmt.period_end) ?? new Date().toISOString().slice(0, 10),
+        mode: 'reopen',
+        actorAuthUserId: actor.authUserId,
+        reason: cleanReason,
+      })
+
+      await client.query(`UPDATE ar_ap_statements SET status = 'reopened', updated_at = now() WHERE id = $1`, [
+        statementId,
+      ])
+
+      await this.syncPactaProjectionsForSources(client, targets)
       await this.writeAudit(client, actor, 'ar_ap.statement.reopened', 'ar_ap_statement', statementId, cleanReason)
     })
     return this.getStatement(actor, statementId)
@@ -1900,14 +2252,23 @@ export class ArApRepository {
           [statementId],
         )
       ).rows
+      const targets = lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) }))
+      await this.resolveAndLockPactaBatchesForSources(client, targets)
+
+      // Hard Constraint #1: Defense-in-depth reversal of any unreversed business cost confirmation entries on void
+      await reverseBusinessCostsOnStatementReopenOrVoid(client, {
+        statementId,
+        revisionNumber: null,
+        occurredOn: toDateStr(stmt.period_end) ?? new Date().toISOString().slice(0, 10),
+        mode: 'void',
+        actorAuthUserId: actor.authUserId,
+        reason: cleanReason,
+      })
 
       await client.query(`UPDATE ar_ap_statement_lines SET is_active_head = false WHERE statement_id = $1`, [statementId])
       await client.query(`UPDATE ar_ap_statements SET status = 'voided', updated_at = now() WHERE id = $1`, [statementId])
 
-      await this.syncPactaProjectionsForSources(
-        client,
-        lines.map((l) => ({ sourceType: l.source_type as ArApSourceType, sourceId: String(l.source_id) })),
-      )
+      await this.syncPactaProjectionsForSources(client, targets)
       await this.writeAudit(client, actor, 'ar_ap.statement.voided', 'ar_ap_statement', statementId, cleanReason)
     })
     return this.getStatement(actor, statementId)
@@ -2004,6 +2365,64 @@ export class ArApRepository {
     links: Array<{ linkKind: string; targetId: string }>,
   ): Promise<boolean> {
     if (hasRicherGlobalScope(actor)) return true
+
+    // Hard Constraint #6: If linked to `other_cost_item`, EVERY underlying order/contract/deal of that cost
+    // MUST belong to actor's visible scope (never allow partial cross-group/cross-owner access to bypass!)
+    const costItemIds = links.filter((l) => l.linkKind === 'other_cost_item').map((l) => l.targetId)
+    if (costItemIds.length > 0) {
+      const ph = costItemIds.map((_, i) => `$${i + 1}`).join(', ')
+      const allOwners: Array<string | null> = []
+
+      const directOwners = (
+        await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+          `SELECT COALESCE(td.owner_auth_user_id, lc.owner_auth_user_id) AS owner_auth_user_id
+           FROM other_cost_items oci
+           LEFT JOIN legal_contracts lc ON lc.id = oci.contract_id
+           LEFT JOIN trade_deals td ON td.id = COALESCE(oci.deal_id, lc.deal_id)
+           WHERE oci.id IN (${ph}) AND (oci.deal_id IS NOT NULL OR oci.contract_id IS NOT NULL)`,
+          costItemIds,
+        )
+      ).rows
+      for (const o of directOwners) allOwners.push(o.owner_auth_user_id ?? null)
+
+      const allocCols = await getTableColumns(client, 'public', 'other_cost_order_allocations')
+      if (allocCols.size > 0) {
+        const allocOwners = (
+          await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+            `SELECT COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+             FROM other_cost_order_allocations oca
+             LEFT JOIN executions e ON e.id = oca.legacy_execution_id
+             LEFT JOIN trade_deals td ON td.id = e.deal_id
+             LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+             LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+             WHERE oca.cost_item_id IN (${ph})`,
+            costItemIds,
+          )
+        ).rows
+        for (const o of allocOwners) allOwners.push(o.owner_auth_user_id ?? null)
+      }
+
+      const costContractCols = await getTableColumns(client, 'public', 'other_cost_contracts')
+      if (costContractCols.size > 0) {
+        const contractOwners = (
+          await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+            `SELECT COALESCE(td.owner_auth_user_id, lc.owner_auth_user_id) AS owner_auth_user_id
+             FROM other_cost_contracts occ
+             LEFT JOIN legal_contracts lc ON lc.id = occ.legal_contract_id
+             LEFT JOIN trade_deals td ON td.id = lc.deal_id
+             WHERE occ.cost_item_id IN (${ph})`,
+            costItemIds,
+          )
+        ).rows
+        for (const o of contractOwners) allOwners.push(o.owner_auth_user_id ?? null)
+      }
+
+      if (allOwners.length > 0 && allOwners.some((owner) => !owner || !isOwnerVisibleToActor(owner, actor))) {
+        return false
+      }
+      if (allOwners.length > 0) return true
+    }
+
     if (isOwnerVisibleToActor(submitterId, actor)) return true
     // Check if any linked folio_contract belongs to actor's visible Richer contracts
     const contractIds = links.filter((l) => l.linkKind === 'folio_contract').map((l) => l.targetId)
@@ -2035,6 +2454,48 @@ export class ArApRepository {
            LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
            WHERE e.pacta_fulfillment_line_id IN (${ph})`,
           lineIds,
+        )
+      ).rows
+      if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {
+        return true
+      }
+    }
+    // Check dispatch_batch links
+    const batchIds = links.filter((l) => l.linkKind === 'dispatch_batch').map((l) => l.targetId)
+    if (batchIds.length > 0) {
+      const flCols = await getTableColumns(client, 'pacta', 'fulfillment_lines')
+      if (flCols.has('dispatch_batch_id')) {
+        const ph = batchIds.map((_, i) => `$${i + 1}`).join(', ')
+        const owners = (
+          await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+            `SELECT COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+             FROM pacta.fulfillment_lines fl
+             JOIN executions e ON e.pacta_fulfillment_line_id = fl.id
+             LEFT JOIN trade_deals td ON td.id = e.deal_id
+             LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+             LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+             WHERE fl.dispatch_batch_id IN (${ph})`,
+            batchIds,
+          )
+        ).rows
+        if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {
+          return true
+        }
+      }
+    }
+    // Check vehicle_group links
+    const vgIds = links.filter((l) => l.linkKind === 'vehicle_group').map((l) => l.targetId)
+    if (vgIds.length > 0) {
+      const ph = vgIds.map((_, i) => `$${i + 1}`).join(', ')
+      const owners = (
+        await client.query<QueryResultRow & { owner_auth_user_id: string | null }>(
+          `SELECT COALESCE(td.owner_auth_user_id, sc.owner_auth_user_id, pc.owner_auth_user_id) AS owner_auth_user_id
+           FROM executions e
+           LEFT JOIN trade_deals td ON td.id = e.deal_id
+           LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
+           LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
+           WHERE e.pacta_vehicle_group_id IN (${ph})`,
+          vgIds,
         )
       ).rows
       if (owners.some((o) => o.owner_auth_user_id && isOwnerVisibleToActor(o.owner_auth_user_id, actor))) {

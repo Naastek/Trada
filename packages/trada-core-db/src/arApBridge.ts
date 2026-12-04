@@ -33,7 +33,13 @@ export function isInvoiceReturnReasonCode(value: unknown): value is InvoiceRetur
 
 export type PactaSubmissionKind = 'sale_invoice' | 'purchase_invoice' | 'freight_invoice'
 export type PactaSubmissionStatus = 'pending_verification' | 'posted' | 'returned' | 'withdrawn'
-export type PactaSubmissionLinkKind = 'dispatch_batch' | 'fulfillment_line' | 'vehicle_group' | 'folio_contract'
+export type PactaSubmissionLinkKind =
+  | 'dispatch_batch'
+  | 'fulfillment_line'
+  | 'vehicle_group'
+  | 'folio_contract'
+  | 'other_cost_item'
+export type PactaFinanceProjectionTargetKind = 'fulfillment_line' | 'vehicle_group' | 'other_cost_item'
 
 export type PactaReconciliationStatus = 'unreconciled' | 'reconciling' | 'reconciled'
 export type PactaInvoiceMicroStatus = 'uninvoiced' | 'partially_invoiced' | 'invoiced'
@@ -315,7 +321,7 @@ export function createRicherInvoicePreviewClient(options: {
  */
 export async function loadPactaFinanceStatusProjections(
   client: Queryable,
-  targetKind: 'fulfillment_line' | 'vehicle_group',
+  targetKind: PactaFinanceProjectionTargetKind,
   targetIds: ReadonlyArray<string>,
 ): Promise<Map<string, PactaTargetFinanceStatusBundle>> {
   const result = new Map<string, PactaTargetFinanceStatusBundle>()

@@ -881,7 +881,7 @@ export const pactaInvoiceSubmissionLinks = pactaSchema.table(
     index('idx_pacta_invoice_submission_links_target').on(table.linkKind, table.targetId),
     check(
       'chk_pacta_invoice_submission_links_kind',
-      sql`${table.linkKind} in ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract')`,
+      sql`${table.linkKind} in ('dispatch_batch', 'fulfillment_line', 'vehicle_group', 'folio_contract', 'other_cost_item')`,
     ),
   ],
 )
@@ -902,7 +902,10 @@ export const pactaOrderFinanceStatusProjections = pactaSchema.table(
   (table) => [
     primaryKey({ columns: [table.targetKind, table.targetId, table.direction] }),
     index('idx_pacta_finance_proj_target').on(table.targetKind, table.targetId),
-    check('chk_pacta_finance_proj_target_kind', sql`${table.targetKind} in ('fulfillment_line', 'vehicle_group')`),
+    check(
+      'chk_pacta_finance_proj_target_kind',
+      sql`${table.targetKind} in ('fulfillment_line', 'vehicle_group', 'other_cost_item')`,
+    ),
     check('chk_pacta_finance_proj_direction', sql`${table.direction} in ('receivable', 'payable')`),
     check(
       'chk_pacta_finance_proj_reconciliation',

@@ -406,7 +406,13 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
   }
 
   let unscheduledOtherCostCount = 0
+  const seenOtherCostIds = new Set<string>()
+  const migratedFreightOrderIds = new Set<string>()
   for (const { item, deal } of scopedOtherCosts) {
+    if (item.borneBy && item.borneBy !== 'company') continue
+    if (item.legacyFreightOrderId) migratedFreightOrderIds.add(item.legacyFreightOrderId)
+    if (seenOtherCostIds.has(item.id)) continue
+    seenOtherCostIds.add(item.id)
     if (item.currency !== currency) continue
     const amount = DecimalValue.parse(item.effectiveAmount)
     if (amount.isZero()) continue
@@ -418,7 +424,7 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
     totalOutflow = totalOutflow.add(amount)
     dailyFlows.set(item.expectedPaymentDate, (dailyFlows.get(item.expectedPaymentDate) ?? DecimalValue.fromUnits(0n)).subtract(amount))
     events.push({
-      sourceType: 'other_cost',
+      sourceType: item.costType === 'freight' ? 'freight' : 'other_cost',
       contractId: item.contractId ?? null,
       otherCostItemId: item.id,
       contractNumber: item.label,
@@ -436,6 +442,7 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
 
   for (const order of scopedFreightOrders) {
     if (order.borneBy !== 'company') continue
+    if (migratedFreightOrderIds.has(order.id)) continue
     if ((order.currency ?? 'CNY') !== currency) continue
     if (!order.expectedPaymentDate) continue
     const amount = DecimalValue.parse(order.amount)
@@ -605,7 +612,12 @@ export function buildContractAnalysis(
       ? sumDecimals(saleAmounts)
       : null
 
-    const dealOtherCosts = otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === currency)
+    const dealOtherCosts = otherCosts.filter(
+      (context) =>
+        (!context.item.borneBy || context.item.borneBy === 'company') &&
+        context.deal?.id === deal.id &&
+        context.item.currency === currency,
+    )
     const relationshipCosts = dealOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount))
     const otherCostTotal = sumDecimals(relationshipCosts)
     const directCost = sumDecimals([

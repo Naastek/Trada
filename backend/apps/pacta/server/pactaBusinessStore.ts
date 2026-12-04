@@ -1,16 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, QueryResultRow } from 'pg'
 import {
+  acquireCanonicalSourceAndBatchLocks,
   folioEntityName,
   folioGroupName,
+  inspectBusinessCostFinanceLock,
   listContractFulfillmentSummaries,
   listPriceFreeFolioContracts,
+  safeCoreTableColumns,
   toDateOnly,
   type Queryable,
 } from '@trada/core-db'
 import type { PactaActor } from './auth.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import {
+  assertActorCanAccessBusinessCostFully,
+  PactaUnifiedCostService,
+  type PactaBusinessExpenseView,
+  type PactaCreateBusinessExpenseInput,
+  type PactaReconcileBusinessExpenseInput,
+  type PactaUpdateBusinessExpenseInput,
+} from './pactaUnifiedCosts.js'
 import { hasPactaPermission } from './permissions.js'
 
 export interface PactaGroupedContractFulfillment {
@@ -527,7 +538,46 @@ async function ensureRicherLegalContractRow(
 }
 
 export class PactaBusinessStore {
-  constructor(private readonly store: PactaStore) {}
+  private readonly unifiedCosts: PactaUnifiedCostService
+
+  constructor(private readonly store: PactaStore) {
+    this.unifiedCosts = new PactaUnifiedCostService(store)
+  }
+
+  async listBusinessExpensesWorkspace(actor: PactaActor): Promise<{ items: PactaBusinessExpenseView[] }> {
+    return this.unifiedCosts.listBusinessExpensesWorkspace(actor)
+  }
+
+  async getBusinessExpense(actor: PactaActor, costItemId: string): Promise<PactaBusinessExpenseView> {
+    return this.unifiedCosts.getBusinessExpense(actor, costItemId)
+  }
+
+  async createBusinessExpense(
+    actor: PactaActor,
+    input: PactaCreateBusinessExpenseInput,
+  ): Promise<PactaBusinessExpenseView> {
+    return this.unifiedCosts.createBusinessExpense(actor, input)
+  }
+
+  async updateBusinessExpense(
+    actor: PactaActor,
+    costItemId: string,
+    input: PactaUpdateBusinessExpenseInput,
+  ): Promise<PactaBusinessExpenseView> {
+    return this.unifiedCosts.updateBusinessExpense(actor, costItemId, input)
+  }
+
+  async reconcileBusinessExpense(
+    actor: PactaActor,
+    costItemId: string,
+    input: PactaReconcileBusinessExpenseInput,
+  ): Promise<PactaBusinessExpenseView> {
+    return this.unifiedCosts.reconcileBusinessExpense(actor, costItemId, input)
+  }
+
+  async deleteBusinessExpense(actor: PactaActor, costItemId: string): Promise<{ deleted: true; id: string }> {
+    return this.unifiedCosts.deleteBusinessExpense(actor, costItemId)
+  }
 
   private get pool(): Pool {
     return this.store.pool
@@ -1263,13 +1313,14 @@ export class PactaBusinessStore {
       await this.pool.query<
         QueryResultRow & {
           id: string
+          customer_group_id: string | null
           ordered_qty_ton: string | number | null
           pickup_qty_ton: string | number | null
           received_qty_ton: string | number | null
           receipt_status: string
         }
       >(
-        `SELECT fl.id, fl.ordered_qty_ton, fl.pickup_qty_ton, fl.received_qty_ton, fl.receipt_status
+        `SELECT fl.id, db.customer_group_id, fl.ordered_qty_ton, fl.pickup_qty_ton, fl.received_qty_ton, fl.receipt_status
          FROM pacta.fulfillment_lines fl
          JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
          WHERE fl.vehicle_group_id = $1 AND db.deleted_at IS NULL AND db.fulfillment_status <> 'cancelled'`,
@@ -1277,6 +1328,11 @@ export class PactaBusinessStore {
       )
     ).rows
     if (lines.length === 0) throw new HttpError(400, '该车次下没有有效履约明细')
+    for (const line of lines) {
+      if (!this.store.canActorAccessCustomerGroup(actor, line.customer_group_id)) {
+        throw new HttpError(403, '无权修改包含客户集团权限范围外订单的车次运费')
+      }
+    }
 
     const dispatchedTotal = lines.reduce((sum, l) => sum + toNum(l.pickup_qty_ton ?? l.ordered_qty_ton), 0)
     const receivedTotal = lines.reduce((sum, l) => sum + toNum(l.received_qty_ton), 0)
@@ -1440,6 +1496,7 @@ export class PactaBusinessStore {
       return { items: [], deals: [], contracts: [] }
     }
 
+    const itemCols = await safeCoreTableColumns(this.pool, 'public', 'other_cost_items')
     const [itemsRes, entriesRes, dealsWorkspace, richerToFolioGroupMap] = await Promise.all([
       this.pool.query<
         QueryResultRow & {
@@ -1470,6 +1527,7 @@ export class PactaBusinessStore {
          FROM other_cost_items oci
          LEFT JOIN trade_deals td ON td.id = oci.deal_id
          LEFT JOIN legal_contracts lc ON lc.id = oci.contract_id
+         ${itemCols.has('deleted_at') ? 'WHERE oci.deleted_at IS NULL' : ''}
          ORDER BY oci.created_at DESC`,
       ),
       this.pool.query<
@@ -1660,6 +1718,13 @@ export class PactaBusinessStore {
     const notes = (input.notes ?? '').trim().slice(0, 500)
 
     await this.store.withTransaction(async (client) => {
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '核平该业务费用')
+      await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
+      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
+      if (lock.locked) {
+        throw new HttpError(409, lock.reason ?? '该费用已进入财务对账、开票或付款流程，禁止修改')
+      }
+
       const item = (
         await client.query<{ id: string }>('SELECT id FROM other_cost_items WHERE id = $1', [costItemId])
       ).rows[0]

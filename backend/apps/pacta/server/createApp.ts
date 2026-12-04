@@ -903,6 +903,79 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  // --- 统一业务费用 (Unified Business Expenses) ---
+  app.get('/api/costs/expenses', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const payload = await businessStore.listBusinessExpensesWorkspace(actor)
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/costs/expenses/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.getBusinessExpense(actor, String(request.params.id))
+      sendConditionalJson(request, response, { item }, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/expenses', async (request, response, next) => {
+    try {
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止新建业务费用')
+      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.createBusinessExpense(actor, request.body ?? {})
+      response.status(201).json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/costs/expenses/:id', async (request, response, next) => {
+    try {
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止编辑业务费用')
+      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.updateBusinessExpense(actor, String(request.params.id), request.body ?? {})
+      response.json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/expenses/:id/reconcile', async (request, response, next) => {
+    try {
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止核平业务费用')
+      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.reconcileBusinessExpense(actor, String(request.params.id), request.body ?? {})
+      response.json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/costs/expenses/:id', async (request, response, next) => {
+    try {
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止删除业务费用')
+      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const result = await businessStore.deleteBusinessExpense(actor, String(request.params.id))
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   // --- 费用与差额 (Costs & Variances) ---
   app.get('/api/costs/freight', async (request, response, next) => {
     try {

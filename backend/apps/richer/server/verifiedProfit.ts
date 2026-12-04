@@ -120,7 +120,12 @@ function actualEntriesForMonth(item: OtherCostItem, month: string) {
   return item.entries.filter(entry => entry.entryType === 'actual' && (fixedToMonth || entry.occurredOn.startsWith(`${month}-`)))
 }
 
-function verifiedSources(scope: DealScope, data: ContributionSourceData, month: string): VerifiedSources {
+function verifiedSources(
+  scope: DealScope,
+  data: ContributionSourceData,
+  month: string,
+  options: { legacyFreightMode?: boolean } = {},
+): VerifiedSources {
   const blockers: ContributionBlocker[] = []
   const lineGroups = currentSettlementLines(scope, data.settlements)
   const receivableLineIds: string[] = []
@@ -141,7 +146,17 @@ function verifiedSources(scope: DealScope, data: ContributionSourceData, month: 
   const freightOrders = data.freightOrders.filter(order => order.borneBy === 'company' && order.allocations.some(allocation => executionIds.has(allocation.executionId)))
   const freightOrderAmount = sumDecimals(freightOrders.flatMap(order => order.allocations.filter(allocation => executionIds.has(allocation.executionId)).map(allocation => DecimalValue.parse(allocation.amount))))
 
-  const attributedCosts = data.otherCosts.filter(item => item.dealId === scope.deal.id && item.currency === scope.currency).flatMap(item => {
+  // Hard Constraint #2:
+  //  - Exclude non-company-borne costs.
+  //  - When re-evaluating a historical declaration whose freight source was 'freight_orders',
+  //    skip migrated legacy_freight_order_id duplicates so existing verified declarations NEVER break!
+  const companyOtherCosts = data.otherCosts.filter((item) => {
+    if (item.borneBy && item.borneBy !== 'company') return false
+    if (options.legacyFreightMode && item.legacyFreightOrderId) return false
+    return true
+  })
+
+  const attributedCosts = companyOtherCosts.filter(item => item.dealId === scope.deal.id && item.currency === scope.currency).flatMap(item => {
     const attribution = attributedOtherCost(item, month)
     if (attribution === 'allocation_required') blockers.push(sourceBlocker('other_cost_allocation_required', '跨月其他费用缺少月度分摊，不能进入整月已核实利润', scope.deal.id, item.id))
     return attribution === 'included' ? [item] : []
@@ -215,7 +230,8 @@ export function prepareVerifiedProfitComponents(
   data: ContributionSourceData,
   input: CreateVerifiedProfitDeclarationInput,
 ) {
-  const sources = verifiedSources(scope, data, input.month)
+  const legacyFreightMode = input.components.freight.source === 'freight_orders'
+  const sources = verifiedSources(scope, data, input.month, { legacyFreightMode })
   if (sources.blockers.length) throw new Error(sources.blockers[0]!.message)
   if (!scope.executions.length) throw new Error('所选月份没有可核实执行')
   const freightSource = input.components.freight.source
@@ -313,7 +329,8 @@ function currentDeclaration(scope: DealScope, declarations: VerifiedProfitDeclar
 function verifiedDeal(scope: DealScope, data: ContributionSourceData, month: string): DealResult {
   const declaration = currentDeclaration(scope, data.declarations, month)
   if (!declaration) return { scope, sales: zero(), profit: zero(), included: false, blockers: [sourceBlocker('verification_declaration_missing', '该业务月份尚未完成费用与损失核实声明', scope.deal.id)] }
-  const sources = verifiedSources(scope, data, month)
+  const legacyFreightMode = declaration.components.freight.source === 'freight_orders'
+  const sources = verifiedSources(scope, data, month, { legacyFreightMode })
   const blockers = [...sources.blockers]
   if (!sameIds(declaration.components.settlements.receivableLineIds, sources.settlements.receivableLineIds) || !sameIds(declaration.components.settlements.payableLineIds, sources.settlements.payableLineIds)) blockers.push(sourceBlocker('settlement_revision_changed', '结算确认修订已变化，原核实声明失效', scope.deal.id))
   try {
@@ -347,8 +364,55 @@ function estimatedDeal(scope: DealScope, data: ContributionSourceData, month: st
   const snapshots = scope.executions.map(row => row.profitSnapshot)
   let sales = sum(snapshots.map(row => row.revenueAmount))
   let profit = sum(snapshots.map(row => row.contributionMarginAmount))
-  const otherCosts = data.otherCosts.filter(item => item.dealId === scope.deal.id && item.currency === scope.currency && item.entries.some(entry => entry.occurredOn.startsWith(`${month}-`)))
-  profit = profit.subtract(sum(otherCosts.map(item => item.entries.filter(entry => entry.occurredOn.startsWith(`${month}-`)).reduce((total, entry) => entry.entryType === 'offset' ? total.subtract(DecimalValue.parse(entry.amount)) : total.add(DecimalValue.parse(entry.amount)), zero()).toString(2))))
+
+  // Only deduct contract_only company-borne costs here; order_allocated costs in the same month are already
+  // deducted in profit_snapshots (preventing double subtraction!).
+  const contractOnlyOtherCosts = data.otherCosts.filter(
+    (item) =>
+      (!item.borneBy || item.borneBy === 'company') &&
+      (item.allocationScope ?? 'contract_only') === 'contract_only' &&
+      item.dealId === scope.deal.id &&
+      item.currency === scope.currency &&
+      item.entries.some(entry => entry.occurredOn.startsWith(`${month}-`)),
+  )
+  profit = profit.subtract(
+    sum(
+      contractOnlyOtherCosts.map((item) =>
+        item.entries
+          .filter((entry) => entry.occurredOn.startsWith(`${month}-`))
+          .reduce(
+            (total, entry) =>
+              entry.entryType === 'offset'
+                ? total.subtract(DecimalValue.parse(entry.amount))
+                : total.add(DecimalValue.parse(entry.amount)),
+            zero(),
+          )
+          .toString(2),
+      ),
+    ),
+  )
+
+  // Hard Constraint #2: Apply cross-month allocation ledger deltas attributed to (dealId, currency, month)
+  // whose execution belongs to another (locked) month, so prior locked month stays immutable and net delta lands cleanly in `month`.
+  const execMonthById = new Map(data.executions.map((row) => [row.execution.id, row.execution.executionDate.slice(0, 7)]))
+  const crossMonthDeltas: string[] = []
+  for (const item of data.otherCosts) {
+    if (item.borneBy && item.borneBy !== 'company') continue
+    if (item.allocationScope !== 'order_allocated' || item.currency !== scope.currency) continue
+    for (const ledger of item.allocationLedgerEntries ?? []) {
+      if (ledger.effectiveMonth !== month) continue
+      if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
+      if (ledger.dealId !== scope.deal.id) continue
+      const origExecMonth = ledger.executionId ? execMonthById.get(ledger.executionId) : null
+      if (!origExecMonth || origExecMonth !== month) {
+        crossMonthDeltas.push(ledger.deltaAmount)
+      }
+    }
+  }
+  if (crossMonthDeltas.length > 0) {
+    profit = profit.subtract(sum(crossMonthDeltas))
+  }
+
   const adjustments = data.contractAmountItems.filter(context => context.dealId === scope.deal.id && context.item.currency === scope.currency && context.item.occurredOn.startsWith(`${month}-`)).map(context => context.item)
   for (const item of adjustments) {
     if (item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_receivable') {
@@ -443,6 +507,24 @@ export function buildContributionReport(data: ContributionSourceData, filters: C
     const current = scopes.get(key)
     if (current) current.executions.push(row.execution)
     else scopes.set(key, { deal: selectedDeals.find(deal => deal.id === row.execution.dealId)!, currency: row.currency, executions: [row.execution] })
+  }
+  // In estimated mode, ensure deals with cross-month allocation ledger adjustments in `month` appear even if no new executions happened in `month`.
+  if (filters.mode === 'estimated') {
+    for (const item of data.otherCosts) {
+      if (item.borneBy && item.borneBy !== 'company') continue
+      if (item.allocationScope !== 'order_allocated') continue
+      if (filters.currency && item.currency !== filters.currency) continue
+      for (const ledger of item.allocationLedgerEntries ?? []) {
+        if (ledger.effectiveMonth !== month) continue
+        if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
+        if (!ledger.dealId || !dealIds.has(ledger.dealId)) continue
+        const key = `${ledger.dealId}\u0000${item.currency}`
+        if (!scopes.has(key)) {
+          const deal = selectedDeals.find((d) => d.id === ledger.dealId)
+          if (deal) scopes.set(key, { deal, currency: item.currency, executions: [] })
+        }
+      }
+    }
   }
   const results = [...scopes.values()].map(dealScope => filters.mode === 'verified' ? verifiedDeal(dealScope, data, month) : estimatedDeal(dealScope, data, month))
   const currencies = uniqueSorted(results.map(row => row.scope.currency)) as Currency[]

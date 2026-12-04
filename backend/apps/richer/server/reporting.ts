@@ -82,7 +82,13 @@ export function buildReportingOtherCostContexts(
   const dealContexts: Array<ReportingOtherCostContext & { deal: TradeDeal }> = []
   const analysisContexts: ReportingOtherCostContext[] = []
   for (const item of otherCosts) {
-    const reportingItem = otherCostForReportingMonth(item, month)
+    if (item.borneBy && item.borneBy !== 'company') continue
+    const hasCrossMonthLedgerInMonth =
+      Boolean(month) &&
+      (item.allocationLedgerEntries ?? []).some((l) => l.effectiveMonth === month)
+    const reportingItem =
+      otherCostForReportingMonth(item, month) ??
+      (hasCrossMonthLedgerInMonth ? item : null)
     if (!reportingItem) continue
     const linkedContract = item.contractId ? contractsById.get(item.contractId) : undefined
     const quantityUnit = linkedContract?.quantityUnit
@@ -94,6 +100,24 @@ export function buildReportingOtherCostContexts(
       const context = { item: reportingItem, deal, quantityUnit }
       dealContexts.push(context)
       analysisContexts.push(context)
+      continue
+    }
+    // Cross-deal order_allocated costs without header dealId still belong to analysis & cash curves
+    if ((item.allocationScope === 'order_allocated') && (item.orderAllocations?.length || item.allocationLedgerEntries?.length)) {
+      const ledgerDealIds = new Set(
+        (item.allocationLedgerEntries ?? [])
+          .map((l) => l.dealId)
+          .filter((id): id is string => Boolean(id && dealsById.has(id))),
+      )
+      if (ledgerDealIds.size > 0) {
+        for (const did of ledgerDealIds) {
+          const deal = dealsById.get(did)!
+          dealContexts.push({ item: reportingItem, deal, quantityUnit })
+        }
+        analysisContexts.push({ item: reportingItem, deal: dealsById.get([...ledgerDealIds][0]!) ?? null, quantityUnit })
+      } else {
+        analysisContexts.push({ item: reportingItem, deal: null, quantityUnit })
+      }
       continue
     }
     const attachedContractId = item.contractId ?? item.saleContractId ?? item.purchaseContractId ?? null
@@ -215,12 +239,28 @@ export function calculateEstimatedPeakCashOccupation(
     includedEvents.push({ executionId: context.execution.id, dealId: context.deal?.id ?? null, component, date, amount: amount.toString(2), direction, status: (component === 'purchase_cost' ? context.confirmedPurchaseAmount : context.confirmedSaleAmount) === undefined ? 'estimated' : 'confirmed' })
   }
 
-  // Track company-borne freight orders that have an explicit expectedPaymentDate so they enter the cash curve.
+  // Track company-borne freight orders & unified order-allocated business costs with explicit expectedPaymentDate.
+  // Hard Constraint #2:
+  //  - Deduplicate migrated freight_orders so they are NEVER double-counted with unified other_cost_items.
+  //  - Cross-deal pooled expenses only enter each deal's cash curve for that deal's allocated share,
+  //    and enter the global cash curve ONCE per cost item.
+  //  - Missing expectedPaymentDate is ALWAYS reported explicitly in excludedComponents & warnings.
+  const migratedFreightIds = new Set(
+    otherCosts
+      .map(({ item }) => item.legacyFreightOrderId)
+      .filter((id): id is string => Boolean(id)),
+  )
   const datedFreightByExecution = new Map<string, DecimalValue>()
+  const datedDirectByExecution = new Map<string, DecimalValue>()
+  const explicitlyExcludedFreightByExecution = new Map<string, DecimalValue>()
+  const explicitlyExcludedDirectByExecution = new Map<string, DecimalValue>()
   let includesFreight = false
+  let includesOtherCost = false
   let nonCnyFreightCount = 0
+
   for (const order of freightOrders) {
     if (order.borneBy !== 'company') continue
+    if (migratedFreightIds.has(order.id)) continue
     const relevantAllocs = order.allocations.filter(alloc => cnyExecutionIds.has(alloc.executionId))
     if (!relevantAllocs.length) continue
     const orderCurrency = order.currency ?? 'CNY'
@@ -252,6 +292,92 @@ export function calculateEstimatedPeakCashOccupation(
     includesFreight = true
   }
 
+  // Deduplicate otherCosts globally by item.id (Hard Constraint #2: global cash counts each cost item ONCE)
+  const uniqueOtherCosts: ReportingOtherCostContext[] = []
+  const seenCostIds = new Set<string>()
+  for (const ctx of otherCosts) {
+    if (ctx.item.borneBy && ctx.item.borneBy !== 'company') continue
+    if (seenCostIds.has(ctx.item.id)) continue
+    seenCostIds.add(ctx.item.id)
+    uniqueOtherCosts.push(ctx)
+  }
+
+  let nonCnyOtherCosts = 0
+  for (const { item, deal } of uniqueOtherCosts) {
+    if (item.currency !== 'CNY') {
+      nonCnyOtherCosts += 1
+      continue
+    }
+    if (item.allocationScope === 'order_allocated') {
+      const relevantAllocs = (item.orderAllocations ?? []).filter(
+        (a) => Boolean(a.legacyExecutionId && cnyExecutionIds.has(a.legacyExecutionId)),
+      )
+      if (!relevantAllocs.length) continue
+      const scopedAmount = sumDecimals(relevantAllocs.map((a) => DecimalValue.parse(a.allocatedAmount)))
+      if (scopedAmount.isZero()) continue
+      const isFreight = item.costType === 'freight'
+      if (!item.expectedPaymentDate) {
+        warnings.add('部分其他费用缺少预计收付日期，未纳入预计峰值现金占用')
+        excludedComponents.push({
+          component: isFreight ? 'freight' : 'other_cost',
+          amount: scopedAmount.toString(2),
+          reason: `费用“${item.label}”缺少预计收付日期`,
+        })
+        for (const a of relevantAllocs) {
+          if (!a.legacyExecutionId) continue
+          const targetMap = isFreight ? explicitlyExcludedFreightByExecution : explicitlyExcludedDirectByExecution
+          targetMap.set(
+            a.legacyExecutionId,
+            (targetMap.get(a.legacyExecutionId) ?? DecimalValue.fromUnits(0n)).add(DecimalValue.parse(a.allocatedAmount)),
+          )
+        }
+        continue
+      }
+      for (const a of relevantAllocs) {
+        if (!a.legacyExecutionId) continue
+        const targetMap = isFreight ? datedFreightByExecution : datedDirectByExecution
+        targetMap.set(
+          a.legacyExecutionId,
+          (targetMap.get(a.legacyExecutionId) ?? DecimalValue.fromUnits(0n)).add(DecimalValue.parse(a.allocatedAmount)),
+        )
+      }
+      const cashFlow = DecimalValue.fromUnits(0n).subtract(scopedAmount)
+      const direction = cashFlow.isGreaterThan(DecimalValue.fromUnits(0n)) ? 'inflow' : 'outflow'
+      const firstDealId = cnyExecutionById.get(relevantAllocs[0]!.legacyExecutionId!)?.deal?.id ?? deal?.id ?? null
+      addFlow(item.expectedPaymentDate, cashFlow)
+      includedEvents.push({
+        executionId: relevantAllocs.length === 1 ? relevantAllocs[0]!.legacyExecutionId : null,
+        otherCostItemId: item.id,
+        dealId: firstDealId,
+        component: isFreight ? 'freight' : 'other_cost',
+        date: item.expectedPaymentDate,
+        amount: (direction === 'inflow' ? cashFlow : scopedAmount).toString(2),
+        direction,
+        status: item.status,
+      })
+      if (isFreight) includesFreight = true
+      else includesOtherCost = true
+      continue
+    }
+
+    if (!deal) continue
+    const amount = DecimalValue.parse(item.effectiveAmount)
+    if (amount.isZero()) continue
+    if (!item.expectedPaymentDate) {
+      warnings.add('部分其他费用缺少预计收付日期，未纳入预计峰值现金占用')
+      excludedComponents.push({ component: 'other_cost', amount: amount.toString(2), reason: `费用“${item.label}”缺少预计收付日期` })
+      continue
+    }
+    const cashFlow = DecimalValue.fromUnits(0n).subtract(amount)
+    const direction = cashFlow.isGreaterThan(DecimalValue.fromUnits(0n)) ? 'inflow' : 'outflow'
+    addFlow(item.expectedPaymentDate, cashFlow)
+    includedEvents.push({
+      executionId: null, otherCostItemId: item.id, dealId: deal.id, component: 'other_cost',
+      date: item.expectedPaymentDate, amount: (direction === 'inflow' ? cashFlow : amount).toString(2), direction, status: item.status,
+    })
+    includesOtherCost = true
+  }
+
   for (const context of cnyContexts) {
     const { execution, purchasePaymentDays, salePaymentDays, purchaseCashBaseDate, saleCashBaseDate } = context
     const snapshot = execution.profitSnapshot
@@ -259,12 +385,18 @@ export function calculateEstimatedPeakCashOccupation(
     const revenue = DecimalValue.parse(context.confirmedSaleAmount ?? snapshot.revenueAmount)
     const freight = DecimalValue.parse(snapshot.freightCostAmount)
     const datedFreight = datedFreightByExecution.get(execution.id) ?? DecimalValue.fromUnits(0n)
-    const remainingUndatedFreight = freight.subtract(datedFreight)
+    const alreadyExcludedFreight = explicitlyExcludedFreightByExecution.get(execution.id) ?? DecimalValue.fromUnits(0n)
+    const remainingUndatedFreight = freight.subtract(datedFreight).subtract(alreadyExcludedFreight)
     const direct = DecimalValue.parse(snapshot.allocatedDirectCostAmount)
+    const datedDirect = datedDirectByExecution.get(execution.id) ?? DecimalValue.fromUnits(0n)
+    const alreadyExcludedDirect = explicitlyExcludedDirectByExecution.get(execution.id) ?? DecimalValue.fromUnits(0n)
+    const remainingUndatedDirect = direct.subtract(datedDirect).subtract(alreadyExcludedDirect)
     if (remainingUndatedFreight.isGreaterThan(DecimalValue.fromUnits(0n))) {
       excludedFreight = excludedFreight.add(remainingUndatedFreight)
     }
-    excludedDirect = excludedDirect.add(direct)
+    if (remainingUndatedDirect.isGreaterThan(DecimalValue.fromUnits(0n))) {
+      excludedDirect = excludedDirect.add(remainingUndatedDirect)
+    }
     if (!purchase.isZero() || execution.purchaseContractId) {
       if (purchasePaymentDays === null) missingPurchaseTiming = missingPurchaseTiming.add(purchase)
       else if (!purchase.isZero()) addEvent(context, 'purchase_cost', addShanghaiCalendarDays(purchaseCashBaseDate, purchasePaymentDays), purchase, 'outflow')
@@ -287,27 +419,6 @@ export function calculateEstimatedPeakCashOccupation(
     const amount = DecimalValue.parse(item.amount)
     addFlow(cashDate, direction === 'outflow' ? amount.multiply(DecimalValue.parse('-1')) : amount)
     includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal.id, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
-  }
-
-  let includesOtherCost = false
-  const nonCnyOtherCosts = otherCosts.filter(({ item }) => item.currency !== 'CNY').length
-  for (const { item, deal } of otherCosts) {
-    if (!deal || item.currency !== 'CNY') continue
-    const amount = DecimalValue.parse(item.effectiveAmount)
-    if (amount.isZero()) continue
-    if (!item.expectedPaymentDate) {
-      warnings.add('部分其他费用缺少预计收付日期，未纳入预计峰值现金占用')
-      excludedComponents.push({ component: 'other_cost', amount: amount.toString(2), reason: `费用“${item.label}”缺少预计收付日期` })
-      continue
-    }
-    const cashFlow = DecimalValue.fromUnits(0n).subtract(amount)
-    const direction = cashFlow.isGreaterThan(DecimalValue.fromUnits(0n)) ? 'inflow' : 'outflow'
-    addFlow(item.expectedPaymentDate, cashFlow)
-    includedEvents.push({
-      executionId: null, otherCostItemId: item.id, dealId: deal.id, component: 'other_cost',
-      date: item.expectedPaymentDate, amount: (direction === 'inflow' ? cashFlow : amount).toString(2), direction, status: item.status,
-    })
-    includesOtherCost = true
   }
 
   if (!excludedFreight.isZero()) {
@@ -384,6 +495,16 @@ export function buildReportingAnalytics(
     trendBuckets.set(trendKey, [...(trendBuckets.get(trendKey) ?? []), context])
   }
 
+  const appliedDealCurrencyCosts = new Set<string>()
+  const uniqueOtherCostsList: ReportingOtherCostContext[] = []
+  const seenAnalyticsCostIds = new Set<string>()
+  for (const ctx of otherCosts) {
+    if (ctx.item.borneBy && ctx.item.borneBy !== 'company') continue
+    if (seenAnalyticsCostIds.has(ctx.item.id)) continue
+    seenAnalyticsCostIds.add(ctx.item.id)
+    uniqueOtherCostsList.push(ctx)
+  }
+
   const portfolio: PortfolioHealthRow[] = [...portfolioBuckets.values()].map(rows => {
     const first = rows[0]!
     const deal = first.deal!
@@ -391,12 +512,93 @@ export function buildReportingAnalytics(
     const revenue = sum(rows.map(({ execution }) => execution.profitSnapshot.revenueAmount))
     const purchase = sum(rows.map(({ execution }) => execution.profitSnapshot.purchaseCostAmount))
     const freight = sum(rows.map(({ execution }) => execution.profitSnapshot.freightCostAmount))
-    const relationshipCosts = sum(otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => context.item.effectiveAmount))
+
+    // Apply contract_only same-currency costs once per (deal, currency) without dropping multi-unit deals,
+    // and NEVER double-deduct order_allocated costs already subtracted in profit_snapshots!
+    const dealCurrencyKey = `${deal.id}\u0000${first.currency}`
+    const shouldApplyDealLevel = !appliedDealCurrencyCosts.has(dealCurrencyKey)
+    appliedDealCurrencyCosts.add(dealCurrencyKey)
+
+    const dealExecIds = new Set(rows.map(({ execution }) => execution.id))
+    const dealExecMonthById = new Map(rows.map(({ execution }) => [execution.id, execution.executionDate.slice(0, 7)]))
+
+    const contractOnlyCosts = shouldApplyDealLevel
+      ? uniqueOtherCostsList
+          .filter(
+            (context) =>
+              (context.item.allocationScope ?? 'contract_only') === 'contract_only' &&
+              context.deal?.id === deal.id &&
+              context.item.currency === first.currency,
+          )
+          .map((context) => context.item.effectiveAmount)
+      : []
+
+    // Hard Constraint #2: Cross-month allocation ledger deltas (locked prior month untouched; delta applied cleanly)
+    const crossMonthDeltas: string[] = []
+    if (shouldApplyDealLevel) {
+      for (const { item } of uniqueOtherCostsList) {
+        if (item.allocationScope !== 'order_allocated' || item.currency !== first.currency) continue
+        for (const ledger of item.allocationLedgerEntries ?? []) {
+          if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
+          const belongsToDeal =
+            ledger.dealId === deal.id || (ledger.executionId ? dealExecIds.has(ledger.executionId) : false)
+          if (!belongsToDeal) continue
+          const execMonth = ledger.executionId ? dealExecMonthById.get(ledger.executionId) : null
+          // Only add ledger deltas whose effective month differs from the execution's own month (locked prior month!)
+          if (execMonth && ledger.effectiveMonth !== execMonth) {
+            crossMonthDeltas.push(ledger.deltaAmount)
+          }
+        }
+      }
+    }
+
+    // Policy A-2: Foreign-currency costs are strictly isolated and returned side-by-side (never FX-guessed)
+    const foreignByCurrency = new Map<Currency, { amount: DecimalValue; count: number }>()
+    for (const { item } of uniqueOtherCostsList) {
+      if (item.currency === first.currency) continue
+      let foreignAmt: DecimalValue | null = null
+      if (item.allocationScope === 'order_allocated') {
+        const matched = (item.orderAllocations ?? []).filter(
+          (a) => Boolean(a.legacyExecutionId && dealExecIds.has(a.legacyExecutionId)),
+        )
+        if (matched.length > 0) {
+          foreignAmt = sumDecimals(matched.map((a) => DecimalValue.parse(a.allocatedAmount)))
+        }
+      } else if (shouldApplyDealLevel && item.dealId === deal.id) {
+        foreignAmt = DecimalValue.parse(item.effectiveAmount)
+      }
+      if (foreignAmt && !foreignAmt.isZero()) {
+        const prev = foreignByCurrency.get(item.currency)
+        foreignByCurrency.set(item.currency, {
+          amount: prev ? prev.amount.add(foreignAmt) : foreignAmt,
+          count: (prev?.count ?? 0) + 1,
+        })
+      }
+    }
+    const foreignCurrencyCosts = [...foreignByCurrency.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, info]) => ({ currency, amount: info.amount.toString(2), count: info.count }))
+
+    const relationshipCosts = sum(contractOnlyCosts)
+    const crossMonthDeltaTotal = sum(crossMonthDeltas)
     const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount)).add(relationshipCosts)
-    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).subtract(relationshipCosts)
+    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
+      .subtract(relationshipCosts)
+      .subtract(crossMonthDeltaTotal)
     const marginRate = marginRateAmount(margin, revenue)
     const cashContexts = cashBuckets.get(`${deal.id}\u0000${first.currency}`) ?? rows
-    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === deal.id), otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === first.currency), freightOrders) : null
+    const dealCashOtherCosts = uniqueOtherCostsList.filter((context) => {
+      if (context.item.currency !== first.currency) return false
+      if (context.item.allocationScope === 'order_allocated') {
+        return (context.item.orderAllocations ?? []).some(
+          (a) => Boolean(a.legacyExecutionId && cashContexts.some((c) => c.execution.id === a.legacyExecutionId)),
+        )
+      }
+      return context.deal?.id === deal.id
+    })
+    const cash = first.currency === 'CNY'
+      ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === deal.id), dealCashOtherCosts, freightOrders)
+      : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
       dealId: deal.id,
@@ -419,6 +621,8 @@ export function buildReportingAnalytics(
       contributionMarginAmount: margin.toString(2),
       marginRate,
       unitMargin: ratioAmount(margin, quantity),
+      ...(!crossMonthDeltaTotal.isZero() ? { crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2) } : {}),
+      ...(foreignCurrencyCosts.length > 0 ? { foreignCurrencyCosts } : {}),
       health: classifyBusinessHealth(margin.toString(2), marginRate),
       cashOccupation: cash && !missingCoreCashTiming ? {
         currency: first.currency,
@@ -483,7 +687,15 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
     const saleAmounts = sales.map(contractAmount)
     const purchaseCost = purchases.length > 0 && purchaseAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(purchaseAmounts) : null
     const revenue = sales.length > 0 && saleAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(saleAmounts) : null
-    const relationshipCosts = otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => DecimalValue.parse(context.item.effectiveAmount))
+    const relationshipCosts = otherCosts
+      .filter(
+        (context) =>
+          (!context.item.borneBy || context.item.borneBy === 'company') &&
+          (context.item.allocationScope ?? 'contract_only') === 'contract_only' &&
+          context.deal?.id === deal.id &&
+          context.item.currency === first.currency,
+      )
+      .map(context => DecimalValue.parse(context.item.effectiveAmount))
     const direct = sumDecimals([...rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))), ...relationshipCosts])
     const margin = revenue && purchaseCost ? revenue.subtract(purchaseCost).subtract(direct) : null
     const marginRate = margin && revenue ? marginRateAmount(margin, revenue) : null

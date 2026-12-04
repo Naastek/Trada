@@ -12,6 +12,7 @@ export type ArApSourceType =
   | 'execution_sale'
   | 'execution_purchase'
   | 'freight_order'
+  | 'other_cost_item'
   | 'other_cost_entry'
   | 'contract_amount_item'
 
