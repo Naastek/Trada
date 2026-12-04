@@ -9,6 +9,7 @@ import {
   numeric,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -154,6 +155,15 @@ export const folioContracts = folioSchema.table(
     documentNature: text('document_nature').notNull(),
     customerGroupId: text('customer_group_id').references(() => folioRecords.id),
     parentContractId: text('parent_contract_id'),
+    addendumMode: text('addendum_mode'),
+    effectiveBoundaryDate: date('effective_boundary_date'),
+    parentTermsResolution: jsonb('parent_terms_resolution').$type<Record<string, unknown> | null>(),
+    amountDiscrepancyConfirmed: boolean('amount_discrepancy_confirmed').notNull().default(false),
+    amountDiscrepancyNote: text('amount_discrepancy_note'),
+    settlementCycle: text('settlement_cycle'),
+    reconciliationDay: smallint('reconciliation_day'),
+    reconciliationDaySecondary: smallint('reconciliation_day_secondary'),
+    paymentAnchor: text('payment_anchor'),
     signedDate: date('signed_date'),
     effectiveDate: date('effective_date'),
     expiryDate: date('expiry_date'),
@@ -216,6 +226,26 @@ export const folioContracts = folioSchema.table(
       sql`${table.paymentDays} is null or (${table.paymentDays} >= 0 and ${table.paymentDays} <= 3650)`,
     ),
     check(
+      'chk_folio_contracts_addendum_mode',
+      sql`${table.addendumMode} is null or ${table.addendumMode} in ('incremental', 'override')`,
+    ),
+    check(
+      'chk_folio_contracts_settlement_cycle',
+      sql`${table.settlementCycle} is null or ${table.settlementCycle} in ('prepaid', 'per_order', 'weekly', 'semi_monthly', 'monthly')`,
+    ),
+    check(
+      'chk_folio_contracts_reconciliation_day',
+      sql`${table.reconciliationDay} is null or (${table.reconciliationDay} >= 1 and ${table.reconciliationDay} <= 31)`,
+    ),
+    check(
+      'chk_folio_contracts_reconciliation_day_secondary',
+      sql`${table.reconciliationDaySecondary} is null or (${table.reconciliationDaySecondary} >= 1 and ${table.reconciliationDaySecondary} <= 31)`,
+    ),
+    check(
+      'chk_folio_contracts_payment_anchor',
+      sql`${table.paymentAnchor} is null or ${table.paymentAnchor} in ('outbound_date', 'received_date', 'reconciliation_date', 'invoice_date')`,
+    ),
+    check(
       'chk_folio_contracts_dates',
       sql`${table.effectiveDate} is null or ${table.expiryDate} is null or ${table.expiryDate} >= ${table.effectiveDate}`,
     ),
@@ -248,13 +278,16 @@ export const folioContractParties = folioSchema.table(
 export const folioContractProducts = folioSchema.table(
   'contract_products',
   {
-    id: text('id'),
+    id: text('id').primaryKey(),
     contractId: text('contract_id')
       .notNull()
       .references(() => folioContracts.id, { onDelete: 'cascade' }),
     productId: text('product_id')
       .notNull()
       .references(() => folioRecords.id),
+    tierIndex: integer('tier_index').notNull().default(0),
+    tierLabel: text('tier_label'),
+    ratioPercent: numeric('ratio_percent', { precision: 7, scale: 4 }),
     agreedQuantity: numeric('agreed_quantity', { precision: 18, scale: 3 }),
     agreedUnit: text('agreed_unit'),
     unitWeightKg: numeric('unit_weight_kg', { precision: 18, scale: 4 }),
@@ -271,10 +304,15 @@ export const folioContractProducts = folioSchema.table(
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [
-    uniqueIndex('uq_folio_contract_products_pair').on(table.contractId, table.productId),
+    uniqueIndex('uq_folio_contract_products_tier').on(table.contractId, table.productId, table.tierIndex),
     uniqueIndex('uq_folio_contract_products_id').on(table.id).where(sql`${table.id} is not null`),
     index('idx_folio_contract_products_contract').on(table.contractId),
     index('idx_folio_contract_products_product').on(table.productId),
+    check('chk_folio_contract_products_tier_index', sql`${table.tierIndex} >= 0`),
+    check(
+      'chk_folio_contract_products_ratio_percent',
+      sql`${table.ratioPercent} is null or (${table.ratioPercent} > 0 and ${table.ratioPercent} <= 100)`,
+    ),
     check('chk_folio_contract_products_agreed_qty', sql`${table.agreedQuantity} is null or ${table.agreedQuantity} > 0`),
     check('chk_folio_contract_products_unit_weight', sql`${table.unitWeightKg} is null or ${table.unitWeightKg} > 0`),
     check('chk_folio_contract_products_agreed_ton', sql`${table.agreedQtyTon} is null or ${table.agreedQtyTon} > 0`),
@@ -303,6 +341,59 @@ export const folioContractProducts = folioSchema.table(
     check(
       'chk_folio_contract_products_payment_days',
       sql`${table.paymentDays} is null or (${table.paymentDays} >= 0 and ${table.paymentDays} <= 3650)`,
+    ),
+  ],
+)
+
+export const folioContractSupplyLinks = folioSchema.table(
+  'contract_supply_links',
+  {
+    id: text('id').primaryKey(),
+    purchaseContractId: text('purchase_contract_id').references(() => folioContracts.id, { onDelete: 'cascade' }),
+    purchaseContractProductId: text('purchase_contract_product_id').references(() => folioContractProducts.id, {
+      onDelete: 'set null',
+    }),
+    salesContractId: text('sales_contract_id')
+      .notNull()
+      .references(() => folioContracts.id, { onDelete: 'cascade' }),
+    salesContractProductId: text('sales_contract_product_id').references(() => folioContractProducts.id, {
+      onDelete: 'set null',
+    }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => folioRecords.id),
+    deliveryMode: text('delivery_mode').notNull().default('port_warehouse'),
+    targetWarehouseFolioId: text('target_warehouse_folio_id'),
+    costSourceMode: text('cost_source_mode').notNull().default('contract_tier'),
+    explicitFxRate: numeric('explicit_fx_rate', { precision: 18, scale: 6 }),
+    plannedQuantity: numeric('planned_quantity', { precision: 18, scale: 4 }),
+    plannedUnit: text('planned_unit'),
+    note: text('note'),
+    status: text('status').notNull().default('active'),
+    createdBy: text('created_by'),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_contract_supply_links_purchase').on(table.purchaseContractId),
+    index('idx_contract_supply_links_sales').on(table.salesContractId),
+    index('idx_contract_supply_links_product').on(table.productId),
+    check('chk_contract_supply_links_delivery_mode', sql`${table.deliveryMode} in ('port_warehouse', 'direct_ship')`),
+    check(
+      'chk_contract_supply_links_cost_source_mode',
+      sql`${table.costSourceMode} in ('contract_tier', 'warehouse_pool_mwac')`,
+    ),
+    check(
+      'chk_contract_supply_links_fx_rate',
+      sql`${table.explicitFxRate} is null or ${table.explicitFxRate} > 0`,
+    ),
+    check(
+      'chk_contract_supply_links_planned_qty',
+      sql`${table.plannedQuantity} is null or ${table.plannedQuantity} > 0`,
+    ),
+    check('chk_contract_supply_links_status', sql`${table.status} in ('active', 'released')`),
+    check(
+      'chk_contract_supply_links_source_presence',
+      sql`(${table.costSourceMode} = 'contract_tier' and ${table.purchaseContractId} is not null) or (${table.costSourceMode} = 'warehouse_pool_mwac' and ${table.targetWarehouseFolioId} is not null)`,
     ),
   ],
 )
@@ -630,11 +721,20 @@ export const pactaContractAllocations = pactaSchema.table(
     allocatedReceivedQtyTon: numeric('allocated_received_qty_ton', { precision: 18, scale: 3 }),
     varianceDisposition: text('variance_disposition').notNull().default('keep_open'),
     allocationStatus: text('allocation_status').notNull().default('confirmed'),
+    folioContractProductId: text('folio_contract_product_id'),
+    inputMode: text('input_mode').notNull().default('quantity'),
+    inputRatioPercent: numeric('input_ratio_percent', { precision: 7, scale: 4 }),
+    fulfillmentRole: text('fulfillment_role').notNull().default('direct_fulfillment'),
+    costSourceMode: text('cost_source_mode').notNull().default('contract_tier'),
+    explicitFxRate: numeric('explicit_fx_rate', { precision: 18, scale: 6 }),
+    pairedAllocationId: text('paired_allocation_id'),
+    targetWarehouseFolioId: text('target_warehouse_folio_id'),
     ...timestamps,
   },
   (table) => [
     index('idx_pacta_contract_allocations_line').on(table.fulfillmentLineId, table.contractDirection, table.splitSequence),
     index('idx_pacta_contract_allocations_contract').on(table.folioContractId, table.productId, table.allocationStatus),
+    index('idx_pacta_allocations_product_tier').on(table.folioContractProductId),
     check('chk_pacta_contract_allocations_direction', sql`${table.contractDirection} in ('purchase', 'sale')`),
     check('chk_pacta_contract_allocations_mode', sql`${table.allocationMode} in ('single', 'cross_contract_split')`),
     check('chk_pacta_contract_allocations_ordered_box', sql`${table.allocatedOrderedBoxQty} > 0`),
@@ -653,6 +753,19 @@ export const pactaContractAllocations = pactaSchema.table(
     check(
       'chk_pacta_contract_allocations_status',
       sql`${table.allocationStatus} in ('confirmed', 'pending_confirm', 'cancelled')`,
+    ),
+    check('chk_pacta_contract_allocations_input_mode', sql`${table.inputMode} in ('quantity', 'ratio')`),
+    check(
+      'chk_pacta_contract_allocations_fulfillment_role',
+      sql`${table.fulfillmentRole} in ('direct_fulfillment', 'inventory_cost_trace')`,
+    ),
+    check(
+      'chk_pacta_contract_allocations_cost_source_mode',
+      sql`${table.costSourceMode} in ('contract_tier', 'warehouse_pool_mwac')`,
+    ),
+    check(
+      'chk_pacta_contract_allocations_fx_rate',
+      sql`${table.explicitFxRate} is null or ${table.explicitFxRate} > 0`,
     ),
   ],
 )

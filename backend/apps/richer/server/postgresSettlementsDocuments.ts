@@ -30,13 +30,13 @@ export async function repo_loadSettlementPeriods(this: PostgresRicherBusinessRep
     }
     if (!isGlobalReader(actor)) {
       params.push(visibleOwnerAuthUserIds(actor))
-      where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
+      where += ` and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[])`
     }
     const periods = (
       await queryable.query<
         QueryResultRow & {
           id: string
-          deal_id: string
+          deal_id: string | null
           legal_contract_id: string | null
           party_id: string
           direction: 'receivable' | 'payable'
@@ -47,7 +47,7 @@ export async function repo_loadSettlementPeriods(this: PostgresRicherBusinessRep
           created_at: Date
           updated_at: Date
         }
-      >(`select sp.* from settlement_periods sp join trade_deals td on td.id=sp.deal_id ${where} order by sp.period_start desc`, params)
+      >(`select sp.* from settlement_periods sp left join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id ${where} order by sp.period_start desc`, params)
     ).rows
     if (!periods.length) return []
     const ids = periods.map(row => row.id)
@@ -142,9 +142,10 @@ export async function repo_loadSettlementPeriods(this: PostgresRicherBusinessRep
 export async function repo_markSettlementUnderReview(this: PostgresRicherBusinessRepository, periodId: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = !isGlobalReader(actor) ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
-      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
+      const visClause = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const candidate = (await client.query<{ deal_id: string | null }>(`select sp.deal_id from settlement_periods sp left join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id where sp.id=$1${visClause}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
-      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      if (candidate.deal_id) await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
       const result = await client.query("update settlement_periods set status='under_review',updated_at=now() where id=$1 and status in ('open','reopened') returning id", [periodId])
       if (!result.rowCount) throw new HttpError(409, '仅待核对或已重开的结算期间可以提交核对')
       await audit(client, actor, 'settlement_period.review_started', 'settlement_period', periodId)
@@ -162,14 +163,15 @@ export async function repo_confirmSettlement(this: PostgresRicherBusinessReposit
         lines: [...(input.lines ?? [])].sort((left, right) => left.executionId.localeCompare(right.executionId))
       })
       const visibilityParams = !isGlobalReader(actor) ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
-      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, visibilityParams)).rows[0]
+      const visClause = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const candidate = (await client.query<{ deal_id: string | null }>(`select sp.deal_id from settlement_periods sp left join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id where sp.id=$1${visClause}`, visibilityParams)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
-      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      if (candidate.deal_id) await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
       const period = (
         await client.query<
           QueryResultRow & {
             id: string
-            deal_id: string
+            deal_id: string | null
             legal_contract_id: string | null
             direction: 'receivable' | 'payable'
             period_start: string
@@ -182,11 +184,26 @@ export async function repo_confirmSettlement(this: PostgresRicherBusinessReposit
       const replayId = await idempotencyReplay(client, `settlement:${periodId}`, key, actor, fingerprint)
       if (replayId) return (await this.loadSettlementPeriods(client, actor, periodId))[0]!
       if (period.status !== 'under_review') throw new HttpError(409, '结算期间必须先提交核对再确认')
-      const legacyDeal = (await loadDeals(client, { ...actor, role: 'admin' }, period.deal_id))[0]!
-      const belongs = (row: Execution) => row.executionDate >= period.period_start && row.executionDate <= period.period_end && (!period.legal_contract_id || (!row.purchaseContractId && !row.saleContractId && legacyDeal.currentTermsVersion > 0) || (period.direction === 'receivable' ? row.saleContractId === period.legal_contract_id : row.purchaseContractId === period.legal_contract_id))
-      const candidateIds = (await loadExecutions(client, { ...actor, role: 'admin' }, period.deal_id)).filter(belongs).map(row => row.id)
+      const legacyDeal = period.deal_id ? (await loadDeals(client, { ...actor, role: 'admin' }, period.deal_id))[0] : undefined
+      // M2M independent reconciliation: when legal_contract_id is present, aggregate all matching executions across ALL deals
+      // and exclude `inventory_cost_trace` slices from payable settlements so port stockpile outbound sales never double-bill suppliers!
+      const belongs = (row: Execution) => {
+        if (row.executionDate < period.period_start || row.executionDate > period.period_end) return false
+        if (period.direction === 'payable' && row.purchaseFulfillmentRole === 'inventory_cost_trace') return false
+        if (!period.legal_contract_id) {
+          return period.deal_id ? row.dealId === period.deal_id : false
+        }
+        if (!row.purchaseContractId && !row.saleContractId && legacyDeal && legacyDeal.currentTermsVersion > 0 && row.dealId === period.deal_id) {
+          return true
+        }
+        return period.direction === 'receivable'
+          ? row.saleContractId === period.legal_contract_id
+          : row.purchaseContractId === period.legal_contract_id
+      }
+      const executionScopeDealId = period.legal_contract_id ? undefined : (period.deal_id ?? undefined)
+      const candidateIds = (await loadExecutions(client, { ...actor, role: 'admin' }, executionScopeDealId)).filter(belongs).map(row => row.id)
       if (candidateIds.length) await client.query('select id from executions where id=any($1::text[]) order by id for update', [candidateIds])
-      const executions = (await loadExecutions(client, { ...actor, role: 'admin' }, period.deal_id)).filter(belongs)
+      const executions = (await loadExecutions(client, { ...actor, role: 'admin' }, executionScopeDealId)).filter(belongs)
       if (!executions.length) throw new HttpError(409, '结算期间没有可确认的执行记录')
       const legacyIds = executions.filter(row => !row.purchaseContractId && !row.saleContractId).map(row => row.id)
       if (legacyIds.length && (await client.query('select 1 from settlement_lines sl join settlement_revisions sr on sr.id=sl.revision_id where sl.execution_id=any($1::text[]) and sr.period_id<>$2 limit 1', [legacyIds, periodId])).rowCount) throw new HttpError(409, '历史执行已归属其他结算期间，不能重复结算')
@@ -220,9 +237,10 @@ export async function repo_reopenSettlement(this: PostgresRicherBusinessReposito
     return withTransaction(this.pool, async client => {
       required(reason, '重开原因', 500)
       const params = !isGlobalReader(actor) ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
-      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
+      const visClause = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const candidate = (await client.query<{ deal_id: string | null }>(`select sp.deal_id from settlement_periods sp left join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id where sp.id=$1${visClause}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
-      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      if (candidate.deal_id) await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
       const result = await client.query("update settlement_periods set status='reopened',updated_at=now() where id=$1 and status='confirmed' returning id", [periodId])
       if (!result.rowCount) throw new HttpError(409, '只有已确认期间可以重开')
       await audit(client, actor, 'settlement.reopened', 'settlement_period', periodId)
@@ -233,13 +251,14 @@ export async function repo_reopenSettlement(this: PostgresRicherBusinessReposito
 export async function repo_addAdjustment(this: PostgresRicherBusinessRepository, periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = !isGlobalReader(actor) ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
-      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
+      const visClause = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const candidate = (await client.query<{ deal_id: string | null }>(`select sp.deal_id from settlement_periods sp left join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id where sp.id=$1${visClause}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
-      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      if (candidate.deal_id) await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
       const period = (
         await client.query<
           QueryResultRow & {
-            deal_id: string
+            deal_id: string | null
             legal_contract_id: string | null
             direction: 'receivable' | 'payable'
             period_start: string
@@ -250,9 +269,23 @@ export async function repo_addAdjustment(this: PostgresRicherBusinessRepository,
       ).rows[0]!
       if (period.status !== 'reopened') throw new HttpError(409, '只有重开的期间可以增加调整')
       const contractColumn = period.direction === 'receivable' ? 'sale_contract_id' : 'purchase_contract_id'
-      const contractClause = period.legal_contract_id ? ` and (${contractColumn}=$5 or (${contractColumn} is null and exists(select 1 from trade_deals legacy_deal where legacy_deal.id=executions.deal_id and legacy_deal.current_terms_version>0)))` : ''
-      const values = period.legal_contract_id ? [input.executionId, period.deal_id, period.period_start, period.period_end, period.legal_contract_id] : [input.executionId, period.deal_id, period.period_start, period.period_end]
-      if (!(await client.query(`select 1 from executions where id=$1 and deal_id=$2 and execution_date between $3 and $4${contractClause} for update`, values)).rowCount) throw new HttpError(400, '调整执行记录不属于该期间')
+      const validExec = period.legal_contract_id
+        ? (
+            await client.query(
+              `select 1 from executions
+               where id=$1 and execution_date between $2 and $3
+                 and (${contractColumn}=$4 or (${contractColumn} is null and deal_id=$5 and exists(select 1 from trade_deals legacy_deal where legacy_deal.id=executions.deal_id and legacy_deal.current_terms_version>0)))
+               for update`,
+              [input.executionId, period.period_start, period.period_end, period.legal_contract_id, period.deal_id],
+            )
+          ).rowCount
+        : (
+            await client.query(
+              `select 1 from executions where id=$1 and deal_id=$2 and execution_date between $3 and $4 for update`,
+              [input.executionId, period.deal_id, period.period_start, period.period_end],
+            )
+          ).rowCount
+      if (!validExec) throw new HttpError(400, '调整执行记录不属于该期间')
       await client.query('insert into adjustments(id,period_id,execution_id,amount,reason,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6)', [randomUUID(), periodId, input.executionId, dec(input.amount, '调整金额', false, 2).toString(2), required(input.reason, '调整原因', 500), actor.authUserId])
       await audit(client, actor, 'settlement.adjustment_added', 'settlement_period', periodId)
       return (await this.loadSettlementPeriods(client, actor, periodId))[0]!

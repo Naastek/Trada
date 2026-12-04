@@ -5,13 +5,18 @@ import express from 'express'
 import type { Pool } from 'pg'
 import {
   acquireFileStorageLocks,
+  applyOverrideAddendumToParent,
+  archiveFolioContract,
   archiveFolioContractDraft,
   completeFolioContractDraft,
   ContractEditorValidationError,
   createFolioContract,
   findFolioContractByFileSha256,
+  FolioContractError,
+  getContractHierarchyPreview,
   getFolioContract,
   getFolioFileById,
+  inspectParentOverrideImpact,
   listFolioContractDrafts,
   loadContractEditorCatalogData,
   matchRecognizedContractEntities,
@@ -40,6 +45,7 @@ const ALLOWED_CONTRACT_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'i
 function mapError(error: unknown): never {
   if (error instanceof HttpError) throw error
   if (error instanceof ContractEditorValidationError) throw new HttpError(error.status, error.message)
+  if (error instanceof FolioContractError) throw new HttpError(error.status, error.message)
   const msg = error instanceof Error ? error.message : '操作失败'
   if (msg.includes('不存在')) throw new HttpError(404, msg)
   if (msg.includes('已被其他人修改')) throw new HttpError(409, msg)
@@ -146,6 +152,77 @@ export function registerRicherContractEditorRoutes(
     }
   })
 
+  app.get('/api/contract-editor/contracts/:id/hierarchy-preview', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      requireRicherActor(request)
+      const rawId = String(request.params.id)
+      const contractId = rawId === 'new' ? null : rawId
+      const candidateParentId =
+        typeof request.query.candidateParentId === 'string' && request.query.candidateParentId.trim()
+          ? request.query.candidateParentId.trim()
+          : null
+      const contractKind =
+        typeof request.query.contractKind === 'string' && request.query.contractKind.trim()
+          ? (request.query.contractKind.trim() as FolioContractKind)
+          : undefined
+      const preview = await getContractHierarchyPreview(pool, {
+        contractId,
+        candidateParentId,
+        contractKind,
+      })
+      response.set('Cache-Control', 'no-store').json({ preview })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/contract-editor/contracts/:id/override-impact', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      requireRicherActor(request)
+      const impact = await inspectParentOverrideImpact(pool, String(request.params.id))
+      response.set('Cache-Control', 'no-store').json({ impact })
+    } catch (error) {
+      try {
+        mapError(error)
+      } catch (mapped) {
+        next(mapped)
+      }
+    }
+  })
+
+  app.post('/api/contract-editor/contracts/:id/archive', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      const actor = requireContractManageAccess(request)
+      const contractId = String(request.params.id)
+      const body = (request.body ?? {}) as { expectedVersion?: number; archiveIdleChildren?: boolean }
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const result = await archiveFolioContract(client, contractId, {
+          expectedVersion: typeof body.expectedVersion === 'number' ? body.expectedVersion : undefined,
+          archiveIdleChildren: Boolean(body.archiveIdleChildren),
+          actorAuthUserId: actor.authUserId,
+          actorDisplayName: actor.displayName,
+          originApp: 'richer',
+        })
+        await client.query('COMMIT')
+        await syncFolioContractsToRicher(pool as Pool).catch(() => {})
+        response.json(result)
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {})
+        mapError(err)
+      } finally {
+        client.release()
+      }
+    } catch (error) {
+      try {
+        mapError(error)
+      } catch (mapped) {
+        next(mapped)
+      }
+    }
+  })
+
   app.get('/api/contract-editor/contracts/:id', async (request: RicherAuthenticatedRequest, response, next) => {
     try {
       requireRicherActor(request)
@@ -175,6 +252,19 @@ export function registerRicherContractEditorRoutes(
         if (normalized.draftId) {
           await completeFolioContractDraft(client, normalized.draftId, actor.authUserId, contract.id)
         }
+        let overrideResult: { updatedParentId: string; approvedRetroactiveExecutionIds: string[] } | null = null
+        if (contract.documentNature === 'addendum' && contract.addendumMode === 'override' && contract.parentContractId) {
+          const applied = await applyOverrideAddendumToParent(client, contract, {
+            recalculateExecutionIds: normalized.recalculateInTransitExecutionIds,
+            actorAuthUserId: actor.authUserId,
+            actorDisplayName: actor.displayName,
+            originApp: 'richer',
+          })
+          overrideResult = {
+            updatedParentId: applied.updatedParent.id,
+            approvedRetroactiveExecutionIds: applied.approvedRetroactiveExecutionIds,
+          }
+        }
         await client.query('COMMIT')
         await syncFolioContractsToRicher(pool as Pool).catch((syncError) => {
           console.warn(
@@ -182,7 +272,7 @@ export function registerRicherContractEditorRoutes(
             syncError instanceof Error ? syncError.message : String(syncError),
           )
         })
-        response.status(201).json({ contract })
+        response.status(201).json({ contract, ...(overrideResult ? { overrideResult } : {}) })
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {})
         mapError(err)

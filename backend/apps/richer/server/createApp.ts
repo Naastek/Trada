@@ -24,6 +24,7 @@ import { attachRicherActor, requireRicherActor, type RicherAuthenticatedRequest,
 import { runWithPermissionDebug } from './permissionDebugContext.js'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import { createBusinessRouter } from './businessRoutes.js'
+import { buildRicherAllocationMatrix } from './allocationMatrix.js'
 import type { DocumentStorage } from './documentStorage.js'
 import type { ContractRecognizer } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
@@ -413,6 +414,25 @@ export function createApp(options: CreateAppOptions = {}) {
         contractRecognizer: options.contractRecognizer,
         contractVisionPreparer: options.contractVisionPreparer,
         apiSettingsStore: options.apiSettingsStore,
+      })
+
+      app.get('/api/allocation-matrix', async (request, response, next) => {
+        try {
+          const actor = requireRicherActor(request as RicherAuthenticatedRequest)
+          const perspective = request.query.perspective === 'sales' ? 'sales' : 'purchase'
+          const query = typeof request.query.query === 'string' ? request.query.query : null
+          const productId = typeof request.query.productId === 'string' ? request.query.productId : null
+          const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : null
+          const result = await buildRicherAllocationMatrix(corePool, options.businessRepository!, actor, {
+            perspective,
+            query,
+            productId,
+            warehouseId,
+          })
+          response.json(result)
+        } catch (error) {
+          next(error)
+        }
       })
     }
 

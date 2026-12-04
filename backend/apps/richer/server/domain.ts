@@ -210,6 +210,10 @@ export type ContractLine = {
   id: string
   contractId: string
   productId: string
+  folioContractProductId?: string | null
+  tierIndex?: number
+  tierLabel?: string | null
+  ratioPercent?: string | null
   quantity: string | null
   quantityUnit: string | null
   unitWeightKg: string | null
@@ -233,6 +237,13 @@ export type ContractLine = {
 export type LegalContract = {
   id: string
   dealId: string | null
+  parentContractId?: string | null
+  addendumMode?: 'incremental' | 'override' | null
+  effectiveBoundaryDate?: string | null
+  settlementCycle?: 'prepaid' | 'per_order' | 'weekly' | 'semi_monthly' | 'monthly' | null
+  reconciliationDay?: number | null
+  reconciliationDaySecondary?: number | null
+  paymentAnchor?: 'outbound_date' | 'received_date' | 'reconciliation_date' | 'invoice_date' | null
   productIds: string[]
   lines?: ContractLine[]
   direction: 'purchase' | 'sale' | 'other'
@@ -474,6 +485,14 @@ export type Execution = {
   pactaFulfillmentLineId?: string | null
   pactaPurchaseAllocationId?: string | null
   pactaSaleAllocationId?: string | null
+  purchaseFulfillmentRole?: 'direct_fulfillment' | 'inventory_cost_trace' | null
+  costSourceMode?: 'contract_tier' | 'warehouse_pool_mwac' | null
+  explicitFxRate?: string | null
+  targetWarehouseFolioId?: string | null
+  frozenPurchasePaymentDays?: number | null
+  frozenSalePaymentDays?: number | null
+  frozenPurchaseSettlementJson?: Record<string, unknown> | null
+  frozenSaleSettlementJson?: Record<string, unknown> | null
   pactaVehicleGroupId?: string | null
   pactaBatchCode?: string | null
   pactaVehicleGroupCode?: string | null
@@ -677,7 +696,7 @@ export type SettlementRevision = {
 export type Adjustment = { id: string; executionId: string; amount: string; reason: string; createdAt: string }
 export type SettlementPeriod = {
   id: string
-  dealId: string
+  dealId: string | null
   contractId: string | null
   partyId: string
   direction: SettlementDirection
@@ -1069,6 +1088,8 @@ export type ContractCurrencyOverview = {
   estimatedDirectCostAmount: string
   estimatedContributionMarginAmount: string | null
   estimatedContributionMarginRate: string | null
+  frameworkPoolScaleAmount?: string | null
+  frameworkRemainingUnconvertedAmount?: string | null
   cash: ContractCurrencyCashSummary
   warnings: string[]
 }

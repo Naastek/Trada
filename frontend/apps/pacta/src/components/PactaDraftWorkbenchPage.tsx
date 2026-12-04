@@ -464,11 +464,23 @@ export function PactaDraftWorkbenchPage({
   ])
 
   const purchaseContracts = useMemo(
-    () => contracts.filter((c) => c.contractKind === 'purchase'),
+    () =>
+      contracts.filter(
+        (c) =>
+          c.contractKind === 'purchase' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ),
     [contracts],
   )
   const saleContracts = useMemo(
-    () => contracts.filter((c) => c.contractKind === 'sale'),
+    () =>
+      contracts.filter(
+        (c) =>
+          c.contractKind === 'sale' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ),
     [contracts],
   )
   const purchaseContract = useMemo(

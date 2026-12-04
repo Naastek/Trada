@@ -3,9 +3,11 @@ import type { QueryResultRow } from 'pg'
 import {
   extractProductPackageUnitFromFields,
   extractProductUnitWeightKgFromFields,
+  FolioContractError,
   isTonUnit,
   listPriceFreeFolioContracts,
   toDateOnly,
+  type FolioAddendumMode,
   type FolioContractKind,
   type FolioContractStatus,
   type FolioDocumentNature,
@@ -20,7 +22,7 @@ import {
   folioLocationName,
   folioProductDisplayName,
 } from './folioFields.js'
-import { ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
+import { ensureContractHierarchyAndM2mSchema, ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
 
 export type PactaSourceKind = 'pacta_native' | 'formdesk_sync' | 'historical_import'
 export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
@@ -34,6 +36,74 @@ export type PactaAllocationMode = 'single' | 'cross_contract_split'
 export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
 export type PactaAllocationStatus = 'confirmed' | 'pending_confirm' | 'cancelled'
 export type PactaContractDirection = 'purchase' | 'sale'
+export type PactaAllocationInputMode = 'quantity' | 'ratio'
+export type PactaFulfillmentRole = 'direct_fulfillment' | 'inventory_cost_trace'
+export type PactaCostSourceMode = 'contract_tier' | 'warehouse_pool_mwac'
+
+/**
+ * Hard guard enforcing TRADA-15 Rule 2 & Rule 4:
+ * - Framework contracts (`documentNature === 'framework'`) are strictly forbidden from direct shipment/fulfillment.
+ * - Override addendums (`documentNature === 'addendum' && addendumMode === 'override'`) merge into their parent contract
+ *   and cannot be fulfilled independently to avoid double-dispatching.
+ */
+export function assertExecutableContractNature(contract: {
+  id?: string
+  code?: string | null
+  title?: string | null
+  documentNature: FolioDocumentNature | string | null | undefined
+  addendumMode?: FolioAddendumMode | string | null | undefined
+}): void {
+  const label = contract.code || contract.title || contract.id || ''
+  if (contract.documentNature === 'framework') {
+    throw new FolioContractError(
+      'FRAMEWORK_CONTRACT_DIRECT_FULFILLMENT_FORBIDDEN',
+      `框架合同${label ? `（${label}）` : ''}不可直接关联提货或出货履约，请选择或新建具体执行子单`,
+      400,
+    )
+  }
+  if (contract.documentNature === 'addendum' && contract.addendumMode === 'override') {
+    throw new FolioContractError(
+      'OVERRIDE_ADDENDUM_DIRECT_FULFILLMENT_FORBIDDEN',
+      `修订覆盖型补充协议${label ? `（${label}）` : ''}已并入主合同执行，不可单独关联出货履约`,
+      400,
+    )
+  }
+}
+
+export async function assertExecutableContractsByIds(client: Queryable, contractIds: Array<string | null | undefined>): Promise<void> {
+  const uniqueIds = [...new Set(contractIds.filter((id): id is string => Boolean(id && id.trim())))]
+  if (!uniqueIds.length) return
+  const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ')
+  const rows = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        code: string
+        title: string
+        document_nature: FolioDocumentNature
+        addendum_mode?: FolioAddendumMode | null
+        status: FolioContractStatus
+      }
+    >(
+      `SELECT id, code, title, document_nature, addendum_mode, status
+       FROM folio.contracts
+       WHERE id IN (${placeholders})`,
+      uniqueIds,
+    )
+  ).rows
+  for (const row of rows) {
+    if (row.status === 'deleted') {
+      throw new FolioContractError('CONTRACT_DELETED', `合同（${row.code}）已删除，不可关联出货履约`, 400)
+    }
+    assertExecutableContractNature({
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      documentNature: row.document_nature,
+      addendumMode: row.addendum_mode ?? null,
+    })
+  }
+}
 
 export function normalizePactaReceiptStatus(
   status: PactaReceiptStatus | string,
@@ -83,6 +153,33 @@ export interface PactaContractProductProgress {
   /** Remaining available quota in the contract's agreed unit (null for unlimited framework). Negative means over-dispatched. */
   remainingAvailableQty: number | null
   remainingAvailableTon: number | null
+  /** Price-free tier progress breakdown when a contract has multiple pricing tiers for the same product. */
+  tiers?: Array<{
+    quotaId: string
+    tierIndex: number
+    tierLabel: string | null
+    ratioPercent: number | null
+    agreedQuantity: number | null
+    agreedUnit: string | null
+    committedBoxQty: number
+    remainingAvailableQty: number | null
+  }>
+}
+
+export interface PactaFrameworkRollupProgress {
+  /** Framework own total quantity cap (null for open-ended framework with no cap). */
+  capQty: number | null
+  capUnit: string | null
+  /** Sum of effective contracted quantity across all executable descendant contracts. */
+  committedByChildrenQty: number
+  /** Sum of actually fulfilled quantity across all executable descendant contracts. */
+  fulfilledViaChildrenQty: number
+  fulfilledViaChildrenTon: number
+  /** capQty - committedByChildrenQty; null when open-ended; negative when over-committed. */
+  remainingUncommittedQty: number | null
+  overcommitted: boolean
+  isOpenEnded: boolean
+  childContractCount: number
 }
 
 export interface PactaReceiptFileSummary {
@@ -116,6 +213,12 @@ export interface PactaContractFulfillmentOrderItem {
   allocationMode: PactaAllocationMode
   splitSequence: number
   allocationStatus: PactaAllocationStatus
+  folioContractProductId?: string | null
+  inputMode?: PactaAllocationInputMode
+  inputRatioPercent?: number | null
+  fulfillmentRole?: PactaFulfillmentRole
+  costSourceMode?: PactaCostSourceMode
+  targetWarehouseFolioId?: string | null
   productId: string
   productCode: string | null
   productName: string
@@ -164,6 +267,7 @@ export interface PactaContractFulfillmentProgress {
   title: string
   contractKind: FolioContractKind
   documentNature: FolioDocumentNature
+  addendumMode?: FolioAddendumMode | null
   status: FolioContractStatus
   customerGroupId: string | null
   parentContractId: string | null
@@ -171,6 +275,7 @@ export interface PactaContractFulfillmentProgress {
   expiryDate: string | null
   createdAt: string
   productProgress: PactaContractProductProgress[]
+  frameworkRollup?: PactaFrameworkRollupProgress | null
   orders: PactaContractFulfillmentOrderItem[]
   summary: {
     totalOrderLines: number
@@ -189,6 +294,14 @@ export interface PactaOrderAllocationInput {
   allocationMode?: PactaAllocationMode
   splitSequence?: number
   allocationStatus?: PactaAllocationStatus
+  folioContractProductId?: string | null
+  inputMode?: PactaAllocationInputMode
+  inputRatioPercent?: number | null
+  fulfillmentRole?: PactaFulfillmentRole
+  costSourceMode?: PactaCostSourceMode
+  explicitFxRate?: number | null
+  pairedAllocationId?: string | null
+  targetWarehouseFolioId?: string | null
 }
 
 export interface PactaOrderLineInput {
@@ -678,6 +791,12 @@ type ContractAllocationJoinRow = QueryResultRow & {
   variance_reason: string | null
   variance_disposition: PactaVarianceDisposition
   return_disposition: PactaReturnDisposition | null
+  folio_contract_product_id?: string | null
+  input_mode?: PactaAllocationInputMode | null
+  input_ratio_percent?: string | number | null
+  fulfillment_role?: PactaFulfillmentRole | null
+  cost_source_mode?: PactaCostSourceMode | null
+  target_warehouse_folio_id?: string | null
   notes: string | null
   created_by_auth_user_id: string | null
   created_at: Date | string | null
@@ -782,6 +901,12 @@ async function computeContractFulfillmentProgressBatch(
              ca.allocation_mode,
              ca.split_sequence,
              ca.allocation_status,
+             ca.folio_contract_product_id,
+             ca.input_mode,
+             ca.input_ratio_percent,
+             ca.fulfillment_role,
+             ca.cost_source_mode,
+             ca.target_warehouse_folio_id,
              ca.product_id,
              fl.package_unit,
              fl.unit_weight_kg,
@@ -874,11 +999,163 @@ async function computeContractFulfillmentProgressBatch(
     allocsByContract.set(row.folio_contract_id, list)
   }
 
+  const frameworkIds = contracts.filter((c) => c.documentNature === 'framework').map((c) => c.id)
+  const frameworkRollupById = new Map<string, PactaFrameworkRollupProgress>()
+  if (frameworkIds.length > 0) {
+    // Load all active/archived contracts to roll up descendant executable contracts (max 3 levels)
+    const allLiveContracts = await listPriceFreeFolioContracts(client)
+    const byParent = new Map<string, PriceFreeFolioContract[]>()
+    for (const c of allLiveContracts) {
+      if (!c.parentContractId) continue
+      const list = byParent.get(c.parentContractId) ?? []
+      list.push(c)
+      byParent.set(c.parentContractId, list)
+    }
+
+    const collectExecutableDescendants = (rootId: string): PriceFreeFolioContract[] => {
+      const result: PriceFreeFolioContract[] = []
+      const visited = new Set<string>([rootId])
+      let frontier = [rootId]
+      for (let hop = 0; hop < 3; hop++) {
+        const next: string[] = []
+        for (const pid of frontier) {
+          for (const ch of byParent.get(pid) ?? []) {
+            if (visited.has(ch.id)) continue
+            visited.add(ch.id)
+            next.push(ch.id)
+            if (ch.documentNature !== 'framework' && !(ch.documentNature === 'addendum' && ch.addendumMode === 'override')) {
+              result.push(ch)
+            }
+          }
+        }
+        frontier = next
+      }
+      return result
+    }
+
+    const descendantMap = new Map<string, PriceFreeFolioContract[]>()
+    const allDescendantIds = new Set<string>()
+    for (const fwId of frameworkIds) {
+      const desc = collectExecutableDescendants(fwId)
+      descendantMap.set(fwId, desc)
+      for (const d of desc) allDescendantIds.add(d.id)
+    }
+
+    // Load confirmed direct_fulfillment allocations for descendant contracts
+    const descFulfilledByContract = new Map<string, { boxQty: number; ton: number }>()
+    if (hasPactaTables && allDescendantIds.size > 0) {
+      const descIds = [...allDescendantIds]
+      const descPlaceholders = descIds.map((_, i) => `$${i + 1}`).join(', ')
+      const descAllocRows = (
+        await client.query<
+          QueryResultRow & {
+            folio_contract_id: string
+            contract_direction: PactaContractDirection
+            allocated_ordered_box_qty: number | string
+            allocated_ordered_qty_ton: string | number | null
+            allocated_pickup_box_qty: number | string | null
+            allocated_pickup_qty_ton: string | number | null
+            allocated_received_box_qty: number | string | null
+            allocated_received_qty_ton: string | number | null
+            pickup_status: PactaPickupStatus
+            receipt_status: PactaReceiptStatus
+            return_disposition: PactaReturnDisposition | null
+            unit_weight_kg: string | number | null
+            fulfillment_role?: string | null
+          }
+        >(
+          `SELECT ca.folio_contract_id, ca.contract_direction,
+                  ca.allocated_ordered_box_qty, ca.allocated_ordered_qty_ton,
+                  ca.allocated_pickup_box_qty, ca.allocated_pickup_qty_ton,
+                  ca.allocated_received_box_qty, ca.allocated_received_qty_ton,
+                  fl.pickup_status, fl.receipt_status, fl.return_disposition, fl.unit_weight_kg,
+                  ca.fulfillment_role
+           FROM pacta.contract_allocations ca
+           JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+           JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+           WHERE ca.folio_contract_id IN (${descPlaceholders})
+             AND ca.allocation_status = 'confirmed'
+             AND COALESCE(ca.fulfillment_role, 'direct_fulfillment') = 'direct_fulfillment'
+             AND db.fulfillment_status <> 'cancelled'
+             AND db.deleted_at IS NULL`,
+          descIds,
+        )
+      ).rows
+      for (const row of descAllocRows) {
+        const prev = descFulfilledByContract.get(row.folio_contract_id) ?? { boxQty: 0, ton: 0 }
+        const lineWeight = toNum(row.unit_weight_kg)
+        const boxes =
+          row.receipt_status !== 'pending_receipt'
+            ? Number(row.allocated_received_box_qty ?? row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+            : Number(row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+        const ton =
+          row.receipt_status !== 'pending_receipt'
+            ? (toNum(row.allocated_received_qty_ton) ?? boxesToTon(boxes, lineWeight) ?? 0)
+            : (toNum(row.allocated_pickup_qty_ton) ?? toNum(row.allocated_ordered_qty_ton) ?? boxesToTon(boxes, lineWeight) ?? 0)
+        descFulfilledByContract.set(row.folio_contract_id, {
+          boxQty: prev.boxQty + boxes,
+          ton: round3(prev.ton + ton),
+        })
+      }
+    }
+
+    for (const fwContract of contracts.filter((c) => c.documentNature === 'framework')) {
+      const capQuotas = fwContract.productQuotas.filter((q) => q.agreedQuantity != null)
+      const capUnit = capQuotas[0]?.agreedUnit ?? null
+      const capQty =
+        capQuotas.length > 0
+          ? round3(capQuotas.reduce((acc, q) => acc + (q.agreedQuantity ?? 0), 0))
+          : null
+      const desc = descendantMap.get(fwContract.id) ?? []
+      let committedByChildrenQty = 0
+      let fulfilledViaChildrenQty = 0
+      let fulfilledViaChildrenTon = 0
+      for (const child of desc) {
+        for (const q of child.productQuotas) {
+          if (q.agreedQuantity != null) {
+            committedByChildrenQty += q.agreedQuantity
+          }
+        }
+        const f = descFulfilledByContract.get(child.id)
+        if (f) {
+          fulfilledViaChildrenQty += isTonUnit(capUnit) ? f.ton : f.boxQty
+          fulfilledViaChildrenTon += f.ton
+        }
+      }
+      committedByChildrenQty = round3(committedByChildrenQty)
+      fulfilledViaChildrenQty = round3(fulfilledViaChildrenQty)
+      fulfilledViaChildrenTon = round3(fulfilledViaChildrenTon)
+      const remainingUncommittedQty = capQty !== null ? round3(capQty - committedByChildrenQty) : null
+      frameworkRollupById.set(fwContract.id, {
+        capQty,
+        capUnit,
+        committedByChildrenQty,
+        fulfilledViaChildrenQty,
+        fulfilledViaChildrenTon,
+        remainingUncommittedQty,
+        overcommitted: remainingUncommittedQty !== null && remainingUncommittedQty < 0,
+        isOpenEnded: capQty === null,
+        childContractCount: desc.length,
+      })
+    }
+  }
+
   return contracts.map((contract): PactaContractFulfillmentProgress => {
     const contractAllocs = allocsByContract.get(contract.id) ?? []
-    const confirmedAllocs = contractAllocs.filter((r) => r.allocation_status === 'confirmed')
+    // Exclude `inventory_cost_trace` rows from purchase contract quota deduction so port stockpile
+    // outbound sales never double-deduct the source supplier purchase contract quota!
+    const confirmedAllocs = contractAllocs.filter(
+      (r) =>
+        r.allocation_status === 'confirmed' &&
+        !(r.contract_direction === 'purchase' && r.fulfillment_role === 'inventory_cost_trace'),
+    )
 
-    const quotaMap = new Map(contract.productQuotas.map((q) => [q.productId, q]))
+    const quotasByProduct = new Map<string, PriceFreeFolioContract['productQuotas']>()
+    for (const q of contract.productQuotas) {
+      const list = quotasByProduct.get(q.productId) ?? []
+      list.push(q)
+      quotasByProduct.set(q.productId, list)
+    }
     const productOrder: string[] = []
     for (const q of contract.productQuotas) {
       if (!productOrder.includes(q.productId)) productOrder.push(q.productId)
@@ -891,13 +1168,22 @@ async function computeContractFulfillmentProgressBatch(
     }
 
     const productProgress: PactaContractProductProgress[] = productOrder.map((productId) => {
-      const quota = quotaMap.get(productId)
+      const productQuotasForProd = quotasByProduct.get(productId) ?? []
+      const quota = productQuotasForProd[0]
       const prodRec = recordsMap.get(productId)
       const prodFields = prodRec?.fields ?? {}
       const unitWeightKg = quota?.unitWeightKg ?? extractProductUnitWeightKgFromFields(prodFields)
       const packageUnit = extractProductPackageUnitFromFields(prodFields)
       const basis = quota?.quotaDeductionBasis ?? 'auto_direction'
-      const isFrameworkUnlimited = contract.documentNature === 'framework' && quota?.agreedQuantity == null
+      const summedAgreedQuantity =
+        productQuotasForProd.some((q) => q.agreedQuantity != null)
+          ? round3(productQuotasForProd.reduce((acc, q) => acc + (q.agreedQuantity ?? 0), 0))
+          : null
+      const summedAgreedQtyTon =
+        productQuotasForProd.some((q) => q.agreedQtyTon != null)
+          ? round3(productQuotasForProd.reduce((acc, q) => acc + (q.agreedQtyTon ?? 0), 0))
+          : null
+      const isFrameworkUnlimited = contract.documentNature === 'framework' && summedAgreedQuantity == null
 
       const prodAllocs = confirmedAllocs.filter((r) => r.product_id === productId)
       let orderedPendingPickupBoxQty = 0
@@ -964,16 +1250,51 @@ async function computeContractFulfillmentProgressBatch(
 
       let remainingAvailableQty: number | null = null
       let remainingAvailableTon: number | null = null
-      if (!isFrameworkUnlimited && quota?.agreedQuantity != null) {
-        if (isTonUnit(quota.agreedUnit)) {
-          remainingAvailableQty = round3(quota.agreedQuantity - committedTon)
+      if (!isFrameworkUnlimited && summedAgreedQuantity != null) {
+        if (isTonUnit(quota?.agreedUnit)) {
+          remainingAvailableQty = round3(summedAgreedQuantity - committedTon)
         } else {
-          remainingAvailableQty = round3(quota.agreedQuantity - committedBoxQty)
+          remainingAvailableQty = round3(summedAgreedQuantity - committedBoxQty)
         }
       }
-      if (!isFrameworkUnlimited && quota?.agreedQtyTon != null) {
-        remainingAvailableTon = round3(quota.agreedQtyTon - committedTon)
+      if (!isFrameworkUnlimited && summedAgreedQtyTon != null) {
+        remainingAvailableTon = round3(summedAgreedQtyTon - committedTon)
       }
+
+      const tiers =
+        productQuotasForProd.length > 0
+          ? productQuotasForProd.map((tq) => {
+              const tierAllocs = prodAllocs.filter(
+                (r) =>
+                  r.folio_contract_product_id === tq.id ||
+                  (!r.folio_contract_product_id && tq.tierIndex === 0),
+              )
+              let tierCommittedBox = 0
+              for (const r of tierAllocs) {
+                if (r.receipt_status === 'pending_receipt') {
+                  tierCommittedBox +=
+                    r.pickup_status === 'picked_up' && contract.contractKind === 'purchase'
+                      ? Number(r.allocated_pickup_box_qty ?? r.allocated_ordered_box_qty)
+                      : Number(r.allocated_ordered_box_qty)
+                } else {
+                  tierCommittedBox += effectiveSettledBoxesForAllocation(contract.contractKind, basis, r)
+                }
+              }
+              return {
+                quotaId: tq.id,
+                tierIndex: tq.tierIndex,
+                tierLabel: tq.tierLabel ?? null,
+                ratioPercent: tq.ratioPercent ?? null,
+                agreedQuantity: tq.agreedQuantity ?? null,
+                agreedUnit: tq.agreedUnit ?? null,
+                committedBoxQty: tierCommittedBox,
+                remainingAvailableQty:
+                  tq.agreedQuantity != null && !isTonUnit(tq.agreedUnit)
+                    ? round3(tq.agreedQuantity - tierCommittedBox)
+                    : null,
+              }
+            })
+          : undefined
 
       const productSpec = extractFolioProductSpecification(prodFields)
       return {
@@ -984,9 +1305,9 @@ async function computeContractFulfillmentProgressBatch(
         productSpec,
         packageUnit,
         unitWeightKg,
-        agreedQuantity: quota?.agreedQuantity ?? null,
+        agreedQuantity: summedAgreedQuantity,
         agreedUnit: quota?.agreedUnit ?? null,
-        agreedQtyTon: quota?.agreedQtyTon ?? null,
+        agreedQtyTon: summedAgreedQtyTon,
         isFrameworkUnlimited,
         quotaDeductionBasis: basis,
         orderedPendingPickupBoxQty,
@@ -1003,6 +1324,7 @@ async function computeContractFulfillmentProgressBatch(
         closedVarianceTon: round3(closedVarianceTon),
         remainingAvailableQty,
         remainingAvailableTon,
+        tiers,
       }
     })
 
@@ -1031,6 +1353,12 @@ async function computeContractFulfillmentProgressBatch(
         allocationMode: row.allocation_mode,
         splitSequence: Number(row.split_sequence),
         allocationStatus: row.allocation_status,
+        folioContractProductId: row.folio_contract_product_id ?? null,
+        inputMode: (row.input_mode ?? 'quantity') as PactaAllocationInputMode,
+        inputRatioPercent: toNum(row.input_ratio_percent),
+        fulfillmentRole: (row.fulfillment_role ?? 'direct_fulfillment') as PactaFulfillmentRole,
+        costSourceMode: (row.cost_source_mode ?? 'contract_tier') as PactaCostSourceMode,
+        targetWarehouseFolioId: row.target_warehouse_folio_id ?? null,
         productId: row.product_id,
         productCode: prodRec?.code ?? null,
         productName: folioProductDisplayName(prodFields, orderProductSpec) || prodRec?.code || row.product_id,
@@ -1087,6 +1415,7 @@ async function computeContractFulfillmentProgressBatch(
       title: contract.title,
       contractKind: contract.contractKind,
       documentNature: contract.documentNature,
+      addendumMode: contract.addendumMode ?? null,
       status: contract.status,
       customerGroupId: contract.customerGroupId,
       parentContractId: contract.parentContractId,
@@ -1094,6 +1423,7 @@ async function computeContractFulfillmentProgressBatch(
       expiryDate: contract.expiryDate,
       createdAt: contract.createdAt,
       productProgress,
+      frameworkRollup: frameworkRollupById.get(contract.id) ?? null,
       orders,
       summary: {
         totalOrderLines: confirmedOrders.length,
@@ -1159,12 +1489,13 @@ export async function previewCrossContractSplit(
   const primaryContracts = await listPriceFreeFolioContracts(client, { id: input.primaryContractId })
   const primary = primaryContracts[0]
   if (!primary) throw new Error(`合同不存在：${input.primaryContractId}`)
+  assertExecutableContractNature(primary)
 
   const progress = (await computeContractFulfillmentProgressBatch(client, [primary]))[0]!
   const prodProg = progress.productProgress.find((p) => p.productId === input.productId)
   const unitWeightKg = input.unitWeightKg ?? prodProg?.unitWeightKg ?? null
 
-  if (!prodProg || prodProg.isFrameworkUnlimited || prodProg.remainingAvailableQty == null) {
+  if (!prodProg || prodProg.remainingAvailableQty == null) {
     return {
       primaryContractId: primary.id,
       requestedBoxQty: input.requestedBoxQty,
@@ -1241,6 +1572,8 @@ export async function previewCrossContractSplit(
   const successorCandidates = allSameKind
     .filter((c) => {
       if (c.id === primary.id) return false
+      if (c.documentNature === 'framework') return false
+      if (c.documentNature === 'addendum' && c.addendumMode === 'override') return false
       if (!c.productIds.includes(input.productId)) return false
       const sameGroup = Boolean(primary.customerGroupId && c.customerGroupId === primary.customerGroupId)
       const sameCounterparty = primary.counterpartyEntityIds.some((eid) => c.counterpartyEntityIds.includes(eid))
@@ -1254,7 +1587,7 @@ export async function previewCrossContractSplit(
       const cand = successorCandidates[i]!
       const candProg = candidateProgressList[i]!.productProgress.find((p) => p.productId === input.productId)
       let candAvail = Infinity
-      if (candProg && !candProg.isFrameworkUnlimited && candProg.remainingAvailableQty != null) {
+      if (candProg && candProg.remainingAvailableQty != null) {
         candAvail =
           isTonUnit(candProg.agreedUnit) && unitWeightKg && unitWeightKg > 0
             ? Math.floor((candProg.remainingAvailableQty * 1000) / unitWeightKg)
@@ -1295,7 +1628,14 @@ export async function createPactaOrderBatch(
   input: CreatePactaOrderBatchInput,
 ): Promise<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[] }> {
   await ensurePactaCoreSchema(client)
+  await ensureContractHierarchyAndM2mSchema(client)
   if (!input.lines.length) throw new Error('订单至少需要一条产品明细')
+
+  // Enforce executable contract guard (blocks framework contracts & override addendums)
+  const referencedContractIds = input.lines.flatMap((line) =>
+    (line.allocations ?? []).map((a) => a.folioContractId),
+  )
+  await assertExecutableContractsByIds(client, referencedContractIds)
 
   const batchId = randomUUID()
   const batchCode = await nextPactaCode(client, 'batches')
@@ -1399,8 +1739,10 @@ export async function createPactaOrderBatch(
           id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
           allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
           allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
-          variance_disposition, allocation_status
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10)`,
+          variance_disposition, allocation_status,
+          folio_contract_product_id, input_mode, input_ratio_percent,
+          fulfillment_role, cost_source_mode, explicit_fx_rate, paired_allocation_id, target_warehouse_folio_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           allocId,
           lineId,
@@ -1412,6 +1754,14 @@ export async function createPactaOrderBatch(
           alloc.allocatedOrderedBoxQty,
           allocTon,
           alloc.allocationStatus ?? 'confirmed',
+          alloc.folioContractProductId ?? null,
+          alloc.inputMode ?? 'quantity',
+          alloc.inputRatioPercent ?? null,
+          alloc.fulfillmentRole ?? 'direct_fulfillment',
+          alloc.costSourceMode ?? 'contract_tier',
+          alloc.explicitFxRate ?? null,
+          alloc.pairedAllocationId ?? null,
+          alloc.targetWarehouseFolioId ?? null,
         ],
       )
       allocationIds.push(allocId)
@@ -1849,6 +2199,18 @@ export async function syncFormDeskExportToPacta(
       return { contract: null, reason: `${direction === 'purchase' ? '上游' : '下游'}未填合同号` }
     }
     if (result.status === 'matched' && result.match) {
+      if (result.match.documentNature === 'framework') {
+        return {
+          contract: null,
+          reason: `框架合同 ${result.match.code} 不可直接提货出库，请改绑具体执行子单`,
+        }
+      }
+      if (result.match.documentNature === 'addendum' && result.match.addendumMode === 'override') {
+        return {
+          contract: null,
+          reason: `修订覆盖型补充协议 ${result.match.code} 已并入主合同，请绑定对应主合同`,
+        }
+      }
       return { contract: result.match, reason: null }
     }
     if (result.status === 'ambiguous') {

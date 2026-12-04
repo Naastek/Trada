@@ -60,10 +60,23 @@ export type TradeDeal = { id: string; code: string; name?: string | null; tradeT
 export type ContractStatus = 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
 export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
 export type ContractDirectCost = { id: string; label: string; amount: string; allocationPolicy: 'quantity' }
+export type SettlementCycle = 'prepaid' | 'per_order' | 'weekly' | 'semi_monthly' | 'monthly'
+export type PaymentAnchor = 'outbound_date' | 'received_date' | 'reconciliation_date' | 'invoice_date'
+export type StructuredSettlementSnapshot = {
+  settlementCycle: SettlementCycle | null
+  reconciliationDay: number | null
+  reconciliationDaySecondary: number | null
+  paymentAnchor: PaymentAnchor | null
+  paymentDays: number | null
+}
 export type ContractLine = {
   id: string
   contractId: string
   productId: string
+  folioContractProductId?: string | null
+  tierIndex?: number
+  tierLabel?: string | null
+  ratioPercent?: string | null
   quantity: string | null
   quantityUnit: string | null
   unitWeightKg: string | null
@@ -207,7 +220,7 @@ export type PriceInterval = { id: string; basisId: string; originDraftBasisId: s
 export type ExecutionBasis = { id: string; contractId: string; basisNumber: string; sourceType: 'contract' | 'quotation' | 'addendum' | 'confirmed_order'; sourceDocumentId: string; contractRevisionId: string; purpose: 'independent' | 'price_change'; targetBasisId: string | null; entryStatus: 'draft' | 'completed' | 'applied'; quantity: string | null; quantityUnit: string | null; validFrom: string | null; validTo: string | null; consumedQuantity: string; remainingQuantity: string | null; priceIntervals: PriceInterval[]; createdByAuthUserId: string; completedAt: string | null; createdAt: string; updatedAt: string }
 export type ContractLegalEvent = { id: string; contractId: string; eventType: 'termination' | 'rescission'; lastExecutableDate: string; reason: string; evidenceDocumentId: string; createdByAuthUserId: string; createdAt: string }
 export type ContractAmountItem = { id: string; contractId: string; legalEventId: string | null; executionId: string | null; settlementPeriodId: string | null; amountType: 'compensation' | 'penalty' | 'price_difference' | 'discount_refund' | 'termination_compensation' | 'rescission_compensation' | 'other'; financialEffect: 'increase_receivable' | 'decrease_receivable' | 'increase_payable' | 'decrease_payable'; amount: string; currency: Currency; occurredOn: string; expectedPaymentDate: string | null; status: 'expected' | 'confirmed' | 'received' | 'paid'; reason: string; notes: string; evidenceDocumentId: string | null; createdByAuthUserId: string; createdAt: string; folioReferences?: FolioReferenceSnapshot[] }
-export type LegalContract = ContractCommercial & { id: string; dealId: string | null; productIds: string[]; lines?: ContractLine[]; direction: 'purchase' | 'sale' | 'other'; folioContractKind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null; contractStructure: 'complete' | 'framework'; documentNature?: ContractDocumentNature | null; title?: string | null; contractNumber: string; folioContractId?: string | null; folioCode?: string | null; quotaDeductionBasis?: QuotaDeductionBasis; fulfillmentProgress?: ContractFulfillmentProgressSummary | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
+export type LegalContract = ContractCommercial & { id: string; dealId: string | null; productIds: string[]; lines?: ContractLine[]; direction: 'purchase' | 'sale' | 'other'; folioContractKind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null; contractStructure: 'complete' | 'framework'; documentNature?: ContractDocumentNature | null; parentContractId?: string | null; addendumMode?: 'incremental' | 'override' | null; settlementCycle?: SettlementCycle | null; reconciliationDay?: number | null; reconciliationDaySecondary?: number | null; paymentAnchor?: PaymentAnchor | null; title?: string | null; contractNumber: string; folioContractId?: string | null; folioCode?: string | null; quotaDeductionBasis?: QuotaDeductionBasis; fulfillmentProgress?: ContractFulfillmentProgressSummary | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
 export type FolioContractOption = {
   id: string
   code: string
@@ -266,6 +279,14 @@ export type Execution = {
   varianceQuantity?: string | null
   varianceReason?: string | null
   varianceResolvedAmountItemId?: string | null
+  purchaseFulfillmentRole?: 'direct_fulfillment' | 'inventory_cost_trace' | null
+  costSourceMode?: 'contract_tier' | 'warehouse_pool_mwac' | null
+  explicitFxRate?: string | null
+  targetWarehouseFolioId?: string | null
+  frozenPurchasePaymentDays?: number | null
+  frozenSalePaymentDays?: number | null
+  frozenPurchaseSettlementJson?: StructuredSettlementSnapshot | null
+  frozenSaleSettlementJson?: StructuredSettlementSnapshot | null
   executionDate: string
   quantity: string
   reference: string
@@ -416,7 +437,7 @@ export type SyncPactaFulfillmentsResult = {
   executionIds: string[]
 }
 export type SettlementRevision = { id: string; revisionNumber: number; status: 'confirmed'; totalConfirmedAmount: string; confirmedByAuthUserId: string; confirmedAt: string; lines: Array<{ id: string; executionId: string; estimatedAmount: string; confirmedAmount: string; adjustmentAmount: string }> }
-export type SettlementPeriod = { id: string; dealId: string; contractId: string | null; partyId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string; status: 'open' | 'under_review' | 'confirmed' | 'reopened'; currentRevision: number; revisions: SettlementRevision[]; adjustments: Array<{ id: string; executionId: string; amount: string; reason: string; createdAt: string }>; createdAt: string; updatedAt: string }
+export type SettlementPeriod = { id: string; dealId: string | null; contractId: string | null; partyId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string; status: 'open' | 'under_review' | 'confirmed' | 'reopened'; currentRevision: number; revisions: SettlementRevision[]; adjustments: Array<{ id: string; executionId: string; amount: string; reason: string; createdAt: string }>; createdAt: string; updatedAt: string }
 export type DocumentKind = 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' | 'reconciliation_statement'
 export type BusinessDocument = { id: string; fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; linkedType: LinkedType; linkedId: string; ownerAuthUserId: string; contractRevisionId: string | null; rootDocumentId: string; version: number; isCurrent: boolean; documentKind: DocumentKind; changeReason: string; createdAt: string }
 export type BusinessHealth = 'loss' | 'thin' | 'healthy'
@@ -462,6 +483,122 @@ export type PaymentReminderSettlement = {
   settledAt: string
   settledByAuthUserId: string
   note: string
+}
+
+export type MarginCalculationStatus =
+  | 'ok'
+  | 'pending_price_or_tax'
+  | 'missing_mwac_evidence'
+  | 'fx_rate_required'
+  | 'no_matched_qty'
+
+export type RicherAllocationMatrixChildRow = {
+  rowKey: string
+  rowType: 'contract_link' | 'warehouse_pool' | 'stockpile_exposure' | 'unmatched_gap'
+  counterpartContractId: string | null
+  counterpartContractCode: string | null
+  counterpartContractTitle: string | null
+  counterpartPartyName: string | null
+  counterpartTierLabel: string | null
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac' | null
+  supplyMode: 'direct_ship' | 'port_warehouse' | null
+  warehouseFolioId: string | null
+  warehouseName: string | null
+  productId: string
+  productName: string
+  unit: string
+  deliveredQty: number
+  reservedPendingQty: number
+  matchedTotalQty: number
+  sharePercent: number | null
+  explicitFxRate: number | null
+  saleCurrency: Currency | null
+  purchaseCurrency: Currency | null
+  currency: Currency | null
+  estimatedRevenueAmount: number | null
+  estimatedPurchaseCostAmount: number | null
+  estimatedOtherCostAmount: number
+  estimatedMarginAmount: number | null
+  estimatedMarginRate: number | null
+  marginStatus: MarginCalculationStatus
+  marginStatusNote: string | null
+  costSourceLabel: string
+}
+
+export type RicherAllocationMatrixRow = {
+  rowKey: string
+  contractId: string
+  contractCode: string
+  contractTitle: string
+  contractKind: 'purchase' | 'sale'
+  documentNature: string
+  parentContractId: string | null
+  counterpartyName: string
+  customerGroupId: string | null
+  productId: string
+  productName: string
+  productSpec: string
+  unit: string
+  unitWeightKg: number | null
+  agreedQty: number | null
+  purchaseUsedQty: number
+  purchasePickedUpQty: number
+  purchasePendingPickupQty: number
+  salesAllocatedQty: number
+  salesDeliveredQty: number
+  salesReservedPendingQty: number
+  unallocatedBalanceQty: number | null
+  isOverAllocated: boolean
+  stockMode: 'port_warehouse' | 'direct_ship'
+  warehouseFolioId: string | null
+  warehouseName: string | null
+  availableStockQtyTon: number | null
+  stockBalanceDate: string | null
+  stockBaselineStatus: 'ok' | 'missing' | 'stale' | 'direct_ship'
+  stockBaselineNote: string | null
+  matchedCoverageRatio: number | null
+  currency: Currency | null
+  estimatedRevenueAmount: number | null
+  estimatedPurchaseCostAmount: number | null
+  estimatedOtherCostAmount: number
+  estimatedMarginAmount: number | null
+  estimatedMarginRate: number | null
+  marginStatus: MarginCalculationStatus
+  marginStatusNote: string | null
+  hasUnallocatedAmountItems: boolean
+  children: RicherAllocationMatrixChildRow[]
+}
+
+export type RicherAllocationMatrixResult = {
+  perspective: 'purchase' | 'sales'
+  summary: {
+    perspective: 'purchase' | 'sales'
+    contractProductRowCount: number
+    totalAgreedQty: number
+    openEndedRowCount: number
+    totalPurchaseUsedQty: number
+    totalSalesAllocatedQty: number
+    totalUnallocatedBalanceQty: number
+    overAllocatedRowCount: number
+    deduplicatedAvailableStockTon: number | null
+    deduplicatedWarehouseProductPairs: number
+    stockMissingBaselinePairs: number
+    stockStaleBaselinePairs: number
+    asOfDate: string
+    byCurrency: Array<{
+      currency: Currency
+      estimatedRevenueAmount: number
+      estimatedPurchaseCostAmount: number
+      estimatedOtherCostAmount: number
+      estimatedMarginAmount: number
+      estimatedMarginRate: number | null
+      pricedRowCount: number
+      pendingRowCount: number
+    }>
+    pendingMarginRowCount: number
+    fxBlockedRowCount: number
+  }
+  rows: RicherAllocationMatrixRow[]
 }
 
 export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; reminderSettlements?: PaymentReminderSettlement[]; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
@@ -732,6 +869,16 @@ export const richerApi = {
     return unwrap<ReportingSummary>(await request<unknown>(`/reporting/summary${query}`, { signal }), 'summary')
   },
   rebuildReporting: async () => unwrap<ReportingSummary>(await request<unknown>('/reporting/rebuild', { method: 'POST' }), 'summary'),
+  getAllocationMatrix: async (
+    params: { perspective: 'purchase' | 'sales'; query?: string; productId?: string; warehouseId?: string },
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams({ perspective: params.perspective })
+    if (params.query?.trim()) qs.set('query', params.query.trim())
+    if (params.productId) qs.set('productId', params.productId)
+    if (params.warehouseId) qs.set('warehouseId', params.warehouseId)
+    return request<RicherAllocationMatrixResult>(`/allocation-matrix?${qs.toString()}`, { signal })
+  },
   settleFinanceReminder: async (payload: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }) =>
     unwrap<PaymentReminderSettlement>(await request<unknown>('/finance-reminders/settle', { method: 'POST', body: JSON.stringify(payload) }), 'settlement'),
   unsettleFinanceReminder: async (reminderKey: string) =>

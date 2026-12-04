@@ -35,7 +35,7 @@ export async function repo_completeDocumentCleanup(this: MemoryRicherBusinessRep
 
 export async function repo_failDocumentCleanup(this: MemoryRicherBusinessRepository, storageKey: string, message: string) { const current = this.documentCleanupJobs.get(storageKey); if (current) this.documentCleanupJobs.set(storageKey, { attempts: current.attempts + 1, lastError: message.slice(0, 500) }) }
 
-export async function repo_listSettlementPeriods(this: MemoryRicherBusinessRepository, actor: RicherActor) { return [...this.settlements.values()].filter((period) => this.visibleDeal(this.deals.get(period.dealId)!, actor)) }
+export async function repo_listSettlementPeriods(this: MemoryRicherBusinessRepository, actor: RicherActor) { return [...this.settlements.values()].filter((period) => !period.dealId || this.visibleDeal(this.deals.get(period.dealId)!, actor)) }
 
 export async function repo_createSettlementPeriod(this: MemoryRicherBusinessRepository, input: CreateSettlementPeriodInput, actor: RicherActor) {
     const deal = this.requiredDeal(input.dealId, actor)
@@ -44,6 +44,7 @@ export async function repo_createSettlementPeriod(this: MemoryRicherBusinessRepo
     if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
     const contract = this.legalContracts.get(input.contractId)
     if (!contract || contract.dealId !== deal.id || (input.direction === 'receivable' ? contract.direction !== 'sale' : contract.direction !== 'purchase')) throw new HttpError(400, '所选合同与业务或对账方向不匹配')
+    if (contract.documentNature === 'framework') throw new HttpError(400, '框架合同不可直接创建出货对账单，请选择具体执行子单')
     if (input.direction === 'receivable' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能创建应收结算')
     if (!contract.partyId) throw new HttpError(400, '所选合同缺少往来主体')
     if (input.direction === 'receivable' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
@@ -61,7 +62,7 @@ export async function repo_createSettlementPeriod(this: MemoryRicherBusinessRepo
 
 export async function repo_markSettlementUnderReview(this: MemoryRicherBusinessRepository, periodId: string, actor: RicherActor) {
     const period = this.settlements.get(periodId)
-    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (!period || (period.dealId && !this.visibleDeal(this.deals.get(period.dealId)!, actor))) throw new HttpError(404, '结算期间不存在')
     if (period.status !== 'open' && period.status !== 'reopened') throw new HttpError(409, '仅待核对或已重开的结算期间可以提交核对')
     period.status = 'under_review'
     period.updatedAt = new Date().toISOString()
@@ -71,7 +72,7 @@ export async function repo_markSettlementUnderReview(this: MemoryRicherBusinessR
 
 export async function repo_confirmSettlement(this: MemoryRicherBusinessRepository, periodId: string, input: ConfirmSettlementInput, actor: RicherActor) {
     const period = this.settlements.get(periodId)
-    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (!period || (period.dealId && !this.visibleDeal(this.deals.get(period.dealId)!, actor))) throw new HttpError(404, '结算期间不存在')
     const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 160)
     if (input.lines !== undefined && !Array.isArray(input.lines)) throw new HttpError(400, 'lines 必须是数组')
     if (input.lines && new Set(input.lines.map((line) => line.executionId)).size !== input.lines.length) throw new HttpError(400, '确认明细不能重复')
@@ -104,7 +105,7 @@ export async function repo_confirmSettlement(this: MemoryRicherBusinessRepositor
 
 export async function repo_reopenSettlement(this: MemoryRicherBusinessRepository, periodId: string, reason: string, actor: RicherActor) {
     const period = this.settlements.get(periodId)
-    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (!period || (period.dealId && !this.visibleDeal(this.deals.get(period.dealId)!, actor))) throw new HttpError(404, '结算期间不存在')
     if (period.status !== 'confirmed') throw new HttpError(409, '只有已确认期间可以重开')
     cleanText(reason, '重开原因', 500)
     period.status = 'reopened'; period.updatedAt = new Date().toISOString()
@@ -114,7 +115,7 @@ export async function repo_reopenSettlement(this: MemoryRicherBusinessRepository
 
 export async function repo_addAdjustment(this: MemoryRicherBusinessRepository, periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor) {
     const period = this.settlements.get(periodId)
-    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (!period || (period.dealId && !this.visibleDeal(this.deals.get(period.dealId)!, actor))) throw new HttpError(404, '结算期间不存在')
     if (period.status !== 'reopened') throw new HttpError(409, '只有重开的期间可以增加调整')
     const execution = this.executions.get(input.executionId)
     if (!execution || !this.executionBelongsToPeriod(execution, period)) throw new HttpError(400, '调整执行记录不属于该期间')
@@ -302,7 +303,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       visibleContractIds,
       month,
     )
-    const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
+    const settlements = (await this.listSettlementPeriods(actor)).filter(period => (period.dealId ? dealIds.has(period.dealId) : (period.contractId ? visibleContractIds.has(period.contractId) : false)))
     const freightOrders = await this.listFreight(actor)
     const contexts = executions.map((execution) => {
       const deal = execution.dealId ? this.deals.get(execution.dealId) ?? null : null

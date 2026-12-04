@@ -49,6 +49,7 @@ import {
   withTransaction,
   type Queryable,
 } from './postgresRepositoryHelpers.js'
+import { recordWarehousePoolInbound, recordWarehousePoolOutbound } from './warehousePoolCostLedger.js'
 
 const ZERO = DecimalValue.fromUnits(0n)
 
@@ -259,6 +260,7 @@ export function matchContractQuoteForFulfillment(
   boxQuantity: DecimalValue,
   fallbackUnitWeightKg: number | null,
   fallbackPackageUnit: string,
+  preferredFolioContractProductId?: string | null,
 ): MatchedQuoteResult {
   if (contract.status === 'archived') {
     return { matched: false, missingReason: `合同 ${contract.contractNumber} 已归档` }
@@ -270,12 +272,15 @@ export function matchContractQuoteForFulfillment(
     ?? null
 
   const lines = contract.lines ?? []
+  const exactTierLine = preferredFolioContractProductId
+    ? lines.find((line) => line.folioContractProductId === preferredFolioContractProductId && Boolean(lineEffectiveUnitPrice(line))) ?? null
+    : null
   const productLines = localProductId
     ? lines.filter((line) => line.productId === localProductId && Boolean(lineEffectiveUnitPrice(line)))
     : []
 
-  let chosenLine: ContractLine | null = null
-  if (productLines.length > 0) {
+  let chosenLine: ContractLine | null = exactTierLine
+  if (!chosenLine && productLines.length > 0) {
     const activeOnDate = productLines.filter(
       (line) => (!line.validFrom || line.validFrom <= anchorDate) && (!line.validTo || line.validTo >= anchorDate),
     )
@@ -573,13 +578,32 @@ function resolveExecutionDealId(
   purchaseContract: LegalContract | null,
   saleContract: LegalContract | null,
 ): string | null {
+  // M2M decoupling (TRADA-15 Rule 7.2): when purchase and sale belong to different deals
+  // (e.g. shared bulk purchase contract serving multiple customer deals), prefer saleContract.dealId
+  // so cross-deal executions are never silently dropped from reports.
   if (purchaseContract && saleContract) {
     if (purchaseContract.dealId && purchaseContract.dealId === saleContract.dealId) {
       return purchaseContract.dealId
     }
-    return null
+    return saleContract.dealId ?? purchaseContract.dealId ?? null
   }
-  return purchaseContract?.dealId ?? saleContract?.dealId ?? null
+  return saleContract?.dealId ?? purchaseContract?.dealId ?? null
+}
+
+function buildFrozenSettlementSnapshot(
+  contract: LegalContract | null,
+  effectivePaymentDays: number | null,
+): Record<string, unknown> | null {
+  if (!contract) return null
+  return {
+    contractId: contract.id,
+    contractNumber: contract.contractNumber,
+    settlementCycle: contract.settlementCycle ?? null,
+    reconciliationDay: contract.reconciliationDay ?? null,
+    reconciliationDaySecondary: contract.reconciliationDaySecondary ?? null,
+    paymentAnchor: contract.paymentAnchor ?? null,
+    paymentDays: effectivePaymentDays ?? contract.paymentDays ?? null,
+  }
 }
 
 async function isExecutionSettlementLocked(
@@ -810,6 +834,16 @@ export async function syncPactaFulfillmentsWithClient(
       // Skip items whose contracts have not been synced into Richer at all.
       if (!purchaseContract && !saleContract) continue
 
+      // Hard guard (TRADA-15 Rule 2): reject syncing new executions directly onto pure framework contracts
+      // (preserve legacy already-synced rows read-only if they existed pre-migration).
+      const existing = existingBySyncKey.get(unit.syncKey) ?? null
+      if (
+        !existing &&
+        (purchaseContract?.documentNature === 'framework' || saleContract?.documentNature === 'framework')
+      ) {
+        continue
+      }
+
       // RBAC guard for sales actors: only sync units touching at least one contract visible to actor.
       if (!isGlobalReader(actor)) {
         const visibleToSales =
@@ -819,12 +853,39 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       const evaluated = evaluateUnitPricing(unit, purchaseContract, saleContract, localProductId)
+
+      // Pull allocation-level role/cost metadata from pacta.contract_allocations up front so MWAC mode can resolve cost
+      let purchaseRole = 'direct_fulfillment'
+      let costSourceMode = 'contract_tier'
+      let explicitFxRate: string | null = null
+      let targetWhId: string | null = null
+      const metaAllocId = unit.purchaseAllocationId ?? unit.saleAllocationId
+      if (metaAllocId) {
+        const allocMeta = (
+          await client
+            .query<{
+              fulfillment_role?: string | null
+              cost_source_mode?: string | null
+              explicit_fx_rate?: string | null
+              target_warehouse_folio_id?: string | null
+            }>(
+              `select fulfillment_role, cost_source_mode, explicit_fx_rate, target_warehouse_folio_id
+               from pacta.contract_allocations where id = $1 limit 1`,
+              [metaAllocId],
+            )
+            .catch(() => ({ rows: [] }))
+        ).rows[0]
+        if (allocMeta?.fulfillment_role) purchaseRole = allocMeta.fulfillment_role
+        if (allocMeta?.cost_source_mode) costSourceMode = allocMeta.cost_source_mode
+        if (allocMeta?.explicit_fx_rate != null) explicitFxRate = String(allocMeta.explicit_fx_rate)
+        if (allocMeta?.target_warehouse_folio_id) targetWhId = allocMeta.target_warehouse_folio_id
+      }
+
       if (evaluated.missingQuoteDirection || evaluated.hasCurrencyConflict) {
         pendingQuoteCount++
         continue
       }
 
-      const existing = existingBySyncKey.get(unit.syncKey) ?? null
       const contractIds = [purchaseContract?.id, saleContract?.id].filter((id): id is string => Boolean(id))
       if (await isExecutionSettlementLocked(client, existing?.id ?? null, contractIds, evaluated.executionDate)) {
         skippedLockedCount++
@@ -832,7 +893,7 @@ export async function syncPactaFulfillmentsWithClient(
         continue
       }
 
-      const purchaseCostAmount = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.amount : '0.00'
+      let purchaseCostAmount = evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.amount : '0.00'
       const revenueAmount = evaluated.saleQuote?.matched ? evaluated.saleQuote.amount : '0.00'
       const taxBasis =
         (evaluated.saleQuote?.matched ? evaluated.saleQuote.taxBasis : null)
@@ -853,6 +914,25 @@ export async function syncPactaFulfillmentsWithClient(
 
       if (!existing) {
         const executionId = randomUUID()
+        // If this sale outbound draws from mixed warehouse pool MWAC, resolve cost from ledger (never silent 0)
+        if (costSourceMode === 'warehouse_pool_mwac' && saleContract && !purchaseContract && targetWhId && localProductId) {
+          const mwacOut = await recordWarehousePoolOutbound(client, {
+            warehouseFolioId: targetWhId,
+            productId: localProductId,
+            executionId,
+            sourceContractId: saleContract.id,
+            eventDate: evaluated.executionDate,
+            currency: (saleContract.currency ?? 'CNY') as Currency,
+            taxBasis,
+            qtyOut: Number(quantityStr),
+          })
+          if (mwacOut.totalCost === null) {
+            pendingQuoteCount++
+            continue
+          }
+          purchaseCostAmount = mwacOut.totalCost.toFixed(2)
+        }
+
         await client.query(
           `insert into executions(
             id, deal_id, purchase_contract_id, sale_contract_id,
@@ -918,6 +998,61 @@ export async function syncPactaFulfillmentsWithClient(
           revision: 1,
         })
         await insertSnapshot(client, snapshot)
+        // Freeze settlement terms & M2M role metadata on execution row (Copy-on-Confirm / Execution Freeze)
+        const frozenPurchasePaymentDays =
+          evaluated.purchaseQuote?.matched ? evaluated.purchaseQuote.paymentDays : (purchaseContract?.paymentDays ?? null)
+        const frozenSalePaymentDays =
+          evaluated.saleQuote?.matched ? evaluated.saleQuote.paymentDays : (saleContract?.paymentDays ?? null)
+        const frozenPurchaseJson = buildFrozenSettlementSnapshot(purchaseContract, frozenPurchasePaymentDays)
+        const frozenSaleJson = buildFrozenSettlementSnapshot(saleContract, frozenSalePaymentDays)
+        await client
+          .query(
+            `update executions
+             set purchase_fulfillment_role = $2,
+                 cost_source_mode = $3,
+                 explicit_fx_rate = $4,
+                 target_warehouse_folio_id = $5,
+                 frozen_purchase_payment_days = $6,
+                 frozen_sale_payment_days = $7,
+                 frozen_purchase_settlement_json = $8::jsonb,
+                 frozen_sale_settlement_json = $9::jsonb
+             where id = $1`,
+            [
+              executionId,
+              purchaseRole,
+              costSourceMode,
+              explicitFxRate,
+              targetWhId,
+              frozenPurchasePaymentDays,
+              frozenSalePaymentDays,
+              frozenPurchaseJson ? JSON.stringify(frozenPurchaseJson) : null,
+              frozenSaleJson ? JSON.stringify(frozenSaleJson) : null,
+            ],
+          )
+          .catch(() => {})
+
+        // Stockpile purchase inbound automatically feeds Richer's own warehouse_pool_cost_ledgers (zero invasion to Stoka)
+        if (
+          item.businessType === 'stockpile' &&
+          purchaseContract &&
+          purchaseRole === 'direct_fulfillment' &&
+          targetWhId &&
+          localProductId
+        ) {
+          const unitCostNum = evaluated.purchaseQuote?.matched ? Number(evaluated.purchaseQuote.unitPrice) : null
+          await recordWarehousePoolInbound(client, {
+            warehouseFolioId: targetWhId,
+            productId: localProductId,
+            executionId,
+            sourceContractId: purchaseContract.id,
+            eventDate: evaluated.executionDate,
+            currency: (purchaseContract.currency ?? 'CNY') as Currency,
+            taxBasis,
+            qtyIn: Number(quantityStr),
+            unitCost: unitCostNum !== null && Number.isFinite(unitCostNum) ? unitCostNum : null,
+          }).catch(() => {})
+        }
+
         await audit(client, actor, 'execution.pacta_synced', 'execution', executionId)
         createdCount++
         executionIds.push(executionId)

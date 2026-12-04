@@ -19,6 +19,8 @@ const loadDealsView = () =>
   import("./DealsView").then((mod) => ({ default: mod.DealsView }))
 const loadFinanceRemindersView = () =>
   import("./FinanceRemindersView").then((mod) => ({ default: mod.FinanceRemindersView }))
+const loadAllocationMatrixView = () =>
+  import("./AllocationMatrixView").then((mod) => ({ default: mod.AllocationMatrixView }))
 const loadGlobalLedgerView = () =>
   import("./GlobalLedgerView").then((mod) => ({ default: mod.GlobalLedgerView }))
 const loadFulfillmentCostingView = () =>
@@ -33,6 +35,7 @@ const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const AccessView = lazy(loadAccessView)
 const DealsView = lazy(loadDealsView)
 const FinanceRemindersView = lazy(loadFinanceRemindersView)
+const AllocationMatrixView = lazy(loadAllocationMatrixView)
 const GlobalLedgerView = lazy(loadGlobalLedgerView)
 const FulfillmentCostingView = lazy(loadFulfillmentCostingView)
 const ManagementCockpitView = lazy(loadManagementCockpitView)
@@ -40,6 +43,7 @@ const SettingsView = lazy(loadSettingsView)
 
 export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Promise<unknown>; priority: number }>> = {
   analysis: { load: loadManagementCockpitView, priority: 0 },
+  allocationMatrix: { load: loadAllocationMatrixView, priority: 1 },
   business: { load: loadDealsView, priority: 0 },
   globalLedger: { load: loadGlobalLedgerView, priority: 0 },
   fulfillmentCosting: { load: loadFulfillmentCostingView, priority: 0 },
@@ -159,6 +163,16 @@ export function ViewContent({
           </Page>
         </div>
       ) : null}
+      {effectiveKeepAliveViews.has("allocationMatrix") ? (
+        <div hidden={view !== "allocationMatrix"} style={view === "allocationMatrix" ? undefined : { display: "none" }}>
+          <Page title="多对多配货与毛利看板" action={pageActions}>
+            {pageNotices}
+            <Suspense fallback={fallback}>
+              <AllocationMatrixView />
+            </Suspense>
+          </Page>
+        </div>
+      ) : null}
       {effectiveKeepAliveViews.has("finance") ? (
         <div hidden={view !== "finance"} style={view === "finance" ? undefined : { display: "none" }}>
           <Page title="财务台账" action={pageActions}>
@@ -219,7 +233,7 @@ export function ViewContent({
         <ContractEditorModal apiBasePath={TRADA_API_BASE_PATHS.richer} sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT} open contractId={null} onClose={() => onNavigate("business")} onOpenDuplicateContract={() => onNavigate("business")} onSaved={() => { onReload(); onNavigate("business") }} />
       </Suspense>
     )
-  } else if (!folioConfig && view !== "business" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "finance" && view !== "settings") {
+  } else if (!folioConfig && view !== "business" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "allocationMatrix" && view !== "finance" && view !== "settings") {
     content = (
       <Page title={pageTitle ?? "Richer"} action={pageActions}>
         {pageNotices}

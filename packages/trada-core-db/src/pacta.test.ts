@@ -198,7 +198,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     expect(richerFeed[0]!.receivedBoxQty).toBe(399)
   })
 
-  it('supports cross-contract tail split with FIFO receipt settlement and unlimited framework contracts', async () => {
+  it('blocks direct framework fulfillment, rolls up child progress, and supports cross-contract tail split with FIFO receipt settlement', async () => {
     const pool = createTestPool()
     await seedBaseMasterData(pool)
 
@@ -229,14 +229,43 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
       actorAuthUserId: 'u-1',
     })
     const frameworkContract = await createFolioContract(pool, {
-      title: '年度框架合同（不限量）',
+      title: '年度采购框架合同（上限 3000 箱）',
       contractKind: 'purchase',
       documentNature: 'framework',
       ownEntityIds: ['own-hw'],
       counterpartyEntityIds: ['sup-1'],
       productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 3000, agreedUnit: '箱' }],
       actorAuthUserId: 'u-1',
     })
+    const purchaseChildContract = await createFolioContract(pool, {
+      title: '框架下第一批采购执行子单',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      parentContractId: frameworkContract.id,
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 1200, agreedUnit: '箱' }],
+      actorAuthUserId: 'u-1',
+    })
+
+    // Direct fulfillment against framework contract is strictly forbidden
+    await expect(
+      createPactaOrderBatch(pool, {
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        shipFromWarehouseId: 'wh-sh',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [{ contractDirection: 'purchase', folioContractId: frameworkContract.id, allocatedOrderedBoxQty: 100 }],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/框架合同.*不可直接关联提货或出货履约/)
 
     // Preview split for 1,000 boxes starting on oldContract (only 502 available)
     const preview = await previewCrossContractSplit(pool, {
@@ -252,7 +281,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     expect(preview.allocations[1]!.folioContractId).toBe(newContract.id)
     expect(preview.allocations[1]!.allocatedBoxQty).toBe(498)
 
-    // Create 1 physical line with 2 split allocations + 1 unlimited purchase framework allocation
+    // Create 1 physical line with 2 split sale allocations + 1 executable purchase child allocation
     const order = await createPactaOrderBatch(pool, {
       customerGroupId: 'grp-zx',
       customerEntityId: 'cust-1',
@@ -279,7 +308,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
             },
             {
               contractDirection: 'purchase',
-              folioContractId: frameworkContract.id,
+              folioContractId: purchaseChildContract.id,
               allocatedOrderedBoxQty: 1000,
             },
           ],
@@ -292,18 +321,23 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
 
     const oldProg = await getContractFulfillmentProgress(pool, oldContract.id)
     const newProg = await getContractFulfillmentProgress(pool, newContract.id)
+    const childProg = await getContractFulfillmentProgress(pool, purchaseChildContract.id)
     const fwProg = await getContractFulfillmentProgress(pool, frameworkContract.id)
 
     expect(oldProg!.productProgress[0]!.receivedBoxQty).toBe(502)
     expect(oldProg!.productProgress[0]!.remainingAvailableQty).toBe(0)
     expect(newProg!.productProgress[0]!.receivedBoxQty).toBe(497)
     expect(newProg!.productProgress[0]!.remainingAvailableQty).toBe(503)
+    expect(childProg!.productProgress[0]!.receivedBoxQty).toBe(999)
 
-    // Framework contract: agreedQuantity is null, remainingAvailableQty is null; default returnDisposition='reusable' releases 1 box (999)
-    expect(fwProg!.productProgress[0]!.isFrameworkUnlimited).toBe(true)
-    expect(fwProg!.productProgress[0]!.agreedQuantity).toBeNull()
-    expect(fwProg!.productProgress[0]!.remainingAvailableQty).toBeNull()
-    expect(fwProg!.productProgress[0]!.receivedBoxQty).toBe(999)
+    // Framework contract 3-stage rollup: cap=3000, committedByChildren=1200, fulfilledViaChildren=999, remaining=1800
+    expect(fwProg!.frameworkRollup).toBeTruthy()
+    expect(fwProg!.frameworkRollup!.capQty).toBe(3000)
+    expect(fwProg!.frameworkRollup!.committedByChildrenQty).toBe(1200)
+    expect(fwProg!.frameworkRollup!.fulfilledViaChildrenQty).toBe(999)
+    expect(fwProg!.frameworkRollup!.remainingUncommittedQty).toBe(1800)
+    expect(fwProg!.frameworkRollup!.overcommitted).toBe(false)
+    expect(fwProg!.frameworkRollup!.childContractCount).toBe(1)
   })
 
   it('distinguishes full receipt vs partial_return vs rejected and reusable vs damaged_loss on purchase/sale quotas', async () => {

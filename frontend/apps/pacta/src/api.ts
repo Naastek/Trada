@@ -723,4 +723,64 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
+
+  listSupplyLinks: (params: { purchaseContractId?: string; salesContractId?: string; productId?: string } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.purchaseContractId) qs.set('purchaseContractId', params.purchaseContractId)
+    if (params.salesContractId) qs.set('salesContractId', params.salesContractId)
+    if (params.productId) qs.set('productId', params.productId)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return requestJson<{ links: import('./types').PactaSupplyLink[] }>(`/supply-links${suffix}`)
+  },
+
+  createSupplyLink: (input: Record<string, unknown>) =>
+    requestJson<{ link: import('./types').PactaSupplyLink }>('/supply-links', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateSupplyLink: (id: string, patch: Record<string, unknown>) =>
+    requestJson<{ link: import('./types').PactaSupplyLink }>(`/supply-links/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteSupplyLink: (id: string) =>
+    requestJson<void>(`/supply-links/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  previewRatioSplit: (input: {
+    totalQuantity: number
+    step?: number
+    mode?: 'by_ratio' | 'rebalance_overflow'
+    targets: Array<{ id: string; ratioPercent?: number; remainingCapacity?: number | null }>
+  }) =>
+    requestJson<{
+      preview: {
+        items: Array<{ key: string; allocatedQty: number; ratioPercent: number }>
+        remainderAssignedTo: string | null
+        totalAllocated: number
+      }
+    }>('/orders/preview-ratio-split', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  listStockpileFifoSources: (productId: string, warehouseId?: string | null) => {
+    const qs = new URLSearchParams({ productId })
+    if (warehouseId) qs.set('warehouseId', warehouseId)
+    return requestJson<{ sources: import('./types').PactaStockpileFifoSource[] }>(`/stockpile-sources?${qs.toString()}`)
+  },
+
+  getAllocationMatrix: (params: {
+    perspective: 'purchase' | 'sales'
+    query?: string
+    productId?: string
+    warehouseId?: string
+  }) => {
+    const qs = new URLSearchParams({ perspective: params.perspective })
+    if (params.query?.trim()) qs.set('query', params.query.trim())
+    if (params.productId) qs.set('productId', params.productId)
+    if (params.warehouseId) qs.set('warehouseId', params.warehouseId)
+    return requestJson<import('./types').PactaAllocationMatrixResult>(`/allocation-matrix?${qs.toString()}`)
+  },
 }

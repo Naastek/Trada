@@ -70,11 +70,25 @@ export function BatchOrderEntryPanel({
   const checkTriggerRef = useRef<HTMLButtonElement>(null)
 
   const activePurchaseContracts = useMemo(
-    () => contracts.filter((c) => c.contractKind === 'purchase' && c.status === 'active'),
+    () =>
+      contracts.filter(
+        (c) =>
+          c.contractKind === 'purchase' &&
+          c.status === 'active' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ),
     [contracts],
   )
   const activeSaleContracts = useMemo(
-    () => contracts.filter((c) => c.contractKind === 'sale' && c.status === 'active'),
+    () =>
+      contracts.filter(
+        (c) =>
+          c.contractKind === 'sale' &&
+          c.status === 'active' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ),
     [contracts],
   )
   const contractById = useMemo(

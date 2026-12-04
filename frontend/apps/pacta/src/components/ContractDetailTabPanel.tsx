@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  Archive,
   Coins,
   Download,
   Eye,
@@ -15,10 +16,11 @@ import {
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { stripDuplicateSpecificationSuffix } from '@trada/formdesk-domain/productDisplay'
+import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import {
   ContractEntryForm,
@@ -131,6 +133,9 @@ export function ContractDetailTabPanel({
   const [saving, setSaving] = useState(false)
   const [productOrderFilter, setProductOrderFilter] = useState<string>('all')
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null)
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false)
+  const [archiveIdleChildren, setArchiveIdleChildren] = useState(false)
+  const [archiving, setArchiving] = useState(false)
 
   const onContractMetadataLoadedRef = useRef(onContractMetadataLoaded)
   useEffect(() => {
@@ -219,6 +224,33 @@ export function ContractDetailTabPanel({
     setEditMode(false)
   }
 
+  const handleConfirmArchive = async () => {
+    setArchiving(true)
+    try {
+      const res = await editorApi.archiveContract(contractId, {
+        expectedVersion: detailContract?.version,
+        archiveIdleChildren,
+      })
+      const extra =
+        res.archivedChildIds.length > 0
+          ? `，同时归档了 ${res.archivedChildIds.length} 份空闲子单`
+          : ''
+      const skipped =
+        res.skippedActiveChildIds.length > 0
+          ? `（已保留 ${res.skippedActiveChildIds.length} 份仍在履约的子单）`
+          : ''
+      toast(`合同 ${res.contract.code} 已归档${extra}${skipped}`)
+      setArchiveModalOpen(false)
+      setArchiveIdleChildren(false)
+      await loadDetail()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '合同归档失败', 'error')
+    } finally {
+      setArchiving(false)
+    }
+  }
+
   const handleDownloadAttachment = async (file: ContractEditorFileRecord) => {
     setDownloadingFileId(file.id)
     try {
@@ -299,7 +331,12 @@ export function ContractDetailTabPanel({
     return allOrders.filter((o) => o.productId === productOrderFilter)
   }, [allOrders, productOrderFilter])
 
-  const canLaunchOrder = resolvedKind === 'sale' || resolvedKind === 'purchase'
+  const isFrameworkContract = resolvedNature === 'framework'
+  const isOverrideAddendum = (summary?.addendumMode ?? detailContract?.addendumMode) === 'override'
+  const canLaunchOrder =
+    (resolvedKind === 'sale' || resolvedKind === 'purchase') &&
+    !isFrameworkContract &&
+    !isOverrideAddendum
 
   const headerActions = editMode ? (
     <PageActions>
@@ -328,6 +365,11 @@ export function ContractDetailTabPanel({
           提货、送货、制单
         </Button>
       ) : null}
+      {isFrameworkContract ? (
+        <MicroStatus tone="neutral" indicator="none">
+          框架合同不可直接提货，请在子订单中发起履约
+        </MicroStatus>
+      ) : null}
       {onOpenOtherCosts && resolvedStatus === 'active' ? (
         <Button icon={<Coins size={14} aria-hidden="true" />} onClick={onOpenOtherCosts}>
           业务杂费
@@ -336,6 +378,11 @@ export function ContractDetailTabPanel({
       {canEdit ? (
         <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={() => setEditMode(true)}>
           编辑合同
+        </Button>
+      ) : null}
+      {canEdit && resolvedStatus === 'active' ? (
+        <Button icon={<Archive size={14} aria-hidden="true" />} onClick={() => setArchiveModalOpen(true)}>
+          归档合同
         </Button>
       ) : null}
       <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadDetail()}>
@@ -526,6 +573,71 @@ export function ContractDetailTabPanel({
               ) : null}
             </div>
           </section>
+
+          {/* 1.5 框架合同三段式额度汇总（总上限 / 子单已签承诺 / 实际已履约） */}
+          {isFrameworkContract && summary?.frameworkRollup ? (
+            <Panel
+              title="框架额度三段式进度"
+              hint={`已挂载 ${summary.frameworkRollup.childCount} 份子合同/执行单`}
+            >
+              {summary.frameworkRollup.byProduct.length === 0 ? (
+                <EmptyState title="暂无产品额度明细" message="可在子订单挂载后自动统计子单承诺量与实际履约量。" />
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {summary.frameworkRollup.byProduct.map((bp) => {
+                    const matchedProd = productProgress.find((p) => p.productId === bp.productId)
+                    const unit = matchedProd?.agreedUnit || matchedProd?.packageUnit || '箱'
+                    const cap = bp.capQty
+                    const committedPct = cap && cap > 0 ? Math.min(100, Math.round((bp.committedByChildrenQty / cap) * 100)) : 0
+                    const fulfilledPct = cap && cap > 0 ? Math.min(100, Math.round((bp.fulfilledViaChildrenQty / cap) * 100)) : 0
+                    return (
+                      <div
+                        key={bp.productId}
+                        style={{
+                          display: 'grid',
+                          gap: 6,
+                          padding: '8px 0',
+                          borderBottom: '1px solid var(--color-divider)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 13 }}>
+                          <strong>{matchedProd?.productName || bp.productId}</strong>
+                          <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)' }}>
+                            总上限：{cap != null ? formatBoxQty(cap, unit) : '未设上限（开放式框架）'} ·
+                            子单已签承诺：<strong>{formatBoxQty(bp.committedByChildrenQty, unit)}</strong> ·
+                            实际已履约：<strong>{formatBoxQty(bp.fulfilledViaChildrenQty, unit)}</strong>
+                            {bp.isOverCommitted ? (
+                              <strong style={{ color: 'var(--color-critical, #b91c1c)', marginLeft: 8 }}>
+                                已超签 {formatBoxQty(Math.abs(bp.remainingCapQty ?? 0), unit)}
+                              </strong>
+                            ) : bp.remainingCapQty != null ? (
+                              <span style={{ marginLeft: 8 }}>剩余可签 {formatBoxQty(bp.remainingCapQty, unit)}</span>
+                            ) : null}
+                          </span>
+                        </div>
+                        {cap != null && cap > 0 ? (
+                          <div
+                            className="pacta-quota-track"
+                            style={{ position: 'relative', height: 8 }}
+                            aria-label="框架三段式进度条"
+                          >
+                            <div
+                              className={`pacta-quota-fill${bp.isOverCommitted ? ' pacta-quota-fill--over' : ''}`}
+                              style={{ width: `${committedPct}%`, opacity: 0.45 }}
+                            />
+                            <div
+                              className="pacta-quota-fill"
+                              style={{ position: 'absolute', inset: 0, width: `${fulfilledPct}%` }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </Panel>
+          ) : null}
 
           {/* 2. 约定产品与余量进度 */}
           <Panel title="约定产品与余量进度" hint={`共 ${productProgress.length} 项产品`}>
@@ -874,6 +986,39 @@ export function ContractDetailTabPanel({
       )}
 
       {confirmDialog}
+      <Modal
+        open={archiveModalOpen}
+        title="归档合同"
+        onClose={() => {
+          if (!archiving) setArchiveModalOpen(false)
+        }}
+        footer={
+          <ModalActions>
+            <Button disabled={archiving} onClick={() => setArchiveModalOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              loading={archiving}
+              loadingLabel="正在归档…"
+              onClick={() => void handleConfirmArchive()}
+            >
+              确认归档
+            </Button>
+          </ModalActions>
+        }
+      >
+        <div style={{ display: 'grid', gap: 12, fontSize: 13 }}>
+          <p style={{ margin: 0 }}>
+            归档后，<strong>{resolvedCode}</strong> 将不再允许新挂子合同或发起新提货；已在途履约与历史财务记录不受影响。
+          </p>
+          <Checkbox
+            checked={archiveIdleChildren}
+            disabled={archiving}
+            onCheckedChange={setArchiveIdleChildren}
+          >
+            连同本合同下「无在途履约」的空闲子单一并归档（有在途履约的子单将自动保留活跃）
+          </Checkbox>
+        </div>
+      </Modal>
     </Page>
     </>
   )

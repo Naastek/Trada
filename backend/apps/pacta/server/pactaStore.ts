@@ -2,10 +2,15 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
+  allocateByRatios,
+  assertExecutableContractsByIds,
   assignPactaDispatchAndPickup,
+  buildPriceFreeAllocationMatrix,
+  createFolioContractSupplyLink,
   createFolioSigningAsset,
   createPactaOrderBatch,
   deleteFolioSigningAsset,
+  ensureContractHierarchyAndM2mSchema,
   ensureCoreSchema,
   ensureFolderForEntity,
   ensurePactaCoreSchema,
@@ -13,6 +18,7 @@ import {
   extractFolioProductSpecification,
   extractProductPackageUnitFromFields,
   extractProductUnitWeightKgFromFields,
+  FolioContractError,
   folioEntityName,
   folioEntityRoles,
   folioEntityShortName,
@@ -34,8 +40,10 @@ import {
   isFolioOwnEntity,
   isFolioRecordActive,
   listContractFulfillmentSummaries,
+  listFolioContractSupplyLinks,
   listFolioSigningAssets,
   listPriceFreeFolioContracts,
+  listStockpileFifoSources,
   loadPactaReceiptFilesByLineIds,
   matchContractByRef,
   nextPactaCode,
@@ -47,7 +55,9 @@ import {
   purgeDeletedContractsBatch,
   purgeDeletedDispatchBatchById,
   purgeDeletedDispatchBatchesBatch,
+  rebalanceOverflowQuantities,
   recordPactaReceipt,
+  releaseFolioContractSupplyLink,
   replaceFolioSigningAssetImage,
   resolvePrintableContractRef,
   restoreFolioContract,
@@ -56,14 +66,18 @@ import {
   softDeletePactaDispatchBatch,
   titleContainsContractToken,
   toDateOnly,
+  updateFolioContractSupplyLink,
   updateFolioSigningAsset,
   acquireFileStorageLocks,
   upsertFolioFile,
+  type AllocationMatrixPerspective,
   type AssignPactaDispatchInput,
+  type CreateFolioContractSupplyLinkInput,
   type CreatePactaOrderBatchInput,
   type CrossContractSplitPreview,
   type FolioContractKind,
   type FolioContractStatus,
+  type FolioContractSupplyLink,
   type FolioSigningAsset,
   type PactaAllocationMode,
   type PactaAllocationStatus,
@@ -77,6 +91,8 @@ import {
   type PactaReceiptFileSummary,
   type PactaReceiptStatus,
   type PactaReturnDisposition,
+  type PriceFreeAllocationMatrixResult,
+  type StockpileFifoSourceOption,
   type PactaShipFromWarehouseKind,
   type PactaSourceKind,
   type PactaVarianceDisposition,
@@ -189,6 +205,8 @@ export interface PactaContractSummaryView extends PactaContractFulfillmentProgre
   ownEntityNames: string[]
   counterpartyEntityIds: string[]
   counterpartyEntityNames: string[]
+  parentContractId: string | null
+  addendumMode?: 'incremental' | 'override' | null
   dealId: string | null
   dealCode: string | null
   dealName: string | null
@@ -971,6 +989,8 @@ export class PactaStore {
           ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
           counterpartyEntityIds,
           counterpartyEntityNames: counterpartyEntityIds.map((id) => entityById.get(id) ?? id),
+          parentContractId: meta?.parentContractId ?? null,
+          addendumMode: meta?.addendumMode ?? null,
           dealId: deal?.dealId ?? null,
           dealCode: deal?.dealCode ?? null,
           dealName: deal?.dealName ?? null,
@@ -1012,6 +1032,8 @@ export class PactaStore {
       ownEntityNames: (meta?.ownEntityIds ?? []).map((id) => entityById.get(id) ?? id),
       counterpartyEntityIds: meta?.counterpartyEntityIds ?? [],
       counterpartyEntityNames: (meta?.counterpartyEntityIds ?? []).map((id) => entityById.get(id) ?? id),
+      parentContractId: meta?.parentContractId ?? null,
+      addendumMode: meta?.addendumMode ?? null,
       dealId: deal?.dealId ?? null,
       dealCode: deal?.dealCode ?? null,
       dealName: deal?.dealName ?? null,
@@ -1423,6 +1445,15 @@ export class PactaStore {
       await client.query(`DELETE FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1`, [batchId])
       await client.query(`DELETE FROM pacta.vehicle_groups WHERE dispatch_batch_id = $1`, [batchId])
 
+      // Enforce executable contract guard before writing allocations
+      const editContractIds = input.lines.flatMap((line) => (line.allocations ?? []).map((a) => a.folioContractId))
+      try {
+        await assertExecutableContractsByIds(client, editContractIds)
+      } catch (err) {
+        if (err instanceof FolioContractError) throw new HttpError(err.status, err.message)
+        throw err
+      }
+
       const lineIds: string[] = []
       const allocationIds: string[] = []
       for (const [idx, line] of input.lines.entries()) {
@@ -1462,8 +1493,10 @@ export class PactaStore {
               id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
               allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
               allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
-              variance_disposition, allocation_status
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10)`,
+              variance_disposition, allocation_status,
+              folio_contract_product_id, input_mode, input_ratio_percent,
+              fulfillment_role, cost_source_mode, explicit_fx_rate, paired_allocation_id, target_warehouse_folio_id
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
             [
               allocId,
               lineId,
@@ -1475,6 +1508,14 @@ export class PactaStore {
               alloc.allocatedOrderedBoxQty,
               allocTon,
               alloc.allocationStatus ?? 'confirmed',
+              alloc.folioContractProductId ?? null,
+              alloc.inputMode ?? 'quantity',
+              alloc.inputRatioPercent ?? null,
+              alloc.fulfillmentRole ?? 'direct_fulfillment',
+              alloc.costSourceMode ?? 'contract_tier',
+              alloc.explicitFxRate ?? null,
+              alloc.pairedAllocationId ?? null,
+              alloc.targetWarehouseFolioId ?? null,
             ],
           )
           allocationIds.push(allocId)
@@ -2293,13 +2334,26 @@ export class PactaStore {
                 if (take <= 0) continue
                 slot.remaining = Math.max(0, slot.remaining - take)
                 need -= take
+                const slotContractId =
+                  typeof slot.alloc.folio_contract_id === 'string' ? slot.alloc.folio_contract_id : null
+                if (slotContractId) {
+                  try {
+                    await assertExecutableContractsByIds(client, [slotContractId])
+                  } catch (err) {
+                    if (err instanceof FolioContractError) throw new HttpError(err.status, err.message)
+                    throw err
+                  }
+                }
+                const extraAlloc = slot.alloc as Record<string, unknown>
                 await client.query(
                   `INSERT INTO pacta.contract_allocations (
                     id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
                     allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
                     allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
-                    variance_disposition, allocation_status
-                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10)`,
+                    variance_disposition, allocation_status,
+                    folio_contract_product_id, input_mode, input_ratio_percent,
+                    fulfillment_role, cost_source_mode, explicit_fx_rate, target_warehouse_folio_id
+                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10,$11,$12,$13,$14,$15,$16,$17)`,
                   [
                     randomUUID(),
                     targetLineId,
@@ -2311,6 +2365,13 @@ export class PactaStore {
                     take,
                     boxesToTon(take, unitWeightKg),
                     slot.alloc.allocation_status,
+                    extraAlloc.folio_contract_product_id ?? null,
+                    extraAlloc.input_mode ?? 'quantity',
+                    extraAlloc.input_ratio_percent ?? null,
+                    extraAlloc.fulfillment_role ?? 'direct_fulfillment',
+                    extraAlloc.cost_source_mode ?? 'contract_tier',
+                    extraAlloc.explicit_fx_rate ?? null,
+                    extraAlloc.target_warehouse_folio_id ?? null,
                   ],
                 )
               }
@@ -2939,9 +3000,12 @@ export class PactaStore {
 
     if (input.mode === 'auto_rematch') {
       const activeContracts = await listPriceFreeFolioContracts(this.pool, { status: 'active' })
+      const executableContracts = activeContracts.filter(
+        (c) => c.documentNature !== 'framework' && !(c.documentNature === 'addendum' && c.addendumMode === 'override'),
+      )
       const findMatch = (dir: PactaContractDirection, raw: string | null) => {
         const res = matchContractByRef(
-          activeContracts.filter((c) => c.contractKind === dir),
+          executableContracts.filter((c) => c.contractKind === dir),
           raw,
         )
         return res.status === 'matched' ? res.match : null
@@ -2978,6 +3042,14 @@ export class PactaStore {
 
     // mode === 'assign_contracts'
     await this.withTransaction(async (client) => {
+      await ensureContractHierarchyAndM2mSchema(client)
+      const assignContractIds = input.lineAllocations.flatMap((item) => item.allocations.map((a) => a.folioContractId))
+      try {
+        await assertExecutableContractsByIds(client, assignContractIds)
+      } catch (err) {
+        if (err instanceof FolioContractError) throw new HttpError(err.status, err.message)
+        throw err
+      }
       for (const item of input.lineAllocations) {
         const line = batch.lines.find((l) => l.id === item.fulfillmentLineId)
         if (!line) throw new HttpError(404, `履约明细行不存在：${item.fulfillmentLineId}`)
@@ -3685,5 +3757,121 @@ export class PactaStore {
 
   async nextCodePreview(kind: 'batches' | 'vehicles'): Promise<string> {
     return nextPactaCode(this.pool, kind)
+  }
+
+  private async loadVisibleContractIds(actor: PactaActor): Promise<Set<string> | null> {
+    if (actor.role === 'admin' || actor.customerGroupIds.length === 0) return null
+    const contracts = await listPriceFreeFolioContracts(this.pool, {
+      status: 'active',
+      contractKinds: ['purchase', 'sale'],
+    })
+    return new Set(
+      contracts
+        .filter((c) => this.canAccessCustomerGroup(actor, c.customerGroupId))
+        .map((c) => c.id),
+    )
+  }
+
+  async listSupplyLinks(
+    actor: PactaActor,
+    filters: { purchaseContractId?: string; salesContractId?: string; productId?: string } = {},
+  ): Promise<FolioContractSupplyLink[]> {
+    const [links, visibleIds] = await Promise.all([
+      listFolioContractSupplyLinks(this.pool, { ...filters, status: 'active' }),
+      this.loadVisibleContractIds(actor),
+    ])
+    if (!visibleIds) return links
+    return links.filter(
+      (l) => visibleIds.has(l.salesContractId) || (l.purchaseContractId ? visibleIds.has(l.purchaseContractId) : false),
+    )
+  }
+
+  async createSupplyLink(
+    actor: PactaActor,
+    input: CreateFolioContractSupplyLinkInput,
+  ): Promise<FolioContractSupplyLink> {
+    const visibleIds = await this.loadVisibleContractIds(actor)
+    if (visibleIds && !visibleIds.has(input.salesContractId)) {
+      throw new HttpError(403, '无权为该销售合同建立供需预占关系')
+    }
+    try {
+      return await createFolioContractSupplyLink(this.pool, input)
+    } catch (error) {
+      if (error instanceof FolioContractError) {
+        throw new HttpError(error.status, error.message)
+      }
+      throw error
+    }
+  }
+
+  async updateSupplyLink(
+    _actor: PactaActor,
+    id: string,
+    patch: Parameters<typeof updateFolioContractSupplyLink>[2],
+  ): Promise<FolioContractSupplyLink> {
+    try {
+      return await updateFolioContractSupplyLink(this.pool, id, patch)
+    } catch (error) {
+      if (error instanceof FolioContractError) {
+        throw new HttpError(error.status, error.message)
+      }
+      throw error
+    }
+  }
+
+  async deleteSupplyLink(_actor: PactaActor, id: string): Promise<void> {
+    await releaseFolioContractSupplyLink(this.pool, id)
+  }
+
+  previewRatioSplit(input: {
+    totalQuantity: number
+    step?: number
+    targets: Array<{ id: string; ratioPercent?: number; remainingCapacity?: number | null }>
+    mode?: 'by_ratio' | 'rebalance_overflow'
+  }) {
+    if (input.mode === 'rebalance_overflow') {
+      const requested = input.targets.map((t) => ({
+        key: t.id,
+        allocatedQty: Number(((input.totalQuantity * (t.ratioPercent ?? 0)) / 100).toFixed(4)),
+        availableQty: t.remainingCapacity ?? null,
+      }))
+      return rebalanceOverflowQuantities(requested, input.step ?? 1)
+    }
+    return allocateByRatios(
+      input.totalQuantity,
+      input.targets.map((t) => ({ key: t.id, ratioPercent: t.ratioPercent ?? 0 })),
+      { step: input.step ?? 1 },
+    )
+  }
+
+  async listStockpileFifoSources(
+    actor: PactaActor,
+    params: { productId: string; warehouseFolioId?: string | null },
+  ): Promise<StockpileFifoSourceOption[]> {
+    const [sources, visibleIds] = await Promise.all([
+      listStockpileFifoSources(this.pool, params),
+      this.loadVisibleContractIds(actor),
+    ])
+    if (!visibleIds) return sources
+    return sources.filter((s) => visibleIds.has(s.contractId))
+  }
+
+  async getAllocationMatrix(
+    actor: PactaActor,
+    params: {
+      perspective: AllocationMatrixPerspective
+      query?: string | null
+      productId?: string | null
+      warehouseId?: string | null
+    },
+  ): Promise<PriceFreeAllocationMatrixResult> {
+    const visibleIds = await this.loadVisibleContractIds(actor)
+    return buildPriceFreeAllocationMatrix(this.pool, {
+      perspective: params.perspective,
+      query: params.query,
+      productId: params.productId,
+      warehouseId: params.warehouseId,
+      allowedContractIds: visibleIds,
+    })
   }
 }

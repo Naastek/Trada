@@ -601,32 +601,47 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
         completedAt: basis.completed_at ? nowIso(basis.completed_at) : null, createdAt: nowIso(basis.created_at), updatedAt: nowIso(basis.updated_at),
       }
     })
-    const lines: ContractLine[] = lineRows.filter(line => line.contract_id === row.id).map(line => ({
-      id: line.id,
-      contractId: line.contract_id,
-      productId: line.product_id,
-      quantity: line.quantity != null ? String(line.quantity) : null,
-      quantityUnit: line.quantity_unit,
-      unitWeightKg: line.unit_weight_kg != null ? String(line.unit_weight_kg) : null,
-      pricingMode: line.pricing_mode,
-      unitPrice: line.unit_price != null ? String(line.unit_price) : null,
-      totalAmount: line.total_amount != null ? String(line.total_amount) : null,
-      taxRate: line.tax_rate != null ? String(line.tax_rate) : null,
-      taxBasis: line.tax_basis ?? null,
-      tradeTerm: line.trade_term ?? null,
-      priceBasis: line.price_basis ?? null,
-      paymentDays: line.payment_days != null ? Number(line.payment_days) : null,
-      validFrom: toDateOnly(line.valid_from),
-      validTo: toDateOnly(line.valid_to),
-      sourceFileId: line.source_file_id,
-      changeReason: line.change_reason ?? '',
-      sortOrder: Number(line.sort_order),
-      createdAt: nowIso(line.created_at),
-      updatedAt: nowIso(line.updated_at),
-    }))
+    const lines: ContractLine[] = lineRows.filter(line => line.contract_id === row.id).map(line => {
+      const extLine = line as Record<string, unknown>
+      return {
+        id: line.id,
+        contractId: line.contract_id,
+        productId: line.product_id,
+        folioContractProductId: typeof extLine.folio_contract_product_id === 'string' ? extLine.folio_contract_product_id : null,
+        tierIndex: extLine.tier_index != null ? Number(extLine.tier_index) : 0,
+        tierLabel: typeof extLine.tier_label === 'string' ? extLine.tier_label : null,
+        ratioPercent: extLine.ratio_percent != null ? String(extLine.ratio_percent) : null,
+        quantity: line.quantity != null ? String(line.quantity) : null,
+        quantityUnit: line.quantity_unit,
+        unitWeightKg: line.unit_weight_kg != null ? String(line.unit_weight_kg) : null,
+        pricingMode: line.pricing_mode,
+        unitPrice: line.unit_price != null ? String(line.unit_price) : null,
+        totalAmount: line.total_amount != null ? String(line.total_amount) : null,
+        taxRate: line.tax_rate != null ? String(line.tax_rate) : null,
+        taxBasis: line.tax_basis ?? null,
+        tradeTerm: line.trade_term ?? null,
+        priceBasis: line.price_basis ?? null,
+        paymentDays: line.payment_days != null ? Number(line.payment_days) : null,
+        validFrom: toDateOnly(line.valid_from),
+        validTo: toDateOnly(line.valid_to),
+        sourceFileId: line.source_file_id,
+        changeReason: line.change_reason ?? '',
+        sortOrder: Number(line.sort_order),
+        createdAt: nowIso(line.created_at),
+        updatedAt: nowIso(line.updated_at),
+      }
+    })
+    const extRow = row as Record<string, unknown>
     const contract = {
       id: row.id,
       dealId: row.deal_id ?? null,
+      parentContractId: typeof extRow.parent_contract_id === 'string' ? extRow.parent_contract_id : null,
+      addendumMode: (extRow.addendum_mode === 'incremental' || extRow.addendum_mode === 'override' ? extRow.addendum_mode : null) as LegalContract['addendumMode'],
+      effectiveBoundaryDate: toDateOnly(extRow.effective_boundary_date as string | Date | null | undefined),
+      settlementCycle: (typeof extRow.settlement_cycle === 'string' ? extRow.settlement_cycle : null) as LegalContract['settlementCycle'],
+      reconciliationDay: extRow.reconciliation_day != null ? Number(extRow.reconciliation_day) : null,
+      reconciliationDaySecondary: extRow.reconciliation_day_secondary != null ? Number(extRow.reconciliation_day_secondary) : null,
+      paymentAnchor: (typeof extRow.payment_anchor === 'string' ? extRow.payment_anchor : null) as LegalContract['paymentAnchor'],
       productIds: contractProducts.filter(item => item.contract_id === row.id).map(item => item.product_id),
       lines,
       direction: row.direction,
@@ -931,6 +946,19 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
       saleExecutionBasisId: row.sale_execution_basis_id,
       purchasePriceIntervalId: row.purchase_price_interval_id,
       salePriceIntervalId: row.sale_price_interval_id,
+      ...(() => {
+        const extExec = row as Record<string, unknown>
+        return {
+          ...(extExec.purchase_fulfillment_role ? { purchaseFulfillmentRole: extExec.purchase_fulfillment_role as Execution['purchaseFulfillmentRole'] } : {}),
+          ...(extExec.cost_source_mode ? { costSourceMode: extExec.cost_source_mode as Execution['costSourceMode'] } : {}),
+          ...(extExec.explicit_fx_rate != null ? { explicitFxRate: String(extExec.explicit_fx_rate) } : {}),
+          ...(typeof extExec.target_warehouse_folio_id === 'string' ? { targetWarehouseFolioId: extExec.target_warehouse_folio_id } : {}),
+          ...(extExec.frozen_purchase_payment_days != null ? { frozenPurchasePaymentDays: Number(extExec.frozen_purchase_payment_days) } : {}),
+          ...(extExec.frozen_sale_payment_days != null ? { frozenSalePaymentDays: Number(extExec.frozen_sale_payment_days) } : {}),
+          ...(extExec.frozen_purchase_settlement_json ? { frozenPurchaseSettlementJson: extExec.frozen_purchase_settlement_json as Record<string, unknown> } : {}),
+          ...(extExec.frozen_sale_settlement_json ? { frozenSaleSettlementJson: extExec.frozen_sale_settlement_json as Record<string, unknown> } : {}),
+        }
+      })(),
       ...(row.pacta_sync_key ? {
         pactaSyncKey: row.pacta_sync_key,
         pactaFulfillmentLineId: row.pacta_fulfillment_line_id ?? null,

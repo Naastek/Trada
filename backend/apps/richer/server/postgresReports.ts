@@ -60,20 +60,60 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       this.loadVerifiedProfitDeclarations(this.pool, actor),
     ])
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+    const allContractsById = new Map(allContracts.map(contract => [contract.id, contract]))
     const contracts = allContracts.filter(contract => Boolean(contract.dealId) && dealsById.has(contract.dealId!))
-    const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
+    const DIRECT_UNGROUPED_DEAL_ID = '__direct_m2m_executions__'
+    let hasDirectUngrouped = false
     const executions = allExecutions.flatMap(execution => {
-      if (!execution.dealId) return []
-      const deal = dealsById.get(execution.dealId)
-      if (!deal) return []
-      const sale = execution.saleContractRevisionId ? contractsById.get(execution.saleContractId ?? '')?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
-      const purchase = execution.purchaseContractRevisionId ? contractsById.get(execution.purchaseContractId ?? '')?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId) : undefined
-      const currency = sale?.currency ?? purchase?.currency ?? deal.currency
-      if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
-      return [{ execution, currency }]
+      const saleContract = execution.saleContractId ? allContractsById.get(execution.saleContractId) : undefined
+      const purchaseContract = execution.purchaseContractId ? allContractsById.get(execution.purchaseContractId) : undefined
+      // M2M zero-drop rule (TRADA-15 Rule 7.2): prefer execution.dealId -> saleContract.dealId -> purchaseContract.dealId -> synthetic ungrouped bucket
+      const effectiveDealId =
+        (execution.dealId && dealsById.has(execution.dealId) ? execution.dealId : null) ??
+        (saleContract?.dealId && dealsById.has(saleContract.dealId) ? saleContract.dealId : null) ??
+        (purchaseContract?.dealId && dealsById.has(purchaseContract.dealId) ? purchaseContract.dealId : null) ??
+        DIRECT_UNGROUPED_DEAL_ID
+      const deal = dealsById.get(effectiveDealId)
+      const sale = execution.saleContractRevisionId ? saleContract?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
+      const purchase = execution.purchaseContractRevisionId ? purchaseContract?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId) : undefined
+      const currency = sale?.currency ?? saleContract?.currency ?? purchase?.currency ?? purchaseContract?.currency ?? deal?.currency
+      if (!currency) return []
+      if (effectiveDealId === DIRECT_UNGROUPED_DEAL_ID) {
+        hasDirectUngrouped = true
+      }
+      return [{ execution: effectiveDealId === execution.dealId ? execution : { ...execution, dealId: effectiveDealId }, currency }]
     })
+    const effectiveDeals = hasDirectUngrouped
+      ? [
+          ...deals,
+          {
+            id: DIRECT_UNGROUPED_DEAL_ID,
+            code: 'DIRECT-M2M',
+            name: '独立采销直连单',
+            productId: null,
+            productName: null,
+            category: '独立采销',
+            customerGroupId: null,
+            customerGroupName: null,
+            businessPortfolioId: null,
+            businessPortfolioName: null,
+            customerPartyId: null,
+            customerName: null,
+            ownerAuthUserId: actor.authUserId,
+            committedQuantity: null,
+            executionStartDate: null,
+            executionEndDate: null,
+            currency: null,
+            status: 'active' as const,
+            currentTermsVersion: 0,
+            terms: [],
+            createdAt: new Date(0).toISOString(),
+            updatedAt: new Date(0).toISOString(),
+          },
+        ]
+      : deals
     return {
-      deals,
+      deals: effectiveDeals,
       executions,
       freightOrders,
       settlements,

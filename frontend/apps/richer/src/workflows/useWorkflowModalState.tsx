@@ -756,7 +756,7 @@ export function useWorkflowModalState({
     execution: executionOptions,
     settlement_period: boot.settlementPeriods.map((row) => ({
       value: row.id,
-      label: `${labelOfDeal(boot.deals, row.dealId)}，${row.periodStart}`,
+      label: `${row.dealId ? labelOfDeal(boot.deals, row.dealId) : "跨归组合同对账"}，${row.periodStart}`,
     })),
     legal_contract: boot.legalContracts.map((row) => ({
       value: row.id,

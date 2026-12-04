@@ -254,6 +254,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchaseBasis = purchase?.executionBases?.find(basis => basis.id === input.purchaseExecutionBasisId)
         const saleBasis = sale?.executionBases?.find(basis => basis.id === input.saleExecutionBasisId)
         if (!purchase || !sale || !purchaseBasis || !saleBasis || purchase.direction !== 'purchase' || sale.direction !== 'sale' || purchaseBasis.entryStatus !== 'completed' || saleBasis.entryStatus !== 'completed') throw new HttpError(400, '所选采购或销售执行依据与业务不匹配')
+        if (purchase.documentNature === 'framework' || sale.documentNature === 'framework') throw new HttpError(400, '框架合同不可直接挂出货或录入执行，请选择具体执行子单')
         if ((input.purchaseContractId && purchase.id !== input.purchaseContractId) || (input.saleContractId && sale.id !== input.saleContractId)) throw new HttpError(400, '所选执行依据不属于订单关联合同')
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [sale.partyId, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
         if (!(await client.query('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share', [purchase.id, sale.id])).rowCount) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
@@ -536,34 +537,53 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!['receivable', 'payable'].includes(input.direction)) throw new HttpError(400, '结算方向无效')
-      const lockParams = !isGlobalReader(actor) ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
-      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '业务不存在')
-      const deal = (await loadDeals(client, actor, input.dealId))[0]!
       const start = validDate(input.periodStart, '期间开始日期')
       const end = validDate(input.periodEnd, '期间结束日期')
       if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
+
+      let deal: TradeDeal | null = null
+      if (input.dealId) {
+        const lockParams = !isGlobalReader(actor) ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
+        if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '业务不存在')
+        deal = (await loadDeals(client, actor, input.dealId))[0] ?? null
+      }
+
+      const contractQuery = deal
+        ? 'select lc.id,lc.deal_id,lc.party_id,lc.direction,lc.document_nature,lc.status,lc.owner_auth_user_id,lc.effective_date,lc.expiry_date,cdh.document_id current_document_id from legal_contracts lc left join contract_document_heads cdh on cdh.contract_id=lc.id where lc.id=$1 and (lc.deal_id=$2 or lc.deal_id is null) for update of lc'
+        : 'select lc.id,lc.deal_id,lc.party_id,lc.direction,lc.document_nature,lc.status,lc.owner_auth_user_id,lc.effective_date,lc.expiry_date,cdh.document_id current_document_id from legal_contracts lc left join contract_document_heads cdh on cdh.contract_id=lc.id where lc.id=$1 for update of lc'
+      const contractParams = deal ? [input.contractId, deal.id] : [input.contractId]
       const contract = (
         await client.query<{
           id: string
-          party_id: string
-          direction: 'purchase' | 'sale'
+          deal_id: string | null
+          party_id: string | null
+          direction: 'purchase' | 'sale' | 'other'
+          document_nature: string | null
           status: LegalContract['status']
+          owner_auth_user_id: string
           effective_date: string | null
           expiry_date: string | null
           current_document_id: string | null
-        }>('select lc.id,lc.party_id,lc.direction,lc.status,lc.effective_date,lc.expiry_date,cdh.document_id current_document_id from legal_contracts lc left join contract_document_heads cdh on cdh.contract_id=lc.id where lc.id=$1 and lc.deal_id=$2 for update of lc', [input.contractId, deal.id])
+        }>(contractQuery, contractParams)
       ).rows[0]
-      if (!contract || (input.direction === 'receivable' ? contract.direction !== 'sale' : contract.direction !== 'purchase')) throw new HttpError(400, '所选合同与业务或对账方向不匹配')
-      if (input.direction === 'receivable' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能创建应收结算')
-      if (input.direction === 'receivable' && deal.customerGroupId && !(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [contract.party_id, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+      if (!contract || !contract.party_id || (input.direction === 'receivable' ? contract.direction !== 'sale' : contract.direction !== 'purchase')) throw new HttpError(400, '所选合同与业务或对账方向不匹配')
+      if (!isGlobalReader(actor) && !deal && !visibleOwnerAuthUserIds(actor).includes(contract.owner_auth_user_id)) {
+        throw new HttpError(404, '合同不存在')
+      }
+      if (contract.document_nature === 'framework') {
+        throw new HttpError(400, '框架合同不可直接创建出货对账单，请选择具体执行子单或按交易对手汇总对账')
+      }
+      if (deal && input.direction === 'receivable' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能创建应收结算')
+      if (deal && input.direction === 'receivable' && deal.customerGroupId && !(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [contract.party_id, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       if (contract.status !== 'effective' || !contract.current_document_id) throw new HttpError(409, '只能为已生效且主件齐备的合同创建对账周期')
       if ((contract?.effective_date && start < contract.effective_date) || (contract?.expiry_date && end > contract.expiry_date)) throw new HttpError(400, '对账期间必须位于所选合同有效期内')
-      const hasLegacyExecutions = deal.currentTermsVersion > 0 && (await client.query('select 1 from executions where deal_id=$1 and purchase_contract_id is null and sale_contract_id is null and execution_date between $2 and $3 limit 1', [deal.id, start, end])).rowCount
-      if (hasLegacyExecutions && (await client.query('select 1 from settlement_periods where deal_id=$1 and direction=$2 and legal_contract_id is distinct from $3 and period_start<=$4 and period_end>=$5 limit 1', [deal.id, input.direction, contract.id, end, start])).rowCount) throw new HttpError(409, '历史执行未标注合同，同方向重叠期间不能分配给多份合同')
+      const resolvedDealId = deal?.id ?? contract.deal_id ?? null
+      const hasLegacyExecutions = deal && deal.currentTermsVersion > 0 && (await client.query('select 1 from executions where deal_id=$1 and purchase_contract_id is null and sale_contract_id is null and execution_date between $2 and $3 limit 1', [deal.id, start, end])).rowCount
+      if (hasLegacyExecutions && deal && (await client.query('select 1 from settlement_periods where deal_id=$1 and direction=$2 and legal_contract_id is distinct from $3 and period_start<=$4 and period_end>=$5 limit 1', [deal.id, input.direction, contract.id, end, start])).rowCount) throw new HttpError(409, '历史执行未标注合同，同方向重叠期间不能分配给多份合同')
       if ((await client.query('select 1 from settlement_periods where legal_contract_id=$1 and direction=$2 and period_start<=$3 and period_end>=$4 limit 1', [contract.id, input.direction, end, start])).rowCount) throw new HttpError(409, '同一合同同方向的对账期间不能重叠')
       const id = randomUUID()
       try {
-        await client.query('insert into settlement_periods(id,deal_id,legal_contract_id,party_id,direction,period_start,period_end) values($1,$2,$3,$4,$5,$6,$7)', [id, deal.id, contract.id, contract.party_id, input.direction, start, end])
+        await client.query('insert into settlement_periods(id,deal_id,legal_contract_id,party_id,direction,period_start,period_end) values($1,$2,$3,$4,$5,$6,$7)', [id, resolvedDealId, contract.id, contract.party_id, input.direction, start, end])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '同一合同同方向的对账期间不能重叠')
         throw error
@@ -636,7 +656,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       visibleContractIds,
       month,
     )
-    const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
+    const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => (period.dealId ? dealIds.has(period.dealId) : (period.contractId ? visibleContractIds.has(period.contractId) : false)))
     const freightOrders = await this.loadFreight(this.pool, actor)
     const contexts = executions.map(execution => {
       const deal = execution.dealId ? dealsById.get(execution.dealId) ?? null : null

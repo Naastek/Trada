@@ -1,5 +1,6 @@
 import { formatMoney, type DecimalInput } from '@trada/ui/format'
 import type {
+  AddendumMode,
   CommercialTermsScope,
   ContractEditorContract,
   ContractEditorFileRecord,
@@ -8,11 +9,49 @@ import type {
   ContractRecognitionResponse,
   Currency,
   DocumentNature,
+  ParentTermsResolution,
+  PaymentAnchor,
   PriceBasis,
   PricingMode,
+  SettlementCycle,
   TaxBasis,
   TradeTerm,
 } from './api'
+
+export const ADDENDUM_MODE_OPTIONS: Array<{ value: AddendumMode; label: string }> = [
+  { value: 'incremental', label: '增量追加（累加量/额）' },
+  { value: 'override', label: '修订覆盖（变更未执行条款/量/价）' },
+]
+
+export const SETTLEMENT_CYCLE_OPTIONS: Array<{ value: SettlementCycle; label: string }> = [
+  { value: 'prepaid', label: '先款后货' },
+  { value: 'per_order', label: '逐单结算' },
+  { value: 'weekly', label: '周结' },
+  { value: 'semi_monthly', label: '半月结' },
+  { value: 'monthly', label: '月结' },
+]
+
+export const PAYMENT_ANCHOR_OPTIONS: Array<{ value: PaymentAnchor; label: string }> = [
+  { value: 'outbound_date', label: '提货/出库日起算' },
+  { value: 'received_date', label: '签收日起算' },
+  { value: 'reconciliation_date', label: '对账确认日起算' },
+  { value: 'invoice_date', label: '开票日起算' },
+]
+
+export const MONTH_DAY_OPTIONS: Array<{ value: string; label: string }> = [
+  ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: `每月 ${i + 1} 日` })),
+  { value: '31', label: '每月末（31日/当月最后一日）' },
+]
+
+export const WEEKDAY_DAY_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '1', label: '每周一' },
+  { value: '2', label: '每周二' },
+  { value: '3', label: '每周三' },
+  { value: '4', label: '每周四' },
+  { value: '5', label: '每周五' },
+  { value: '6', label: '每周六' },
+  { value: '7', label: '每周日' },
+]
 
 export const CONTRACT_KIND_OPTIONS: Array<{ value: ContractKind; label: string }> = [
   { value: 'purchase', label: '采购合同' },
@@ -138,7 +177,11 @@ export function formatContractEntryTabLabel(
 
 export interface ContractLineDraft {
   key: string
+  id?: string
   productId: string
+  tierIndex: number
+  tierLabel: string
+  ratioPercent: string
   quantity: string
   quantityUnit: string
   unitWeightKg: string
@@ -159,10 +202,22 @@ export interface ContractFormState {
   ownEntityId: string
   counterpartyEntityId: string
   customerGroupId: string
+  parentContractId: string
+  addendumMode: '' | AddendumMode
+  effectiveBoundaryDate: string
+  parentTermChoices: Record<string, 'parent' | 'self'>
+  explicitTotalAmount: string
+  amountDiscrepancyConfirmed: boolean
+  amountDiscrepancyNote: string
+  settlementCycle: '' | SettlementCycle
+  reconciliationDay: string
+  reconciliationDaySecondary: string
+  paymentAnchor: '' | PaymentAnchor
+  selectedRetroactiveExecutionIds: string[]
   signedDate: string
   effectiveDate: string
   expiryDate: string
-  currency: Currency
+  currency: '' | Currency
   commercialTermsScope: CommercialTermsScope
   taxBasis: string
   tradeTerm: string
@@ -179,16 +234,19 @@ export function createEmptyLine(defaults?: Partial<ContractLineDraft>): Contract
   return {
     key: `line-${lineKeySeq++}`,
     productId: '',
+    tierIndex: 0,
+    tierLabel: '',
+    ratioPercent: '',
     quantity: '',
     quantityUnit: '箱',
     unitWeightKg: '',
     pricingMode: 'unit_price',
     unitPrice: '',
     totalAmount: '',
-    taxRate: '13',
-    taxBasis: 'tax_inclusive',
+    taxRate: '',
+    taxBasis: '',
     tradeTerm: '',
-    priceBasis: 'delivered',
+    priceBasis: '',
     paymentDays: '',
     ...defaults,
   }
@@ -202,14 +260,26 @@ export function createEmptyContractForm(initialKind: ContractKind = 'purchase'):
     ownEntityId: '',
     counterpartyEntityId: '',
     customerGroupId: '',
+    parentContractId: '',
+    addendumMode: '',
+    effectiveBoundaryDate: '',
+    parentTermChoices: {},
+    explicitTotalAmount: '',
+    amountDiscrepancyConfirmed: false,
+    amountDiscrepancyNote: '',
+    settlementCycle: '',
+    reconciliationDay: '',
+    reconciliationDaySecondary: '',
+    paymentAnchor: '',
+    selectedRetroactiveExecutionIds: [],
     signedDate: '',
     effectiveDate: '',
     expiryDate: '',
-    currency: 'CNY',
+    currency: '',
     commercialTermsScope: 'unified',
-    taxBasis: 'tax_inclusive',
+    taxBasis: '',
     tradeTerm: '',
-    priceBasis: 'delivered',
+    priceBasis: '',
     paymentDays: '',
     notes: '',
     status: 'active',
@@ -223,7 +293,11 @@ export function formStateFromContract(contract: ContractEditorContract): Contrac
     contract.productQuotas.length > 0
       ? contract.productQuotas.map((q) => ({
           key: `line-${q.id || lineKeySeq++}`,
+          id: q.id,
           productId: q.productId,
+          tierIndex: q.tierIndex ?? 0,
+          tierLabel: q.tierLabel ?? '',
+          ratioPercent: q.ratioPercent != null ? String(q.ratioPercent) : '',
           quantity: q.agreedQuantity != null ? String(q.agreedQuantity) : '',
           quantityUnit: q.agreedUnit ?? '箱',
           unitWeightKg: q.unitWeightKg != null ? String(q.unitWeightKg) : '',
@@ -231,12 +305,19 @@ export function formStateFromContract(contract: ContractEditorContract): Contrac
           unitPrice: q.unitPrice != null ? String(q.unitPrice) : '',
           totalAmount: q.lineTotalAmount != null ? String(q.lineTotalAmount) : '',
           taxRate: q.taxRate != null ? String(q.taxRate) : '',
-          taxBasis: q.taxBasis ?? contract.taxBasis ?? 'tax_inclusive',
+          taxBasis: q.taxBasis ?? contract.taxBasis ?? '',
           tradeTerm: q.tradeTerm ?? contract.tradeTerm ?? '',
-          priceBasis: q.priceBasis ?? contract.priceBasis ?? 'delivered',
+          priceBasis: q.priceBasis ?? contract.priceBasis ?? '',
           paymentDays: q.paymentDays != null ? String(q.paymentDays) : contract.paymentDays != null ? String(contract.paymentDays) : '',
         }))
       : [createEmptyLine()]
+
+  const parentTermChoices: Record<string, 'parent' | 'self'> = {}
+  if (contract.parentTermsResolution?.headerResolutions) {
+    for (const [k, v] of Object.entries(contract.parentTermsResolution.headerResolutions)) {
+      if (v.source === 'parent' || v.source === 'self') parentTermChoices[`header:${k}`] = v.source
+    }
+  }
 
   return {
     title: contract.title ?? '',
@@ -245,14 +326,27 @@ export function formStateFromContract(contract: ContractEditorContract): Contrac
     ownEntityId: contract.ownEntityIds[0] ?? '',
     counterpartyEntityId: contract.counterpartyEntityIds[0] ?? '',
     customerGroupId: contract.customerGroupId ?? '',
+    parentContractId: contract.parentContractId ?? '',
+    addendumMode: contract.addendumMode ?? '',
+    effectiveBoundaryDate: contract.effectiveBoundaryDate ?? '',
+    parentTermChoices,
+    explicitTotalAmount: contract.totalAmount != null ? String(contract.totalAmount) : '',
+    amountDiscrepancyConfirmed: Boolean(contract.amountDiscrepancyConfirmed),
+    amountDiscrepancyNote: contract.amountDiscrepancyNote ?? '',
+    settlementCycle: contract.settlementCycle ?? '',
+    reconciliationDay: contract.reconciliationDay != null ? String(contract.reconciliationDay) : '',
+    reconciliationDaySecondary:
+      contract.reconciliationDaySecondary != null ? String(contract.reconciliationDaySecondary) : '',
+    paymentAnchor: contract.paymentAnchor ?? '',
+    selectedRetroactiveExecutionIds: [],
     signedDate: contract.signedDate ?? '',
     effectiveDate: contract.effectiveDate ?? '',
     expiryDate: contract.expiryDate ?? '',
-    currency: contract.currency ?? 'CNY',
+    currency: contract.currency ?? '',
     commercialTermsScope: contract.commercialTermsScope ?? 'unified',
-    taxBasis: contract.taxBasis ?? 'tax_inclusive',
+    taxBasis: contract.taxBasis ?? '',
     tradeTerm: contract.tradeTerm ?? '',
-    priceBasis: contract.priceBasis ?? 'delivered',
+    priceBasis: contract.priceBasis ?? '',
     paymentDays: contract.paymentDays != null ? String(contract.paymentDays) : '',
     notes: contract.notes ?? '',
     status: contract.status === 'archived' || contract.preDeleteStatus === 'archived' ? 'archived' : 'active',
@@ -317,12 +411,28 @@ export function formStateFromDraftPayload(payload: Record<string, unknown>): Con
     signedDate: str('signedDate'),
     effectiveDate: str('effectiveDate'),
     expiryDate: str('expiryDate'),
-    currency: (['CNY', 'USD', 'HKD', 'EUR'].includes(str('currency')) ? str('currency') : 'CNY') as Currency,
+    currency: (['CNY', 'USD', 'HKD', 'EUR'].includes(str('currency')) ? str('currency') : '') as '' | Currency,
     commercialTermsScope: str('commercialTermsScope') === 'per_product' ? 'per_product' : 'unified',
-    taxBasis: str('taxBasis', 'tax_inclusive'),
+    taxBasis: str('taxBasis'),
     tradeTerm: str('tradeTerm'),
-    priceBasis: str('priceBasis', 'delivered'),
+    priceBasis: str('priceBasis'),
     paymentDays: str('paymentDays'),
+    parentContractId: str('parentContractId'),
+    addendumMode: (str('addendumMode') === 'incremental' || str('addendumMode') === 'override'
+      ? str('addendumMode')
+      : '') as '' | AddendumMode,
+    effectiveBoundaryDate: str('effectiveBoundaryDate'),
+    settlementCycle: (['prepaid', 'per_order', 'weekly', 'semi_monthly', 'monthly'].includes(str('settlementCycle'))
+      ? str('settlementCycle')
+      : '') as '' | SettlementCycle,
+    reconciliationDay: str('reconciliationDay'),
+    reconciliationDaySecondary: str('reconciliationDaySecondary'),
+    paymentAnchor: (['outbound_date', 'received_date', 'reconciliation_date', 'invoice_date'].includes(str('paymentAnchor'))
+      ? str('paymentAnchor')
+      : '') as '' | PaymentAnchor,
+    explicitTotalAmount: str('explicitTotalAmount'),
+    amountDiscrepancyConfirmed: Boolean(payload.amountDiscrepancyConfirmed),
+    amountDiscrepancyNote: str('amountDiscrepancyNote'),
     notes: str('notes'),
     files,
     lines: lines.length ? lines : [createEmptyLine()],
@@ -521,12 +631,192 @@ function parseOptionalNumber(raw: string): number | null {
   return Number.isFinite(num) ? num : null
 }
 
+export interface ParentTermDiffRow {
+  key: string
+  fieldKey: string
+  label: string
+  parentRaw: string | null
+  parentDisplay: string
+  selfRaw: string | null
+  selfDisplay: string
+  /** True when both parent and self have explicit values that differ -> MUST be manually resolved before submit. */
+  isConflict: boolean
+  /** True when self is empty and parent has a value -> defaults to inheriting parent unless user switches to self. */
+  isInheritable: boolean
+  choice: 'parent' | 'self' | null
+}
+
+function formatTermDisplay(fieldKey: string, value: string | null): string {
+  if (value === null || value === '') return '未约定'
+  if (fieldKey === 'taxBasis') return value === 'tax_inclusive' ? '含税' : '未税'
+  if (fieldKey === 'priceBasis') return value === 'delivered' ? '到货价' : '出厂价'
+  if (fieldKey === 'paymentDays') return value === '0' ? '0 天（现结）' : `${value} 天`
+  if (fieldKey === 'settlementCycle') {
+    return SETTLEMENT_CYCLE_OPTIONS.find((o) => o.value === value)?.label ?? value
+  }
+  if (fieldKey === 'paymentAnchor') {
+    return PAYMENT_ANCHOR_OPTIONS.find((o) => o.value === value)?.label ?? value
+  }
+  if (fieldKey === 'reconciliationDay' || fieldKey === 'reconciliationDaySecondary') {
+    return value === '31' ? '月末' : `${value} 日`
+  }
+  return value
+}
+
+export function computeParentTermDiffs(
+  form: ContractFormState,
+  parent: ContractEditorContract | null,
+): ParentTermDiffRow[] {
+  if (!parent) return []
+  const specs: Array<{ fieldKey: string; label: string; parentRaw: string | null; selfRaw: string | null }> = [
+    { fieldKey: 'currency', label: '结算币种', parentRaw: parent.currency ?? null, selfRaw: form.currency || null },
+    { fieldKey: 'taxBasis', label: '含税口径', parentRaw: parent.taxBasis ?? null, selfRaw: form.taxBasis || null },
+    { fieldKey: 'tradeTerm', label: '贸易术语', parentRaw: parent.tradeTerm ?? null, selfRaw: form.tradeTerm || null },
+    { fieldKey: 'priceBasis', label: '交付价格基准', parentRaw: parent.priceBasis ?? null, selfRaw: form.priceBasis || null },
+    {
+      fieldKey: 'paymentDays',
+      label: '账期天数',
+      parentRaw: parent.paymentDays !== null && parent.paymentDays !== undefined ? String(parent.paymentDays) : null,
+      selfRaw: form.paymentDays.trim() !== '' ? form.paymentDays.trim() : null,
+    },
+    {
+      fieldKey: 'settlementCycle',
+      label: '结算对账周期',
+      parentRaw: parent.settlementCycle ?? null,
+      selfRaw: form.settlementCycle || null,
+    },
+    {
+      fieldKey: 'reconciliationDay',
+      label: '主对账日',
+      parentRaw: parent.reconciliationDay !== null && parent.reconciliationDay !== undefined ? String(parent.reconciliationDay) : null,
+      selfRaw: form.reconciliationDay.trim() !== '' ? form.reconciliationDay.trim() : null,
+    },
+    {
+      fieldKey: 'paymentAnchor',
+      label: '账期起算点',
+      parentRaw: parent.paymentAnchor ?? null,
+      selfRaw: form.paymentAnchor || null,
+    },
+  ]
+
+  const rows: ParentTermDiffRow[] = []
+  for (const s of specs) {
+    if (s.parentRaw === null && s.selfRaw === null) continue
+    if (s.parentRaw === s.selfRaw) continue
+    const key = `header:${s.fieldKey}`
+    const isInheritable = s.selfRaw === null && s.parentRaw !== null
+    const isConflict = s.selfRaw !== null && s.parentRaw !== null && s.selfRaw !== s.parentRaw
+    if (!isInheritable && !isConflict) continue
+    const savedChoice = form.parentTermChoices[key] ?? null
+    rows.push({
+      key,
+      fieldKey: s.fieldKey,
+      label: s.label,
+      parentRaw: s.parentRaw,
+      parentDisplay: formatTermDisplay(s.fieldKey, s.parentRaw),
+      selfRaw: s.selfRaw,
+      selfDisplay: formatTermDisplay(s.fieldKey, s.selfRaw),
+      isConflict,
+      isInheritable,
+      choice: savedChoice ?? (isInheritable ? 'parent' : null),
+    })
+  }
+  return rows
+}
+
+export function formatFormScheduleSummary(form: Pick<ContractFormState, 'settlementCycle' | 'reconciliationDay' | 'reconciliationDaySecondary' | 'paymentAnchor' | 'paymentDays'>): string | null {
+  const parts: string[] = []
+  if (form.settlementCycle) {
+    const cycleLabel = SETTLEMENT_CYCLE_OPTIONS.find((o) => o.value === form.settlementCycle)?.label ?? form.settlementCycle
+    parts.push(cycleLabel)
+    if (form.settlementCycle === 'monthly' && form.reconciliationDay) {
+      parts.push(form.reconciliationDay === '31' ? '每月末对账' : `每月 ${form.reconciliationDay} 日对账`)
+    } else if (form.settlementCycle === 'semi_monthly' && form.reconciliationDay) {
+      const d1 = form.reconciliationDay === '31' ? '月末' : `${form.reconciliationDay} 日`
+      const d2 = form.reconciliationDaySecondary ? (form.reconciliationDaySecondary === '31' ? '月末' : `${form.reconciliationDaySecondary} 日`) : null
+      parts.push(d2 ? `每月 ${d1} / ${d2} 对账` : `每月 ${d1} 对账`)
+    } else if (form.settlementCycle === 'weekly' && form.reconciliationDay) {
+      const wd = WEEKDAY_DAY_OPTIONS.find((o) => o.value === form.reconciliationDay)?.label ?? `周${form.reconciliationDay}`
+      parts.push(`${wd}对账`)
+    }
+  }
+  if (form.paymentDays.trim() !== '') {
+    const anchorPrefix = form.paymentAnchor
+      ? { outbound_date: '提货后', received_date: '签收后', reconciliation_date: '对账后', invoice_date: '开票后' }[form.paymentAnchor]
+      : ''
+    parts.push(form.paymentDays.trim() === '0' ? `${anchorPrefix}当日现结` : `${anchorPrefix} ${form.paymentDays.trim()} 天结款`.trim())
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 export function buildSavePayload(
   form: ContractFormState,
-  options: { draftId?: string | null; expectedVersion?: number; includeStatus?: boolean } = {},
+  options: {
+    draftId?: string | null
+    expectedVersion?: number
+    includeStatus?: boolean
+    parentContract?: ContractEditorContract | null
+  } = {},
 ): ContractEditorSavePayload {
   const isPerProduct = form.commercialTermsScope === 'per_product'
   const validLines = form.lines.filter((line) => Boolean(line.productId.trim()))
+
+  // Apply Copy-on-Confirm parent term resolution so chosen parent values materialize directly onto child columns
+  const parent = form.parentContractId ? (options.parentContract ?? null) : null
+  const diffs = computeParentTermDiffs(form, parent)
+  const resolvedHeader: Record<string, string | null> = {
+    currency: form.currency || null,
+    taxBasis: form.taxBasis || null,
+    tradeTerm: form.tradeTerm || null,
+    priceBasis: form.priceBasis || null,
+    paymentDays: form.paymentDays.trim() !== '' ? form.paymentDays.trim() : null,
+    settlementCycle: form.settlementCycle || null,
+    reconciliationDay: form.reconciliationDay.trim() !== '' ? form.reconciliationDay.trim() : null,
+    reconciliationDaySecondary: form.reconciliationDaySecondary.trim() !== '' ? form.reconciliationDaySecondary.trim() : null,
+    paymentAnchor: form.paymentAnchor || null,
+  }
+  let parentTermsResolution: ParentTermsResolution | null = null
+  if (parent && diffs.length > 0) {
+    const headerResolutions: ParentTermsResolution['headerResolutions'] = {}
+    for (const d of diffs) {
+      const chosen = d.choice ?? (d.isInheritable ? 'parent' : 'self')
+      const eff = chosen === 'parent' ? d.parentRaw : d.selfRaw
+      resolvedHeader[d.fieldKey] = eff
+      headerResolutions[d.fieldKey] = {
+        source: chosen,
+        parentValue: d.parentRaw,
+        selfDraftValue: d.selfRaw,
+        effectiveValue: eff,
+      }
+    }
+    parentTermsResolution = {
+      parentContractId: parent.id,
+      confirmedAt: new Date().toISOString(),
+      confirmedByUserId: '',
+      headerResolutions,
+      lineResolutions: [],
+    }
+  }
+
+  const effCurrency = (resolvedHeader.currency as Currency | null) ?? null
+  const effTaxBasis =
+    resolvedHeader.taxBasis === 'tax_inclusive' || resolvedHeader.taxBasis === 'tax_exclusive'
+      ? (resolvedHeader.taxBasis as TaxBasis)
+      : null
+  const effTradeTerm = resolvedHeader.tradeTerm ? (resolvedHeader.tradeTerm as TradeTerm) : null
+  const effPriceBasis =
+    resolvedHeader.priceBasis === 'delivered' || resolvedHeader.priceBasis === 'ex_works'
+      ? (resolvedHeader.priceBasis as PriceBasis)
+      : null
+  const effPaymentDays = resolvedHeader.paymentDays !== null ? parseOptionalNumber(resolvedHeader.paymentDays) : null
+  const effSettlementCycle = (resolvedHeader.settlementCycle as SettlementCycle | null) ?? null
+  const effReconciliationDay =
+    resolvedHeader.reconciliationDay !== null ? parseOptionalNumber(resolvedHeader.reconciliationDay) : null
+  const effReconciliationDaySecondary =
+    effSettlementCycle === 'semi_monthly' && resolvedHeader.reconciliationDaySecondary !== null
+      ? parseOptionalNumber(resolvedHeader.reconciliationDaySecondary)
+      : null
+  const effPaymentAnchor = (resolvedHeader.paymentAnchor as PaymentAnchor | null) ?? null
 
   return {
     title: form.title.trim(),
@@ -535,22 +825,38 @@ export function buildSavePayload(
     ownEntityIds: form.ownEntityId ? [form.ownEntityId] : [],
     counterpartyEntityIds: form.counterpartyEntityId ? [form.counterpartyEntityId] : [],
     customerGroupId: form.customerGroupId || null,
+    parentContractId: form.parentContractId || null,
+    addendumMode: form.documentNature === 'addendum' && form.addendumMode ? form.addendumMode : null,
+    effectiveBoundaryDate: form.effectiveBoundaryDate || null,
+    parentTermsResolution,
+    totalAmount: parseOptionalNumber(form.explicitTotalAmount),
+    amountDiscrepancyConfirmed: form.amountDiscrepancyConfirmed,
+    amountDiscrepancyNote: form.amountDiscrepancyNote.trim() || null,
+    settlementCycle: effSettlementCycle,
+    reconciliationDay: effReconciliationDay,
+    reconciliationDaySecondary: effReconciliationDaySecondary,
+    paymentAnchor: effPaymentAnchor,
+    recalculateInTransitExecutionIds: form.selectedRetroactiveExecutionIds,
     signedDate: form.signedDate || null,
     effectiveDate: form.effectiveDate || null,
     expiryDate: form.expiryDate || null,
-    currency: form.currency,
+    currency: effCurrency,
     commercialTermsScope: form.commercialTermsScope,
-    taxBasis: (form.taxBasis === 'tax_inclusive' || form.taxBasis === 'tax_exclusive' ? form.taxBasis : null),
-    tradeTerm: (form.tradeTerm ? (form.tradeTerm as TradeTerm) : null),
-    priceBasis: (form.priceBasis === 'delivered' || form.priceBasis === 'ex_works' ? form.priceBasis : null),
-    paymentDays: parseOptionalNumber(form.paymentDays),
+    taxBasis: effTaxBasis,
+    tradeTerm: effTradeTerm,
+    priceBasis: effPriceBasis,
+    paymentDays: effPaymentDays,
     ...(options.includeStatus ? { status: form.status } : {}),
     notes: form.notes.trim() || null,
     fileIds: form.files.map((f) => f.id),
     ...(options.draftId ? { draftId: options.draftId } : {}),
     ...(options.expectedVersion !== undefined ? { expectedVersion: options.expectedVersion } : {}),
     lines: validLines.map((line) => ({
+      ...(line.id ? { id: line.id } : {}),
       productId: line.productId,
+      tierIndex: line.tierIndex,
+      tierLabel: line.tierLabel.trim() || null,
+      ratioPercent: parseOptionalNumber(line.ratioPercent),
       agreedQuantity: parseOptionalNumber(line.quantity),
       agreedUnit: line.quantityUnit.trim() || null,
       unitWeightKg: parseOptionalNumber(line.unitWeightKg),
@@ -560,14 +866,14 @@ export function buildSavePayload(
       taxRate: parseOptionalNumber(line.taxRate),
       taxBasis: isPerProduct
         ? (line.taxBasis === 'tax_inclusive' || line.taxBasis === 'tax_exclusive' ? line.taxBasis : null)
-        : (form.taxBasis === 'tax_inclusive' || form.taxBasis === 'tax_exclusive' ? form.taxBasis : null),
+        : effTaxBasis,
       tradeTerm: isPerProduct
         ? (line.tradeTerm ? (line.tradeTerm as TradeTerm) : null)
-        : (form.tradeTerm ? (form.tradeTerm as TradeTerm) : null),
+        : effTradeTerm,
       priceBasis: isPerProduct
         ? (line.priceBasis === 'delivered' || line.priceBasis === 'ex_works' ? line.priceBasis : null)
-        : (form.priceBasis === 'delivered' || form.priceBasis === 'ex_works' ? form.priceBasis : null),
-      paymentDays: isPerProduct ? parseOptionalNumber(line.paymentDays) : parseOptionalNumber(form.paymentDays),
+        : effPriceBasis,
+      paymentDays: isPerProduct ? parseOptionalNumber(line.paymentDays) : effPaymentDays,
     })),
   }
 }

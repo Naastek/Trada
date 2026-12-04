@@ -8,7 +8,7 @@ import { RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { DataTable, TableToolbar, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
-import { richerApi, type Bootstrap, type Currency, type LegalContract, type OtherCostItem, type PaymentReminderSettlement, type TradeDeal } from "../api"
+import { richerApi, type Bootstrap, type Currency, type LegalContract, type OtherCostItem, type PaymentReminderSettlement, type StructuredSettlementSnapshot, type TradeDeal } from "../api"
 import { addTax, centsToDecimal, decimalToWorking, multiplyToWorking, workingToCents } from "../amountMath"
 import { Metric, Status } from "../components/WorkspacePrimitives"
 import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
@@ -79,6 +79,87 @@ function diffCalendarDays(fromDate: string, toDate: string): number {
   const fromUtc = Date.parse(`${fromDate}T00:00:00Z`)
   const toUtc = Date.parse(`${toDate}T00:00:00Z`)
   return Math.round((toUtc - fromUtc) / 86_400_000)
+}
+
+function clampDayOfMonth(year: number, month: number, day: number): string {
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const clamped = Math.min(Math.max(1, day), maxDay)
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(clamped).padStart(2, "0")}`
+}
+
+function computeNextReconciliationDate(eventDate: string, rule: StructuredSettlementSnapshot): string | null {
+  if (!rule.settlementCycle) return null
+  if (rule.settlementCycle === "prepaid" || rule.settlementCycle === "per_order") return eventDate
+  const [y, m, d] = eventDate.split("-").map(Number)
+  if (!y || !m || !d) return null
+  if (rule.settlementCycle === "weekly") {
+    const targetIsoDay = rule.reconciliationDay ?? 5
+    const cur = new Date(Date.UTC(y, m - 1, d))
+    const curIsoDay = cur.getUTCDay() === 0 ? 7 : cur.getUTCDay()
+    const delta = (targetIsoDay - curIsoDay + 7) % 7
+    return addCalendarDays(eventDate, delta)
+  }
+  if (rule.settlementCycle === "monthly") {
+    const day = rule.reconciliationDay ?? 31
+    const curMonthDate = clampDayOfMonth(y, m, day)
+    if (curMonthDate >= eventDate) return curMonthDate
+    const nextM = m === 12 ? 1 : m + 1
+    const nextY = m === 12 ? y + 1 : y
+    return clampDayOfMonth(nextY, nextM, day)
+  }
+  if (rule.settlementCycle === "semi_monthly") {
+    const d1 = rule.reconciliationDay ?? 15
+    const d2 = rule.reconciliationDaySecondary ?? 31
+    const candidates = [clampDayOfMonth(y, m, d1), clampDayOfMonth(y, m, d2)].sort()
+    for (const c of candidates) {
+      if (c >= eventDate) return c
+    }
+    const nextM = m === 12 ? 1 : m + 1
+    const nextY = m === 12 ? y + 1 : y
+    return clampDayOfMonth(nextY, nextM, Math.min(d1, d2))
+  }
+  return null
+}
+
+function resolveStructuredDueDate(
+  rule: StructuredSettlementSnapshot,
+  dates: { outboundDate: string | null; receivedDate: string | null; fallbackDate: string },
+  defaultLabel: string,
+): { dueDate: string; reconciliationDate: string | null; basisText: string } | null {
+  const days = rule.paymentDays
+  if (days === null || days === undefined) return null
+  const eventDate =
+    rule.paymentAnchor === "outbound_date"
+      ? (dates.outboundDate ?? dates.fallbackDate)
+      : rule.paymentAnchor === "received_date"
+        ? (dates.receivedDate ?? dates.fallbackDate)
+        : (dates.receivedDate ?? dates.outboundDate ?? dates.fallbackDate)
+  const reconciliationDate = computeNextReconciliationDate(eventDate, rule)
+  if (rule.paymentAnchor === "reconciliation_date" && reconciliationDate) {
+    const dueDate = addCalendarDays(reconciliationDate, days)
+    return {
+      dueDate,
+      reconciliationDate,
+      basisText: `应发起对账日 ${formatBusinessDate(reconciliationDate)} + ${days} 天`,
+    }
+  }
+  const dueDate = addCalendarDays(eventDate, days)
+  const anchorText =
+    rule.paymentAnchor === "outbound_date"
+      ? "提货日"
+      : rule.paymentAnchor === "received_date"
+        ? "签收日"
+        : rule.paymentAnchor === "invoice_date"
+          ? "开票起算"
+          : defaultLabel
+  const recSuffix = reconciliationDate && rule.settlementCycle && rule.settlementCycle !== "per_order" && rule.settlementCycle !== "prepaid"
+    ? ` · 周期对账日 ${formatBusinessDate(reconciliationDate)}`
+    : ""
+  return {
+    dueDate,
+    reconciliationDate,
+    basisText: `${anchorText} ${formatBusinessDate(eventDate)} + ${days} 天${recSuffix}`,
+  }
 }
 
 function lineGrossAmount(
@@ -237,16 +318,42 @@ export function FinanceRemindersView({
       const saleWorking = decimalToWorking(execution.profitSnapshot.revenueAmount)
       const saleCents = saleWorking !== null ? workingToCents(saleWorking) : null
 
-      if (purchaseContract && purchaseCents !== null && purchaseCents > 0n) {
+      if (
+        purchaseContract &&
+        execution.purchaseFulfillmentRole !== "inventory_cost_trace" &&
+        purchaseCents !== null &&
+        purchaseCents > 0n
+      ) {
         contractsWithSyncedExecutions.add(purchaseContract.id)
         const matchedLine = execution.purchaseContractLineId
           ? purchaseContract.lines?.find((l) => l.id === execution.purchaseContractLineId)
           : undefined
-        const paymentDays = matchedLine?.paymentDays ?? purchaseContract.paymentDays ?? null
+        const frozenRule = execution.frozenPurchaseSettlementJson ?? null
+        const effectiveRule: StructuredSettlementSnapshot = {
+          settlementCycle: frozenRule?.settlementCycle ?? purchaseContract.settlementCycle ?? null,
+          reconciliationDay: frozenRule?.reconciliationDay ?? purchaseContract.reconciliationDay ?? null,
+          reconciliationDaySecondary: frozenRule?.reconciliationDaySecondary ?? purchaseContract.reconciliationDaySecondary ?? null,
+          paymentAnchor: frozenRule?.paymentAnchor ?? purchaseContract.paymentAnchor ?? null,
+          paymentDays:
+            execution.frozenPurchasePaymentDays ??
+            frozenRule?.paymentDays ??
+            matchedLine?.paymentDays ??
+            purchaseContract.paymentDays ??
+            null,
+        }
         const baseDate = execution.pickupDate ?? execution.executionDate
         const currency = purchaseContract.currency ?? null
         const counterparty = labelOfParty(boot.parties, purchaseContract.partyId)
-        if (paymentDays === null) {
+        const scheduled = resolveStructuredDueDate(
+          effectiveRule,
+          {
+            outboundDate: execution.pickupDate ?? execution.executionDate,
+            receivedDate: execution.actualReceivedDate ?? execution.arrivalDate ?? null,
+            fallbackDate: baseDate,
+          },
+          "提货日",
+        )
+        if (!scheduled) {
           nextMissing.push({
             id: `exec-pay:${execution.id}`,
             kind: "execution",
@@ -259,13 +366,12 @@ export function FinanceRemindersView({
             missingReasons: ["缺少采购合同付款账期天数"],
           })
         } else {
-          const dueDate = addCalendarDays(baseDate, paymentDays)
           nextPayables.push({
             id: `exec-pay:${execution.id}`,
             kind: "execution_payable",
             direction: "payable",
-            dueDate,
-            daysUntilDue: diffCalendarDays(today, dueDate),
+            dueDate: scheduled.dueDate,
+            daysUntilDue: diffCalendarDays(today, scheduled.dueDate),
             title: `${execution.pactaBatchCode ?? execution.reference} · ${purchaseContract.contractNumber}`,
             subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
             counterparty,
@@ -274,7 +380,7 @@ export function FinanceRemindersView({
             otherCost: null,
             currency,
             amount: centsToDecimal(purchaseCents),
-            basisText: `提货日 ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
+            basisText: scheduled.basisText,
             statusText: execution.settlementQtyStatus === "actual_received" ? "实收核定" : "提货应付",
             statusTone: execution.settlementQtyStatus === "actual_received" ? "positive" : "warning",
           })
@@ -286,11 +392,33 @@ export function FinanceRemindersView({
         const matchedLine = execution.saleContractLineId
           ? saleContract.lines?.find((l) => l.id === execution.saleContractLineId)
           : undefined
-        const paymentDays = matchedLine?.paymentDays ?? saleContract.paymentDays ?? null
+        const frozenRule = execution.frozenSaleSettlementJson ?? null
+        const effectiveRule: StructuredSettlementSnapshot = {
+          settlementCycle: frozenRule?.settlementCycle ?? saleContract.settlementCycle ?? null,
+          reconciliationDay: frozenRule?.reconciliationDay ?? saleContract.reconciliationDay ?? null,
+          reconciliationDaySecondary: frozenRule?.reconciliationDaySecondary ?? saleContract.reconciliationDaySecondary ?? null,
+          paymentAnchor: frozenRule?.paymentAnchor ?? saleContract.paymentAnchor ?? null,
+          paymentDays:
+            execution.frozenSalePaymentDays ??
+            frozenRule?.paymentDays ??
+            matchedLine?.paymentDays ??
+            saleContract.paymentDays ??
+            null,
+        }
         const baseDate = execution.actualReceivedDate ?? execution.arrivalDate ?? execution.executionDate
         const currency = saleContract.currency ?? null
         const counterparty = labelOfParty(boot.parties, saleContract.partyId)
-        if (paymentDays === null) {
+        const isReceived = execution.settlementQtyStatus === "actual_received"
+        const scheduled = resolveStructuredDueDate(
+          effectiveRule,
+          {
+            outboundDate: execution.pickupDate ?? execution.executionDate,
+            receivedDate: execution.actualReceivedDate ?? execution.arrivalDate ?? execution.executionDate,
+            fallbackDate: baseDate,
+          },
+          isReceived ? "实收日" : "预计到货日",
+        )
+        if (!scheduled) {
           nextMissing.push({
             id: `exec-rec:${execution.id}`,
             kind: "execution",
@@ -303,14 +431,12 @@ export function FinanceRemindersView({
             missingReasons: ["缺少销售合同回款账期天数"],
           })
         } else {
-          const dueDate = addCalendarDays(baseDate, paymentDays)
-          const isReceived = execution.settlementQtyStatus === "actual_received"
           nextReceivables.push({
             id: `exec-rec:${execution.id}`,
             kind: "execution_receivable",
             direction: "receivable",
-            dueDate,
-            daysUntilDue: diffCalendarDays(today, dueDate),
+            dueDate: scheduled.dueDate,
+            daysUntilDue: diffCalendarDays(today, scheduled.dueDate),
             title: `${execution.pactaBatchCode ?? execution.reference} · ${saleContract.contractNumber}`,
             subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
             counterparty,
@@ -319,7 +445,7 @@ export function FinanceRemindersView({
             otherCost: null,
             currency,
             amount: centsToDecimal(saleCents),
-            basisText: `${isReceived ? "实收日" : "预计到货日"} ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
+            basisText: scheduled.basisText,
             statusText: isReceived ? "实收核定" : "在途预估",
             statusTone: isReceived ? "positive" : "warning",
           })
@@ -329,6 +455,7 @@ export function FinanceRemindersView({
 
     for (const contract of boot.legalContracts) {
       if (contract.status === "archived" || contract.status === "terminated") continue
+      if (contract.documentNature === "framework" || contract.addendumMode === "override") continue
       const deal = contract.dealId ? dealsById.get(contract.dealId) ?? null : null
       const counterparty = labelOfParty(boot.parties, contract.partyId)
 
