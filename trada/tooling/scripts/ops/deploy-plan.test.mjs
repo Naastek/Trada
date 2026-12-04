@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 
 import {
+  buildReport,
   classifyChanges,
+  isIgnoredDirtyPath,
+  isInertPath,
   isMigrationPath,
   isRiskyPath,
+  parseBlockingDirtyEntries,
   parseRemoteState,
   readRuntimeApps,
   suggestDeployCommand,
@@ -156,4 +164,84 @@ test('classifyChanges does not leak another already-deployed app migration into 
   assert.equal(plan.requiresMaintenance, false)
   assert.deepEqual(plan.riskyPaths, [])
   assert.deepEqual(plan.riskyPathsByApp, {})
+})
+
+test('dirty working tree check ignores .ai-memory/ while still blocking real changes', (t) => {
+  assert.equal(isInertPath('.ai-memory/roles/Builder-Neon.md'), true)
+  assert.equal(isInertPath('.ai-memory/state.json'), true)
+  assert.equal(isInertPath('.ai-memory-extra/config.json'), false)
+  assert.equal(isInertPath('backend/apps/pacta/.ai-memory/config.json'), false)
+
+  assert.equal(isIgnoredDirtyPath('.ai-memory/roles/Builder-Neon.md'), true)
+  assert.equal(isIgnoredDirtyPath('.ai-memory/'), true)
+  assert.equal(isIgnoredDirtyPath('.ai-memory-extra/file.ts'), false)
+  assert.equal(isIgnoredDirtyPath('frontend/apps/pacta/.ai-memory/note.md'), false)
+
+  // Only .ai-memory/ modifications, untracked entries, and in-dir renames are ignored
+  const aiMemoryOnly = [
+    ' M .ai-memory/roles/Builder-Neon.md',
+    '?? .ai-memory/roles/NewRole.md',
+    '?? .ai-memory/',
+    'R  .ai-memory/roles/New.md',
+    '.ai-memory/roles/Old.md',
+    '',
+  ].join('\0')
+  assert.deepEqual(parseBlockingDirtyEntries(aiMemoryOnly), [])
+
+  // Real code/config modifications, similar prefixes, and cross-boundary renames stay blocked
+  const mixed = [
+    ' M .ai-memory/roles/Builder-Neon.md',
+    ' M backend/apps/pacta/server/index.ts',
+    '?? .ai-memory-backup/leak.ts',
+    'R  .ai-memory/moved.ts',
+    'backend/apps/pacta/server/moved.ts',
+    '',
+  ].join('\0')
+  assert.deepEqual(parseBlockingDirtyEntries(mixed), [
+    ' M backend/apps/pacta/server/index.ts',
+    '?? .ai-memory-backup/leak.ts',
+    'R  backend/apps/pacta/server/moved.ts -> .ai-memory/moved.ts',
+  ])
+
+  // End-to-end check on a temporary Git repository via buildReport
+  const tmpRepo = mkdtempSync(path.join(os.tmpdir(), 'trada-deploy-plan-dirty-'))
+  t.after(() => rmSync(tmpRepo, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', tmpRepo, ...args], { encoding: 'utf8' }).trim()
+  const writeRepoFile = (rel, content) => {
+    const abs = path.join(tmpRepo, rel)
+    mkdirSync(path.dirname(abs), { recursive: true })
+    writeFileSync(abs, content, 'utf8')
+  }
+
+  writeRepoFile('.ai-memory/roles/Builder-Neon.md', '# initial\n')
+  writeRepoFile('backend/apps/pacta/server/index.ts', 'export const ok = true\n')
+  writeRepoFile('trada/foundation/shared/src/app-manifest.json', JSON.stringify({
+    apps: [{ key: 'pacta', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/pacta' }, backend: { workspace: 'backend/apps/pacta' } }],
+  }))
+  git('init', '--quiet')
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'init')
+  const baseCommit = git('rev-parse', 'HEAD')
+  writeRepoFile('trada/foundation/shared/releaseVersionPolicy.json', JSON.stringify({
+    baselineCommit: baseCommit,
+    trada: { version: '1.0.0' },
+    apps: { pacta: { version: '1.0.0', lastChangedCommit: baseCommit, lastChangedAt: '2026-12-01T00:00:00Z' } },
+  }))
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'policy')
+  const headCommit = git('rev-parse', 'HEAD')
+
+  // Dirty only under .ai-memory/ should not block deploy-plan
+  writeRepoFile('.ai-memory/roles/Builder-Neon.md', '# updated memory\n')
+  writeRepoFile('.ai-memory/roles/NewAgent.md', '# new untracked memory\n')
+  const cleanPlan = buildReport({ repoRoot: tmpRepo, offline: true, baseline: headCommit, command: 'plan' })
+  assert.deepEqual(cleanPlan.dirty, [])
+  assert.equal(cleanPlan.suggestion.ready, true)
+
+  // Dirty real business file alongside .ai-memory/ must still block
+  writeRepoFile('backend/apps/pacta/server/index.ts', 'export const ok = false\n')
+  const blockedPlan = buildReport({ repoRoot: tmpRepo, offline: true, baseline: headCommit, command: 'plan' })
+  assert.deepEqual(blockedPlan.dirty, [' M backend/apps/pacta/server/index.ts'])
+  assert.equal(blockedPlan.suggestion.ready, false)
+  assert.match(blockedPlan.suggestion.blockers[0], /工作区不干净/)
 })

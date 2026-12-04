@@ -25,7 +25,8 @@ export const DEFAULT_ENV_FILE = join(SERVER_INFO_DIR, 'trada/trada-deploy.env')
 const MANIFEST_PATH = 'trada/foundation/shared/src/app-manifest.json'
 const NGINX_REPO_PATH = 'docs/ops/nginx-trada-dual-app.conf'
 
-const INERT_PATH = /(?:^|\/)(?:\.github\/|docs\/(?:prototypes|previews)\/|trada\/tooling\/|trada\/design-system\/(?:catalog\.json|llms\.txt)$)|(?:\.(?:md|mdx)$)|(?:^|\/)(?:test|tests|__tests__|__mocks__|__snapshots__)(?:\/|$)|(?:\.(?:test|spec)\.[cm]?[jt]sx?$)|(?:^|\/)(?:vitest|playwright|eslint)\.config\./i
+const INERT_PATH = /(?:^|\/)(?:\.github\/|docs\/(?:prototypes|previews)\/|trada\/tooling\/|trada\/design-system\/(?:catalog\.json|llms\.txt)$)|^\.ai-memory\/|(?:\.(?:md|mdx)$)|(?:^|\/)(?:test|tests|__tests__|__mocks__|__snapshots__)(?:\/|$)|(?:\.(?:test|spec)\.[cm]?[jt]sx?$)|(?:^|\/)(?:vitest|playwright|eslint)\.config\./i
+const DEPLOY_IGNORED_DIRTY_PREFIX = '.ai-memory/'
 const MIGRATION_OR_SEED_PATH = /(?:^|\/)(?:drizzle|migrations?|seeds?)(?:\/|$)|(?:migrat|seed)[^/]*\.[cm]?[jt]s$|\.sql$/i
 const PERMISSION_PATH = /(?:^|\/)(?:permissions?|rbac|capabilit(?:y|ies)|auth-?polic(?:y|ies)|grants?)(?:\/|\.|$)/i
 const DDL_PATTERN = /\b(?:create\s+(?:table|index|view|trigger)|alter\s+table|drop\s+(?:table|index|view|trigger)|truncate\s+table)\b/i
@@ -59,11 +60,37 @@ function git(repoRoot, args, options = {}) {
   })
 }
 
-function gitText(repoRoot, args) {
+function gitRawText(repoRoot, args) {
   const result = git(repoRoot, args)
   if (result.error) throw new Error(`git ${args.join(' ')} failed: ${result.error.message}`)
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${String(result.stderr || result.stdout).trim()}`)
-  return String(result.stdout).trim()
+  return String(result.stdout || '')
+}
+
+function gitText(repoRoot, args) {
+  return gitRawText(repoRoot, args).trim()
+}
+
+export function isIgnoredDirtyPath(filePath) {
+  const normalized = String(filePath || '').replaceAll('\\', '/').replace(/^\.\//, '')
+  return normalized === '.ai-memory' || normalized.startsWith(DEPLOY_IGNORED_DIRTY_PREFIX)
+}
+
+export function parseBlockingDirtyEntries(porcelainZOutput) {
+  const tokens = String(porcelainZOutput || '').split('\0')
+  const dirty = []
+  for (let i = 0; i < tokens.length; i += 1) {
+    const entry = tokens[i]
+    if (!entry) continue
+    const status = entry.slice(0, 2)
+    const primaryPath = entry.slice(3)
+    const isRenameOrCopy = status[0] === 'R' || status[0] === 'C' || status[1] === 'R' || status[1] === 'C'
+    const secondaryPath = isRenameOrCopy ? (tokens[++i] || '') : null
+    const paths = secondaryPath ? [secondaryPath, primaryPath] : [primaryPath]
+    if (paths.every(isIgnoredDirtyPath)) continue
+    dirty.push(secondaryPath ? `${status} ${secondaryPath} -> ${primaryPath}` : `${status} ${primaryPath}`)
+  }
+  return dirty
 }
 
 export function readRuntimeApps(repoRoot = REPO_ROOT, revision = 'HEAD') {
@@ -472,7 +499,7 @@ export function buildReport({
 } = {}) {
   const head = gitText(repoRoot, ['rev-parse', 'HEAD'])
   const branch = gitText(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  const dirty = gitText(repoRoot, ['status', '--porcelain']).split(/\r?\n/).filter(Boolean)
+  const dirty = parseBlockingDirtyEntries(gitRawText(repoRoot, ['status', '--porcelain=v1', '-z']))
   const production = readProductionState({ offline, envFile })
   const baselineCommit = baseline || (production.online ? production.releaseCommit : null)
 
