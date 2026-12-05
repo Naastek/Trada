@@ -935,4 +935,120 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
       contractIds: ['c-1', 'c-2', 'c-3'],
     })
   })
+
+  it('[TRADA-41] renders 3-column widescreen BusinessExpenseModal with inline scroll attribution picker, fixed footer, contract-level hint, and read-only lock view', async () => {
+    const user = userEvent.setup()
+    const lockedExpense = baseExpense({
+      id: 'exp-locked',
+      code: 'BC-000055',
+      label: '已锁账只读冷链费',
+      canEdit: false,
+      editBlockedReason: '已对账核销锁账，仅支持只读查看',
+      financeStatus: {
+        reconciliationStatus: 'reconciled',
+        invoiceStatus: 'invoiced',
+        settlementStatus: 'settled',
+        isLocked: true,
+      },
+    })
+
+    vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({ items: [lockedExpense] })
+    vi.spyOn(api, 'listVariances').mockResolvedValue({ candidates: [], amountItems: [], contracts: [] })
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: sampleContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: sampleBatches })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.spyOn(api, 'listVehicleFreight').mockResolvedValue({
+      vehicleGroups: [],
+      carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }],
+    })
+
+    render(
+      <CostsVariancesPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        activeTab="expenses"
+        onTabChange={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    await screen.findByText('已锁账只读冷链费')
+
+    // 1. Open create modal -> verify 3 columns, fixed footer, inline visible candidates, and contract-level hint
+    await user.click(screen.getAllByRole('button', { name: '登记费用' })[0]!)
+    const createDialog = await screen.findByRole('dialog', { name: '登记业务费用' })
+    expect(createDialog).toHaveClass('pacta-business-expense-modal')
+
+    const basicsCol = within(createDialog).getByRole('region', { name: '基础与结算方' })
+    const attributionCol = within(createDialog).getByRole('region', { name: '费用归属' })
+    const amountCol = within(createDialog).getByRole('region', { name: '金额、日期与分摊' })
+
+    expect(within(basicsCol).getByLabelText(/费用类型/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/费用说明/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/外部单号/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/承担方/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/收款服务商/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/我方付款主体/)).toBeInTheDocument()
+    expect(within(basicsCol).getByLabelText(/备注/)).toBeInTheDocument()
+
+    // Inline candidates are visible immediately without clicking search input first (no popup collapse button)
+    const inlineCandidates = within(attributionCol).getByRole('region', { name: '合同与订单联想候选' })
+    expect(within(inlineCandidates).queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+    expect(within(inlineCandidates).getByRole('checkbox', { name: /选择合同 FC-000001/ })).toBeInTheDocument()
+    expect(within(inlineCandidates).getByRole('checkbox', { name: /选择订单 PD-000001/ })).toBeInTheDocument()
+
+    // Right column shows amount/date fields and gentle contract-level hint before picking orders
+    expect(within(amountCol).getByLabelText(/入账口径/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/费用金额/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/币种/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/发生日期/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/预计付款日/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/费用周期开始/)).toBeInTheDocument()
+    expect(within(amountCol).getByLabelText(/费用周期结束/)).toBeInTheDocument()
+    expect(within(amountCol).getByText(/当前按合同级费用登记；在中栏勾选具体订单后将自动按吨分摊/)).toBeInTheDocument()
+
+    // Footer actions sit in fixed .modal-footer outside scroll viewport
+    const modalFooter = createDialog.querySelector('.modal-footer') as HTMLElement
+    expect(modalFooter).not.toBeNull()
+    expect(within(modalFooter).getByRole('button', { name: '取消' })).toBeInTheDocument()
+    expect(within(modalFooter).getByRole('button', { name: '保存业务费用' })).toBeInTheDocument()
+
+    // Selecting an order inline immediately switches right column to live tonnage allocation, and unchecking restores contract hint
+    const orderCheckbox = within(inlineCandidates).getByRole('checkbox', { name: /选择订单 PD-000001/ })
+    await user.click(orderCheckbox)
+    expect(within(amountCol).getByRole('region', { name: '按吨分摊明细' })).toBeInTheDocument()
+    expect(within(amountCol).queryByText(/当前按合同级费用登记/)).not.toBeInTheDocument()
+    expect(within(modalFooter).getByRole('button', { name: '保存并按单分摊' })).toBeInTheDocument()
+
+    // Verify actual entry validation still enforces payee & ownEntity
+    await user.click(within(amountCol).getByRole('combobox', { name: /入账口径/ }))
+    await user.click(await screen.findByRole('option', { name: '实际账单金额' }))
+    await user.type(within(basicsCol).getByLabelText(/费用说明/), '实际检验运费')
+    await user.type(within(amountCol).getByLabelText(/费用金额/), '1000')
+    await user.click(within(modalFooter).getByRole('button', { name: '保存并按单分摊' }))
+    expect(await within(createDialog).findByText('我方承担的实际费用必须填写收款服务商')).toBeInTheDocument()
+
+    // Unchecking the order restores contract-level hint
+    await user.click(orderCheckbox)
+    expect(within(amountCol).getByText(/当前按合同级费用登记；在中栏勾选具体订单后将自动按吨分摊/)).toBeInTheDocument()
+
+    // Pinyin initial search filters inline candidates and clear button restores
+    const searchInput = within(attributionCol).getByRole('searchbox', { name: '搜索关联合同或订单' })
+    await user.type(searchInput, 'nomatchxyz')
+    expect(within(inlineCandidates).getByText('没有匹配的活跃合同或订单明细')).toBeInTheDocument()
+    await user.click(within(attributionCol).getByRole('button', { name: '清除搜索关联合同或订单' }))
+    expect(within(inlineCandidates).getByRole('checkbox', { name: /选择合同 FC-000001/ })).toBeInTheDocument()
+
+    await user.click(within(modalFooter).getByRole('button', { name: '取消' }))
+
+    // 2. Open read-only locked expense -> verify top banner, no inline picker, and single Close button in footer
+    const lockedRow = screen.getByText('已锁账只读冷链费').closest('tr') as HTMLElement
+    await user.click(within(lockedRow).getByRole('button', { name: '查看' }))
+    const viewDialog = await screen.findByRole('dialog', { name: /查看业务费用 · BC-000055/ })
+    expect(within(viewDialog).getByText('已对账核销锁账，仅支持只读查看')).toBeInTheDocument()
+    expect(within(viewDialog).queryByRole('region', { name: '合同与订单联想候选' })).not.toBeInTheDocument()
+    const viewFooter = viewDialog.querySelector('.modal-footer') as HTMLElement
+    expect(within(viewFooter).getByRole('button', { name: '关闭' })).toBeInTheDocument()
+    expect(within(viewFooter).queryByRole('button', { name: /保存/ })).not.toBeInTheDocument()
+  })
 })

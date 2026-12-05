@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, FileText, X } from 'lucide-react'
 import { Checkbox, CheckboxField } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -268,10 +268,8 @@ export function BusinessExpenseModal({
   const [selectedContractIds, setSelectedContractIds] = useState<string[]>([])
   const [wholeContractIds, setWholeContractIds] = useState<Set<string>>(() => new Set())
   const [linkQuery, setLinkQuery] = useState('')
-  const [linkDropdownOpen, setLinkDropdownOpen] = useState(false)
   const [expandedDropdownContracts, setExpandedDropdownContracts] = useState<Set<string>>(() => new Set())
   const [expandedSelectedContracts, setExpandedSelectedContracts] = useState<Set<string>>(() => new Set())
-  const linkSelectorRef = useRef<HTMLDivElement | null>(null)
 
   const [allocationBasis, setAllocationBasis] = useState<PactaBusinessCostAllocationBasis>('auto_tonnage')
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>({})
@@ -281,17 +279,6 @@ export function BusinessExpenseModal({
 
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
-
-  useEffect(() => {
-    if (!linkDropdownOpen) return
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!linkSelectorRef.current?.contains(event.target as Node)) {
-        setLinkDropdownOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [linkDropdownOpen])
 
   const orderCandidates = useMemo(() => buildOrderCandidates(batches, contracts), [batches, contracts])
   const candidateByLineId = useMemo(
@@ -329,7 +316,6 @@ export function BusinessExpenseModal({
     if (!open || !seed) return
     setFormError('')
     setLinkQuery('')
-    setLinkDropdownOpen(false)
     setExpandedDropdownContracts(new Set())
     setExpandedSelectedContracts(new Set())
 
@@ -525,7 +511,7 @@ export function BusinessExpenseModal({
     return searchableContracts
       .filter((item) => matchesSearchQuery(item.searchText, item.pinyinInitials, linkQuery))
       .map((item) => item.contract)
-      .slice(0, linkQuery.trim() ? 25 : 12)
+      .slice(0, linkQuery.trim() ? 30 : 20)
   }, [linkQuery, searchableContracts])
 
   const matchedOrders = useMemo(() => {
@@ -533,7 +519,7 @@ export function BusinessExpenseModal({
     return searchableOrders
       .filter((item) => matchesSearchQuery(item.searchText, item.pinyinInitials, linkQuery))
       .map((item) => item.order)
-      .slice(0, linkQuery.trim() ? 25 : 15)
+      .slice(0, linkQuery.trim() ? 30 : 25)
   }, [canPickOrders, linkQuery, searchableOrders])
 
   const isOrderAllocated = isEdit
@@ -814,6 +800,7 @@ export function BusinessExpenseModal({
 
   return (
     <Modal
+      className="pacta-business-expense-modal"
       open={open}
       mobilePresentation="sheet"
       title={
@@ -823,83 +810,100 @@ export function BusinessExpenseModal({
       }
       onClose={onClose}
     >
-      <Stack>
-        {readOnly && editingExpense?.editBlockedReason ? (
-          <div className="pacta-receipt-banner" role="status">
-            <MicroStatus tone="warning">只读锁定</MicroStatus>
-            <span>{editingExpense.editBlockedReason}</span>
+      {readOnly && editingExpense?.editBlockedReason ? (
+        <div className="pacta-receipt-banner" role="status">
+          <MicroStatus tone="warning">只读锁定</MicroStatus>
+          <span>{editingExpense.editBlockedReason}</span>
+        </div>
+      ) : null}
+
+      {formError ? <ErrorState message={formError} /> : null}
+
+      <div className="pacta-expense-columns">
+        {/* Left Column: Basics & Settlement Parties */}
+        <section className="pacta-expense-col pacta-expense-col--basics" aria-label="基础与结算方">
+          <div className="pacta-expense-col__head">
+            <strong>基础与结算方</strong>
           </div>
-        ) : null}
 
-        {formError ? <ErrorState message={formError} /> : null}
-
-        <FormGrid>
-          <SelectField
-            label="费用类型"
-            required
-            disabled={readOnly}
-            value={costType}
-            onChange={setCostType}
-            options={BUSINESS_COST_TYPE_OPTIONS}
-            showEmptyOption={false}
-          />
-          <Field
-            label="费用说明"
-            required
-            disabled={readOnly}
-            value={label}
-            onChange={setLabel}
-            placeholder="如：4月冷链干线运费 / 上海港冷库仓储费"
-          />
-          <Field
-            label="外部单号 / 运单号"
-            disabled={readOnly}
-            value={referenceNo}
-            onChange={setReferenceNo}
-            placeholder="可选，如运单号或服务商账单号"
-          />
-          <SelectField
-            label="承担方"
-            required
-            disabled={readOnly}
-            value={borneBy}
-            onChange={(v) => setBorneBy(v as PactaBusinessCostBorneBy)}
-            options={BORNE_BY_OPTIONS}
-            showEmptyOption={false}
-          />
-          <SelectField
-            label={requiresPayeeAndOwnEntity ? '收款服务商' : '收款服务商（预估可暂空）'}
-            required={requiresPayeeAndOwnEntity}
-            disabled={readOnly}
-            value={payeePartyId}
-            onChange={setPayeePartyId}
-            options={payeeOptions}
-            emptyLabel="暂未确定服务商（预估可空）"
-          />
-          {borneBy === 'company' ? (
+          <div className="pacta-expense-form-stack">
             <SelectField
-              label={requiresPayeeAndOwnEntity ? '我方付款主体' : '我方付款主体（单合同自动带出）'}
+              label="费用类型"
+              required
+              disabled={readOnly}
+              value={costType}
+              onChange={setCostType}
+              options={BUSINESS_COST_TYPE_OPTIONS}
+              showEmptyOption={false}
+            />
+            <Field
+              label="费用说明"
+              required
+              disabled={readOnly}
+              value={label}
+              onChange={setLabel}
+              placeholder="如：4月冷链干线运费 / 上海港冷库仓储费"
+            />
+            <Field
+              label="外部单号 / 运单号"
+              disabled={readOnly}
+              value={referenceNo}
+              onChange={setReferenceNo}
+              placeholder="可选，如运单号或服务商账单号"
+            />
+            <SelectField
+              label="承担方"
+              required
+              disabled={readOnly}
+              value={borneBy}
+              onChange={(v) => setBorneBy(v as PactaBusinessCostBorneBy)}
+              options={BORNE_BY_OPTIONS}
+              showEmptyOption={false}
+            />
+            <SelectField
+              label={requiresPayeeAndOwnEntity ? '收款服务商' : '收款服务商（预估可暂空）'}
               required={requiresPayeeAndOwnEntity}
               disabled={readOnly}
-              value={ownEntityId}
-              onChange={(val) => {
-                setOwnEntityTouched(true)
-                setOwnEntityId(val)
-              }}
-              options={ownEntityOptions}
-              emptyLabel="自动带出或请选择我方主体"
-              description={
-                ownEntityScope.length > 1
-                  ? '所选订单涉及多个我方签约主体，请确认本次付款主体'
-                  : undefined
-              }
+              value={payeePartyId}
+              onChange={setPayeePartyId}
+              options={payeeOptions}
+              emptyLabel="暂未确定服务商（预估可空）"
             />
-          ) : null}
-        </FormGrid>
+            {borneBy === 'company' ? (
+              <SelectField
+                label={requiresPayeeAndOwnEntity ? '我方付款主体' : '我方付款主体（单合同自动带出）'}
+                required={requiresPayeeAndOwnEntity}
+                disabled={readOnly}
+                value={ownEntityId}
+                onChange={(val) => {
+                  setOwnEntityTouched(true)
+                  setOwnEntityId(val)
+                }}
+                options={ownEntityOptions}
+                emptyLabel="自动带出或请选择我方主体"
+                description={
+                  ownEntityScope.length > 1
+                    ? '所选订单涉及多个我方签约主体，请确认本次付款主体'
+                    : undefined
+                }
+              />
+            ) : null}
+          </div>
 
-        {/* Unified Attribution Selector: 订单 → 合同 → 合同归组 */}
-        <div className="pacta-expense-scope-block">
-          <div className="pacta-expense-scope-block__head">
+          <div className="pacta-expense-col__notes">
+            <TextAreaField
+              label="备注"
+              disabled={readOnly}
+              value={notes}
+              onChange={setNotes}
+              rows={2}
+            />
+          </div>
+        </section>
+
+        {/* Middle Column: Attribution (Core Workspace) */}
+        <section className="pacta-expense-col pacta-expense-col--attribution" aria-label="费用归属">
+          <div className="pacta-expense-col__head">
             <strong>
               {selectedOrders.length > 0
                 ? `费用归属（已选 ${selectedOrders.length} 笔订单 · 自动按吨分摊）`
@@ -912,7 +916,7 @@ export function BusinessExpenseModal({
           </div>
 
           {selectedTreeGroups.contractGroups.length > 0 || selectedTreeGroups.standaloneOrders.length > 0 ? (
-            <div className="pacta-invoice-selected-tree" aria-label="已选费用归属对象">
+            <div className="pacta-invoice-selected-tree pacta-expense-selected-tree" aria-label="已选费用归属对象">
               {selectedTreeGroups.contractGroups.map((group) => {
                 const expanded = expandedSelectedContracts.has(group.contractId)
                 const canExpand = !readOnly && canPickOrders && group.allOrders.length > 0
@@ -1075,280 +1079,280 @@ export function BusinessExpenseModal({
           ) : null}
 
           {!readOnly ? (
-            <div
-              className="pacta-invoice-search-box"
-              ref={linkSelectorRef}
-              onFocus={() => setLinkDropdownOpen(true)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setLinkDropdownOpen(false)
-              }}
-            >
+            <div className="pacta-expense-inline-picker">
               <SearchField
                 ariaLabel="搜索关联合同或订单"
+                clearable
                 value={linkQuery}
-                onValueChange={(next) => {
-                  setLinkQuery(next)
-                  setLinkDropdownOpen(true)
-                }}
+                onValueChange={setLinkQuery}
                 placeholder={
                   canPickOrders
-                    ? '搜合同 FC-、订单 PD-、车次 PV-、产品、往来方或合同归组（支持拼音首字母）…'
+                    ? '搜合同 FC-、订单 PD-、车次 PV-、产品、往来方或归组（支持拼音首字母）…'
                     : '搜合同 FC-、合同名称、往来方或合同归组…'
                 }
               />
 
-              {linkDropdownOpen ? (
-                <div className="pacta-invoice-dropdown" role="region" aria-label="合同与订单联想候选">
-                  <div className="pacta-invoice-dropdown__head">
-                    <span className="pacta-cell-secondary">
-                      {canPickOrders
-                        ? `匹配 ${matchedContracts.length} 份合同 · ${matchedOrders.length} 笔订单（选订单自动带出合同与归组）`
-                        : `匹配 ${matchedContracts.length} 份合同（合同级费用仅可调整关联合同）`}
-                    </span>
-                    <TextAction onClick={() => setLinkDropdownOpen(false)}>收起</TextAction>
-                  </div>
+              <div className="pacta-expense-inline-candidates" role="region" aria-label="合同与订单联想候选">
+                <div className="pacta-expense-inline-candidates__head">
+                  <span className="pacta-cell-secondary">
+                    {canPickOrders
+                      ? `匹配 ${matchedContracts.length} 份合同 · ${matchedOrders.length} 笔订单（选订单自动带出合同与归组）`
+                      : `匹配 ${matchedContracts.length} 份合同（合同级费用仅可调整关联合同）`}
+                  </span>
+                </div>
 
-                  <ScrollArea
-                    className="pacta-invoice-link-scroll"
-                    viewportClassName="pacta-invoice-link-scroll__viewport"
-                  >
-                    {matchedContracts.length === 0 && matchedOrders.length === 0 ? (
-                      <div className="pacta-invoice-link-empty">
-                        <FileText size={16} aria-hidden="true" />
-                        <span>没有匹配的活跃合同或订单明细</span>
-                      </div>
-                    ) : (
-                      <div className="pacta-invoice-dropdown__sections">
-                        {matchedContracts.length > 0 ? (
-                          <div className="pacta-invoice-dropdown__section">
-                            <div className="pacta-invoice-dropdown__section-title">
-                              {canPickOrders
-                                ? '合同（可直接整份关联，或展开选订单）'
-                                : '合同（勾选自动带出所属合同归组）'}
-                            </div>
-                            <ul className="pacta-invoice-link-list" role="list">
-                              {matchedContracts.map((c) => {
-                                const checked = selectedContractIds.includes(c.contractId)
-                                const contractOrders = canPickOrders ? (ordersByContractId.get(c.contractId) ?? []) : []
-                                const expanded = expandedDropdownContracts.has(c.contractId)
-                                const cDealLabel = (c.dealName?.trim() || c.dealCode) ?? null
-                                return (
-                                  <li key={c.contractId} className="pacta-invoice-link-item">
-                                    <div className="pacta-invoice-contract-option-row">
-                                      <Checkbox
-                                        ariaLabel={`选择合同 ${c.code} ${c.title}`}
-                                        checked={checked}
-                                        onCheckedChange={() => toggleContract(c.contractId)}
-                                      >
-                                        <span className="pacta-invoice-link-item__content">
-                                          <span className="pacta-invoice-link-item__top">
-                                            <span className="pacta-row-code">{c.code}</span>
-                                            <span className="pacta-cell-primary">{c.title}</span>
-                                            <span
-                                              className={`pacta-invoice-deal-tag${
-                                                cDealLabel ? '' : ' pacta-invoice-deal-tag--muted'
-                                              }`}
-                                            >
-                                              {cDealLabel ?? '未归组'}
-                                            </span>
-                                          </span>
-                                          <span className="pacta-cell-secondary">
-                                            {[
-                                              c.counterpartyEntityNames.join('、'),
-                                              contractOrders.length > 0 ? `${contractOrders.length} 笔订单` : '',
-                                            ]
-                                              .filter(Boolean)
-                                              .join(' · ') || '暂无往来方信息'}
-                                          </span>
-                                        </span>
-                                      </Checkbox>
-                                      {contractOrders.length > 0 ? (
-                                        <TextAction
-                                          icon={
-                                            expanded ? (
-                                              <ChevronDown size={13} aria-hidden="true" />
-                                            ) : (
-                                              <ChevronRight size={13} aria-hidden="true" />
-                                            )
-                                          }
-                                          onClick={() => toggleExpandDropdownContract(c.contractId)}
-                                        >
-                                          {expanded ? '收起' : `展开订单 (${contractOrders.length})`}
-                                        </TextAction>
-                                      ) : null}
-                                    </div>
-
-                                    {expanded && contractOrders.length > 0 ? (
-                                      <div className="pacta-invoice-tree-expand-list">
-                                        {contractOrders.map((ord) => {
-                                          const ordChecked = selectedLineIds.includes(ord.fulfillmentLineId)
-                                          return (
-                                            <Checkbox
-                                              key={`${c.contractId}:${ord.fulfillmentLineId}`}
-                                              ariaLabel={`选择订单 ${ord.batchCode} ${ord.productName}`}
-                                              checked={ordChecked}
-                                              disabled={isEdit && ordChecked && selectedLineIds.length <= 1}
-                                              size="compact"
-                                              onCheckedChange={() => toggleOrderLine(ord.fulfillmentLineId)}
-                                            >
-                                              <span className="pacta-invoice-link-item__top">
-                                                <span className="pacta-row-code">{ord.batchCode}</span>
-                                                <span>
-                                                  {ord.productName}（{formatOrderTonLabel(ord)}）
-                                                </span>
-                                                {ord.orderDate ? (
-                                                  <span className="pacta-cell-secondary">· {ord.orderDate}</span>
-                                                ) : null}
-                                              </span>
-                                            </Checkbox>
-                                          )
-                                        })}
-                                      </div>
-                                    ) : null}
-                                  </li>
-                                )
-                              })}
-                            </ul>
+                <ScrollArea
+                  className="pacta-expense-inline-scroll"
+                  viewportClassName="pacta-expense-inline-scroll__viewport"
+                >
+                  {matchedContracts.length === 0 && matchedOrders.length === 0 ? (
+                    <div className="pacta-invoice-link-empty">
+                      <FileText size={16} aria-hidden="true" />
+                      <span>没有匹配的活跃合同或订单明细</span>
+                    </div>
+                  ) : (
+                    <div className="pacta-invoice-dropdown__sections">
+                      {matchedContracts.length > 0 ? (
+                        <div className="pacta-invoice-dropdown__section">
+                          <div className="pacta-invoice-dropdown__section-title">
+                            {canPickOrders
+                              ? '合同（可直接整份关联，或展开选订单）'
+                              : '合同（勾选自动带出所属合同归组）'}
                           </div>
-                        ) : null}
-
-                        {canPickOrders && matchedOrders.length > 0 ? (
-                          <div className="pacta-invoice-dropdown__section">
-                            <div className="pacta-invoice-dropdown__section-title">
-                              订单明细（勾选自动带出所属合同与归组）
-                            </div>
-                            <ul className="pacta-invoice-link-list" role="list">
-                              {matchedOrders.map((c) => {
-                                const checked = selectedLineIds.includes(c.fulfillmentLineId)
-                                const orderDealNames = [
-                                  ...new Set(
-                                    c.contracts
-                                      .map((ct) => {
-                                        const summary = contractById.get(ct.folioContractId)
-                                        return (summary?.dealName?.trim() || summary?.dealCode) ?? null
-                                      })
-                                      .filter((v): v is string => Boolean(v)),
-                                  ),
-                                ]
-                                return (
-                                  <li key={c.fulfillmentLineId} className="pacta-invoice-link-item">
+                          <ul className="pacta-invoice-link-list" role="list">
+                            {matchedContracts.map((c) => {
+                              const checked = selectedContractIds.includes(c.contractId)
+                              const contractOrders = canPickOrders ? (ordersByContractId.get(c.contractId) ?? []) : []
+                              const expanded = expandedDropdownContracts.has(c.contractId)
+                              const cDealLabel = (c.dealName?.trim() || c.dealCode) ?? null
+                              return (
+                                <li key={c.contractId} className="pacta-invoice-link-item">
+                                  <div className="pacta-invoice-contract-option-row">
                                     <Checkbox
-                                      ariaLabel={`选择订单 ${c.batchCode} ${c.productName}`}
+                                      ariaLabel={`选择合同 ${c.code} ${c.title}`}
                                       checked={checked}
-                                      disabled={isEdit && checked && selectedLineIds.length <= 1}
-                                      onCheckedChange={() => toggleOrderLine(c.fulfillmentLineId)}
+                                      onCheckedChange={() => toggleContract(c.contractId)}
                                     >
                                       <span className="pacta-invoice-link-item__content">
                                         <span className="pacta-invoice-link-item__top">
-                                          <span className="pacta-row-code">{c.batchCode}</span>
-                                          <span className="pacta-cell-primary">
-                                            {c.productName}（{formatOrderTonLabel(c)}）
+                                          <span className="pacta-row-code">{c.code}</span>
+                                          <span className="pacta-cell-primary">{c.title}</span>
+                                          <span
+                                            className={`pacta-invoice-deal-tag${
+                                              cDealLabel ? '' : ' pacta-invoice-deal-tag--muted'
+                                            }`}
+                                          >
+                                            {cDealLabel ?? '未归组'}
                                           </span>
-                                          {orderDealNames.length > 0 ? (
-                                            <span className="pacta-invoice-deal-tag">
-                                              {orderDealNames.join(' / ')}
-                                            </span>
-                                          ) : (
-                                            <span className="pacta-invoice-deal-tag pacta-invoice-deal-tag--muted">
-                                              未归组
-                                            </span>
-                                          )}
                                         </span>
                                         <span className="pacta-cell-secondary">
                                           {[
-                                            c.vehicleCode
-                                              ? `${c.vehicleCode}${c.vehicleNumber ? `·${c.vehicleNumber}` : ''}`
-                                              : null,
-                                            c.contracts.map((ct) => ct.contractCode).join(' / ') || '未关联合同',
-                                            c.customerName,
+                                            c.counterpartyEntityNames.join('、'),
+                                            contractOrders.length > 0 ? `${contractOrders.length} 笔订单` : '',
                                           ]
                                             .filter(Boolean)
-                                            .join(' · ')}
+                                            .join(' · ') || '暂无往来方信息'}
                                         </span>
                                       </span>
                                     </Checkbox>
-                                  </li>
-                                )
-                              })}
-                            </ul>
+                                    {contractOrders.length > 0 ? (
+                                      <TextAction
+                                        icon={
+                                          expanded ? (
+                                            <ChevronDown size={13} aria-hidden="true" />
+                                          ) : (
+                                            <ChevronRight size={13} aria-hidden="true" />
+                                          )
+                                        }
+                                        onClick={() => toggleExpandDropdownContract(c.contractId)}
+                                      >
+                                        {expanded ? '收起' : `展开订单 (${contractOrders.length})`}
+                                      </TextAction>
+                                    ) : null}
+                                  </div>
+
+                                  {expanded && contractOrders.length > 0 ? (
+                                    <div className="pacta-invoice-tree-expand-list">
+                                      {contractOrders.map((ord) => {
+                                        const ordChecked = selectedLineIds.includes(ord.fulfillmentLineId)
+                                        return (
+                                          <Checkbox
+                                            key={`${c.contractId}:${ord.fulfillmentLineId}`}
+                                            ariaLabel={`选择订单 ${ord.batchCode} ${ord.productName}`}
+                                            checked={ordChecked}
+                                            disabled={isEdit && ordChecked && selectedLineIds.length <= 1}
+                                            size="compact"
+                                            onCheckedChange={() => toggleOrderLine(ord.fulfillmentLineId)}
+                                          >
+                                            <span className="pacta-invoice-link-item__top">
+                                              <span className="pacta-row-code">{ord.batchCode}</span>
+                                              <span>
+                                                {ord.productName}（{formatOrderTonLabel(ord)}）
+                                              </span>
+                                              {ord.orderDate ? (
+                                                <span className="pacta-cell-secondary">· {ord.orderDate}</span>
+                                              ) : null}
+                                            </span>
+                                          </Checkbox>
+                                        )
+                                      })}
+                                    </div>
+                                  ) : null}
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {canPickOrders && matchedOrders.length > 0 ? (
+                        <div className="pacta-invoice-dropdown__section">
+                          <div className="pacta-invoice-dropdown__section-title">
+                            订单明细（勾选自动带出所属合同与归组）
                           </div>
-                        ) : null}
-                      </div>
-                    )}
-                  </ScrollArea>
-                </div>
-              ) : null}
+                          <ul className="pacta-invoice-link-list" role="list">
+                            {matchedOrders.map((c) => {
+                              const checked = selectedLineIds.includes(c.fulfillmentLineId)
+                              const orderDealNames = [
+                                ...new Set(
+                                  c.contracts
+                                    .map((ct) => {
+                                      const summary = contractById.get(ct.folioContractId)
+                                      return (summary?.dealName?.trim() || summary?.dealCode) ?? null
+                                    })
+                                    .filter((v): v is string => Boolean(v)),
+                                ),
+                              ]
+                              return (
+                                <li key={c.fulfillmentLineId} className="pacta-invoice-link-item">
+                                  <Checkbox
+                                    ariaLabel={`选择订单 ${c.batchCode} ${c.productName}`}
+                                    checked={checked}
+                                    disabled={isEdit && checked && selectedLineIds.length <= 1}
+                                    onCheckedChange={() => toggleOrderLine(c.fulfillmentLineId)}
+                                  >
+                                    <span className="pacta-invoice-link-item__content">
+                                      <span className="pacta-invoice-link-item__top">
+                                        <span className="pacta-row-code">{c.batchCode}</span>
+                                        <span className="pacta-cell-primary">
+                                          {c.productName}（{formatOrderTonLabel(c)}）
+                                        </span>
+                                        {orderDealNames.length > 0 ? (
+                                          <span className="pacta-invoice-deal-tag">
+                                            {orderDealNames.join(' / ')}
+                                          </span>
+                                        ) : (
+                                          <span className="pacta-invoice-deal-tag pacta-invoice-deal-tag--muted">
+                                            未归组
+                                          </span>
+                                        )}
+                                      </span>
+                                      <span className="pacta-cell-secondary">
+                                        {[
+                                          c.vehicleCode
+                                            ? `${c.vehicleCode}${c.vehicleNumber ? `·${c.vehicleNumber}` : ''}`
+                                            : null,
+                                          c.contracts.map((ct) => ct.contractCode).join(' / ') || '未关联合同',
+                                          c.customerName,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </span>
+                                    </span>
+                                  </Checkbox>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </ScrollArea>
+              </div>
             </div>
           ) : null}
-        </div>
+        </section>
 
-        {/* Amount & Dates */}
-        <FormGrid>
-          {!isEdit ? (
-            <SelectField
-              label="入账口径"
-              value={entryType}
-              onChange={(v) => setEntryType(v as 'estimate' | 'actual')}
-              options={[
-                { value: 'estimate', label: '预估金额（后续可核平冲抵）' },
-                { value: 'actual', label: '实际账单金额' },
-              ]}
-              showEmptyOption={false}
-            />
-          ) : null}
-          <Field
-            label={includeExternal ? '账单总额（含表外拼车）' : '费用金额'}
-            required
-            disabled={readOnly}
-            inputMode="decimal"
-            value={grossAmount}
-            onChange={setGrossAmount}
-            placeholder="0.00"
-          />
-          <SelectField
-            label="币种"
-            disabled={readOnly || isEdit}
-            value={currency}
-            onChange={setCurrency}
-            options={CURRENCY_OPTIONS}
-            showEmptyOption={false}
-            description={isEdit ? '已生成流水的费用不支持修改币种' : undefined}
-          />
-          <Field
-            label={isEdit ? '调整发生日期' : '发生日期'}
-            required
-            disabled={readOnly}
-            type="date"
-            value={occurredOn}
-            onChange={setOccurredOn}
-          />
-          <Field
-            label="预计付款日"
-            disabled={readOnly}
-            type="date"
-            value={expectedPaymentDate}
-            onChange={setExpectedPaymentDate}
-          />
-          <Field
-            label="费用周期开始"
-            disabled={readOnly}
-            type="date"
-            value={periodStart}
-            onChange={setPeriodStart}
-          />
-          <Field
-            label="费用周期结束"
-            disabled={readOnly}
-            type="date"
-            value={periodEnd}
-            onChange={setPeriodEnd}
-          />
-        </FormGrid>
+        {/* Right Column: Amount, Dates & Live Allocation */}
+        <section className="pacta-expense-col pacta-expense-col--amount" aria-label="金额、日期与分摊">
+          <div className="pacta-expense-col__head">
+            <strong>金额、日期与分摊</strong>
+          </div>
 
-        {/* Order Allocation Breakdown & External Shared Tonnage */}
-        {isOrderAllocated && selectedOrders.length > 0 ? (
-          <div className="pacta-expense-scope-block">
-            <FormGrid>
+          <div className="pacta-expense-form-stack">
+            {!isEdit ? (
+              <SelectField
+                label="入账口径"
+                value={entryType}
+                onChange={(v) => setEntryType(v as 'estimate' | 'actual')}
+                options={[
+                  { value: 'estimate', label: '预估金额（后续可核平冲抵）' },
+                  { value: 'actual', label: '实际账单金额' },
+                ]}
+                showEmptyOption={false}
+              />
+            ) : null}
+
+            <div className="pacta-expense-pair-grid">
+              <Field
+                label={includeExternal ? '账单总额（含表外拼车）' : '费用金额'}
+                required
+                disabled={readOnly}
+                inputMode="decimal"
+                value={grossAmount}
+                onChange={setGrossAmount}
+                placeholder="0.00"
+              />
+              <SelectField
+                label="币种"
+                disabled={readOnly || isEdit}
+                value={currency}
+                onChange={setCurrency}
+                options={CURRENCY_OPTIONS}
+                showEmptyOption={false}
+                description={isEdit ? '已生成流水的费用不支持修改币种' : undefined}
+              />
+            </div>
+
+            <div className="pacta-expense-pair-grid">
+              <Field
+                label={isEdit ? '调整发生日期' : '发生日期'}
+                required
+                disabled={readOnly}
+                type="date"
+                value={occurredOn}
+                onChange={setOccurredOn}
+              />
+              <Field
+                label="预计付款日"
+                disabled={readOnly}
+                type="date"
+                value={expectedPaymentDate}
+                onChange={setExpectedPaymentDate}
+              />
+            </div>
+
+            <div className="pacta-expense-pair-grid">
+              <Field
+                label="费用周期开始"
+                disabled={readOnly}
+                type="date"
+                value={periodStart}
+                onChange={setPeriodStart}
+              />
+              <Field
+                label="费用周期结束"
+                disabled={readOnly}
+                type="date"
+                value={periodEnd}
+                onChange={setPeriodEnd}
+              />
+            </div>
+          </div>
+
+          {isOrderAllocated && selectedOrders.length > 0 ? (
+            <div className="pacta-expense-alloc-panel">
               <SelectField
                 label="分摊口径"
                 disabled={readOnly}
@@ -1362,108 +1366,114 @@ export function BusinessExpenseModal({
                 ]}
                 showEmptyOption={false}
               />
-            </FormGrid>
 
-            <div className="pacta-expense-alloc-table" role="region" aria-label="按吨分摊明细">
-              {selectedOrders.map((o) => {
-                const rowPreview = preview?.allocations.get(o.fulfillmentLineId)
-                const displayValue =
-                  allocationBasis === 'manual_override'
-                    ? (manualAmounts[o.fulfillmentLineId] ?? rowPreview?.allocatedAmount ?? '')
-                    : (rowPreview?.allocatedAmount ?? '')
-                return (
-                  <div key={o.fulfillmentLineId} className="pacta-expense-alloc-row">
-                    <div className="pacta-expense-alloc-row__meta">
-                      <span className="pacta-row-code">{o.batchCode}</span>
-                      <span>{o.productName}</span>
-                      <span className="pacta-cell-secondary">
-                        {rowPreview?.weightTonText
-                          ? `${formatTonQty(rowPreview.weightTonText)} · ${rowPreview.weightSourceLabel}`
-                          : rowPreview?.weightSourceLabel ?? '输入总额后自动测算'}
-                      </span>
-                    </div>
-                    <div className="pacta-expense-alloc-row__amount">
+              <ScrollArea
+                className="pacta-expense-alloc-scroll"
+                viewportClassName="pacta-expense-alloc-scroll__viewport"
+              >
+                <div className="pacta-expense-alloc-table" role="region" aria-label="按吨分摊明细">
+                  {selectedOrders.map((o) => {
+                    const rowPreview = preview?.allocations.get(o.fulfillmentLineId)
+                    const displayValue =
+                      allocationBasis === 'manual_override'
+                        ? (manualAmounts[o.fulfillmentLineId] ?? rowPreview?.allocatedAmount ?? '')
+                        : (rowPreview?.allocatedAmount ?? '')
+                    return (
+                      <div key={o.fulfillmentLineId} className="pacta-expense-alloc-row">
+                        <div className="pacta-expense-alloc-row__meta">
+                          <span className="pacta-row-code">{o.batchCode}</span>
+                          <span>{o.productName}</span>
+                          <span className="pacta-cell-secondary">
+                            {rowPreview?.weightTonText
+                              ? `${formatTonQty(rowPreview.weightTonText)} · ${rowPreview.weightSourceLabel}`
+                              : rowPreview?.weightSourceLabel ?? '输入总额后自动测算'}
+                          </span>
+                        </div>
+                        <div className="pacta-expense-alloc-row__amount">
+                          <Field
+                            label={`${o.batchCode} 分摊金额`}
+                            labelVisibility="hidden"
+                            disabled={readOnly}
+                            inputMode="decimal"
+                            value={displayValue}
+                            onChange={(val) => handleManualAmountChange(o.fulfillmentLineId, val)}
+                            placeholder="0.00"
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </ScrollArea>
+
+              {preview && !preview.error ? (
+                <div className="pacta-freight-preview">
+                  <span>
+                    {preview.totalBusinessTonText ? `业务总吨位 ${formatTonQty(preview.totalBusinessTonText)} · ` : ''}
+                    我方入账有效总额 <strong>{formatPactaMoney(preview.effectiveBusinessAmount, currency)}</strong>
+                  </span>
+                  {preview.externalSharedAmount ? (
+                    <span> · 表外拼车扣减 {formatPactaMoney(preview.externalSharedAmount, currency)}</span>
+                  ) : null}
+                </div>
+              ) : preview?.error ? (
+                <div className="pacta-receipt-banner pacta-receipt-banner--danger" role="status">
+                  <MicroStatus tone="danger">{preview.error}</MicroStatus>
+                </div>
+              ) : null}
+
+              <details className="pacta-expense-external-details" open={includeExternal}>
+                <summary className="pacta-cell-secondary">含表外拼车捎带吨位（按吨扣减非本公司货主分摊）</summary>
+                <div className="pacta-expense-external-details__body">
+                  <CheckboxField
+                    label="启用表外拼车捎带吨位扣减"
+                    disabled={readOnly}
+                    checked={includeExternal}
+                    onCheckedChange={setIncludeExternal}
+                  />
+                  {includeExternal ? (
+                    <div className="pacta-expense-pair-grid">
                       <Field
-                        label={`${o.batchCode} 分摊金额`}
-                        labelVisibility="hidden"
+                        label="外部拼车吨位（吨）"
                         disabled={readOnly}
                         inputMode="decimal"
-                        value={displayValue}
-                        onChange={(val) => handleManualAmountChange(o.fulfillmentLineId, val)}
-                        placeholder="0.00"
+                        value={externalTonnage}
+                        onChange={setExternalTonnage}
+                        placeholder="如 5.5"
+                      />
+                      <Field
+                        label="拼车备注"
+                        disabled={readOnly}
+                        value={externalNote}
+                        onChange={setExternalNote}
+                        placeholder="说明表外拼车货主或备注"
                       />
                     </div>
-                  </div>
-                )
-              })}
+                  ) : null}
+                </div>
+              </details>
             </div>
+          ) : (
+            <div className="pacta-expense-contract-hint" role="status">
+              <MicroStatus tone="info">合同级费用</MicroStatus>
+              <span className="pacta-cell-secondary">
+                {isEdit && editingExpense?.allocationScope === 'contract_only'
+                  ? '当前按合同级费用归属所选合同，不按订单明细拆分分摊。'
+                  : '当前按合同级费用登记；在中栏勾选具体订单后将自动按吨分摊。'}
+              </span>
+            </div>
+          )}
+        </section>
+      </div>
 
-            {preview && !preview.error ? (
-              <div className="pacta-freight-preview">
-                <span>
-                  {preview.totalBusinessTonText ? `业务总吨位 ${formatTonQty(preview.totalBusinessTonText)} · ` : ''}
-                  我方入账有效总额 <strong>{formatPactaMoney(preview.effectiveBusinessAmount, currency)}</strong>
-                </span>
-                {preview.externalSharedAmount ? (
-                  <span> · 表外拼车扣减 {formatPactaMoney(preview.externalSharedAmount, currency)}</span>
-                ) : null}
-              </div>
-            ) : preview?.error ? (
-              <div className="pacta-receipt-banner pacta-receipt-banner--danger" role="status">
-                <MicroStatus tone="danger">{preview.error}</MicroStatus>
-              </div>
-            ) : null}
-
-            <details className="pacta-expense-external-details" open={includeExternal}>
-              <summary className="pacta-cell-secondary">含表外拼车捎带吨位（按吨扣减非本公司货主分摊）</summary>
-              <div className="pacta-expense-external-details__body">
-                <CheckboxField
-                  label="启用表外拼车捎带吨位扣减"
-                  disabled={readOnly}
-                  checked={includeExternal}
-                  onCheckedChange={setIncludeExternal}
-                />
-                {includeExternal ? (
-                  <FormGrid>
-                    <Field
-                      label="外部拼车吨位（吨）"
-                      disabled={readOnly}
-                      inputMode="decimal"
-                      value={externalTonnage}
-                      onChange={setExternalTonnage}
-                      placeholder="如 5.5"
-                    />
-                    <Field
-                      label="拼车备注"
-                      disabled={readOnly}
-                      value={externalNote}
-                      onChange={setExternalNote}
-                      placeholder="说明表外拼车货主或备注"
-                    />
-                  </FormGrid>
-                ) : null}
-              </div>
-            </details>
-          </div>
+      <ModalActions>
+        <Button onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>
+        {!readOnly ? (
+          <Button variant="primary" loading={saving} onClick={() => void handleSubmit()}>
+            {isEdit ? '保存修改' : isOrderAllocated ? '保存并按单分摊' : '保存业务费用'}
+          </Button>
         ) : null}
-
-        <TextAreaField
-          label="备注"
-          disabled={readOnly}
-          value={notes}
-          onChange={setNotes}
-          rows={2}
-        />
-
-        <ModalActions>
-          <Button onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>
-          {!readOnly ? (
-            <Button variant="primary" loading={saving} onClick={() => void handleSubmit()}>
-              {isEdit ? '保存修改' : isOrderAllocated ? '保存并按单分摊' : '保存业务费用'}
-            </Button>
-          ) : null}
-        </ModalActions>
-      </Stack>
+      </ModalActions>
     </Modal>
   )
 }
