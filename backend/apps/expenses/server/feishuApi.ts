@@ -26,13 +26,14 @@ export interface FeishuContactDepartment {
 export interface FeishuContactLookupResult<T> {
   data: T | null
   permissionDenied: boolean
+  missingScopes?: string[]
 }
 
 export interface FeishuApi {
   getApprovalDefinition(connection: FeishuConnection): Promise<Record<string, unknown>>
   getApprovalInstance(connection: FeishuConnection, instanceCode: string): Promise<Record<string, unknown>>
   queryApprovalInstances(connection: FeishuConnection, userId: string): Promise<Record<string, unknown>[]>
-  getContactUser?(connection: FeishuConnection, userId: string): Promise<FeishuContactLookupResult<FeishuContactUser>>
+  getContactUser?(connection: FeishuConnection, userId: string, options?: { userIdType?: 'user_id' | 'open_id' }): Promise<FeishuContactLookupResult<FeishuContactUser>>
   getContactDepartment?(connection: FeishuConnection, departmentId: string): Promise<FeishuContactLookupResult<FeishuContactDepartment>>
   subscribeApproval(connection: FeishuConnection): Promise<void>
   exchangeOauthCode(connection: FeishuConnection, code: string): Promise<string>
@@ -80,11 +81,11 @@ export class FeishuCreateRejected extends HttpError {}
 export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options: { instanceRecoveryBudgetMs?: number } = {}): FeishuApi {
   const tokens = new Map<string, { token: string; expiresAt: number; hash: string }>()
   const instanceQueries = new Map<string, { instances: Record<string, unknown>[]; expiresAt: number }>()
-  const contactUserCache = new Map<string, { data: FeishuContactUser | null; permissionDenied: boolean; expiresAt: number }>()
-  const contactDepartmentCache = new Map<string, { data: FeishuContactDepartment | null; permissionDenied: boolean; expiresAt: number }>()
-  const contactPermissionDeniedUntil = new Map<string, number>()
+  const contactUserCache = new Map<string, { data: FeishuContactUser | null; permissionDenied: boolean; missingScopes?: string[]; expiresAt: number }>()
+  const contactDepartmentCache = new Map<string, { data: FeishuContactDepartment | null; permissionDenied: boolean; missingScopes?: string[]; expiresAt: number }>()
+  const contactPermissionDeniedUntil = new Map<string, { expiresAt: number; missingScopes: string[] }>()
   const instanceRecoveryBudgetMs = Math.max(1, Math.min(options.instanceRecoveryBudgetMs ?? FEISHU_INSTANCE_RECOVERY_BUDGET_MS, FEISHU_INSTANCE_RECOVERY_BUDGET_MS))
-  function trimContactCache<T>(cache: Map<string, { expiresAt: number; data: T | null; permissionDenied: boolean }>) {
+  function trimContactCache<T>(cache: Map<string, { expiresAt: number; data: T | null; permissionDenied: boolean; missingScopes?: string[] }>) {
     const now = Date.now()
     for (const [key, entry] of cache) if (entry.expiresAt <= now) cache.delete(key)
     while (cache.size > MAX_CONTACT_CACHE_ENTRIES) {
@@ -93,9 +94,31 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
       cache.delete(oldestKey)
     }
   }
-  function isContactPermissionFailure(status: number, code?: unknown) {
-    if (status === 400 || status === 403) return true
+  function extractMissingScopes(body: Record<string, unknown> | null): string[] {
+    const errObj = body && object(body.error) ? body.error : null
+    const violations = errObj && Array.isArray(errObj.permission_violations) ? errObj.permission_violations : []
+    const scopes = new Set<string>()
+    for (const item of violations) {
+      if (object(item) && typeof item.subject === 'string' && item.subject.trim()) {
+        scopes.add(item.subject.trim())
+      }
+    }
+    if (scopes.size === 0 && typeof body?.msg === 'string') {
+      const bracketMatch = body.msg.match(/\[([a-z0-9:._,\s-]+)\]/iu)
+      if (bracketMatch?.[1]) {
+        for (const raw of bracketMatch[1].split(',')) {
+          const trimmed = raw.trim()
+          if (trimmed.includes(':')) scopes.add(trimmed)
+        }
+      }
+    }
+    return [...scopes]
+  }
+  function isContactPermissionFailure(status: number, body: Record<string, unknown> | null) {
+    if (status === 403) return true
+    const code = body?.code
     if (typeof code === 'number' && [40004, 41050, 43003, 99991672, 99991679].includes(code)) return true
+    if (extractMissingScopes(body).length > 0) return true
     return false
   }
   async function tenantToken(connection: FeishuConnection) {
@@ -169,32 +192,35 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
       if (!object(body.data)) throw new HttpError(502, '飞书审批实例响应缺少 data')
       return body.data
     },
-    async getContactUser(connection, userId) {
+    async getContactUser(connection, userId, options) {
       const normalizedId = text(userId)
       if (!normalizedId) return { data: null, permissionDenied: false }
+      const userIdType = options?.userIdType ?? (normalizedId.startsWith('ou_') ? 'open_id' : 'user_id')
       const scopeKey = `${connection.id}:${connection.appId}`
-      if ((contactPermissionDeniedUntil.get(`user:${scopeKey}`) ?? 0) > Date.now()) {
-        return { data: null, permissionDenied: true }
+      const deniedEntry = contactPermissionDeniedUntil.get(`user:${scopeKey}`)
+      if (deniedEntry && deniedEntry.expiresAt > Date.now()) {
+        return { data: null, permissionDenied: true, ...(deniedEntry.missingScopes.length ? { missingScopes: deniedEntry.missingScopes } : {}) }
       }
       trimContactCache(contactUserCache)
-      const cacheKey = `${scopeKey}:${normalizedId}`
+      const cacheKey = `${scopeKey}:${userIdType}:${normalizedId}`
       const cached = contactUserCache.get(cacheKey)
       if (cached) {
         contactUserCache.delete(cacheKey)
         contactUserCache.set(cacheKey, cached)
-        return { data: cached.data, permissionDenied: cached.permissionDenied }
+        return { data: cached.data, permissionDenied: cached.permissionDenied, ...(cached.missingScopes?.length ? { missingScopes: cached.missingScopes } : {}) }
       }
       try {
         const token = await tenantToken(connection)
         const response = await fetchImpl(
-          `https://open.feishu.cn/open-apis/contact/v3/users/${encodeURIComponent(normalizedId)}?user_id_type=user_id&department_id_type=department_id`,
+          `https://open.feishu.cn/open-apis/contact/v3/users/${encodeURIComponent(normalizedId)}?user_id_type=${userIdType}&department_id_type=department_id`,
           { signal: AbortSignal.timeout(5_000), headers: { authorization: `Bearer ${token}` } },
         )
         const body = await response.json().catch(() => null) as Record<string, unknown> | null
         if (!response.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
-          if (isContactPermissionFailure(response.status, body?.code)) {
-            contactPermissionDeniedUntil.set(`user:${scopeKey}`, Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS)
-            return { data: null, permissionDenied: true }
+          if (isContactPermissionFailure(response.status, body)) {
+            const missingScopes = extractMissingScopes(body)
+            contactPermissionDeniedUntil.set(`user:${scopeKey}`, { expiresAt: Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS, missingScopes })
+            return { data: null, permissionDenied: true, ...(missingScopes.length ? { missingScopes } : {}) }
           }
           return { data: null, permissionDenied: false }
         }
@@ -214,8 +240,9 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
       const normalizedId = text(departmentId)
       if (!normalizedId || normalizedId === '0') return { data: null, permissionDenied: false }
       const scopeKey = `${connection.id}:${connection.appId}`
-      if ((contactPermissionDeniedUntil.get(`dept:${scopeKey}`) ?? 0) > Date.now()) {
-        return { data: null, permissionDenied: true }
+      const deniedEntry = contactPermissionDeniedUntil.get(`dept:${scopeKey}`)
+      if (deniedEntry && deniedEntry.expiresAt > Date.now()) {
+        return { data: null, permissionDenied: true, ...(deniedEntry.missingScopes.length ? { missingScopes: deniedEntry.missingScopes } : {}) }
       }
       trimContactCache(contactDepartmentCache)
       const cacheKey = `${scopeKey}:${normalizedId}`
@@ -223,7 +250,7 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
       if (cached) {
         contactDepartmentCache.delete(cacheKey)
         contactDepartmentCache.set(cacheKey, cached)
-        return { data: cached.data, permissionDenied: cached.permissionDenied }
+        return { data: cached.data, permissionDenied: cached.permissionDenied, ...(cached.missingScopes?.length ? { missingScopes: cached.missingScopes } : {}) }
       }
       try {
         const token = await tenantToken(connection)
@@ -233,9 +260,10 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
         )
         const body = await response.json().catch(() => null) as Record<string, unknown> | null
         if (!response.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
-          if (isContactPermissionFailure(response.status, body?.code)) {
-            contactPermissionDeniedUntil.set(`dept:${scopeKey}`, Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS)
-            return { data: null, permissionDenied: true }
+          if (isContactPermissionFailure(response.status, body)) {
+            const missingScopes = extractMissingScopes(body)
+            contactPermissionDeniedUntil.set(`dept:${scopeKey}`, { expiresAt: Date.now() + CONTACT_PERMISSION_DENIED_TTL_MS, missingScopes })
+            return { data: null, permissionDenied: true, ...(missingScopes.length ? { missingScopes } : {}) }
           }
           return { data: null, permissionDenied: false }
         }

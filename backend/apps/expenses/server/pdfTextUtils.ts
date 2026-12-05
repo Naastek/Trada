@@ -9,13 +9,32 @@ export interface PdfFontBundle {
   hasGlyph: (codePoint: number) => boolean
 }
 
+/**
+ * Disable OpenType GSUB/GPOS layout features when embedding TrueType subsets with pdf-lib.
+ * pdf-lib's CustomFontEmbedder only writes /W widths and /ToUnicode entries for cmap glyphs,
+ * so any glyph substituted by GSUB (e.g. NotoSansSC alternate digits in Latin/CJK runs)
+ * falls back to PDF default /DW=1000, causing wide spaced digits and cell overflow.
+ */
+export const PDF_SAFE_FONT_FEATURES = {
+  liga: false,
+  clig: false,
+  calt: false,
+  dlig: false,
+  rlig: false,
+  ccmp: false,
+  locl: false,
+  palt: false,
+  halt: false,
+  kern: false,
+} as const
+
 const defaultFontCache = new Map<string, Promise<PdfFontBundle>>()
 
 async function buildFontBundle(fontBytes: Buffer): Promise<PdfFontBundle> {
   const fkFont = fontkit.create(fontBytes)
   const probeDoc = await PDFDocument.create()
   probeDoc.registerFontkit(fontkit)
-  const measureFont = await probeDoc.embedFont(fontBytes, { subset: false })
+  const measureFont = await probeDoc.embedFont(fontBytes, { subset: false, features: PDF_SAFE_FONT_FEATURES })
   return {
     fontBytes,
     measureFont,
@@ -105,7 +124,7 @@ export function wrapPdfMultilineText(
   const safe = sanitizePdfText(raw, hasGlyph)
   const paragraphs = safe.split('\n')
   const lines: string[] = []
-  const safeMaxWidth = Math.max(fontSize, maxWidth)
+  const safeMaxWidth = Math.max(fontSize, maxWidth - 0.5)
 
   for (const paragraph of paragraphs) {
     const trimmedRight = paragraph.replace(/\s+$/gu, '')

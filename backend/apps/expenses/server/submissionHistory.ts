@@ -13,7 +13,7 @@ import type { CredentialScope } from './feishuCredentialVersions.js'
 import { returnedTaskSnapshot } from './feishuFormHelpers.js'
 import type { FeishuConnection, InboxRow, SubmissionFileRow, SubmissionRow } from './feishuTypes.js'
 import { HttpError } from './httpError.js'
-import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
+import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, computeA4FitLayout, countPdfPagesLossless, embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
 import { capturePdfSourceBaseline, inMemoryPlaceholderBaselines } from './pdfMergeFinalGate.js'
 import { loadPdfFontBundle, sanitizePdfText } from './pdfTextUtils.js'
 import type { AuditActor, BatchAttachmentForExport, BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
@@ -739,16 +739,53 @@ export class SubmissionHistoryService {
       }
     }
 
-    const userIdsToResolve = new Set<string>()
+    const sameTenantSubmitters = this.host.db.prepare(`
+      select feishu_user_id, actor_display_name
+      from expenses_feishu_submissions
+      where feishu_user_id <> '' and actor_display_name <> ''
+        and (connection_id = ? or (tenant_key <> '' and tenant_key = ?))
+      order by created_at desc
+    `).all(connection.id, connection.tenantKey ?? '') as Array<{ feishu_user_id: string; actor_display_name: string }>
+    for (const sub of sameTenantSubmitters) {
+      if (sub.feishu_user_id && sub.actor_display_name && !localNames.has(sub.feishu_user_id)) {
+        localNames.set(sub.feishu_user_id, sub.actor_display_name)
+      }
+    }
+
+    const peopleToResolve = new Map<string, { userId: string; openId: string }>()
+    const registerPerson = (userId: string, openId: string, inlineName?: string) => {
+      const uid = text(userId)
+      const oid = text(openId)
+      const name = text(inlineName)
+      if (name) {
+        if (uid && !localNames.has(uid)) localNames.set(uid, name)
+        if (oid && !localNames.has(oid)) localNames.set(oid, name)
+      }
+      const key = uid || oid
+      if (!key) return
+      const existing = peopleToResolve.get(key)
+      if (existing) {
+        if (!existing.userId && uid) existing.userId = uid
+        if (!existing.openId && oid) existing.openId = oid
+      } else {
+        peopleToResolve.set(key, { userId: uid, openId: oid })
+      }
+    }
+
     const applicantUserId = text(instance.user_id) || rawSubmission.feishu_user_id
-    if (applicantUserId) userIdsToResolve.add(applicantUserId)
+    const applicantOpenId = text(instance.open_id)
+    registerPerson(applicantUserId, applicantOpenId, text(instance.user_name))
 
     const collectList = (value: unknown) => {
       if (!Array.isArray(value)) return
       for (const item of value) {
         if (item && typeof item === 'object') {
-          const uid = text((item as Record<string, unknown>).user_id)
-          if (uid) userIdsToResolve.add(uid)
+          const rec = item as Record<string, unknown>
+          registerPerson(
+            text(rec.user_id),
+            text(rec.open_id),
+            text(rec.user_name) || text(rec.operator_name) || text(rec.approver_name),
+          )
         }
       }
     }
@@ -756,17 +793,37 @@ export class SubmissionHistoryService {
     collectList(instance.task_list)
 
     const remoteNames = new Map<string, string>()
+    const missingScopes = new Set<string>()
     let applicantDeptId = text(instance.department_id)
     let permissionDenied = false
 
     if (typeof this.host.api.getContactUser === 'function') {
-      await Promise.all([...userIdsToResolve].map(async (uid) => {
-        const needsUserLookup = !localNames.has(uid) || (uid === applicantUserId && !text(instance.department_name) && !applicantDeptId)
+      await Promise.all([...peopleToResolve.values()].map(async (person) => {
+        const hasLocal = Boolean((person.userId && localNames.has(person.userId)) || (person.openId && localNames.has(person.openId)))
+        const isApplicant = Boolean(
+          (person.userId && person.userId === applicantUserId)
+          || (person.openId && applicantOpenId && person.openId === applicantOpenId),
+        )
+        const needsUserLookup = !hasLocal || (isApplicant && !text(instance.department_name) && !applicantDeptId)
         if (!needsUserLookup) return
-        const lookup = await this.host.api.getContactUser!(connection, uid)
-        if (lookup.permissionDenied) permissionDenied = true
-        if (lookup.data?.name) remoteNames.set(uid, lookup.data.name)
-        if (uid === applicantUserId && !applicantDeptId && lookup.data?.departmentIds.length) {
+
+        const lookupBy = async (id: string, userIdType: 'user_id' | 'open_id') => {
+          const lookup = await this.host.api.getContactUser!(connection, id, { userIdType })
+          if (lookup.permissionDenied) permissionDenied = true
+          for (const scope of lookup.missingScopes ?? []) missingScopes.add(scope)
+          return lookup
+        }
+
+        let lookup = person.userId ? await lookupBy(person.userId, 'user_id') : null
+        if ((!lookup || (!lookup.data?.name && !lookup.permissionDenied)) && person.openId) {
+          const openLookup = await lookupBy(person.openId, 'open_id')
+          if (openLookup.data?.name || (!lookup?.data && openLookup.data)) lookup = openLookup
+        }
+        if (lookup?.data?.name) {
+          if (person.userId) remoteNames.set(person.userId, lookup.data.name)
+          if (person.openId) remoteNames.set(person.openId, lookup.data.name)
+        }
+        if (isApplicant && !applicantDeptId && lookup?.data?.departmentIds.length) {
           applicantDeptId = lookup.data.departmentIds[0]!
         }
       }))
@@ -776,28 +833,38 @@ export class SubmissionHistoryService {
     if (!departmentDisplay && applicantDeptId && typeof this.host.api.getContactDepartment === 'function') {
       const deptLookup = await this.host.api.getContactDepartment(connection, applicantDeptId)
       if (deptLookup.permissionDenied) permissionDenied = true
+      for (const scope of deptLookup.missingScopes ?? []) missingScopes.add(scope)
       if (deptLookup.data?.name) departmentDisplay = deptLookup.data.name
     }
 
     if (permissionDenied) {
-      warnings.push('飞书应用暂未授权读取通讯录姓名或部门，部分审批节点以用户 ID 显示；管理员可在飞书开放平台开通通讯录只读权限后自动补全，不影响正常打印。')
+      const recommendedScope = missingScopes.has('contact:contact.base:readonly')
+        ? 'contact:contact.base:readonly'
+        : [...missingScopes][0]
+      const scopeHint = recommendedScope
+        ? `（飞书开放平台应用需开通权限：${recommendedScope}）`
+        : ''
+      warnings.push(`飞书应用暂未授权读取通讯录姓名或部门${scopeHint}，部分审批节点以用户 ID 显示；管理员可在飞书开放平台开通通讯录只读权限后自动补全，不影响正常打印。`)
     }
 
     const resolveUserName = (userId: string, openId?: string) => {
-      if (userId) {
-        const name = localNames.get(userId) || remoteNames.get(userId)
-        if (name) return name
-        if (userId === applicantUserId) {
-          return rawSubmission.actor_display_name || rawSubmission.actor_username || `飞书用户 (${userId})`
-        }
-        return `飞书用户 (${userId})`
+      const uid = text(userId)
+      const oid = text(openId)
+      const name =
+        (uid ? localNames.get(uid) || remoteNames.get(uid) : '') ||
+        (oid ? localNames.get(oid) || remoteNames.get(oid) : '')
+      if (name) return name
+      if (uid && uid === applicantUserId) {
+        return rawSubmission.actor_display_name || rawSubmission.actor_username || `飞书用户 (${uid})`
       }
-      return openId ? `飞书用户 (${openId})` : '审批人'
+      if (uid) return `飞书用户 (${uid})`
+      return oid ? `飞书用户 (${oid})` : '审批人'
     }
 
     const applicantDisplayName =
       localNames.get(applicantUserId) ||
       remoteNames.get(applicantUserId) ||
+      (applicantOpenId ? localNames.get(applicantOpenId) || remoteNames.get(applicantOpenId) : '') ||
       rawSubmission.actor_display_name ||
       rawSubmission.actor_username ||
       (applicantUserId ? `飞书用户 (${applicantUserId})` : '未知申请人')
@@ -1244,7 +1311,7 @@ export class SubmissionHistoryService {
       return segment.segmentBytes
     }
 
-    // Image attachment -> A4 portrait/landscape proportional embed
+    // Image attachment -> standard A4 portrait/landscape proportional maximize & center
     const normalized = await sharp(buffer, { limitInputPixels: 40_000_000 })
       .rotate()
       .flatten({ background: '#ffffff' })
@@ -1252,25 +1319,19 @@ export class SubmissionHistoryService {
       .toBuffer()
     const segmentDoc = await PDFDocument.create()
     const image = await segmentDoc.embedJpg(normalized)
-    const isLandscape = image.width > image.height * 1.15
-    const pageWidth = isLandscape ? 841.89 : 595.28
-    const pageHeight = isLandscape ? 595.28 : 841.89
-    const footerHeight = 32
-    const maxDrawWidth = pageWidth - 40
-    const maxDrawHeight = pageHeight - footerHeight - 30
-    const scale = Math.min(maxDrawWidth / image.width, maxDrawHeight / image.height)
-    const drawWidth = image.width * scale
-    const drawHeight = image.height * scale
     const label = `整单附件 · ${safeName} (${index + 1}/${totalCount})`
+    const a4 = computeA4FitLayout(image.width, image.height, () => ({ height: 34, lines: [label] }))
     const font = await embedSubsettedAnnotationFont(segmentDoc, fontBytes, [label])
-    const page = segmentDoc.addPage([pageWidth, pageHeight])
+    const page = segmentDoc.addPage([a4.pageWidthPt, a4.pageHeightPt])
     page.drawImage(image, {
-      x: (pageWidth - drawWidth) / 2,
-      y: footerHeight + (maxDrawHeight - drawHeight) / 2 + 12,
-      width: drawWidth,
-      height: drawHeight,
+      x: a4.drawXPt,
+      y: a4.drawYPt,
+      width: a4.drawWidthPt,
+      height: a4.drawHeightPt,
     })
-    page.drawText(label, { x: 20, y: 12, size: 8.5, font, color: rgb(0.28, 0.31, 0.35) })
+    page.drawRectangle({ x: 0, y: 0, width: a4.pageWidthPt, height: a4.infoHeightPt, color: rgb(0.96, 0.965, 0.97) })
+    page.drawLine({ start: { x: 0, y: a4.infoHeightPt }, end: { x: a4.pageWidthPt, y: a4.infoHeightPt }, thickness: 0.5, color: rgb(0.84, 0.86, 0.88) })
+    page.drawText(label, { x: 16, y: 12, size: 8.5, font, color: rgb(0.28, 0.31, 0.35) })
     return Buffer.from(await segmentDoc.save({ updateFieldAppearances: false }))
   }
 

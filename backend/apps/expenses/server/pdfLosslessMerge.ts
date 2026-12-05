@@ -10,7 +10,6 @@ import {
   PDFName,
   PDFNumber,
   PDFRef,
-  concatTransformationMatrix,
   popGraphicsState,
   pushGraphicsState,
   type PDFFont,
@@ -28,15 +27,77 @@ import {
   type FidelityFailure,
   type SourcePageBaseline,
 } from './pdfMergeFinalGate.js'
+import { PDF_SAFE_FONT_FEATURES } from './pdfTextUtils.js'
 import { resolvePdfToolBins, type PdfToolBins } from './runtimeConfig.js'
 
 const MAX_DISTILLED_PDF_BYTES = 64 * 1024 * 1024
 const QPDF_SUCCESS_EXIT_CODES = [0, 3]
 
+export const A4_PORTRAIT_PT = { width: 595.28, height: 841.89 } as const
+export const A4_LANDSCAPE_PT = { width: 841.89, height: 595.28 } as const
+export const A4_PRINT_MARGIN_PT = 12
+
+export interface A4FitLayout {
+  pageWidthPt: number
+  pageHeightPt: number
+  orientation: 'portrait' | 'landscape'
+  infoHeightPt: number
+  lines: string[]
+  scale: number
+  drawXPt: number
+  drawYPt: number
+  drawWidthPt: number
+  drawHeightPt: number
+  bodyRectPt: { x: number; y: number; width: number; height: number }
+}
+
+/**
+ * Normalize any source page/image dimensions into standard A4 (landscape for wider sources,
+ * portrait otherwise), maximizing proportional scale inside printable margins above the footer band.
+ */
+export function computeA4FitLayout(
+  sourceWidthPt: number,
+  sourceHeightPt: number,
+  layoutForWidth: (pageWidth: number) => { height: number; lines: string[] },
+): A4FitLayout {
+  const safeSrcW = Number.isFinite(sourceWidthPt) && sourceWidthPt > 0 ? sourceWidthPt : A4_PORTRAIT_PT.width
+  const safeSrcH = Number.isFinite(sourceHeightPt) && sourceHeightPt > 0 ? sourceHeightPt : A4_PORTRAIT_PT.height
+  const isLandscape = safeSrcW > safeSrcH
+  const pageWidthPt = isLandscape ? A4_LANDSCAPE_PT.width : A4_PORTRAIT_PT.width
+  const pageHeightPt = isLandscape ? A4_LANDSCAPE_PT.height : A4_PORTRAIT_PT.height
+  const info = layoutForWidth(pageWidthPt)
+  const infoHeightPt = info.height
+  const availW = Math.max(1, pageWidthPt - A4_PRINT_MARGIN_PT * 2)
+  const availH = Math.max(1, pageHeightPt - infoHeightPt - A4_PRINT_MARGIN_PT * 2)
+  const scale = Math.min(availW / safeSrcW, availH / safeSrcH)
+  const drawWidthPt = safeSrcW * scale
+  const drawHeightPt = safeSrcH * scale
+  const drawXPt = A4_PRINT_MARGIN_PT + (availW - drawWidthPt) / 2
+  const drawYPt = infoHeightPt + A4_PRINT_MARGIN_PT + (availH - drawHeightPt) / 2
+  return {
+    pageWidthPt,
+    pageHeightPt,
+    orientation: isLandscape ? 'landscape' : 'portrait',
+    infoHeightPt,
+    lines: info.lines,
+    scale,
+    drawXPt,
+    drawYPt,
+    drawWidthPt,
+    drawHeightPt,
+    bodyRectPt: {
+      x: drawXPt,
+      y: pageHeightPt - (drawYPt + drawHeightPt),
+      width: drawWidthPt,
+      height: drawHeightPt,
+    },
+  }
+}
+
 /**
  * Subset the annotation font with HarfBuzz (subset-font) for only the characters
- * actually drawn in the footer band, then embed with `subset: false` so pdf-lib's
- * own CFF/TTF subsetter never corrupts CJK glyph tables or drops glyphs.
+ * actually drawn, then embed with `subset: false` and OpenType GSUB disabled so
+ * pdf-lib's /W width table and /ToUnicode CMap match every rendered glyph 1:1.
  */
 export async function embedSubsettedAnnotationFont(
   doc: PDFDocument,
@@ -51,7 +112,7 @@ export async function embedSubsettedAnnotationFont(
   const subsetBytes = await subsetFont(fontBytes, Array.from(uniqueChars).join(''), {
     targetFormat: 'truetype',
   })
-  return doc.embedFont(subsetBytes, { subset: false })
+  return doc.embedFont(subsetBytes, { subset: false, features: PDF_SAFE_FONT_FEATURES })
 }
 
 export type LosslessMergeTier = 1 | 2 | 3
@@ -246,61 +307,116 @@ function intersectBoxes(media: PdfBox, crop?: PdfBox): PdfBox {
   return m
 }
 
-interface ExpandedPageGeometry {
-  visibleBox: PdfBox
-  expandedBox: PdfBox
-  rotate: NormalizedRotation
-  userUnit: number
-  visualWidthPt: number
-  visualHeightPt: number
-  infoHeightPt: number
-  infoHeightUserUnits: number
+type PdfCtm = [number, number, number, number, number, number]
+
+function fmtPdfNum(value: number): string {
+  if (!Number.isFinite(value) || Math.abs(value) < 1e-9) return '0'
+  return Number(value.toFixed(6)).toString()
 }
 
-function computeExpandedPageGeometry(
+function transformBoxByCtm(box: PdfBox, ctm: PdfCtm): PdfBox {
+  const [a, b, c, d, e, f] = ctm
+  const corners: Array<[number, number]> = [
+    [box[0], box[1]],
+    [box[0], box[3]],
+    [box[2], box[1]],
+    [box[2], box[3]],
+  ]
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const [x, y] of corners) {
+    const tx = a * x + c * y + e
+    const ty = b * x + d * y + f
+    if (tx < minX) minX = tx
+    if (ty < minY) minY = ty
+    if (tx > maxX) maxX = tx
+    if (ty > maxY) maxY = ty
+  }
+  return [minX, minY, maxX, maxY]
+}
+
+interface NormalizedA4PageGeometry {
+  visibleBox: PdfBox
+  targetBox: PdfBox
+  rotate: NormalizedRotation
+  userUnit: number
+  pageWidthPt: number
+  pageHeightPt: number
+  bodyHeightPt: number
+  infoHeightPt: number
+  scale: number
+  drawXPt: number
+  drawYPt: number
+  drawWidthPt: number
+  drawHeightPt: number
+  bodyRectPt: { x: number; y: number; width: number; height: number }
+  contentCtm: PdfCtm
+}
+
+function computeNormalizedA4PageGeometry(
   mediaBox: PdfBox,
   cropBox: PdfBox | undefined,
   rawRotate: number,
   rawUserUnit: number,
   layoutForWidth: (pageWidth: number) => { height: number; lines: string[] },
-): { geometry: ExpandedPageGeometry; lines: string[] } {
+): { geometry: NormalizedA4PageGeometry; lines: string[] } {
   const visibleBox = intersectBoxes(mediaBox, cropBox)
   const rotate = normalizeRotation(rawRotate)
   const userUnit = Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1
   const boxW = visibleBox[2] - visibleBox[0]
   const boxH = visibleBox[3] - visibleBox[1]
   const swapped = rotate === 90 || rotate === 270
-  const visualWidthPt = (swapped ? boxH : boxW) * userUnit
-  const visualHeightPt = (swapped ? boxW : boxH) * userUnit
-  const info = layoutForWidth(visualWidthPt)
-  const infoHeightPt = info.height
-  const hU = infoHeightPt / userUnit
+  const srcVisualWidthPt = (swapped ? boxH : boxW) * userUnit
+  const srcVisualHeightPt = (swapped ? boxW : boxH) * userUnit
 
+  const a4 = computeA4FitLayout(srcVisualWidthPt, srcVisualHeightPt, layoutForWidth)
   const [vx0, vy0, vx1, vy1] = visibleBox
-  let expandedBox: PdfBox
+  const s = a4.scale * userUnit
+
+  let contentCtm: PdfCtm
   if (rotate === 0) {
-    expandedBox = [vx0, vy0 - hU, vx1, vy1]
+    contentCtm = [s, 0, 0, s, a4.drawXPt - s * vx0, a4.drawYPt - s * vy0]
   } else if (rotate === 90) {
-    expandedBox = [vx0, vy0, vx1 + hU, vy1]
+    contentCtm = [0, -s, s, 0, a4.drawXPt - s * vy0, a4.drawYPt + s * vx1]
   } else if (rotate === 180) {
-    expandedBox = [vx0, vy0, vx1, vy1 + hU]
+    contentCtm = [-s, 0, 0, -s, a4.drawXPt + s * vx1, a4.drawYPt + s * vy1]
   } else {
-    expandedBox = [vx0 - hU, vy0, vx1, vy1]
+    contentCtm = [0, s, -s, 0, a4.drawXPt + s * vy1, a4.drawYPt - s * vx0]
   }
 
   return {
     geometry: {
       visibleBox,
-      expandedBox,
+      targetBox: [0, 0, a4.pageWidthPt, a4.pageHeightPt],
       rotate,
       userUnit,
-      visualWidthPt,
-      visualHeightPt,
-      infoHeightPt,
-      infoHeightUserUnits: hU,
+      pageWidthPt: a4.pageWidthPt,
+      pageHeightPt: a4.pageHeightPt,
+      bodyHeightPt: a4.pageHeightPt - a4.infoHeightPt,
+      infoHeightPt: a4.infoHeightPt,
+      scale: a4.scale,
+      drawXPt: a4.drawXPt,
+      drawYPt: a4.drawYPt,
+      drawWidthPt: a4.drawWidthPt,
+      drawHeightPt: a4.drawHeightPt,
+      bodyRectPt: a4.bodyRectPt,
+      contentCtm,
     },
-    lines: info.lines,
+    lines: a4.lines,
   }
+}
+
+function buildContentTransformPrefix(geometry: NormalizedA4PageGeometry): string {
+  const [a, b, c, d, e, f] = geometry.contentCtm
+  const [vx0, vy0, vx1, vy1] = geometry.visibleBox
+  return [
+    'q',
+    `${fmtPdfNum(geometry.drawXPt)} ${fmtPdfNum(geometry.drawYPt)} ${fmtPdfNum(geometry.drawWidthPt)} ${fmtPdfNum(geometry.drawHeightPt)} re W n`,
+    `${fmtPdfNum(a)} ${fmtPdfNum(b)} ${fmtPdfNum(c)} ${fmtPdfNum(d)} ${fmtPdfNum(e)} ${fmtPdfNum(f)} cm`,
+    `${fmtPdfNum(vx0)} ${fmtPdfNum(vy0)} ${fmtPdfNum(vx1 - vx0)} ${fmtPdfNum(vy1 - vy0)} re W n`,
+  ].join(' ') + '\n'
 }
 
 interface QpdfJsonPageEntry {
@@ -387,8 +503,8 @@ interface BuiltSegment {
 }
 
 /**
- * Tier 1: qpdf native xref box expansion + 1:1 visual-size footer overlay.
- * Leaves original content streams and /Annots untouched (zero re-encoding).
+ * Tier 1: qpdf native xref A4 normalization (proportional maximize & center via CTM + /Annots /Rect sync)
+ * + standard A4 footer overlay. Leaves original content stream bytes untouched (zero re-encoding).
  */
 async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegment> {
   const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-seg-'))
@@ -422,7 +538,7 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
     const footerDoc = await PDFDocument.create()
     const expectedPages: ExpectedMergedPage[] = []
     const qpdfPagePlans: Array<{
-      geometry: ExpandedPageGeometry
+      geometry: NormalizedA4PageGeometry
       lines: string[]
       mergedPageNumber: number
     }> = []
@@ -443,7 +559,7 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
       const rawUserUnitVal = resolveQpdfValue(objects, pageVal['/UserUnit'])
       const rawUserUnit = typeof rawUserUnitVal === 'number' ? rawUserUnitVal : 1
 
-      const { geometry, lines } = computeExpandedPageGeometry(
+      const { geometry, lines } = computeNormalizedA4PageGeometry(
         mediaBox,
         cropBox,
         rawRotate,
@@ -451,25 +567,25 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
         ctx.layoutForWidth,
       )
 
-      // Expand MediaBox / CropBox (and optional TrimBox / BleedBox / ArtBox) along visual bottom edge
-      pageVal['/MediaBox'] = geometry.expandedBox
-      pageVal['/CropBox'] = geometry.expandedBox
+      // Normalize page boxes to standard A4 with upright orientation and unit scale
+      pageVal['/MediaBox'] = geometry.targetBox
+      pageVal['/CropBox'] = geometry.targetBox
+      pageVal['/Rotate'] = 0
+      delete pageVal['/UserUnit']
       for (const optBoxKey of ['/TrimBox', '/BleedBox', '/ArtBox']) {
         if (optBoxKey in pageVal) {
-          pageVal[optBoxKey] = geometry.expandedBox
+          pageVal[optBoxKey] = geometry.targetBox
         }
       }
 
-      // Wrap original content streams with graphics-state clip to original visible box
-      // without touching any original content stream bytes
+      // Wrap original content streams with proportional A4 CTM + clip without touching original stream bytes
       const existingContents = Array.isArray(pageEntry.contents) ? pageEntry.contents : []
       if (existingContents.length > 0) {
         const preRef = `${nextObjId++} 0 R`
         const postRef = `${nextObjId++} 0 R`
-        const [vx0, vy0, vx1, vy1] = geometry.visibleBox
-        const clipCmd = `q ${vx0} ${vy0} ${vx1 - vx0} ${vy1 - vy0} re W n\n`
+        const prefixCmd = buildContentTransformPrefix(geometry)
         patchObjects[`obj:${preRef}`] = {
-          stream: { data: Buffer.from(clipCmd, 'ascii').toString('base64'), dict: {} },
+          stream: { data: Buffer.from(prefixCmd, 'ascii').toString('base64'), dict: {} },
         }
         patchObjects[`obj:${postRef}`] = {
           stream: { data: Buffer.from('\nQ\n', 'ascii').toString('base64'), dict: {} },
@@ -477,29 +593,44 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
         pageVal['/Contents'] = [preRef, ...existingContents, postRef]
       }
 
-      // Ensure visible /Annots (e.g. red electronic invoice seals) have the Print bit (4) set
+      // Sync /Annots /Rect to the A4 CTM and ensure visible /Annots (e.g. red electronic invoice seals) have Print bit (4)
       const resolvedAnnots = resolveQpdfValue(objects, pageVal['/Annots'])
       if (Array.isArray(resolvedAnnots)) {
         let mutatedInline = false
         for (let annotIdx = 0; annotIdx < resolvedAnnots.length; annotIdx += 1) {
           const item = resolvedAnnots[annotIdx]
+          const updateAnnotDict = (annotDict: Record<string, unknown>): boolean => {
+            const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
+            const visible = (flags & (1 | 2 | 32)) === 0
+            if (visible && geometry.rotate !== 0) {
+              throw new Error('Rotated page with visible annotations requires Tier 3 vector distillation')
+            }
+            let changed = false
+            if (visible && (flags & 4) === 0) {
+              annotDict['/F'] = flags | 4
+              changed = true
+            }
+            const rectBox = parseQpdfBox(resolveQpdfValue(objects, annotDict['/Rect']))
+            if (rectBox) {
+              annotDict['/Rect'] = transformBoxByCtm(rectBox, geometry.contentCtm)
+              changed = true
+            }
+            return changed
+          }
+
           if (isQpdfRef(item)) {
             const annotKey = `obj:${item}`
             const existingAnnot = (patchObjects[annotKey] as { value?: Record<string, unknown> } | undefined)?.value
               ?? objects[annotKey]?.value
             if (existingAnnot && typeof existingAnnot === 'object' && !Array.isArray(existingAnnot)) {
               const annotDict = cloneJson(existingAnnot as Record<string, unknown>)
-              const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
-              if ((flags & (1 | 2 | 32)) === 0 && (flags & 4) === 0) {
-                annotDict['/F'] = flags | 4
+              if (updateAnnotDict(annotDict)) {
                 patchObjects[annotKey] = { value: annotDict }
               }
             }
           } else if (item && typeof item === 'object' && !Array.isArray(item)) {
             const annotDict = item as Record<string, unknown>
-            const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
-            if ((flags & (1 | 2 | 32)) === 0 && (flags & 4) === 0) {
-              annotDict['/F'] = flags | 4
+            if (updateAnnotDict(annotDict)) {
               mutatedInline = true
             }
           }
@@ -527,9 +658,11 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
         sourceMediaType: 'application/pdf',
         sourcePageIndex: pageIdx,
         sourcePageCount: qpdfJson.pages.length,
-        visualWidthPt: geometry.visualWidthPt,
-        bodyHeightPt: geometry.visualHeightPt,
+        visualWidthPt: geometry.pageWidthPt,
+        bodyHeightPt: geometry.bodyHeightPt,
         infoHeightPt: geometry.infoHeightPt,
+        bodyRectPt: geometry.bodyRectPt,
+        contentScale: geometry.scale,
         baseline,
       })
     }
@@ -541,14 +674,14 @@ async function buildSegmentWithQpdf(ctx: BuildSegmentContext): Promise<BuiltSegm
     ])
     for (const plan of qpdfPagePlans) {
       const footerPage = footerDoc.addPage([
-        plan.geometry.visualWidthPt,
-        plan.geometry.visualHeightPt + plan.geometry.infoHeightPt,
+        plan.geometry.pageWidthPt,
+        plan.geometry.pageHeightPt,
       ])
       ctx.drawFooterBand(footerPage, footerFont, plan.geometry.infoHeightPt, plan.lines, {
         title: ctx.title,
         pageNumber: plan.mergedPageNumber,
         totalPages: ctx.totalPages,
-        pageWidth: plan.geometry.visualWidthPt,
+        pageWidth: plan.geometry.pageWidthPt,
       })
     }
 
@@ -598,6 +731,32 @@ function calibratePdfLibAnnotationsPrintFlag(doc: PDFDocument, mode: 'ensure-vis
   }
 }
 
+function transformPdfLibPageAnnotations(page: PDFPage, geometry: NormalizedA4PageGeometry): void {
+  const annots = page.node.Annots()
+  if (!annots) return
+  for (let i = 0; i < annots.size(); i += 1) {
+    const annot = page.doc.context.lookup(annots.get(i))
+    if (!(annot instanceof PDFDict)) continue
+    const flags = annot.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0
+    const visible = (flags & (1 | 2 | 32)) === 0
+    if (visible && geometry.rotate !== 0) {
+      throw new Error('Rotated page with visible annotations requires Tier 3 vector distillation')
+    }
+    const rectArr = annot.lookupMaybe(PDFName.of('Rect'), PDFArray)
+    if (rectArr && rectArr.size() === 4) {
+      const nums: number[] = []
+      for (let k = 0; k < 4; k += 1) {
+        const entry = page.doc.context.lookup(rectArr.get(k))
+        if (entry instanceof PDFNumber) nums.push(entry.asNumber())
+      }
+      if (nums.length === 4) {
+        const transformed = transformBoxByCtm([nums[0]!, nums[1]!, nums[2]!, nums[3]!], geometry.contentCtm)
+        annot.set(PDFName.of('Rect'), page.doc.context.obj(transformed))
+      }
+    }
+  }
+}
+
 function readPdfLibUserUnit(page: PDFPage): number {
   const value = page.node.lookupMaybe(PDFName.of('UserUnit'), PDFNumber)?.asNumber()
   return value && Number.isFinite(value) && value > 0 ? value : 1
@@ -610,11 +769,10 @@ function setPdfLibBox(page: PDFPage, name: string, box: PdfBox): void {
   )
 }
 
-function wrapPdfLibPageContentsWithClip(page: PDFPage, visibleBox: PdfBox): void {
+function wrapPdfLibPageContentsWithA4Transform(page: PDFPage, geometry: NormalizedA4PageGeometry): void {
   const existing = page.node.Contents()
   if (!existing) return
-  const [vx0, vy0, vx1, vy1] = visibleBox
-  const preStream = page.doc.context.flateStream(`q ${vx0} ${vy0} ${vx1 - vx0} ${vy1 - vy0} re W n\n`)
+  const preStream = page.doc.context.flateStream(buildContentTransformPrefix(geometry))
   const postStream = page.doc.context.flateStream('\nQ\n')
   const preRef = page.doc.context.register(preStream)
   const postRef = page.doc.context.register(postStream)
@@ -635,25 +793,9 @@ function wrapPdfLibPageContentsWithClip(page: PDFPage, visibleBox: PdfBox): void
   page.node.set(PDFName.of('Contents'), arr)
 }
 
-function visualFooterCtm(geometry: ExpandedPageGeometry): [number, number, number, number, number, number] {
-  const [vx0, vy0, vx1, vy1] = geometry.visibleBox
-  const hU = geometry.infoHeightUserUnits
-  const s = 1 / geometry.userUnit
-  if (geometry.rotate === 0) {
-    return [s, 0, 0, s, vx0, vy0 - hU]
-  }
-  if (geometry.rotate === 90) {
-    return [0, s, -s, 0, vx1 + hU, vy0]
-  }
-  if (geometry.rotate === 180) {
-    return [-s, 0, 0, -s, vx1, vy1 + hU]
-  }
-  return [0, -s, s, 0, vx0 - hU, vy1]
-}
-
 /**
  * Tier 2: Pure TypeScript pdf-lib copyPages (no embedPage) + in-memory lexical
- * boundary adaptation + MediaBox visual bottom expansion.
+ * boundary adaptation + proportional A4 normalization via CTM & /Annots /Rect sync.
  * Preserves original PDFRawStream and /Annots intact.
  */
 async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promise<BuiltSegment> {
@@ -667,7 +809,7 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
   const expectedPages: ExpectedMergedPage[] = []
   const copyPagePlans: Array<{
     page: PDFPage
-    geometry: ExpandedPageGeometry
+    geometry: NormalizedA4PageGeometry
     lines: string[]
     mergedPageNumber: number
   }> = []
@@ -685,7 +827,7 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
     const rawRotate = page.getRotation().angle
     const rawUserUnit = readPdfLibUserUnit(page)
 
-    const { geometry, lines } = computeExpandedPageGeometry(
+    const { geometry, lines } = computeNormalizedA4PageGeometry(
       mediaBox,
       cropBox,
       rawRotate,
@@ -693,12 +835,15 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
       ctx.layoutForWidth,
     )
 
-    wrapPdfLibPageContentsWithClip(page, geometry.visibleBox)
-    setPdfLibBox(page, 'MediaBox', geometry.expandedBox)
-    setPdfLibBox(page, 'CropBox', geometry.expandedBox)
+    transformPdfLibPageAnnotations(page, geometry)
+    wrapPdfLibPageContentsWithA4Transform(page, geometry)
+    setPdfLibBox(page, 'MediaBox', geometry.targetBox)
+    setPdfLibBox(page, 'CropBox', geometry.targetBox)
+    page.node.set(PDFName.of('Rotate'), PDFNumber.of(0))
+    page.node.delete(PDFName.of('UserUnit'))
     for (const optBoxKey of ['TrimBox', 'BleedBox', 'ArtBox']) {
       if (page.node.has(PDFName.of(optBoxKey))) {
-        setPdfLibBox(page, optBoxKey, geometry.expandedBox)
+        setPdfLibBox(page, optBoxKey, geometry.targetBox)
       }
     }
 
@@ -718,9 +863,11 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
       sourceMediaType: 'application/pdf',
       sourcePageIndex: pageIdx,
       sourcePageCount: copiedPages.length,
-      visualWidthPt: geometry.visualWidthPt,
-      bodyHeightPt: geometry.visualHeightPt,
+      visualWidthPt: geometry.pageWidthPt,
+      bodyHeightPt: geometry.bodyHeightPt,
       infoHeightPt: geometry.infoHeightPt,
+      bodyRectPt: geometry.bodyRectPt,
+      contentScale: geometry.scale,
       baseline,
     })
   }
@@ -731,13 +878,12 @@ async function buildSegmentWithPdfLibCopyPages(ctx: BuildSegmentContext): Promis
     ...copyPagePlans.flatMap((plan) => plan.lines),
   ])
   for (const plan of copyPagePlans) {
-    const ctm = visualFooterCtm(plan.geometry)
-    plan.page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...ctm))
+    plan.page.pushOperators(pushGraphicsState())
     ctx.drawFooterBand(plan.page, footerFont, plan.geometry.infoHeightPt, plan.lines, {
       title: ctx.title,
       pageNumber: plan.mergedPageNumber,
       totalPages: ctx.totalPages,
-      pageWidth: plan.geometry.visualWidthPt,
+      pageWidth: plan.geometry.pageWidthPt,
     })
     plan.page.pushOperators(popGraphicsState())
   }

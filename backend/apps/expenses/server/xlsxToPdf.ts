@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs'
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { PDFDocument, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import { embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
 import { formatShanghaiDateTime, loadPdfFontBundle, sanitizePdfText, wrapPdfMultilineText } from './pdfTextUtils.js'
 
@@ -455,6 +455,14 @@ function drawLayoutRow(
       })
     }
     let textY = topY - CELL_PAD_Y - fontSize
+    const clipX = cellX + 1
+    const clipWidth = Math.max(1, cell.width - 2)
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(clipX, bottomY + 0.5, clipWidth, Math.max(1, row.height - 1)),
+      clip(),
+      endPath(),
+    )
     for (const line of cell.lines) {
       if (line) {
         const textWidth = font.widthOfTextAtSize(line, fontSize)
@@ -474,6 +482,7 @@ function drawLayoutRow(
       }
       textY -= lineHeight
     }
+    page.pushOperators(popGraphicsState())
   }
 }
 

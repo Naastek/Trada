@@ -117,4 +117,42 @@ describe('convertXlsxToPdf', () => {
       pdfFontPath: fontPath,
     })).rejects.toBeInstanceOf(XlsxConversionError)
   })
+
+  it('preserves exact glyph metrics without GSUB overflow for mixed digits, underscores, and CJK invoice filenames', async () => {
+    const wb = new ExcelJS.Workbook()
+    const sheet = wb.addWorksheet('报销台账')
+    sheet.columns = [
+      { header: '序号', key: 'no', width: 8 },
+      { header: '开票日期', key: 'date', width: 14 },
+      { header: '发票名称', key: 'name', width: 42 },
+      { header: '归属的报销类目', key: 'category', width: 22 },
+      { header: '金额', key: 'amount', width: 14, style: { numFmt: '¥#,##0.00' } },
+    ]
+    sheet.addRow({
+      no: 1,
+      date: '2026-10-12',
+      name: '26447000002017040242.pdf',
+      category: '采购费',
+      amount: 320.5,
+    })
+    sheet.addRow({
+      no: 2,
+      date: '2026-10-15',
+      name: 'DeepSeek_2633200000911-恒伟实创（上海）食品科技有限公司.pdf',
+      category: '办公费',
+      amount: 199,
+    })
+    const res = await convertXlsxToPdf({
+      buffer: Buffer.from(await wb.xlsx.writeBuffer()),
+      filename: '报销明细.xlsx',
+      pdfFontPath: fontPath,
+    })
+    const parser = new PDFParse({ data: res.pdfBuffer })
+    const text = (await parser.getText()).text.replace(/\s+/gu, '')
+    await parser.destroy()
+    expect(text).toContain('26447000002017040242.pdf')
+    expect(text).toContain('DeepSeek_2633200000911-恒伟实创（上海）食品科技有限公司.pdf')
+    expect(text).toContain('采购费')
+    expect(text).toContain('办公费')
+  })
 })

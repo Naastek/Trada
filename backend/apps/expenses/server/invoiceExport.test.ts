@@ -89,10 +89,12 @@ describe('invoice type and tax export', () => {
     })
 
     const document = await PDFDocument.load(pdf)
-    expect(document.getPages().map((page) => page.getSize())).toEqual([
-      { width: 200, height: 164 },
-      { width: 200, height: 164 },
-    ])
+    const sizes = document.getPages().map((page) => page.getSize())
+    expect(sizes).toHaveLength(2)
+    for (const size of sizes) {
+      expect(size.width).toBeCloseTo(841.89, 1)
+      expect(size.height).toBeCloseTo(595.28, 1)
+    }
     const parser = new PDFParse({ data: pdf })
     const text = (await parser.getText()).text
     await parser.destroy()
@@ -853,8 +855,8 @@ describe('invoice type and tax export', () => {
       const { stdout: infoOut } = await execFileAsync('pdfinfo', [mergedPath])
       const sizeMatch = infoOut.match(/^Page size:\s+([\d.]+)\s+x\s+([\d.]+)\s+pts/m)
       expect(sizeMatch).not.toBeNull()
-      expect(Number.parseFloat(sizeMatch![1]!)).toBeCloseTo(595.28, 1)
-      expect(Number.parseFloat(sizeMatch![2]!)).toBeCloseTo(396.9 + 64, 1)
+      expect(Number.parseFloat(sizeMatch![1]!)).toBeCloseTo(841.89, 1)
+      expect(Number.parseFloat(sizeMatch![2]!)).toBeCloseTo(595.28, 1)
 
       const parser = new PDFParse({ data: merged })
       const text = (await parser.getText()).text
@@ -951,10 +953,63 @@ describe('invoice type and tax export', () => {
       expect(events).toEqual([{ tier: 2, fallbackReasons: ['tier1:gate1_structure'] }])
       const loaded = await PDFDocument.load(merged)
       const [mergedPage] = loaded.getPages()
-      expect(mergedPage!.getSize().width).toBeCloseTo(595.28, 1)
-      expect(mergedPage!.getSize().height).toBeCloseTo(396.9 + 64, 1)
+      expect(mergedPage!.getSize().width).toBeCloseTo(841.89, 1)
+      expect(mergedPage!.getSize().height).toBeCloseTo(595.28, 1)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('normalizes landscape and portrait PDF and image invoices to standard A4 pages filling the printable area', async () => {
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
+
+    const landscapeDoc = await PDFDocument.create()
+    const landscapeFont = await landscapeDoc.embedFont(StandardFonts.Helvetica)
+    landscapeDoc.addPage([595.28, 396.9]).drawText('LANDSCAPE E-INVOICE 210x140', { x: 40, y: 200, size: 16, font: landscapeFont })
+    const landscapePdf = Buffer.from(await landscapeDoc.save())
+
+    const portraitDoc = await PDFDocument.create()
+    const portraitFont = await portraitDoc.embedFont(StandardFonts.Helvetica)
+    portraitDoc.addPage([400, 600]).drawText('PORTRAIT RECEIPT 400x600', { x: 40, y: 300, size: 16, font: portraitFont })
+    const portraitPdf = Buffer.from(await portraitDoc.save())
+
+    const landscapeImg = await sharp(Buffer.from(
+      '<svg width="800" height="500" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="500" fill="#ffffff"/><rect x="30" y="30" width="740" height="440" fill="none" stroke="#111111" stroke-width="6"/><text x="60" y="140" font-size="38" fill="#111111">LANDSCAPE IMAGE INVOICE</text><rect x="60" y="200" width="680" height="20" fill="#222222"/></svg>',
+    )).png().toBuffer()
+    const portraitImg = await sharp(Buffer.from(
+      '<svg width="500" height="800" xmlns="http://www.w3.org/2000/svg"><rect width="500" height="800" fill="#ffffff"/><rect x="30" y="30" width="440" height="740" fill="none" stroke="#111111" stroke-width="6"/><text x="50" y="180" font-size="34" fill="#111111">PORTRAIT RECEIPT</text><rect x="50" y="260" width="400" height="24" fill="#222222"/></svg>',
+    )).png().toBuffer()
+
+    const merged = await buildExpensePdf({
+      items: [
+        item({ id: 'l-pdf', original_filename: '横版数电.pdf', invoice_date: '2026-07-01', stored_path: 'l-pdf' }),
+        item({ id: 'p-pdf', original_filename: '竖版票据.pdf', invoice_date: '2026-07-02', stored_path: 'p-pdf' }),
+        item({ id: 'l-img', original_filename: '横版拍照.png', invoice_date: '2026-07-03', stored_path: 'l-img', media_type: 'image/png' }),
+        item({ id: 'p-img', original_filename: '竖版拍照.png', invoice_date: '2026-07-04', stored_path: 'p-img', media_type: 'image/png' }),
+      ],
+    }, {
+      exportDate: '2026-07-30',
+      pdfExportSettings: { separator: '/', fields: ['sequence', 'filename'] },
+      pdfFontPath: fontPath,
+      readPdfFile: async (path) => {
+        if (path === fontPath) return readFile(path)
+        if (path === 'l-pdf') return landscapePdf
+        if (path === 'p-pdf') return portraitPdf
+        if (path === 'l-img') return landscapeImg
+        return portraitImg
+      },
+    })
+
+    const loaded = await PDFDocument.load(merged)
+    const pages = loaded.getPages()
+    expect(pages).toHaveLength(4)
+    expect(pages[0]!.getSize().width).toBeCloseTo(841.89, 1)
+    expect(pages[0]!.getSize().height).toBeCloseTo(595.28, 1)
+    expect(pages[1]!.getSize().width).toBeCloseTo(595.28, 1)
+    expect(pages[1]!.getSize().height).toBeCloseTo(841.89, 1)
+    expect(pages[2]!.getSize().width).toBeCloseTo(841.89, 1)
+    expect(pages[2]!.getSize().height).toBeCloseTo(595.28, 1)
+    expect(pages[3]!.getSize().width).toBeCloseTo(595.28, 1)
+    expect(pages[3]!.getSize().height).toBeCloseTo(841.89, 1)
   })
 })

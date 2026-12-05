@@ -581,4 +581,47 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     expect(failedRefresh.body.refreshStatus.message).toContain('上次同步结果')
     expect(failedRefresh.body.submissions.find((s: { id: string }) => s.id === ownPending2.submissionId).status).toBe('pending')
   })
+
+  it('resolves approver names via open_id fallback and surfaces exact missing Feishu scopes in printWarnings', async () => {
+    const ctx = await setupFixture({
+      getApprovalInstance: vi.fn().mockImplementation(async (_conn, code: string) => ({
+        approval_code: 'approval-code',
+        approval_name: '费用报销',
+        instance_code: code,
+        serial_number: `SN-${code}`,
+        user_id: 'feishu-user-1',
+        department_id: 'dept-1',
+        start_time: String(new Date('2026-12-01T09:00:00+08:00').getTime()),
+        status: 'APPROVED',
+        form: JSON.stringify([{ id: 'w-reason', name: '报销事由', type: 'textarea', value: '审批人测试' }]),
+        timeline: [
+          { type: 'START', user_id: 'feishu-user-1', create_time: String(new Date('2026-12-01T09:00:00+08:00').getTime()) },
+          { type: 'PASS', user_id: 'u-boss-1', open_id: 'ou_boss_1', task_id: 't-1', create_time: String(new Date('2026-12-02T10:00:00+08:00').getTime()), comment: '同意' },
+          { type: 'PASS', user_id: 'u-fin-2', task_id: 't-2', create_time: String(new Date('2026-12-02T11:00:00+08:00').getTime()), comment: '财务复核通过' },
+        ],
+        task_list: [
+          { id: 't-1', node_name: '主管审批', user_id: 'u-boss-1', open_id: 'ou_boss_1', status: 'APPROVED' },
+          { id: 't-2', node_name: '财务审批', user_id: 'u-fin-2', status: 'APPROVED' },
+        ],
+      })),
+      getContactUser: vi.fn().mockImplementation(async (_conn, userId: string) => {
+        if (userId === 'ou_boss_1') return { data: { user_id: 'u-boss-1', open_id: 'ou_boss_1', name: '李主管' }, permissionDenied: false }
+        if (userId === 'u-boss-1') return { data: null, permissionDenied: false }
+        return { data: null, permissionDenied: true, missingScopes: ['contact:contact.base:readonly'] }
+      }),
+      getContactDepartment: vi.fn().mockResolvedValue({ data: null, permissionDenied: true, missingScopes: ['contact:contact.base:readonly'] }),
+    })
+
+    const sub = await createAndSubmitBatch(ctx, ctx.user1, '审批人解析测试')
+    const detailRes = await request(ctx.app).get(`/api/history/submissions/${sub.submissionId}`).set('Cookie', ctx.asUser('user1')).expect(200)
+    expect(detailRes.body.printWarnings.some((w: string) => w.includes('contact:contact.base:readonly'))).toBe(true)
+
+    const approvalPdfRes = await request(ctx.app).get(`/api/history/submissions/${sub.submissionId}/approval-form.pdf`).set('Cookie', ctx.asUser('user1')).expect(200)
+    const { PDFParse } = await import('pdf-parse')
+    const parser = new PDFParse({ data: approvalPdfRes.body })
+    const text = (await parser.getText()).text
+    await parser.destroy()
+    expect(text).toContain('李主管')
+    expect(text).toContain('飞书用户 (u-fin-2)')
+  })
 })

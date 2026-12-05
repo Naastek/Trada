@@ -31,20 +31,25 @@ describe('InvoicePdfReview recognition coordinates', () => {
     expect([...highlightedIndexes(['税额', '48.00', '价税合计', '48.00'], [], ['48.00'])]).toEqual([3])
   })
 
-  it('fits a landscape invoice page to the available width without changing its aspect ratio', () => {
+  it('fits a landscape invoice page to the available height without changing its aspect ratio', () => {
     const scale = pdfReviewFitScale(1_480, 920, 1_020, 590)
 
-    expect(scale).toBeCloseTo(1_020 / 1_480)
-    expect(1_480 * scale).toBeLessThanOrEqual(1_020)
+    expect(scale).toBeCloseTo(590 / 920)
+    expect(920 * scale).toBeCloseTo(590)
     expect((1_480 * scale) / (920 * scale)).toBeCloseTo(1_480 / 920)
   })
 
-  it('keeps a portrait A4 invoice readable at full width and lets the review area scroll vertically', () => {
+  it('fits a portrait A4 invoice to the available viewport height so the full page is visible immediately', () => {
     const scale = pdfReviewFitScale(920, 1_480, 1_020, 590)
 
-    expect(scale).toBe(1)
+    expect(scale).toBeCloseTo(590 / 1_480)
+    expect(1_480 * scale).toBeCloseTo(590)
     expect(920 * scale).toBeLessThanOrEqual(1_020)
-    expect(1_480 * scale).toBeGreaterThan(590)
+  })
+
+  it('caps height-based upscaling at 2x for small receipts', () => {
+    const scale = pdfReviewFitScale(200, 150, 1_000, 800)
+    expect(scale).toBe(2)
   })
 
   it('loads multi-page PDF previews strictly in page order', () => {

@@ -250,7 +250,9 @@ export interface DocumentViewportToolbarProps {
   onPageChange?: (page: number) => void
   zoom: number
   onZoomChange?: (zoom: number) => void
+  onFitHeight?: () => void
   onFitWidth?: () => void
+  fitLabel?: string
   minZoom?: number
   maxZoom?: number
   zoomStep?: number
@@ -271,7 +273,9 @@ export function DocumentViewportToolbar({
   onPageChange,
   zoom,
   onZoomChange,
+  onFitHeight,
   onFitWidth,
+  fitLabel,
   minZoom = 0.5,
   maxZoom = 2.5,
   zoomStep = 0.25,
@@ -299,23 +303,7 @@ export function DocumentViewportToolbar({
         target
         && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable),
       )
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && onZoomChange) {
-        if (event.key === '=' || event.key === '+') {
-          event.preventDefault()
-          onZoomChange(clampZoom(zoom + zoomStep))
-          return
-        }
-        if (event.key === '-') {
-          event.preventDefault()
-          onZoomChange(clampZoom(zoom - zoomStep))
-          return
-        }
-        if (event.key === '0') {
-          event.preventDefault()
-          onZoomChange(clampZoom(1))
-          return
-        }
-      }
+      // Never intercept Cmd/Ctrl + / - / = / 0 so browser-native full-page zoom always works.
       if (event.altKey && !event.ctrlKey && !event.metaKey && !inEditable && issueCount > 0) {
         if (event.key === 'ArrowUp' && onPrevIssue) {
           event.preventDefault()
@@ -328,9 +316,11 @@ export function DocumentViewportToolbar({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [clampZoom, enableShortcuts, issueCount, onNextIssue, onPrevIssue, onZoomChange, zoom, zoomStep])
+  }, [enableShortcuts, issueCount, onNextIssue, onPrevIssue])
 
   const zoomPercent = Math.round(zoom * 100)
+  const fitHandler = onFitHeight ?? onFitWidth
+  const resolvedFitLabel = fitLabel ?? (onFitHeight ? '适配页高' : '适应宽度')
 
   return (
     <div
@@ -392,15 +382,15 @@ export function DocumentViewportToolbar({
             <ZoomIn aria-hidden="true" size={14} strokeWidth={2.1} />
           </button>
         </ButtonGroup>
-        {onFitWidth ? (
+        {fitHandler ? (
           <button
-            aria-label="适应宽度"
+            aria-label={resolvedFitLabel}
             className="trada-document-toolbar__button trada-document-toolbar__button--labeled"
             type="button"
-            onClick={onFitWidth}
+            onClick={fitHandler}
           >
             <Maximize2 aria-hidden="true" size={13} strokeWidth={2.1} />
-            <span>适应宽度</span>
+            <span>{resolvedFitLabel}</span>
           </button>
         ) : null}
       </div>

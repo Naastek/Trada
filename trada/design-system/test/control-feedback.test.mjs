@@ -330,39 +330,57 @@ test('FieldProvenance opens source excerpt popover with locate and revert action
   assert.equal(reverted, 1)
 })
 
-test('DocumentViewportToolbar controls page, zoom, fitWidth, issue jump and keyboard shortcuts', async () => {
+test('DocumentViewportToolbar controls page, zoom, fitHeight/fitWidth, issue jump and leaves browser zoom shortcuts untouched', async () => {
   let page = 1
   let zoom = 1
   let fitClicks = 0
   let issueIndex = 0
-  const renderBar = () => render(h(DocumentViewportToolbar, {
+  const renderBar = (extraProps = {}) => render(h(DocumentViewportToolbar, {
     page,
     pageCount: 4,
     onPageChange: (next) => { page = next },
     zoom,
     onZoomChange: (next) => { zoom = next },
-    onFitWidth: () => { fitClicks++ },
+    onFitHeight: () => { fitClicks++ },
     issueCount: 3,
     activeIssueIndex: issueIndex,
     onPrevIssue: () => { issueIndex = Math.max(0, issueIndex - 1) },
     onNextIssue: () => { issueIndex = Math.min(2, issueIndex + 1) },
+    ...extraProps,
   }))
   await renderBar()
   await act(async () => { document.querySelector('button[aria-label="下一页"]').click() })
   assert.equal(page, 2)
   await act(async () => { document.querySelector('button[aria-label="放大"]').click() })
   assert.equal(zoom, 1.25)
-  await act(async () => { document.querySelector('button[aria-label="适应宽度"]').click() })
+  const fitHeightBtn = document.querySelector('button[aria-label="适配页高"]')
+  assert.ok(fitHeightBtn)
+  await act(async () => { fitHeightBtn.click() })
   assert.equal(fitClicks, 1)
   await renderBar()
-  await act(async () => {
-    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: '0', ctrlKey: true, bubbles: true, cancelable: true }))
-  })
-  assert.equal(zoom, 1)
+  // Browser native page zoom shortcuts (Cmd/Ctrl + / - / = / 0) must NEVER be intercepted
+  for (const init of [
+    { key: '+', ctrlKey: true },
+    { key: '=', metaKey: true },
+    { key: '-', ctrlKey: true },
+    { key: '0', ctrlKey: true },
+    { key: '0', metaKey: true },
+  ]) {
+    const evt = new dom.window.KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
+    await act(async () => { dom.window.dispatchEvent(evt) })
+    assert.equal(evt.defaultPrevented, false)
+  }
+  assert.equal(zoom, 1.25)
   await act(async () => {
     dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }))
   })
   assert.equal(issueIndex, 1)
+  // Legacy onFitWidth prop remains supported
+  await renderBar({ onFitHeight: undefined, onFitWidth: () => { fitClicks++ } })
+  const fitWidthBtn = document.querySelector('button[aria-label="适应宽度"]')
+  assert.ok(fitWidthBtn)
+  await act(async () => { fitWidthBtn.click() })
+  assert.equal(fitClicks, 2)
 })
 
 test('useEvidenceSync scrolls only the preview container and never calls scrollIntoView', async () => {

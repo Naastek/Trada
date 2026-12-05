@@ -15,9 +15,10 @@ import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 
 import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
-import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, countPdfPagesLossless, embedSubsettedAnnotationFont, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
+import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, computeA4FitLayout, countPdfPagesLossless, embedSubsettedAnnotationFont, type PdfMergeEngineOptions } from './pdfLosslessMerge.js'
 import { captureImageSourceBaseline, capturePdfSourceBaseline, inMemoryPlaceholderBaselines, verifyFinalMergedExpensePdf, type ExpectedMergedPage } from './pdfMergeFinalGate.js'
 import { InvalidPdfError } from './pdfTextExtractor.js'
+import { PDF_SAFE_FONT_FEATURES } from './pdfTextUtils.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
 import { type AttachmentMediaType,type BatchAttachmentForExport,type BatchException,type BatchItem,type BatchItemForExport,type InvoiceMediaType,type PdfExportField,type PdfExportSettings } from './repository.js'
 import { REVIEW_DIR,UNREADABLE_DIR,type ClassificationResult } from './ruleEngine.js'
@@ -561,7 +562,7 @@ async function loadAnnotationFontBytes(options: Pick<ExpensePdfBuildOptions, 'pd
     fontBytes = await options.readPdfFile(options.pdfFontPath)
     const probe = await PDFDocument.create()
     probe.registerFontkit(fontkit)
-    const font = await probe.embedFont(fontBytes, { subset: false })
+    const font = await probe.embedFont(fontBytes, { subset: false, features: PDF_SAFE_FONT_FEATURES })
     return { fontBytes, measureFont: font }
   } catch {
     throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。')
@@ -646,28 +647,27 @@ async function buildImagePdfSegment(
     ? await segmentDoc.embedJpg(normalizedImage)
     : await segmentDoc.embedPng(normalizedImage)
 
-  const maxWidth = 595.28
-  const maxHeight = 841.89
-  const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
-  const contentWidth = image.width * scale
-  const contentHeight = image.height * scale
-  const pageWidth = Math.max(contentWidth, 200)
-  const info = source.layoutForWidth(pageWidth)
+  const a4 = computeA4FitLayout(image.width, image.height, source.layoutForWidth)
   const annotationFont = await embedSubsettedAnnotationFont(segmentDoc, fontBytes, [
     source.title,
     ` · 第 ${source.startPageNumber} / ${totalPages} 页`,
-    ...info.lines,
+    ...a4.lines,
   ])
-  const page = segmentDoc.addPage([pageWidth, contentHeight + info.height])
-  page.drawImage(image, { x: (pageWidth - contentWidth) / 2, y: info.height, width: contentWidth, height: contentHeight })
-  drawPdfInfoBand(page, annotationFont, info.height, info.lines, {
+  const page = segmentDoc.addPage([a4.pageWidthPt, a4.pageHeightPt])
+  page.drawImage(image, {
+    x: a4.drawXPt,
+    y: a4.drawYPt,
+    width: a4.drawWidthPt,
+    height: a4.drawHeightPt,
+  })
+  drawPdfInfoBand(page, annotationFont, a4.infoHeightPt, a4.lines, {
     title: source.title,
     pageNumber: source.startPageNumber,
     totalPages,
-    pageWidth,
+    pageWidth: a4.pageWidthPt,
   })
 
-  const baseline = await captureImageSourceBaseline(normalizedImage, pageWidth, contentHeight, {
+  const baseline = await captureImageSourceBaseline(normalizedImage, a4.drawWidthPt, a4.drawHeightPt, {
     invoiceIndex: source.invoiceIndex,
     filename: source.original_filename,
     kind: source.kind,
@@ -684,9 +684,11 @@ async function buildImagePdfSegment(
       sourceMediaType: source.media_type,
       sourcePageIndex: 0,
       sourcePageCount: 1,
-      visualWidthPt: pageWidth,
-      bodyHeightPt: contentHeight,
-      infoHeightPt: info.height,
+      visualWidthPt: a4.pageWidthPt,
+      bodyHeightPt: a4.pageHeightPt - a4.infoHeightPt,
+      infoHeightPt: a4.infoHeightPt,
+      bodyRectPt: a4.bodyRectPt,
+      contentScale: 1,
       baseline,
     },
   }

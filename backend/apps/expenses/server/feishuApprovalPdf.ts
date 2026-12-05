@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { PDFDocument, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import { embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
 import { formatShanghaiDateTime, loadPdfFontBundle, sanitizePdfText, wrapPdfMultilineText } from './pdfTextUtils.js'
 
@@ -80,6 +80,8 @@ function timelineActionLabel(rawType: string): string {
       return '已同意'
     case 'AUTO_PASS':
       return '自动通过'
+    case 'REMOVE_REPEAT':
+      return '自动去重通过'
     case 'REJECT':
       return '已拒绝'
     case 'CANCEL':
@@ -119,6 +121,94 @@ function taskStatusLabel(rawStatus: string): string {
   }
 }
 
+function parseAttachmentExtNames(rawExt: unknown): string[] {
+  if (Array.isArray(rawExt)) {
+    return rawExt
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        const obj = asObject(item)
+        return obj ? (asText(obj.name) || asText(obj.file_name) || asText(obj.original_name)) : ''
+      })
+      .filter(Boolean)
+  }
+  if (typeof rawExt === 'string') {
+    const trimmed = rawExt.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        return parseAttachmentExtNames(JSON.parse(trimmed))
+      } catch {
+        // Fall through to comma-separated parsing.
+      }
+    }
+    return trimmed
+      .split(/[,，\n]+/u)
+      .map((part) => part.trim())
+      .filter(Boolean)
+  }
+  const obj = asObject(rawExt)
+  if (obj) {
+    if (Array.isArray(obj.files)) return parseAttachmentExtNames(obj.files)
+    if (Array.isArray(obj.names)) return parseAttachmentExtNames(obj.names)
+    if (typeof obj.name === 'string') return parseAttachmentExtNames(obj.name)
+    if (typeof obj.file_name === 'string') return parseAttachmentExtNames(obj.file_name)
+  }
+  return []
+}
+
+function isUrlLikeString(value: string): boolean {
+  return /^(?:https?:\/\/|\/\/)/iu.test(value) || /[?&](?:x-signature|signature|lk3s|expires)=/iu.test(value)
+}
+
+function extractReadableFilenameFromUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl)
+    const rawSegment = url.pathname.split('/').filter(Boolean).pop() ?? ''
+    const decoded = decodeURIComponent(rawSegment).trim()
+    if (!decoded) return ''
+    // Feishu signed attachment URLs often use random UUID stems like "9d1ff593-1ba9-4f41-8f21-afa4439320b5.xlsx".
+    const uuidWithExt = decoded.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})$/iu)
+    if (uuidWithExt) return uuidWithExt[1]!.toLowerCase()
+    if (/^[0-9a-f]{16,}(?:\.[a-z0-9]{1,8})?$/iu.test(decoded)) {
+      const extMatch = decoded.match(/(\.[a-z0-9]{1,8})$/iu)
+      return extMatch ? extMatch[1]!.toLowerCase() : ''
+    }
+    return decoded
+  } catch {
+    return ''
+  }
+}
+
+function formatAttachmentDisplayName(entry: unknown, extName: string | undefined, idx: number): string {
+  const cleanExtName = extName && !isUrlLikeString(extName) ? extName : ''
+  if (typeof entry === 'string') {
+    const trimmed = entry.trim()
+    if (!trimmed) return ''
+    if (isUrlLikeString(trimmed)) {
+      if (cleanExtName) return `附件 ${idx + 1}：${cleanExtName}`
+      const extracted = extractReadableFilenameFromUrl(trimmed)
+      if (!extracted) return `附件 ${idx + 1}`
+      return extracted.startsWith('.') ? `附件 ${idx + 1}（${extracted}）` : `附件 ${idx + 1}：${extracted}`
+    }
+    return `附件 ${idx + 1}：${trimmed}`
+  }
+  const obj = asObject(entry)
+  if (!obj) return ''
+  const rawName = asText(obj.name) || asText(obj.file_name) || asText(obj.original_name) || cleanExtName
+  if (rawName && !isUrlLikeString(rawName)) {
+    return `附件 ${idx + 1}：${rawName}`
+  }
+  const rawUrl = asText(obj.url) || asText(obj.download_url) || (rawName && isUrlLikeString(rawName) ? rawName : '')
+  if (rawUrl) {
+    const extracted = extractReadableFilenameFromUrl(rawUrl)
+    if (extracted) {
+      return extracted.startsWith('.') ? `附件 ${idx + 1}（${extracted}）` : `附件 ${idx + 1}：${extracted}`
+    }
+  }
+  const code = asText(obj.code)
+  return code && !isUrlLikeString(code) ? `附件 ${idx + 1}（${code}）` : `附件 ${idx + 1}`
+}
+
 function formatWidgetValue(widget: Record<string, unknown>): string {
   const type = asText(widget.type).toLowerCase()
   const value = widget.value
@@ -145,13 +235,9 @@ function formatWidgetValue(widget: Record<string, unknown>): string {
 
   if (type === 'attachment' || type === 'attachmentv2') {
     const items = Array.isArray(value) ? value : [value]
+    const extNames = parseAttachmentExtNames(widget.ext)
     const names = items
-      .map((entry, idx) => {
-        if (typeof entry === 'string') return entry ? `附件 ${idx + 1} (${entry})` : ''
-        const obj = asObject(entry)
-        if (!obj) return ''
-        return asText(obj.name) || asText(obj.file_name) || asText(obj.original_name) || asText(obj.code) || `附件 ${idx + 1}`
-      })
+      .map((entry, idx) => formatAttachmentDisplayName(entry, extNames[idx], idx))
       .filter(Boolean)
     return names.join('\n')
   }
@@ -349,7 +435,17 @@ function drawLinesInCell(
   color = TEXT_COLOR,
   align: 'left' | 'center' = 'left',
   cellWidth = 0,
+  cellHeight = 0,
 ) {
+  const shouldClip = cellWidth > 2 && cellHeight > 2
+  if (shouldClip) {
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(x + 1, topY - cellHeight + 0.5, cellWidth - 2, cellHeight - 1),
+      clip(),
+      endPath(),
+    )
+  }
   let y = topY - CELL_PAD_Y - fontSize
   for (const line of lines) {
     if (line) {
@@ -360,6 +456,9 @@ function drawLinesInCell(
       page.drawText(line, { x: drawX, y, size: fontSize, font, color })
     }
     y -= lineHeight
+  }
+  if (shouldClip) {
+    page.pushOperators(popGraphicsState())
   }
 }
 
@@ -470,19 +569,19 @@ export async function buildFeishuApprovalFormPdf(input: FeishuApprovalPdfInput):
 
       let x = MARGIN_X
       drawCellBox(page, x, cursorY, BASE_META_LEFT_LABEL, rowHeight, LABEL_BG)
-      drawLinesInCell(page, font, [l1], x, cursorY)
+      drawLinesInCell(page, font, [l1], x, cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', BASE_META_LEFT_LABEL, rowHeight)
       x += BASE_META_LEFT_LABEL
 
       drawCellBox(page, x, cursorY, BASE_META_LEFT_VAL, rowHeight)
-      drawLinesInCell(page, font, v1Lines, x, cursorY)
+      drawLinesInCell(page, font, v1Lines, x, cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', BASE_META_LEFT_VAL, rowHeight)
       x += BASE_META_LEFT_VAL
 
       drawCellBox(page, x, cursorY, BASE_META_RIGHT_LABEL, rowHeight, LABEL_BG)
-      drawLinesInCell(page, font, [l2], x, cursorY)
+      drawLinesInCell(page, font, [l2], x, cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', BASE_META_RIGHT_LABEL, rowHeight)
       x += BASE_META_RIGHT_LABEL
 
       drawCellBox(page, x, cursorY, BASE_META_RIGHT_VAL, rowHeight)
-      drawLinesInCell(page, font, v2Lines, x, cursorY)
+      drawLinesInCell(page, font, v2Lines, x, cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', BASE_META_RIGHT_VAL, rowHeight)
 
       cursorY -= rowHeight
     }
@@ -502,7 +601,7 @@ export async function buildFeishuApprovalFormPdf(input: FeishuApprovalPdfInput):
     const height = 23
     ensureSpace(height + 24)
     drawCellBox(current.page, MARGIN_X, current.cursorY, TABLE_WIDTH, height, SECTION_BG)
-    drawLinesInCell(current.page, font, [label], MARGIN_X, current.cursorY, 9.5, LINE_HEIGHT, TEXT_COLOR, 'center', TABLE_WIDTH)
+    drawLinesInCell(current.page, font, [label], MARGIN_X, current.cursorY, 9.5, LINE_HEIGHT, TEXT_COLOR, 'center', TABLE_WIDTH, height)
     current.cursorY -= height
   }
 
@@ -520,7 +619,7 @@ export async function buildFeishuApprovalFormPdf(input: FeishuApprovalPdfInput):
         remaining = remaining.slice(maxLines)
         const height = Math.max(22, slice.length * LINE_HEIGHT + CELL_PAD_Y * 2)
         drawCellBox(current.page, MARGIN_X, current.cursorY, TABLE_WIDTH, height)
-        drawLinesInCell(current.page, font, slice, MARGIN_X, current.cursorY)
+        drawLinesInCell(current.page, font, slice, MARGIN_X, current.cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', TABLE_WIDTH, height)
         current.cursorY -= height
         if (remaining.length) current = addNewPage(false)
       }
@@ -544,9 +643,9 @@ export async function buildFeishuApprovalFormPdf(input: FeishuApprovalPdfInput):
       remainingValues = remainingValues.slice(maxLines)
       const rowHeight = Math.max(24, Math.max(labelLines.length, slice.length) * LINE_HEIGHT + CELL_PAD_Y * 2)
       drawCellBox(current.page, MARGIN_X, current.cursorY, LABEL_COL_WIDTH, rowHeight, LABEL_BG)
-      drawLinesInCell(current.page, font, labelLines, MARGIN_X, current.cursorY)
+      drawLinesInCell(current.page, font, labelLines, MARGIN_X, current.cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', LABEL_COL_WIDTH, rowHeight)
       drawCellBox(current.page, MARGIN_X + LABEL_COL_WIDTH, current.cursorY, VALUE_COL_WIDTH, rowHeight)
-      drawLinesInCell(current.page, font, slice, MARGIN_X + LABEL_COL_WIDTH, current.cursorY)
+      drawLinesInCell(current.page, font, slice, MARGIN_X + LABEL_COL_WIDTH, current.cursorY, FONT_SIZE, LINE_HEIGHT, TEXT_COLOR, 'left', VALUE_COL_WIDTH, rowHeight)
       current.cursorY -= rowHeight
       continued = true
       if (remainingValues.length) current = addNewPage(false)

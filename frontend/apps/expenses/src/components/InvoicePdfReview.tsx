@@ -110,13 +110,13 @@ export function InvoicePdfReview({ activeEvidenceField, evidenceTone = 'neutral'
     const container = containerRef.current
     if (!container) return
     const updateViewport = () => {
+      if (container.clientHeight <= 0 || container.clientWidth <= 0) return
       const styles = window.getComputedStyle(container)
       const horizontalPadding = Number.parseFloat(styles.paddingLeft) + Number.parseFloat(styles.paddingRight)
       const verticalPadding = Number.parseFloat(styles.paddingTop) + Number.parseFloat(styles.paddingBottom)
-      setViewport({
-        height: Math.max(1, container.clientHeight - verticalPadding),
-        width: Math.max(1, container.clientWidth - horizontalPadding),
-      })
+      const nextHeight = Math.max(1, container.clientHeight - verticalPadding)
+      const nextWidth = Math.max(1, container.clientWidth - horizontalPadding)
+      setViewport((current) => current.height === nextHeight && current.width === nextWidth ? current : { height: nextHeight, width: nextWidth })
     }
     updateViewport()
     const observer = new ResizeObserver(updateViewport)
@@ -188,10 +188,13 @@ export function InvoicePdfReview({ activeEvidenceField, evidenceTone = 'neutral'
     }
   }, [])
 
+  const infoBandReserve = infoBandText ? 56 : 0
+  const pageAvailableHeight = viewport.height > 0 ? Math.max(120, viewport.height - infoBandReserve) : 0
+
   return <div className="invoice-pdf-review__shell">
-    {showToolbar && !error && pages.length > 0 ? <DocumentViewportToolbar enableShortcuts page={currentPage} pageCount={pages.length} zoom={zoom} onFitWidth={() => setZoom(1)} onPageChange={scrollToPage} onZoomChange={setZoom} /> : null}
+    {showToolbar && !error && pages.length > 0 ? <DocumentViewportToolbar enableShortcuts page={currentPage} pageCount={pages.length} zoom={zoom} onFitHeight={() => setZoom(1)} onPageChange={scrollToPage} onZoomChange={setZoom} /> : null}
     <ScrollArea className="invoice-pdf-review-scroll-area" viewportClassName="invoice-pdf-review" ref={containerRef} viewportProps={{ "aria-label": title, "tabIndex": 0 }}>
-      {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage activeEvidenceField={activeEvidenceField} active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} evidenceTone={evidenceTone} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onEvidenceSelect={onEvidenceSelect} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} zoom={zoom} />) : <LoadingState motif="document" message="正在渲染 PDF 票面与识别位置…" />}
+      {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage activeEvidenceField={activeEvidenceField} active={page.page.pageNumber === activePageNumber} availableHeight={pageAvailableHeight || page.height} availableWidth={viewport.width || page.width} data={page} evidenceTone={evidenceTone} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onEvidenceSelect={onEvidenceSelect} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} zoom={zoom} />) : <LoadingState motif="document" message="正在渲染 PDF 票面与识别位置…" />}
     </ScrollArea>
   </div>
 }

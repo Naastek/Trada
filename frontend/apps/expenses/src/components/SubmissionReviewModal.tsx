@@ -3,7 +3,7 @@ import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Pencil, Save, Send, Settings, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toMinorUnits } from '@trada/ui/format'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
@@ -35,7 +35,27 @@ function isDraftEqual(left: ReviewDraft, right: ReviewDraft) {
 }
 
 function isTypingTarget(target: EventTarget | null) {
-  return target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)
+  return target instanceof HTMLElement && (
+    target.matches('input, select, textarea')
+    || target.isContentEditable
+    || Boolean(target.closest('[role="combobox"], [role="listbox"], [role="option"]'))
+  )
+}
+
+function findNextUnreviewedItemId(
+  list: BatchItem[],
+  reviewed: ReadonlySet<string>,
+  fromItemId: string | null,
+  fallbackIndex = 0,
+): string | null {
+  if (!list.length) return null
+  const foundIndex = fromItemId ? list.findIndex((item) => item.id === fromItemId) : -1
+  const anchorIndex = foundIndex >= 0 ? foundIndex : Math.min(Math.max(0, fallbackIndex), list.length - 1)
+  for (let offset = 1; offset <= list.length; offset += 1) {
+    const candidate = list[(anchorIndex + offset) % list.length]
+    if (candidate && candidate.id !== fromItemId && !reviewed.has(candidate.id)) return candidate.id
+  }
+  return null
 }
 
 const PDF_INFO_DEFAULT_MAX_CHARS = 28
@@ -147,7 +167,7 @@ export function SubmissionReviewModal({
   revision?: BatchRevision
   submitting: boolean
 }) {
-  const [currentIndex, setCurrentIndex] = useState(0)
+  const [currentItemId, setCurrentItemId] = useState<string | null>(null)
   const [activeEvidenceField, setActiveEvidenceField] = useState<ReviewEvidenceField | null>(null)
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set())
   const [editingField, setEditingField] = useState<EditableField>(null)
@@ -160,6 +180,7 @@ export function SubmissionReviewModal({
   const [localError, setLocalError] = useState('')
   const [topLevelConnectExpanded, setTopLevelConnectExpanded] = useState(false)
   const reviewRef = useRef<HTMLDivElement>(null)
+  const leftScrollRef = useRef<HTMLDivElement>(null)
   const focusEvidenceField = useCallback((field: ReviewEvidenceField) => {
     setActiveEvidenceField(field)
     const group = reviewRef.current?.querySelector<HTMLElement>(`.submission-review__metadata [data-evidence-field="${field}"]`)
@@ -176,12 +197,25 @@ export function SubmissionReviewModal({
       || (left.item.upload_sequence ?? 0) - (right.item.upload_sequence ?? 0)
       || left.originalIndex - right.originalIndex
   }).map(({ item }) => item), [items])
-  const currentItem = orderedItems[currentIndex] ?? null
-  const previewStatus = previewState.itemId === currentItem?.id ? previewState.status : 'loading'
+  const orderedItemsRef = useRef(orderedItems)
+  const reviewedIdsRef = useRef(reviewedIds)
+  const resolvedIndex = currentItemId ? orderedItems.findIndex((item) => item.id === currentItemId) : -1
+  const currentIndex = resolvedIndex >= 0 ? resolvedIndex : (orderedItems.length > 0 ? 0 : -1)
+  const currentItem = currentIndex >= 0 ? orderedItems[currentIndex] ?? null : null
+  const activeItemId = currentItem?.id ?? null
+  const currentItemRef = useRef(currentItem)
+  useLayoutEffect(() => {
+    orderedItemsRef.current = orderedItems
+    reviewedIdsRef.current = reviewedIds
+    currentItemRef.current = currentItem
+  }, [currentItem, orderedItems, reviewedIds])
+  const previewStatus = previewState.itemId === activeItemId ? previewState.status : 'loading'
   const currentTaxMissing = currentItem?.invoice_type === '增值税专用发票' && currentItem.tax_amount_cents == null
-  const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error') => {
-    if (currentItem) setPreviewState({ itemId: currentItem.id, status })
-  }, [currentItem])
+  const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error', reportedItemId?: string) => {
+    if (!activeItemId) return
+    if (reportedItemId && reportedItemId !== activeItemId) return
+    setPreviewState((previous) => previous.itemId === activeItemId && previous.status === status ? previous : { itemId: activeItemId, status })
+  }, [activeItemId])
   const dirty = !isDraftEqual(draft, baseline)
   const mutationsDisabled = saving || loadingConnection || submitting
   const allReviewed = orderedItems.length > 0 && reviewedIds.size === orderedItems.length
@@ -256,9 +290,21 @@ export function SubmissionReviewModal({
     }
   }, [error, open, submitting])
 
+  const wasOpenRef = useRef(false)
+  const activeConnectionIdRef = useRef('')
   useEffect(() => {
-    if (!open) return
-    setCurrentIndex(0)
+    const wasOpen = wasOpenRef.current
+    const prevConnectionId = activeConnectionIdRef.current
+    wasOpenRef.current = open
+    if (!open) {
+      activeConnectionIdRef.current = ''
+      return
+    }
+    const openedNow = !wasOpen
+    const switchedConnection = Boolean(prevConnectionId && previewConnectionId && prevConnectionId !== previewConnectionId)
+    if (previewConnectionId) activeConnectionIdRef.current = previewConnectionId
+    if (!openedNow && !switchedConnection) return
+    setCurrentItemId(orderedItemsRef.current[0]?.id ?? null)
     setReviewedIds(new Set())
     setEditingField(null)
     setModulePickerOpen(false)
@@ -266,17 +312,26 @@ export function SubmissionReviewModal({
     setTopLevelConnectExpanded(false)
   }, [open, previewConnectionId])
 
+  const currentItemKey = currentItem
+    ? JSON.stringify([currentItem.id, currentItem.classification_category, currentItem.amount_cents, currentItem.invoice_type, currentItem.tax_amount_cents, currentItem.note])
+    : ''
+  const firstCategory = categories[0] ?? ''
   useEffect(() => {
-    if (!currentItem) return
-    const next = draftFor(currentItem)
+    const item = currentItemRef.current
+    if (!item) return
+    const next = draftFor(item)
     setActiveEvidenceField(null)
     setDraft(next)
     setBaseline(next)
     setEditingField(null)
     setModulePickerOpen(false)
-    setModuleCategory(currentItem.classification_category ?? categories[0] ?? '')
+    setModuleCategory(item.classification_category ?? firstCategory)
     setLocalError('')
-  }, [categories, currentItem])
+  }, [currentItemKey, firstCategory])
+
+  useEffect(() => {
+    if (leftScrollRef.current) leftScrollRef.current.scrollTop = 0
+  }, [currentItem?.id])
 
   useEffect(() => {
     if (!open) return
@@ -284,15 +339,24 @@ export function SubmissionReviewModal({
       if (isTypingTarget(event.target) || dirty || saving) return
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
       event.preventDefault()
-      setCurrentIndex((index) => event.key === 'ArrowUp' ? Math.max(0, index - 1) : Math.min(orderedItems.length - 1, index + 1))
+      const list = orderedItemsRef.current
+      if (!list.length) return
+      setCurrentItemId((prevId) => {
+        const idx = prevId ? list.findIndex((item) => item.id === prevId) : 0
+        const safeIdx = idx >= 0 ? idx : 0
+        const nextIdx = event.key === 'ArrowUp' ? Math.max(0, safeIdx - 1) : Math.min(list.length - 1, safeIdx + 1)
+        return list[nextIdx]?.id ?? prevId
+      })
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [dirty, open, orderedItems.length, saving])
+  }, [dirty, open, saving])
 
   async function saveDraft(confirmAfterSave = false) {
     const input = draft
-    if (!currentItem || mutationsDisabled) return
+    const targetItem = currentItem
+    const savedIndex = currentIndex
+    if (!targetItem || mutationsDisabled) return
     const parsedAmount = Number(input.amount)
     const parsedTaxAmount = input.taxAmount.trim() ? Number(input.taxAmount) : null
     if (!input.category) {
@@ -307,10 +371,14 @@ export function SubmissionReviewModal({
       setLocalError('请输入有效的增值税专用发票税额。')
       return
     }
+    const plannedReviewed = confirmAfterSave ? new Set([...reviewedIdsRef.current, targetItem.id]) : null
+    const plannedNextItemId = plannedReviewed
+      ? findNextUnreviewedItemId(orderedItemsRef.current, plannedReviewed, targetItem.id, savedIndex)
+      : null
     setSaving(true)
     setLocalError('')
     try {
-      const updated = await onSaveItem(currentItem, {
+      const updated = await onSaveItem(targetItem, {
         classification_category: input.category,
         amount: parsedAmount,
         invoice_type: input.invoiceType,
@@ -322,14 +390,19 @@ export function SubmissionReviewModal({
       setBaseline(next)
       setEditingField(null)
       setModulePickerOpen(false)
-      setReviewedIds((current) => {
-        const nextIds = new Set(current)
-        if (confirmAfterSave) nextIds.add(currentItem.id)
-        else nextIds.delete(currentItem.id)
-        return nextIds
-      })
-      if (confirmAfterSave && currentIndex < orderedItems.length - 1) {
-        setCurrentIndex((index) => index + 1)
+      const nextReviewed = new Set(reviewedIdsRef.current)
+      if (confirmAfterSave) nextReviewed.add(targetItem.id)
+      else nextReviewed.delete(targetItem.id)
+      setReviewedIds(nextReviewed)
+      if (confirmAfterSave) {
+        const latestItems = orderedItemsRef.current
+        const plannedStillValid = plannedNextItemId
+          && !nextReviewed.has(plannedNextItemId)
+          && latestItems.some((item) => item.id === plannedNextItemId)
+        const nextItemId = plannedStillValid
+          ? plannedNextItemId
+          : findNextUnreviewedItemId(latestItems, nextReviewed, targetItem.id, savedIndex)
+        if (nextItemId) setCurrentItemId(nextItemId)
       }
     } catch (cause) {
       setLocalError(requestErrorMessage(cause, '保存发票信息失败'))
@@ -365,15 +438,6 @@ export function SubmissionReviewModal({
     }
   }
 
-  function findNextUnreviewedIndex(reviewed: Set<string>, fromIndex: number) {
-    for (let offset = 1; offset <= orderedItems.length; offset += 1) {
-      const candidateIndex = (fromIndex + offset) % orderedItems.length
-      const candidate = orderedItems[candidateIndex]
-      if (candidate && !reviewed.has(candidate.id)) return candidateIndex
-    }
-    return -1
-  }
-
   function confirmCurrent() {
     if (!currentItem || dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing) {
       if (dirty) setLocalError('请先保存当前字段修改，再确认本张发票。')
@@ -384,8 +448,8 @@ export function SubmissionReviewModal({
     const nextReviewed = new Set(reviewedIds)
     nextReviewed.add(currentItem.id)
     setReviewedIds(nextReviewed)
-    const nextIndex = findNextUnreviewedIndex(nextReviewed, currentIndex)
-    if (nextIndex !== -1) setCurrentIndex(nextIndex)
+    const nextItemId = findNextUnreviewedItemId(orderedItems, nextReviewed, currentItem.id, currentIndex)
+    if (nextItemId) setCurrentItemId(nextItemId)
   }
 
   function selectLatestConnectFields() {
@@ -398,14 +462,7 @@ export function SubmissionReviewModal({
   const reviewTitle = isRevision ? '重新提交：流程信息与发票核对' : '流程信息与发票核对'
   const submitLabel = isRevision ? '确认并重新提交原审批' : targetApprovalName ? `提交至「${targetApprovalName}」` : '确认并提交'
   const loadingSubmitLabel = isRevision ? '正在重新提交…' : '正在提交…'
-  const nextUnreviewedIndex = useMemo(() => {
-    for (let offset = 1; offset <= orderedItems.length; offset += 1) {
-      const candidateIndex = (currentIndex + offset) % orderedItems.length
-      const candidate = orderedItems[candidateIndex]
-      if (candidate && !reviewedIds.has(candidate.id)) return candidateIndex
-    }
-    return -1
-  }, [currentIndex, orderedItems, reviewedIds])
+  const nextUnreviewedItemId = findNextUnreviewedItemId(orderedItems, reviewedIds, currentItem?.id ?? null, currentIndex)
   const categoryBreakdown = useMemo(() => {
     const totals = new Map<string, { category: string; amountCents: number; invoiceCount: number }>()
     if (preview?.details?.length) {
@@ -454,7 +511,7 @@ export function SubmissionReviewModal({
   const primaryActionDisabled = allReviewed
     ? submitDisabled
     : currentReviewed
-      ? (dirty || mutationsDisabled || nextUnreviewedIndex === -1)
+      ? (dirty || mutationsDisabled || !nextUnreviewedItemId)
       : confirmDisabled
   const handlePrimaryAction = () => {
     if (allReviewed) {
@@ -462,7 +519,7 @@ export function SubmissionReviewModal({
       return
     }
     if (currentReviewed) {
-      if (nextUnreviewedIndex !== -1) setCurrentIndex(nextUnreviewedIndex)
+      if (nextUnreviewedItemId) setCurrentItemId(nextUnreviewedItemId)
       return
     }
     confirmCurrent()
@@ -502,7 +559,7 @@ export function SubmissionReviewModal({
         <section aria-label="预览与提交操作" className="submission-review__preview-controls">
           <div className="submission-review__actions">
             <div className="submission-review__nav">
-              <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
+              <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentItemId(item.id); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
               <span className="submission-review__reviewed-count">{reviewedIds.size} 张已核对</span>
               <small className="submission-review__keyboard-hint">使用键盘 ↑ / ↓ 切换发票</small>
             </div>
@@ -515,7 +572,7 @@ export function SubmissionReviewModal({
       </div>
 
       <div className="submission-review__split">
-        <ScrollArea className="submission-review__left-scroll-area" viewportClassName="submission-review__left">
+        <ScrollArea className="submission-review__left-scroll-area" ref={leftScrollRef} viewportClassName="submission-review__left">
           <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
             <SubmissionReviewPreview activeEvidenceField={activeEvidenceField} evidenceTone={currentItem.amount_verification_status === 'mismatch' ? 'conflict' : currentItem.amount_verification_status === 'missing' ? 'warning' : 'match'} onEvidenceSelect={focusEvidenceField} batchId={batchId} currentIndex={currentIndex} infoBandText={pdfInfoText} items={orderedItems} onStatusChange={handlePreviewStatus} />
             <div className="submission-review__highlight-layer" aria-label="识别内容高亮">

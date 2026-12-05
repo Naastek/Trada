@@ -199,4 +199,40 @@ describe('Feishu API client', () => {
     await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-timeout', createdAt: '2026-07-19T01:00:00.000Z', form: [] }))
       .rejects.toMatchObject({ status: 504, message: '飞书提交结果待确认，请核对回执' })
   })
+
+  it('auto-detects open_id in getContactUser, does not trip permission backoff on generic 400, and extracts missing scopes on 99991672', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const target = String(args[0])
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      if (target.includes('/contact/v3/users/bad-id?user_id_type=user_id')) {
+        return new Response(JSON.stringify({ code: 41051, msg: 'invalid user id' }), { status: 400 })
+      }
+      if (target.includes('/contact/v3/users/ou_abc123?user_id_type=open_id')) {
+        return new Response(JSON.stringify({ code: 0, data: { user: { user_id: 'u-99', open_id: 'ou_abc123', name: '张审批' } } }), { status: 200 })
+      }
+      if (target.includes('/contact/v3/users/u-denied?user_id_type=user_id')) {
+        return new Response(JSON.stringify({
+          code: 99991672,
+          msg: 'Access denied. One of the following scopes is required: [contact:contact.base:readonly, contact:contact:readonly_as_app]',
+          error: { permission_violations: [{ subject: 'contact:contact.base:readonly' }] },
+        }), { status: 400 })
+      }
+      throw new Error(`unexpected request: ${target}`)
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+
+    // Generic 400 must not mark permissionDenied or block subsequent lookups
+    const invalidRes = await api.getContactUser(connection, 'bad-id')
+    expect(invalidRes).toEqual({ data: null, permissionDenied: false })
+
+    // ou_ ID automatically uses user_id_type=open_id
+    const openIdRes = await api.getContactUser(connection, 'ou_abc123')
+    expect(openIdRes).toEqual({ data: { userId: 'ou_abc123', name: '张审批', departmentIds: [] }, permissionDenied: false })
+
+    // 99991672 marks permissionDenied and surfaces exact missingScopes
+    const deniedRes = await api.getContactUser(connection, 'u-denied')
+    expect(deniedRes.permissionDenied).toBe(true)
+    expect(deniedRes.missingScopes).toContain('contact:contact.base:readonly')
+  })
 })

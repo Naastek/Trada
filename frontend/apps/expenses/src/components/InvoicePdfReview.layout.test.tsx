@@ -82,8 +82,8 @@ describe('InvoicePdfReview responsive page fit', () => {
     expect(onEvidenceSelect).not.toHaveBeenCalled()
   })
 
-  it('keeps the PDF page and coordinate layer width-fitted together after a narrow-screen resize', async () => {
-    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
+  it('keeps the PDF page and coordinate layer height-fitted together after a narrow-screen resize and ignores zero-sized hidden measurements', async () => {
+    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} showToolbar title="发票预览" url="/invoice.pdf" />)
 
     const page = await waitFor(() => {
       const element = container.querySelector<HTMLElement>('.invoice-pdf-review__page')
@@ -94,20 +94,34 @@ describe('InvoicePdfReview responsive page fit', () => {
     expect(readablePreview).not.toBeNull()
     expect(readablePreview).toHaveAttribute('src', '/readable-preview.png?page=1')
     expect(readablePreview?.style.objectFit).toBe('contain')
-    const textLayer = container.querySelector<HTMLElement>('.invoice-pdf-review__text-layer')!
-    expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(1_020)
-    expect(Number.parseFloat(page.style.height)).toBeGreaterThan(590)
-    expect(textLayer.style.transform).toBe(`scale(${1_020 / 1_480})`)
+    expect(screen.getByRole('button', { name: '适配页高' })).toBeInTheDocument()
 
+    // Initial availableHeight = 618 - 28 = 590; scale = 590 / 920
+    const textLayer = container.querySelector<HTMLElement>('.invoice-pdf-review__text-layer')!
+    expect(Number.parseFloat(page.style.height)).toBeCloseTo(590, 0)
+    expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(1_020)
+    expect(textLayer.style.transform).toBe(`scale(${590 / 920})`)
+
+    // Hidden mount reporting 0x0 must NOT corrupt the fitted dimensions
+    clientWidth = 0
+    clientHeight = 0
+    act(() => notifyResize?.())
+    expect(Number.parseFloat(page.style.height)).toBeCloseTo(590, 0)
+
+    // Narrow-screen resize updates height fit cleanly (availableHeight = 468 - 28 = 440)
     clientWidth = 728
     clientHeight = 468
     act(() => notifyResize?.())
 
     await waitFor(() => {
-      expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(700)
-      expect(Number.parseFloat(page.style.height)).toBeLessThanOrEqual(440)
-      expect(textLayer.style.transform).toBe(`scale(${700 / 1_480})`)
+      expect(Number.parseFloat(page.style.height)).toBeCloseTo(440, 0)
+      expect(textLayer.style.transform).toBe(`scale(${440 / 920})`)
     })
+
+    // Browser page zoom shortcuts must never be prevented
+    const zoomEvent = new KeyboardEvent('keydown', { key: '=', ctrlKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(zoomEvent)
+    expect(zoomEvent.defaultPrevented).toBe(false)
   })
 
   it('loads server-rendered PDF pages sequentially before marking the review ready', async () => {

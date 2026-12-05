@@ -726,4 +726,85 @@ describe('SubmissionReviewModal', () => {
     expect(within(topLevelSection).queryByRole('button', { name: '展开填写' })).not.toBeInTheDocument()
     expect(within(topLevelSection).getByRole('combobox', { name: '选择整单关联审批' })).toBeInTheDocument()
   })
+
+  it('stays on the next invoice after saving and confirming even when items reorder or preview refreshes asynchronously', async () => {
+    const thirdItem: BatchItem = {
+      ...firstItem,
+      id: 'invoice-3',
+      original_filename: '办公费.pdf',
+      classification_category: '交通费',
+      amount_cents: 8800,
+      invoice_date: '2026-07-26',
+      sort_order: 2,
+    }
+    const itemsList: BatchItem[] = [
+      { ...firstItem, invoice_date: '2026-07-10' },
+      { ...secondItem, id: 'invoice-2', original_filename: '差旅费.pdf', media_type: 'application/pdf', invoice_date: '2026-07-15' },
+      thirdItem,
+    ]
+
+    let resolveSave: ((value: BatchItem) => void) | null = null
+    const onSaveItem = vi.fn((item: BatchItem) => new Promise<BatchItem>((resolve) => {
+      resolveSave = resolve
+      void item
+    }))
+
+    const { props, rerender } = renderModal({ items: itemsList, onSaveItem })
+
+    // Verify we start on invoice-1 (交通费.pdf)
+    expect(screen.getByRole('region', { name: '发票预览：交通费.pdf' })).toBeInTheDocument()
+
+    // Click inline note button to edit note on invoice-1 so the primary button becomes "保存并确认下一张"
+    const metadata = screen.getByLabelText('Excel 明细')
+    fireEvent.click(within(metadata).getByRole('button', { name: '客户拜访' }))
+    const noteInput = within(metadata).getByRole('textbox')
+    fireEvent.change(noteInput, { target: { value: '已补充报销说明' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并确认下一张' }))
+
+    expect(onSaveItem).toHaveBeenCalledOnce()
+
+    // Simulate backend save updating invoice-1's date so it reorders AFTER invoice-2,
+    // plus parent refreshing preview object reference while modal stays open.
+    const savedItem: BatchItem = { ...itemsList[0]!, note: '已补充报销说明', invoice_date: '2026-07-20' }
+    resolveSave!(savedItem)
+    rerender(
+      <SubmissionReviewModal
+        {...props}
+        items={[savedItem, itemsList[1]!, itemsList[2]!]}
+        preview={{ ...preview, batchUpdatedAt: '2026-07-24T01:00:00.000Z' }}
+      />,
+    )
+
+    // Must advance cleanly to invoice-2 (差旅费.pdf) and NEVER bounce back to invoice-1
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: '发票预览：差旅费.pdf' })).toBeInTheDocument()
+    })
+
+    // Confirm invoice-2 and advance to invoice-3 (办公费.pdf)
+    fireEvent.click(screen.getByRole('button', { name: '确认本张并查看下一张' }))
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: '发票预览：办公费.pdf' })).toBeInTheDocument()
+    })
+
+    // A subsequent preview refresh while open must keep us on invoice-3 rather than resetting to item 1
+    rerender(
+      <SubmissionReviewModal
+        {...props}
+        items={[savedItem, itemsList[1]!, itemsList[2]!]}
+        preview={{ ...preview, batchUpdatedAt: '2026-07-24T02:00:00.000Z' }}
+      />,
+    )
+    expect(screen.getByRole('region', { name: '发票预览：办公费.pdf' })).toBeInTheDocument()
+  })
+
+  it('does not switch invoices when ArrowDown is pressed inside a focused combobox', () => {
+    renderModal({ items: [firstItem, secondItem] })
+    expect(screen.getByRole('region', { name: '发票预览：交通费.pdf' })).toBeInTheDocument()
+    const metadata = screen.getByLabelText('Excel 明细')
+    fireEvent.click(within(metadata).getByRole('button', { name: '交通费' }))
+    const categoryCombobox = within(metadata).getByRole('combobox')
+    categoryCombobox.focus()
+    fireEvent.keyDown(categoryCombobox, { key: 'ArrowDown' })
+    expect(screen.getByRole('region', { name: '发票预览：交通费.pdf' })).toBeInTheDocument()
+  })
 })

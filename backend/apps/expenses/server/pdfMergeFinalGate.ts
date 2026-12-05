@@ -237,6 +237,10 @@ export interface ExpectedMergedPage {
   visualWidthPt: number
   bodyHeightPt: number
   infoHeightPt: number
+  /** Visual top-left coordinates (in pt) where the source page body is drawn on the target page. */
+  bodyRectPt?: { x: number; y: number; width: number; height: number }
+  /** Proportional scale factor applied to fit the source page into bodyRectPt. */
+  contentScale?: number
   baseline: SourcePageBaseline
 }
 
@@ -293,15 +297,22 @@ async function extractCroppedBodyTextChars(
   visualWidthPt: number,
   bodyHeightPt: number,
   bins: PdfToolBins,
+  bodyRectPt?: { x: number; y: number; width: number; height: number },
 ): Promise<number> {
-  const cropW = Math.max(1, Math.floor(visualWidthPt))
-  const cropH = Math.max(1, Math.floor(bodyHeightPt))
+  const cropX = bodyRectPt ? Math.max(0, Math.floor(bodyRectPt.x) - 2) : 0
+  const cropY = bodyRectPt ? Math.max(0, Math.floor(bodyRectPt.y) - 2) : 0
+  const cropW = bodyRectPt
+    ? Math.max(1, Math.min(Math.ceil(visualWidthPt) - cropX, Math.ceil(bodyRectPt.width) + 4))
+    : Math.max(1, Math.floor(visualWidthPt))
+  const cropH = bodyRectPt
+    ? Math.max(1, Math.min(Math.ceil(bodyHeightPt) - cropY, Math.ceil(bodyRectPt.height) + 4))
+    : Math.max(1, Math.floor(bodyHeightPt))
   const { stdout } = await runPdfSubprocess(bins.pdftotextBin, [
     '-f', String(pageNumber),
     '-l', String(pageNumber),
     '-r', '72',
-    '-x', '0',
-    '-y', '0',
+    '-x', String(cropX),
+    '-y', String(cropY),
     '-W', String(cropW),
     '-H', String(cropH),
     pdfPath,
@@ -419,11 +430,15 @@ function compareBodyPageFidelity(
   const { baseline } = expected
   const footerCropPx = Math.ceil(expected.infoHeightPt) + 4
   const bodyHeightPx = Math.max(0, mergedImage.height - footerCropPx)
-  const bodyAnalysis = analyzeGrayscaleRegion(
-    mergedImage,
-    { x: 0, y: 0, width: mergedImage.width, height: bodyHeightPx },
-    2,
-  )
+  const bodyRegion = expected.bodyRectPt
+    ? {
+        x: Math.max(0, expected.bodyRectPt.x),
+        y: Math.max(0, expected.bodyRectPt.y),
+        width: Math.max(0, Math.min(mergedImage.width - Math.max(0, expected.bodyRectPt.x), expected.bodyRectPt.width)),
+        height: Math.max(0, Math.min(bodyHeightPx - Math.max(0, expected.bodyRectPt.y), expected.bodyRectPt.height)),
+      }
+    : { x: 0, y: 0, width: mergedImage.width, height: bodyHeightPx }
+  const bodyAnalysis = analyzeGrayscaleRegion(mergedImage, bodyRegion, 2)
 
   // Gate 2: Cropped body non-blank hard gate
   if (baseline.inkPixels >= 50 && baseline.inkRatio >= 0.0002) {
@@ -447,8 +462,11 @@ function compareBodyPageFidelity(
     }
   }
 
-  // Gate 3a: Global ink retention
-  if (baseline.inkPixels >= 200 && bodyAnalysis.inkPixels < baseline.inkPixels * 0.70) {
+  // Gate 3a: Global ink retention (scaled down cleanly when oversized sources shrink to fit A4)
+  const scaleFactor = expected.contentScale && expected.contentScale > 0 && expected.contentScale < 1
+    ? expected.contentScale * expected.contentScale
+    : 1
+  if (baseline.inkPixels >= 200 && bodyAnalysis.inkPixels < baseline.inkPixels * 0.70 * scaleFactor) {
     return {
       pageNumber: expected.mergedPageNumber,
       invoiceIndex: expected.invoiceIndex,
@@ -622,6 +640,7 @@ export async function verifySegmentFidelity(
           expected.visualWidthPt,
           expected.bodyHeightPt,
           bins,
+          expected.bodyRectPt,
         ).catch(() => 0)
         if (mergedTextChars < expected.baseline.textChars * 0.80) {
           return {
@@ -822,6 +841,7 @@ export async function verifyFinalMergedExpensePdf(
           expected.visualWidthPt,
           expected.bodyHeightPt,
           bins,
+          expected.bodyRectPt,
         ).catch(() => 0)
         if (mergedTextChars < expected.baseline.textChars * 0.80) {
           throw new HttpError(422, formatFinalGateErrorMessage({
