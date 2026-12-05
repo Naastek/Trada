@@ -743,12 +743,196 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
     expect(createExpenseSpy.mock.calls[0]![0]).toMatchObject({
       label: '跨合同拼车运费',
       allocationScope: 'order_allocated',
+      dealId: 'deal-1',
       grossAmount: '1200',
       contractIds: ['c-1', 'c-2'],
       orderAllocations: [
         { dispatchBatchId: 'b-1', fulfillmentLineId: 'line-1' },
         { dispatchBatchId: 'b-2', fulfillmentLineId: 'line-2' },
       ],
+    })
+  })
+
+  it('[TRADA-40] removes manual deal dropdown, supports associative contract/order tree linking, derives single/multi deals, preserves legacy deal-only read-only badge, and displays aggregated deals in table', async () => {
+    const user = userEvent.setup()
+    const multiDealContracts: PactaContractSummary[] = [
+      {
+        ...sampleContracts[0]!,
+        contractId: 'c-1',
+        code: 'FC-000001',
+        title: '正新销售合同 XS-01',
+        dealId: 'deal-1',
+        dealCode: 'DL-2026-001',
+        dealName: '正新薯条归组',
+      },
+      {
+        ...sampleContracts[0]!,
+        contractId: 'c-2',
+        code: 'FC-000002',
+        title: '华东散单合同 XS-02',
+        dealId: 'deal-2',
+        dealCode: 'DL-2026-002',
+        dealName: '华东联运归组',
+      },
+      {
+        ...sampleContracts[0]!,
+        contractId: 'c-3',
+        code: 'FC-000003',
+        title: '未归组补充合同',
+        dealId: null,
+        dealCode: null,
+        dealName: null,
+      },
+    ]
+    const multiDealBatches: PactaDispatchBatch[] = [
+      sampleBatches[0]!,
+      {
+        ...sampleBatches[0]!,
+        id: 'b-2',
+        code: 'PD-000002',
+        lines: [
+          {
+            ...sampleBatches[0]!.lines[0]!,
+            id: 'line-2',
+            productName: '淡奶油',
+            orderedQtyTon: 4,
+            pickupQtyTon: 4,
+            receivedQtyTon: 4,
+            allocations: [
+              {
+                ...sampleBatches[0]!.lines[0]!.allocations[0]!,
+                allocationId: 'alloc-2',
+                folioContractId: 'c-2',
+                contractCode: 'FC-000002',
+                contractTitle: '华东散单合同 XS-02',
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    const pooledExpense = baseExpense({
+      id: 'exp-pooled',
+      code: 'BC-000088',
+      label: '跨归组联运运费',
+      dealId: null,
+      dealName: null,
+      deals: [
+        { dealId: 'deal-1', dealCode: 'DL-2026-001', dealName: '正新薯条归组', customerGroupId: 'grp-zx' },
+        { dealId: 'deal-2', dealCode: 'DL-2026-002', dealName: '华东联运归组', customerGroupId: 'grp-zx' },
+      ],
+      contracts: [
+        {
+          legalContractId: 'lc-1',
+          folioContractId: 'c-1',
+          contractNumber: 'FC-000001',
+          title: '正新销售合同 XS-01',
+          customerGroupId: 'grp-zx',
+          dealId: 'deal-1',
+          dealName: '正新薯条归组',
+        },
+        {
+          legalContractId: 'lc-2',
+          folioContractId: 'c-2',
+          contractNumber: 'FC-000002',
+          title: '华东散单合同 XS-02',
+          customerGroupId: 'grp-zx',
+          dealId: 'deal-2',
+          dealName: '华东联运归组',
+        },
+      ],
+    })
+    const legacyDealOnlyExpense = baseExpense({
+      id: 'exp-legacy-deal',
+      code: 'BC-000077',
+      label: '历史仅挂归组老费用',
+      allocationScope: 'contract_only',
+      allocationBasis: null,
+      dealId: 'deal-1',
+      dealName: '正新薯条归组',
+      deals: [{ dealId: 'deal-1', dealCode: 'DL-2026-001', dealName: '正新薯条归组', customerGroupId: 'grp-zx' }],
+      orderAllocations: [],
+      contracts: [],
+    })
+
+    vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({
+      items: [pooledExpense, legacyDealOnlyExpense],
+    })
+    vi.spyOn(api, 'listVariances').mockResolvedValue({ candidates: [], amountItems: [], contracts: [] })
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: multiDealContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: multiDealBatches })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.spyOn(api, 'listVehicleFreight').mockResolvedValue({ vehicleGroups: [], carriers: [] })
+
+    const createSpy = vi.spyOn(api, 'createBusinessExpense').mockResolvedValue({ item: pooledExpense })
+    const updateSpy = vi.spyOn(api, 'updateBusinessExpense').mockResolvedValue({ item: legacyDealOnlyExpense })
+
+    render(
+      <CostsVariancesPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        activeTab="expenses"
+        onTabChange={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // 1. Table displays aggregated deal names for multi-deal pooled expense + legacy deal-only badge
+    const pooledRow = (await screen.findByText('跨归组联运运费')).closest('tr') as HTMLElement
+    expect(within(pooledRow).getByText('归组：正新薯条归组、华东联运归组')).toBeInTheDocument()
+    const legacyRow = screen.getByText('历史仅挂归组老费用').closest('tr') as HTMLElement
+    expect(within(legacyRow).getByText('仅挂归组：正新薯条归组')).toBeInTheDocument()
+
+    // 2. Edit legacy deal-only expense -> read-only legacy deal tag shown, no manual deal dropdown, saving preserves dealId
+    await user.click(within(legacyRow).getByRole('button', { name: '编辑' }))
+    const editDialog = await screen.findByRole('dialog', { name: /编辑业务费用/ })
+    expect(within(editDialog).queryByRole('combobox', { name: /关联合同归组/ })).not.toBeInTheDocument()
+    expect(within(editDialog).getByText(/历史仅挂归组（只读兼容）：正新薯条归组/)).toBeInTheDocument()
+    await user.click(within(editDialog).getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
+    expect(updateSpy.mock.calls[0]![1]).toMatchObject({ dealId: 'deal-1', contractIds: [] })
+
+    // 3. Create new expense: select contract first -> expand order inline -> auto-switches to order-allocated with unique dealId
+    await user.click(screen.getAllByRole('button', { name: '登记费用' })[0]!)
+    const createDialog = await screen.findByRole('dialog', { name: '登记业务费用' })
+    expect(within(createDialog).queryByRole('combobox', { name: /关联合同归组/ })).not.toBeInTheDocument()
+
+    const searchInput = within(createDialog).getByRole('searchbox', { name: '搜索关联合同或订单' })
+    await user.click(searchInput)
+    await user.click(await within(createDialog).findByRole('checkbox', { name: /选择合同 FC-000001/ }))
+
+    // Expand orders inside selected contract tree and pick PD-000001
+    const selectedTree = within(createDialog).getByLabelText('已选费用归属对象')
+    await user.click(within(selectedTree).getByRole('button', { name: /展开订单 \(1\)/ }))
+    await user.click(await within(selectedTree).findByRole('checkbox', { name: /勾选合同内订单 PD-000001/ }))
+
+    // Real-time derivation summary shows contract & deal, plus order allocation preview appears
+    const derivedBox = within(createDialog).getByLabelText('自动归属推导')
+    expect(within(derivedBox).getByText('FC-000001')).toBeInTheDocument()
+    expect(within(derivedBox).getByText('正新薯条归组')).toBeInTheDocument()
+    expect(within(createDialog).getByRole('region', { name: '按吨分摊明细' })).toBeInTheDocument()
+
+    // Also pick order PD-000002 (belongs to deal-2) and ungrouped contract FC-000003 -> multi-deal + ungrouped -> submit dealId: null
+    await user.click(searchInput)
+    await user.click(await within(createDialog).findByRole('checkbox', { name: /选择订单 PD-000002/ }))
+    await user.click(await within(createDialog).findByRole('checkbox', { name: /选择合同 FC-000003/ }))
+
+    expect(within(derivedBox).getByText('正新薯条归组')).toBeInTheDocument()
+    expect(within(derivedBox).getByText('华东联运归组')).toBeInTheDocument()
+    expect(within(derivedBox).getByText('未归组')).toBeInTheDocument()
+    expect(within(derivedBox).getByText(/跨 2 个归组拼单/)).toBeInTheDocument()
+
+    await user.type(within(createDialog).getByLabelText(/费用说明/), '多归组联合运费')
+    await user.type(within(createDialog).getByLabelText(/费用金额/), '1200')
+    await user.click(within(createDialog).getByRole('button', { name: '保存并按单分摊' }))
+
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
+    expect(createSpy.mock.calls[0]![0]).toMatchObject({
+      label: '多归组联合运费',
+      allocationScope: 'order_allocated',
+      dealId: null,
+      contractIds: ['c-1', 'c-2', 'c-3'],
     })
   })
 })

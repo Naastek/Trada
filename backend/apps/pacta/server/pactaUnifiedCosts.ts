@@ -68,6 +68,15 @@ export interface PactaBusinessExpenseContractView {
   contractNumber: string | null
   title: string | null
   customerGroupId: string | null
+  dealId?: string | null
+  dealName?: string | null
+}
+
+export interface PactaBusinessExpenseDealView {
+  dealId: string
+  dealCode: string | null
+  dealName: string
+  customerGroupId: string | null
 }
 
 export interface PactaBusinessExpenseFinanceStatus {
@@ -89,6 +98,7 @@ export interface PactaBusinessExpenseView {
   currency: string
   dealId: string | null
   dealName: string | null
+  deals: PactaBusinessExpenseDealView[]
   ownEntityId: string | null
   ownEntityName: string | null
   payeePartyId: string | null
@@ -854,6 +864,97 @@ async function resolveAndValidateContracts(
   return resolved
 }
 
+async function collectDerivedDealIdsForExpense(
+  client: Queryable,
+  params: {
+    contractDealIds: ReadonlyArray<string | null | undefined>
+    fulfillmentLineIds?: ReadonlyArray<string>
+    executionIds?: ReadonlyArray<string>
+  },
+): Promise<string[]> {
+  const dealIds = new Set<string>()
+  for (const id of params.contractDealIds) {
+    const trimmed = id?.trim()
+    if (trimmed) dealIds.add(trimmed)
+  }
+
+  const lineIds = [...new Set((params.fulfillmentLineIds ?? []).map((id) => id.trim()).filter(Boolean))]
+  if (
+    lineIds.length > 0 &&
+    (await safeCoreTableExists(client, 'pacta', 'contract_allocations')) &&
+    (await safeCoreTableExists(client, 'public', 'legal_contracts'))
+  ) {
+    const lPh = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+    const rows = (
+      await client.query<QueryResultRow & { deal_id: string | null }>(
+        `SELECT DISTINCT lc.deal_id
+         FROM pacta.contract_allocations ca
+         JOIN public.legal_contracts lc ON lc.folio_contract_id = ca.folio_contract_id
+         WHERE ca.fulfillment_line_id IN (${lPh})
+           AND ca.allocation_status <> 'cancelled'
+           AND lc.deal_id IS NOT NULL`,
+        lineIds,
+      )
+    ).rows
+    for (const r of rows) {
+      if (r.deal_id) dealIds.add(String(r.deal_id))
+    }
+  }
+
+  const execIds = [...new Set((params.executionIds ?? []).map((id) => id.trim()).filter(Boolean))]
+  if (execIds.length > 0 && (await safeCoreTableExists(client, 'public', 'executions'))) {
+    const hasLegal = await safeCoreTableExists(client, 'public', 'legal_contracts')
+    const ePh = execIds.map((_, i) => `$${i + 1}`).join(', ')
+    const rows = (
+      await client.query<
+        QueryResultRow & {
+          deal_id: string | null
+          p_deal_id?: string | null
+          s_deal_id?: string | null
+        }
+      >(
+        hasLegal
+          ? `SELECT e.deal_id, lcp.deal_id AS p_deal_id, lcs.deal_id AS s_deal_id
+             FROM public.executions e
+             LEFT JOIN public.legal_contracts lcp ON lcp.id = e.purchase_contract_id
+             LEFT JOIN public.legal_contracts lcs ON lcs.id = e.sale_contract_id
+             WHERE e.id IN (${ePh})`
+          : `SELECT deal_id FROM public.executions WHERE id IN (${ePh})`,
+        execIds,
+      )
+    ).rows
+    for (const r of rows) {
+      if (r.deal_id) dealIds.add(String(r.deal_id))
+      if (r.p_deal_id) dealIds.add(String(r.p_deal_id))
+      if (r.s_deal_id) dealIds.add(String(r.s_deal_id))
+    }
+  }
+
+  return [...dealIds]
+}
+
+async function assertDealWritableForActor(
+  client: Queryable,
+  actor: PactaActor,
+  dealId: string,
+): Promise<void> {
+  const deal = (
+    await client.query<QueryResultRow & { id: string; status: string; customer_group_id: string | null }>(
+      `SELECT id, status, customer_group_id FROM public.trade_deals WHERE id = $1`,
+      [dealId],
+    )
+  ).rows[0]
+  if (!deal) throw new HttpError(404, '关联的合同归组不存在')
+  if (deal.status !== 'active') throw new HttpError(409, '已归档的合同归组不能新增或关联费用')
+  const richerToFolioGroup = await loadRicherToFolioGroupMap(client)
+  const dealFolioGroup = deal.customer_group_id
+    ? (richerToFolioGroup.get(deal.customer_group_id) ?? deal.customer_group_id)
+    : null
+  if (!canActorAccessGroupStrict(actor, dealFolioGroup)) {
+    throw new HttpError(403, '无权向客户集团权限范围外的合同归组关联费用')
+  }
+}
+
 export class PactaUnifiedCostService {
   constructor(private readonly store: PactaStore) {}
 
@@ -907,6 +1008,9 @@ export class PactaUnifiedCostService {
     const itemIds = itemsRes.rows.map((r) => String(r.id))
     const ph = itemIds.map((_, i) => `$${i + 1}`).join(', ')
 
+    const hasLegalContracts = await safeCoreTableExists(this.pool, 'public', 'legal_contracts')
+    const hasTradeDeals = await safeCoreTableExists(this.pool, 'public', 'trade_deals')
+
     const [entriesRows, allocRows, contractRows, projRows, richerToFolioGroup] = await Promise.all([
       this.pool
         .query<QueryResultRow & { cost_item_id: string; entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>(
@@ -920,7 +1024,7 @@ export class PactaUnifiedCostService {
       (await safeCoreTableExists(this.pool, 'public', 'other_cost_order_allocations'))
         ? this.pool
             .query<QueryResultRow>(
-              `SELECT a.id, a.cost_item_id, a.dispatch_batch_id, a.fulfillment_line_id,
+              `SELECT a.id, a.cost_item_id, a.dispatch_batch_id, a.fulfillment_line_id, a.legacy_execution_id,
                       a.weight_ton, a.weight_source, a.allocated_amount, a.is_manual_override,
                       COALESCE(db1.code, db2.code) AS batch_code,
                       COALESCE(db1.customer_group_id, db2.customer_group_id) AS customer_group_id,
@@ -942,11 +1046,15 @@ export class PactaUnifiedCostService {
               `SELECT occ.cost_item_id, occ.legal_contract_id, occ.folio_contract_id,
                       COALESCE(lc.contract_number, fc1.code) AS contract_number,
                       COALESCE(lc.title, fc1.title, fc2.title) AS title,
-                      COALESCE(fc1.customer_group_id, fc2.customer_group_id) AS customer_group_id
+                      COALESCE(fc1.customer_group_id, fc2.customer_group_id) AS customer_group_id,
+                      ${hasLegalContracts ? 'COALESCE(lc.deal_id, lc2.deal_id) AS deal_id' : 'NULL::text AS deal_id'},
+                      ${hasLegalContracts && hasTradeDeals ? 'tdc.code AS deal_code, tdc.name AS deal_name, tdc.customer_group_id AS deal_customer_group_id' : 'NULL::text AS deal_code, NULL::text AS deal_name, NULL::text AS deal_customer_group_id'}
                FROM public.other_cost_contracts occ
                LEFT JOIN folio.contracts fc1 ON fc1.id = occ.folio_contract_id
-               LEFT JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id
+               ${hasLegalContracts ? 'LEFT JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id' : 'LEFT JOIN (SELECT NULL::text AS id, NULL::text AS folio_contract_id, NULL::text AS contract_number, NULL::text AS title, NULL::text AS deal_id) lc ON false'}
                LEFT JOIN folio.contracts fc2 ON fc2.id = lc.folio_contract_id
+               ${hasLegalContracts ? 'LEFT JOIN public.legal_contracts lc2 ON occ.legal_contract_id IS NULL AND lc2.folio_contract_id = occ.folio_contract_id' : ''}
+               ${hasLegalContracts && hasTradeDeals ? 'LEFT JOIN public.trade_deals tdc ON tdc.id = COALESCE(lc.deal_id, lc2.deal_id)' : ''}
                WHERE occ.cost_item_id IN (${ph})`,
               itemIds,
             )
@@ -968,27 +1076,107 @@ export class PactaUnifiedCostService {
     const directContractIds = [...new Set(itemsRes.rows.map((r) => r.contract_id).filter((v): v is string => Boolean(v)))]
     const directContractMeta = new Map<
       string,
-      { legalContractId: string; folioContractId: string | null; contractNumber: string | null; title: string | null; customerGroupId: string | null }
+      PactaBusinessExpenseContractView & {
+        dealCode: string | null
+        dealCustomerGroupId: string | null
+      }
     >()
-    if (directContractIds.length > 0 && (await safeCoreTableExists(this.pool, 'public', 'legal_contracts'))) {
+    if (directContractIds.length > 0 && hasLegalContracts) {
       const cPh = directContractIds.map((_, i) => `$${i + 1}`).join(', ')
       const rows = (
         await this.pool.query<QueryResultRow>(
-          `SELECT lc.id, lc.folio_contract_id, lc.contract_number, lc.title, fc.customer_group_id
+          `SELECT lc.id, lc.folio_contract_id, lc.contract_number, lc.title, fc.customer_group_id,
+                  lc.deal_id,
+                  ${hasTradeDeals ? 'tdc.code AS deal_code, tdc.name AS deal_name, tdc.customer_group_id AS deal_customer_group_id' : 'NULL::text AS deal_code, NULL::text AS deal_name, NULL::text AS deal_customer_group_id'}
            FROM public.legal_contracts lc
            LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id
+           ${hasTradeDeals ? 'LEFT JOIN public.trade_deals tdc ON tdc.id = lc.deal_id' : ''}
            WHERE lc.id IN (${cPh})`,
           directContractIds,
         )
       ).rows
       for (const r of rows) {
+        const dName = (r.deal_name ? String(r.deal_name).trim() : null) || (r.deal_code ? String(r.deal_code) : null)
         directContractMeta.set(String(r.id), {
           legalContractId: String(r.id),
           folioContractId: r.folio_contract_id ? String(r.folio_contract_id) : null,
           contractNumber: r.contract_number ? String(r.contract_number) : null,
           title: r.title ? String(r.title) : null,
           customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+          dealId: r.deal_id ? String(r.deal_id) : null,
+          dealName: dName,
+          dealCode: r.deal_code ? String(r.deal_code) : null,
+          dealCustomerGroupId: r.deal_customer_group_id ? String(r.deal_customer_group_id) : null,
         })
+      }
+    }
+
+    type DealCandidateMeta = PactaBusinessExpenseDealView & {
+      contractCustomerGroupId?: string | null
+    }
+    const dealsByLineId = new Map<string, DealCandidateMeta[]>()
+    const dealsByExecId = new Map<string, DealCandidateMeta[]>()
+    const lineIds = [...new Set(allocRows.map((a) => a.fulfillment_line_id).filter((v): v is string => Boolean(v)))]
+    if (
+      lineIds.length > 0 &&
+      hasLegalContracts &&
+      hasTradeDeals &&
+      (await safeCoreTableExists(this.pool, 'pacta', 'contract_allocations'))
+    ) {
+      const lPh = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+      const lineDealRows = (
+        await this.pool.query<QueryResultRow>(
+          `SELECT DISTINCT ca.fulfillment_line_id,
+                  fc.customer_group_id AS contract_customer_group_id,
+                  td.id AS deal_id, td.code AS deal_code, td.name AS deal_name, td.customer_group_id AS deal_customer_group_id
+           FROM pacta.contract_allocations ca
+           JOIN public.legal_contracts lc ON lc.folio_contract_id = ca.folio_contract_id
+           JOIN public.trade_deals td ON td.id = lc.deal_id
+           LEFT JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
+           WHERE ca.fulfillment_line_id IN (${lPh})
+             AND ca.allocation_status <> 'cancelled'
+             AND lc.deal_id IS NOT NULL`,
+          lineIds,
+        )
+      ).rows
+      for (const r of lineDealRows) {
+        const fid = String(r.fulfillment_line_id)
+        const list = dealsByLineId.get(fid) ?? []
+        const rawGroup = r.deal_customer_group_id ? String(r.deal_customer_group_id) : null
+        list.push({
+          dealId: String(r.deal_id),
+          dealCode: r.deal_code ? String(r.deal_code) : null,
+          dealName: (r.deal_name ? String(r.deal_name).trim() : null) || (r.deal_code ? String(r.deal_code) : String(r.deal_id)),
+          customerGroupId: rawGroup ? (richerToFolioGroup.get(rawGroup) ?? rawGroup) : null,
+          contractCustomerGroupId: r.contract_customer_group_id ? String(r.contract_customer_group_id) : null,
+        })
+        dealsByLineId.set(fid, list)
+      }
+    }
+
+    const execIds = [...new Set(allocRows.map((a) => a.legacy_execution_id).filter((v): v is string => Boolean(v)))]
+    if (execIds.length > 0 && hasTradeDeals && (await safeCoreTableExists(this.pool, 'public', 'executions'))) {
+      const ePh = execIds.map((_, i) => `$${i + 1}`).join(', ')
+      const execDealRows = (
+        await this.pool.query<QueryResultRow>(
+          `SELECT e.id AS exec_id, td.id AS deal_id, td.code AS deal_code, td.name AS deal_name, td.customer_group_id AS deal_customer_group_id
+           FROM public.executions e
+           JOIN public.trade_deals td ON td.id = e.deal_id
+           WHERE e.id IN (${ePh}) AND e.deal_id IS NOT NULL`,
+          execIds,
+        )
+      ).rows
+      for (const r of execDealRows) {
+        const eid = String(r.exec_id)
+        const list = dealsByExecId.get(eid) ?? []
+        const rawGroup = r.deal_customer_group_id ? String(r.deal_customer_group_id) : null
+        list.push({
+          dealId: String(r.deal_id),
+          dealCode: r.deal_code ? String(r.deal_code) : null,
+          dealName: (r.deal_name ? String(r.deal_name).trim() : null) || (r.deal_code ? String(r.deal_code) : String(r.deal_id)),
+          customerGroupId: rawGroup ? (richerToFolioGroup.get(rawGroup) ?? rawGroup) : null,
+        })
+        dealsByExecId.set(eid, list)
       }
     }
 
@@ -999,7 +1187,10 @@ export class PactaUnifiedCostService {
       entriesByItem.set(e.cost_item_id, list)
     }
 
-    const allocsByItem = new Map<string, PactaBusinessExpenseOrderAllocationView[]>()
+    const allocsByItem = new Map<
+      string,
+      Array<PactaBusinessExpenseOrderAllocationView & { legacyExecutionId: string | null }>
+    >()
     for (const a of allocRows) {
       const id = String(a.cost_item_id)
       const list = allocsByItem.get(id) ?? []
@@ -1008,6 +1199,7 @@ export class PactaUnifiedCostService {
         dispatchBatchId: a.dispatch_batch_id ? String(a.dispatch_batch_id) : null,
         batchCode: a.batch_code ? String(a.batch_code) : null,
         fulfillmentLineId: a.fulfillment_line_id ? String(a.fulfillment_line_id) : null,
+        legacyExecutionId: a.legacy_execution_id ? String(a.legacy_execution_id) : null,
         productName: a.product_name ? String(a.product_name) : null,
         customerGroupId: a.customer_group_id ? String(a.customer_group_id) : null,
         weightTon: a.weight_ton != null ? Number(a.weight_ton).toFixed(4) : null,
@@ -1018,16 +1210,29 @@ export class PactaUnifiedCostService {
       allocsByItem.set(id, list)
     }
 
-    const contractsByItem = new Map<string, PactaBusinessExpenseContractView[]>()
+    const contractsByItem = new Map<
+      string,
+      Array<
+        PactaBusinessExpenseContractView & {
+          dealCode: string | null
+          dealCustomerGroupId: string | null
+        }
+      >
+    >()
     for (const c of contractRows) {
       const id = String(c.cost_item_id)
       const list = contractsByItem.get(id) ?? []
+      const dName = (c.deal_name ? String(c.deal_name).trim() : null) || (c.deal_code ? String(c.deal_code) : null)
       list.push({
         legalContractId: c.legal_contract_id ? String(c.legal_contract_id) : null,
         folioContractId: c.folio_contract_id ? String(c.folio_contract_id) : null,
         contractNumber: c.contract_number ? String(c.contract_number) : null,
         title: c.title ? String(c.title) : null,
         customerGroupId: c.customer_group_id ? String(c.customer_group_id) : null,
+        dealId: c.deal_id ? String(c.deal_id) : null,
+        dealName: dName,
+        dealCode: c.deal_code ? String(c.deal_code) : null,
+        dealCustomerGroupId: c.deal_customer_group_id ? String(c.deal_customer_group_id) : null,
       })
       contractsByItem.set(id, list)
     }
@@ -1077,6 +1282,61 @@ export class PactaUnifiedCostService {
       }
       const isScopeTruncated = !globalScope && visibleLinkedCount < totalLinkedCount
 
+      const authorizedDealsMap = new Map<string, PactaBusinessExpenseDealView>()
+      const addAuthorizedDeal = (candidate: DealCandidateMeta) => {
+        if (!candidate.dealId) return
+        if (!globalScope) {
+          if (candidate.contractCustomerGroupId && !canActorAccessGroupStrict(actor, candidate.contractCustomerGroupId)) {
+            return
+          }
+          if (!canActorAccessGroupStrict(actor, candidate.customerGroupId)) {
+            return
+          }
+        }
+        if (!authorizedDealsMap.has(candidate.dealId)) {
+          authorizedDealsMap.set(candidate.dealId, {
+            dealId: candidate.dealId,
+            dealCode: candidate.dealCode,
+            dealName: candidate.dealName,
+            customerGroupId: candidate.customerGroupId,
+          })
+        }
+      }
+
+      for (const a of visibleAllocs) {
+        if (a.fulfillmentLineId) {
+          for (const d of dealsByLineId.get(a.fulfillmentLineId) ?? []) addAuthorizedDeal(d)
+        }
+        if (a.legacyExecutionId) {
+          for (const d of dealsByExecId.get(a.legacyExecutionId) ?? []) addAuthorizedDeal(d)
+        }
+      }
+      for (const c of visibleContracts) {
+        if (c.dealId) {
+          const dGroup = c.dealCustomerGroupId
+            ? (richerToFolioGroup.get(c.dealCustomerGroupId) ?? c.dealCustomerGroupId)
+            : null
+          addAuthorizedDeal({
+            dealId: c.dealId,
+            dealCode: c.dealCode,
+            dealName: c.dealName || c.dealCode || c.dealId,
+            customerGroupId: dGroup,
+            contractCustomerGroupId: c.customerGroupId,
+          })
+        }
+      }
+      if (row.deal_id && (!isScopeTruncated || dealAuthorized)) {
+        const headerDealName =
+          (row.deal_name ? String(row.deal_name).trim() : null) ||
+          (row.deal_code ? String(row.deal_code) : String(row.deal_id))
+        addAuthorizedDeal({
+          dealId: String(row.deal_id),
+          dealCode: row.deal_code ? String(row.deal_code) : null,
+          dealName: headerDealName,
+          customerGroupId: dealGroupId,
+        })
+      }
+
       const entries = entriesByItem.get(id) ?? []
       let estFen = 0n
       let actFen = 0n
@@ -1110,6 +1370,28 @@ export class PactaUnifiedCostService {
             ? '该费用已进入财务对账、开票或付款流程，已锁定不可修改'
             : null
 
+      const sanitizedAllocs: PactaBusinessExpenseOrderAllocationView[] = visibleAllocs.map((a) => ({
+        id: a.id,
+        dispatchBatchId: a.dispatchBatchId,
+        batchCode: a.batchCode,
+        fulfillmentLineId: a.fulfillmentLineId,
+        productName: a.productName,
+        customerGroupId: a.customerGroupId,
+        weightTon: a.weightTon,
+        weightSource: a.weightSource,
+        allocatedAmount: a.allocatedAmount,
+        isManualOverride: a.isManualOverride,
+      }))
+      const sanitizedContracts: PactaBusinessExpenseContractView[] = visibleContracts.map((c) => ({
+        legalContractId: c.legalContractId,
+        folioContractId: c.folioContractId,
+        contractNumber: c.contractNumber,
+        title: c.title,
+        customerGroupId: c.customerGroupId,
+        dealId: c.dealId,
+        dealName: c.dealName,
+      }))
+
       views.push({
         id,
         code: row.code ? String(row.code) : null,
@@ -1129,6 +1411,7 @@ export class PactaUnifiedCostService {
           !isScopeTruncated || dealAuthorized
             ? (row.deal_name ? String(row.deal_name).trim() : null) || (row.deal_code ? String(row.deal_code) : null)
             : null,
+        deals: [...authorizedDealsMap.values()],
         ownEntityId: row.own_entity_id ? String(row.own_entity_id) : null,
         ownEntityName: row.own_entity_name ? String(row.own_entity_name) : null,
         payeePartyId: row.payee_party_id ? String(row.payee_party_id) : null,
@@ -1165,8 +1448,8 @@ export class PactaUnifiedCostService {
             : isScopeTruncated
               ? null
               : formatFenToMoney(effectiveFen),
-        orderAllocations: visibleAllocs,
-        contracts: visibleContracts,
+        orderAllocations: sanitizedAllocs,
+        contracts: sanitizedContracts,
         financeStatus,
         isScopeTruncated,
         canEdit,
@@ -1269,52 +1552,46 @@ export class PactaUnifiedCostService {
       ]
       const resolvedContracts = await resolveAndValidateContracts(client, actor, rawContractIds)
 
-      let resolvedDealId = input.dealId?.trim() || null
-      if (!resolvedDealId && resolvedContracts[0]?.dealId) {
-        resolvedDealId = resolvedContracts[0].dealId
-      }
-      if (resolvedDealId) {
-        const deal = (
-          await client.query<QueryResultRow & { id: string; status: string; customer_group_id: string | null }>(
-            `SELECT id, status, customer_group_id FROM public.trade_deals WHERE id = $1`,
-            [resolvedDealId],
-          )
-        ).rows[0]
-        if (!deal) throw new HttpError(404, '关联的合同归组不存在')
-        if (deal.status !== 'active') throw new HttpError(409, '已归档的合同归组不能新增费用')
-        const richerToFolioGroup = await loadRicherToFolioGroupMap(client)
-        const dealFolioGroup = deal.customer_group_id
-          ? (richerToFolioGroup.get(deal.customer_group_id) ?? deal.customer_group_id)
-          : null
-        if (!canActorAccessGroupStrict(actor, dealFolioGroup)) {
-          throw new HttpError(403, '无权向客户集团权限范围外的合同归组新增费用')
-        }
-      }
-
+      let resolvedLines: ResolvedOrderLineForAllocation[] = []
       let computedAllocation: ReturnType<typeof computeBusinessCostOrderAllocations> | null = null
       if (allocationScope === 'order_allocated') {
-        const lines = await resolveAndValidateOrderAllocations(client, actor, input.orderAllocations ?? [])
+        resolvedLines = await resolveAndValidateOrderAllocations(client, actor, input.orderAllocations ?? [])
         try {
           computedAllocation = computeBusinessCostOrderAllocations({
             grossAmount: formatFenToMoney(grossFen),
             allocationBasis: allocationBasis!,
             externalSharedTonnage: input.externalSharedTonnage,
-            rows: lines,
+            rows: resolvedLines,
           })
         } catch (err) {
           throw new HttpError(400, err instanceof Error ? err.message : '订单分摊计算失败')
         }
-      } else if (!resolvedDealId && resolvedContracts.length === 0) {
+      }
+
+      const derivedDealIds = await collectDerivedDealIdsForExpense(client, {
+        contractDealIds: resolvedContracts.map((c) => c.dealId),
+        fulfillmentLineIds: resolvedLines.map((l) => l.fulfillmentLineId),
+        executionIds: resolvedLines.map((l) => l.legacyExecutionId).filter((id): id is string => Boolean(id)),
+      })
+
+      const explicitDealId = input.dealId?.trim() || null
+      const resolvedDealId = explicitDealId ?? (derivedDealIds.length === 1 ? derivedDealIds[0]! : null)
+      if (resolvedDealId) {
+        await assertDealWritableForActor(client, actor, resolvedDealId)
+      }
+
+      if (allocationScope !== 'order_allocated' && !resolvedDealId && resolvedContracts.length === 0) {
         throw new HttpError(400, '合同级费用请至少关联一个合同归组或合同')
       }
 
       // Hard Constraint #1: Block creating business costs into a closed payable period or verified profit month
+      const closedDealIds = [...new Set([...derivedDealIds, ...(resolvedDealId ? [resolvedDealId] : [])])]
       const closedCheck = await inspectBusinessCostClosedPeriod(client, {
         occurredOn,
         currency,
         ownEntityId,
         payeePartyId,
-        dealIds: resolvedDealId ? [resolvedDealId] : [],
+        dealIds: closedDealIds,
         contractIds: resolvedContracts.map((c) => c.legalContractId),
         executionIds: (computedAllocation?.allocations ?? [])
           .map((a) => a.legacyExecutionId)
@@ -1557,6 +1834,7 @@ export class PactaUnifiedCostService {
 
       const prevExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
 
+      let resolvedLines: ResolvedOrderLineForAllocation[] = []
       let computedAllocation: ReturnType<typeof computeBusinessCostOrderAllocations> | null = null
       if (allocationScope === 'order_allocated') {
         let targetRows: PactaBusinessExpenseOrderInput[]
@@ -1585,7 +1863,7 @@ export class PactaUnifiedCostService {
             manualAllocatedAmount: a.is_manual_override ? a.allocated_amount : undefined,
           }))
         }
-        const resolvedLines = await resolveAndValidateOrderAllocations(client, actor, targetRows)
+        resolvedLines = await resolveAndValidateOrderAllocations(client, actor, targetRows)
         try {
           computedAllocation = computeBusinessCostOrderAllocations({
             grossAmount: formatFenToMoney(nextGrossFen),
@@ -1598,6 +1876,8 @@ export class PactaUnifiedCostService {
         }
       }
 
+      let finalLegalContractIds: string[] = []
+      let finalContractDealIds: Array<string | null> = []
       if (input.contractIds !== undefined) {
         const resolvedContracts = await resolveAndValidateContracts(client, actor, input.contractIds)
         await client.query(`DELETE FROM public.other_cost_contracts WHERE cost_item_id = $1`, [costItemId])
@@ -1613,6 +1893,61 @@ export class PactaUnifiedCostService {
           costItemId,
           resolvedContracts[0]?.legalContractId ?? null,
         ])
+        finalLegalContractIds = resolvedContracts.map((c) => c.legalContractId)
+        finalContractDealIds = resolvedContracts.map((c) => c.dealId)
+      } else {
+        const existingContracts = (
+          await client.query<QueryResultRow & { legal_contract_id: string | null; deal_id: string | null }>(
+            `SELECT COALESCE(occ.legal_contract_id, lc2.id) AS legal_contract_id,
+                    COALESCE(lc.deal_id, lc2.deal_id) AS deal_id
+             FROM public.other_cost_contracts occ
+             LEFT JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id
+             LEFT JOIN public.legal_contracts lc2 ON occ.legal_contract_id IS NULL AND lc2.folio_contract_id = occ.folio_contract_id
+             WHERE occ.cost_item_id = $1`,
+            [costItemId],
+          )
+        ).rows
+        if (existingContracts.length > 0) {
+          finalLegalContractIds = existingContracts
+            .map((r) => (r.legal_contract_id ? String(r.legal_contract_id) : null))
+            .filter((v): v is string => Boolean(v))
+          finalContractDealIds = existingContracts.map((r) => (r.deal_id ? String(r.deal_id) : null))
+        } else if (item.contract_id) {
+          const directRow = (
+            await client.query<QueryResultRow & { id: string; deal_id: string | null }>(
+              `SELECT id, deal_id FROM public.legal_contracts WHERE id = $1`,
+              [item.contract_id],
+            )
+          ).rows[0]
+          if (directRow) {
+            finalLegalContractIds = [String(directRow.id)]
+            finalContractDealIds = [directRow.deal_id ? String(directRow.deal_id) : null]
+          }
+        }
+      }
+
+      const derivedDealIds = await collectDerivedDealIdsForExpense(client, {
+        contractDealIds: finalContractDealIds,
+        fulfillmentLineIds: resolvedLines.map((l) => l.fulfillmentLineId),
+        executionIds: resolvedLines.map((l) => l.legacyExecutionId).filter((id): id is string => Boolean(id)),
+      })
+      const hasLinkedContractsOrOrders = resolvedLines.length > 0 || finalLegalContractIds.length > 0
+      const prevDealId = item.deal_id ? String(item.deal_id) : null
+      const explicitDealId = input.dealId?.trim() || null
+      let nextDealId: string | null
+      if (explicitDealId) {
+        nextDealId = explicitDealId
+      } else if (hasLinkedContractsOrOrders) {
+        nextDealId = derivedDealIds.length === 1 ? derivedDealIds[0]! : null
+      } else {
+        // Legacy deal-only item without contracts/orders: keep original deal_id unless explicitly cleared
+        nextDealId = input.dealId === undefined ? prevDealId : null
+      }
+      if (nextDealId && nextDealId !== prevDealId) {
+        await assertDealWritableForActor(client, actor, nextDealId)
+      }
+      if (allocationScope !== 'order_allocated' && !nextDealId && finalLegalContractIds.length === 0) {
+        throw new HttpError(400, '合同级费用请至少关联一个合同或合同归组')
       }
 
       const nextEffectiveFen = computedAllocation
@@ -1624,13 +1959,14 @@ export class PactaUnifiedCostService {
 
       if (deltaFen !== 0n) {
         // Re-check closed period against final nextOwnEntityId / nextPayeePartyId / nextCurrency
+        const closedDealIds = [...new Set([...derivedDealIds, ...(nextDealId ? [nextDealId] : [])])]
         const closedAfterEdit = await inspectBusinessCostClosedPeriod(client, {
           occurredOn,
           currency: nextCurrency,
           ownEntityId: nextOwnEntityId,
           payeePartyId: nextPayeePartyId,
-          dealIds: item.deal_id ? [String(item.deal_id)] : [],
-          contractIds: input.contractIds ? input.contractIds : item.contract_id ? [String(item.contract_id)] : [],
+          dealIds: closedDealIds,
+          contractIds: finalLegalContractIds,
         })
         if (closedAfterEdit.locked) {
           throw new HttpError(409, closedAfterEdit.reason ?? '所选调整发生日期所属期间已关账，禁止修改')
@@ -1663,26 +1999,28 @@ export class PactaUnifiedCostService {
 
       await client.query(
         `UPDATE public.other_cost_items
-         SET cost_type = $2,
-             label = $3,
-             reference_no = $4,
-             currency = $5,
-             allocation_basis = $6,
-             borne_by = $7,
-             own_entity_id = $8,
-             payee_party_id = $9,
-             gross_amount = $10,
-             external_shared_tonnage = $11,
-             external_shared_amount = $12,
-             external_tonnage_note = $13,
-             period_start = $14,
-             period_end = $15,
-             expected_payment_date = $16,
-             notes = $17,
+         SET deal_id = $2,
+             cost_type = $3,
+             label = $4,
+             reference_no = $5,
+             currency = $6,
+             allocation_basis = $7,
+             borne_by = $8,
+             own_entity_id = $9,
+             payee_party_id = $10,
+             gross_amount = $11,
+             external_shared_tonnage = $12,
+             external_shared_amount = $13,
+             external_tonnage_note = $14,
+             period_start = $15,
+             period_end = $16,
+             expected_payment_date = $17,
+             notes = $18,
              updated_at = now()
          WHERE id = $1`,
         [
           costItemId,
+          nextDealId,
           nextCostType,
           nextLabel,
           input.referenceNo !== undefined ? input.referenceNo?.trim().slice(0, 120) ?? '' : (item.reference_no ?? ''),
@@ -1728,7 +2066,7 @@ export class PactaUnifiedCostService {
         const nextTargets = await buildLedgerTargets(
           client,
           computedAllocation.allocations,
-          item.deal_id ? String(item.deal_id) : null,
+          nextDealId,
         )
         await recordBusinessCostAllocationLedgerDiffs(client, {
           costItemId,

@@ -832,6 +832,15 @@ export interface PactaBusinessExpenseContractView {
   contractNumber: string | null
   title: string | null
   customerGroupId: string | null
+  dealId?: string | null
+  dealName?: string | null
+}
+
+export interface PactaBusinessExpenseDealView {
+  dealId: string
+  dealCode: string | null
+  dealName: string
+  customerGroupId: string | null
 }
 
 export interface PactaBusinessExpenseFinanceStatus {
@@ -853,6 +862,7 @@ export interface PactaBusinessExpenseView {
   currency: string
   dealId: string | null
   dealName: string | null
+  deals?: PactaBusinessExpenseDealView[]
   ownEntityId: string | null
   ownEntityName: string | null
   payeePartyId: string | null

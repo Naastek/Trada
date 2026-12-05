@@ -3,6 +3,8 @@ import type {
   PactaBusinessCostAllocationBasis,
   PactaBusinessCostBorneBy,
   PactaBusinessCostType,
+  PactaBusinessExpenseView,
+  PactaContractSummary,
   PactaReconciliationStatus,
 } from '../types'
 
@@ -409,4 +411,150 @@ export function computeBusinessCostPreview(input: {
     manualDiffFen: null,
     error: null,
   }
+}
+
+export interface DerivedExpenseDealInfo {
+  dealId: string
+  dealCode: string | null
+  dealName: string
+}
+
+export interface DerivedExpenseAttribution {
+  effectiveContractIds: string[]
+  contracts: Array<{
+    contractId: string
+    code: string
+    title: string | null
+    dealId: string | null
+    dealName: string | null
+  }>
+  deals: DerivedExpenseDealInfo[]
+  hasUngrouped: boolean
+  /** Unique dealId when all linked deals converge to exactly 1 deal (or legacy deal-only fallback); otherwise null. */
+  submitDealId: string | null
+  isLegacyDealOnly: boolean
+}
+
+export function deriveExpenseAttribution(params: {
+  selectedOrders: ReadonlyArray<BusinessCostOrderCandidate>
+  selectedContractIds: ReadonlyArray<string>
+  contractById: ReadonlyMap<string, PactaContractSummary>
+  legacyDeal?: { dealId: string | null; dealName: string | null } | null
+}): DerivedExpenseAttribution {
+  const contractMap = new Map<
+    string,
+    {
+      contractId: string
+      code: string
+      title: string | null
+      dealId: string | null
+      dealName: string | null
+    }
+  >()
+  let hasUngrouped = false
+
+  for (const order of params.selectedOrders) {
+    if (order.contracts.length === 0) {
+      hasUngrouped = true
+    }
+    for (const oc of order.contracts) {
+      if (contractMap.has(oc.folioContractId)) continue
+      const summary = params.contractById.get(oc.folioContractId)
+      contractMap.set(oc.folioContractId, {
+        contractId: oc.folioContractId,
+        code: oc.contractCode || summary?.code || oc.folioContractId.slice(0, 8),
+        title: oc.contractTitle ?? summary?.title ?? null,
+        dealId: summary?.dealId ?? null,
+        dealName: (summary?.dealName?.trim() || summary?.dealCode) ?? null,
+      })
+    }
+  }
+
+  for (const cid of params.selectedContractIds) {
+    if (contractMap.has(cid)) continue
+    const summary = params.contractById.get(cid)
+    contractMap.set(cid, {
+      contractId: cid,
+      code: summary?.code ?? cid.slice(0, 8),
+      title: summary?.title ?? null,
+      dealId: summary?.dealId ?? null,
+      dealName: (summary?.dealName?.trim() || summary?.dealCode) ?? null,
+    })
+  }
+
+  const contracts = [...contractMap.values()]
+  const dealsMap = new Map<string, DerivedExpenseDealInfo>()
+  for (const c of contracts) {
+    if (c.dealId) {
+      if (!dealsMap.has(c.dealId)) {
+        const summary = params.contractById.get(c.contractId)
+        dealsMap.set(c.dealId, {
+          dealId: c.dealId,
+          dealCode: summary?.dealCode ?? null,
+          dealName: c.dealName || summary?.dealCode || c.dealId,
+        })
+      }
+    } else {
+      hasUngrouped = true
+    }
+  }
+
+  const deals = [...dealsMap.values()]
+  const isLegacyDealOnly =
+    params.selectedOrders.length === 0 && contracts.length === 0 && Boolean(params.legacyDeal?.dealId)
+  const submitDealId = isLegacyDealOnly
+    ? params.legacyDeal!.dealId!
+    : deals.length === 1
+      ? deals[0]!.dealId
+      : null
+
+  return {
+    effectiveContractIds: contracts.map((c) => c.contractId),
+    contracts,
+    deals,
+    hasUngrouped,
+    submitDealId,
+    isLegacyDealOnly,
+  }
+}
+
+export function resolveExpenseDealsForItem(
+  item: Pick<PactaBusinessExpenseView, 'dealId' | 'dealName' | 'deals' | 'contracts'>,
+  contractsById?: ReadonlyMap<string, PactaContractSummary>,
+): DerivedExpenseDealInfo[] {
+  const map = new Map<string, DerivedExpenseDealInfo>()
+  for (const d of item.deals ?? []) {
+    if (!d.dealId || map.has(d.dealId)) continue
+    map.set(d.dealId, {
+      dealId: d.dealId,
+      dealCode: d.dealCode ?? null,
+      dealName: d.dealName || d.dealCode || d.dealId,
+    })
+  }
+  for (const c of item.contracts) {
+    const summary = c.folioContractId ? contractsById?.get(c.folioContractId) : undefined
+    const dId = c.dealId ?? summary?.dealId ?? null
+    const dName = (c.dealName?.trim() || summary?.dealName?.trim() || summary?.dealCode) ?? null
+    if (dId && !map.has(dId)) {
+      map.set(dId, {
+        dealId: dId,
+        dealCode: summary?.dealCode ?? null,
+        dealName: dName || dId,
+      })
+    }
+  }
+  if (item.dealId && !map.has(item.dealId)) {
+    map.set(item.dealId, {
+      dealId: item.dealId,
+      dealCode: null,
+      dealName: item.dealName?.trim() || item.dealId,
+    })
+  } else if (!item.dealId && item.dealName?.trim() && map.size === 0) {
+    map.set(`name:${item.dealName.trim()}`, {
+      dealId: `name:${item.dealName.trim()}`,
+      dealCode: null,
+      dealName: item.dealName.trim(),
+    })
+  }
+  return [...map.values()]
 }

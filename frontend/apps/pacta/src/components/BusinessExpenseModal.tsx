@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, FileText, X } from 'lucide-react'
 import { Checkbox, CheckboxField } from '@trada/ui/checkbox'
-import { Button } from '@trada/ui/controls'
+import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -24,9 +24,11 @@ import {
   BUSINESS_COST_TYPE_OPTIONS,
   computeBusinessCostPreview,
   CURRENCY_OPTIONS,
+  deriveExpenseAttribution,
   type BusinessCostOrderCandidate,
 } from '../utils/businessExpense'
 import { formatPactaMoney, formatTonQty } from '../utils/format'
+import { buildPinyinInitials, matchesSearchQuery } from '../utils/invoiceSubmission'
 
 export interface BusinessExpenseModalSeed {
   mode: 'create' | 'edit'
@@ -40,6 +42,14 @@ export interface BusinessExpenseModalSeed {
   initialLabel?: string | null
 }
 
+function formatOrderTonLabel(c: BusinessCostOrderCandidate): string {
+  const isReceived = c.receiptStatus !== 'pending_receipt' && c.receivedQtyTon != null
+  if (isReceived) return `实收 ${formatTonQty(c.receivedQtyTon)}`
+  if (c.pickupQtyTon != null) return `实发 ${formatTonQty(c.pickupQtyTon)}`
+  if (c.orderedQtyTon != null) return `下单 ${formatTonQty(c.orderedQtyTon)}`
+  return '缺折算吨位'
+}
+
 function buildOrderCandidates(
   batches: ReadonlyArray<PactaDispatchBatch>,
   contracts: ReadonlyArray<PactaContractSummary>,
@@ -47,27 +57,31 @@ function buildOrderCandidates(
   const contractByFolioId = new Map<string, PactaContractSummary>()
   for (const c of contracts) contractByFolioId.set(c.contractId, c)
 
-  const candidates: BusinessCostOrderCandidate[] = []
+  const byLineId = new Map<string, BusinessCostOrderCandidate>()
+  const attachContract = (
+    candidate: BusinessCostOrderCandidate,
+    contractId: string,
+    direction: 'purchase' | 'sale',
+    fallbackCode?: string,
+    fallbackTitle?: string | null,
+  ) => {
+    if (candidate.contracts.some((x) => x.folioContractId === contractId)) return
+    const summary = contractByFolioId.get(contractId)
+    candidate.contracts.push({
+      folioContractId: contractId,
+      contractCode: fallbackCode || summary?.code || contractId.slice(0, 8),
+      contractTitle: fallbackTitle ?? summary?.title ?? null,
+      direction,
+      ownEntityId: summary?.ownEntityIds[0] ?? null,
+    })
+  }
+
   for (const batch of batches) {
     if (batch.deletedAt || batch.fulfillmentStatus === 'cancelled') continue
     const customerName =
       batch.customerEntityName || batch.receivingCompanyName || batch.customerGroupName || null
     for (const line of batch.lines) {
-      const seenContracts = new Set<string>()
-      const lineContracts: BusinessCostOrderCandidate['contracts'] = []
-      for (const alloc of line.allocations) {
-        if (!alloc.folioContractId || seenContracts.has(alloc.folioContractId)) continue
-        seenContracts.add(alloc.folioContractId)
-        const summary = contractByFolioId.get(alloc.folioContractId)
-        lineContracts.push({
-          folioContractId: alloc.folioContractId,
-          contractCode: alloc.contractCode || summary?.code || alloc.folioContractId.slice(0, 8),
-          contractTitle: alloc.contractTitle ?? summary?.title ?? null,
-          direction: alloc.contractDirection,
-          ownEntityId: summary?.ownEntityIds[0] ?? null,
-        })
-      }
-      candidates.push({
+      const candidate: BusinessCostOrderCandidate = {
         fulfillmentLineId: line.id,
         dispatchBatchId: batch.id,
         batchCode: batch.code,
@@ -85,11 +99,54 @@ function buildOrderCandidates(
         receiptStatus: line.receiptStatus,
         orderDate: batch.orderDate,
         customerName,
-        contracts: lineContracts,
-      })
+        contracts: [],
+      }
+      for (const alloc of line.allocations) {
+        if (alloc.allocationStatus === 'cancelled' || !alloc.folioContractId) continue
+        attachContract(
+          candidate,
+          alloc.folioContractId,
+          alloc.contractDirection,
+          alloc.contractCode,
+          alloc.contractTitle,
+        )
+      }
+      byLineId.set(line.id, candidate)
     }
   }
-  return candidates
+
+  for (const contract of contracts) {
+    if (contract.status === 'deleted') continue
+    for (const ord of contract.orders) {
+      let existing = byLineId.get(ord.fulfillmentLineId)
+      if (!existing) {
+        existing = {
+          fulfillmentLineId: ord.fulfillmentLineId,
+          dispatchBatchId: ord.dispatchBatchId,
+          batchCode: ord.batchCode,
+          vehicleGroupId: null,
+          vehicleCode: ord.vehicleGroupCode,
+          vehicleNumber: ord.vehicleNumber,
+          productName: ord.productName,
+          packageUnit: ord.packageUnit,
+          orderedBoxQty: ord.allocatedOrderedBoxQty,
+          pickupBoxQty: ord.allocatedPickupBoxQty,
+          receivedBoxQty: ord.allocatedReceivedBoxQty,
+          orderedQtyTon: ord.allocatedOrderedQtyTon,
+          pickupQtyTon: ord.allocatedPickupQtyTon,
+          receivedQtyTon: ord.allocatedReceivedQtyTon,
+          receiptStatus: ord.receiptStatus,
+          orderDate: ord.orderDate,
+          customerName: ord.counterpartyName || ord.receivingCompanyName || contract.customerGroupName || null,
+          contracts: [],
+        }
+        byLineId.set(ord.fulfillmentLineId, existing)
+      }
+      attachContract(existing, contract.contractId, ord.contractDirection, contract.code, contract.title)
+    }
+  }
+
+  return [...byLineId.values()]
 }
 
 function buildPayeeOptions(
@@ -208,10 +265,13 @@ export function BusinessExpenseModal({
   const [notes, setNotes] = useState('')
 
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([])
-  const [orderSearch, setOrderSearch] = useState('')
   const [selectedContractIds, setSelectedContractIds] = useState<string[]>([])
-  const [contractSearch, setContractSearch] = useState('')
-  const [dealId, setDealId] = useState('')
+  const [wholeContractIds, setWholeContractIds] = useState<Set<string>>(() => new Set())
+  const [linkQuery, setLinkQuery] = useState('')
+  const [linkDropdownOpen, setLinkDropdownOpen] = useState(false)
+  const [expandedDropdownContracts, setExpandedDropdownContracts] = useState<Set<string>>(() => new Set())
+  const [expandedSelectedContracts, setExpandedSelectedContracts] = useState<Set<string>>(() => new Set())
+  const linkSelectorRef = useRef<HTMLDivElement | null>(null)
 
   const [allocationBasis, setAllocationBasis] = useState<PactaBusinessCostAllocationBasis>('auto_tonnage')
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>({})
@@ -222,21 +282,59 @@ export function BusinessExpenseModal({
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
 
+  useEffect(() => {
+    if (!linkDropdownOpen) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!linkSelectorRef.current?.contains(event.target as Node)) {
+        setLinkDropdownOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [linkDropdownOpen])
+
   const orderCandidates = useMemo(() => buildOrderCandidates(batches, contracts), [batches, contracts])
   const candidateByLineId = useMemo(
     () => new Map(orderCandidates.map((c) => [c.fulfillmentLineId, c])),
     [orderCandidates],
   )
+  const ordersByContractId = useMemo(() => {
+    const map = new Map<string, BusinessCostOrderCandidate[]>()
+    for (const order of orderCandidates) {
+      for (const c of order.contracts) {
+        const list = map.get(c.folioContractId) ?? []
+        list.push(order)
+        map.set(c.folioContractId, list)
+      }
+    }
+    return map
+  }, [orderCandidates])
   const contractById = useMemo(
     () => new Map(contracts.map((c) => [c.contractId, c])),
     [contracts],
   )
+  const legalToFolioContractId = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const deal of deals) {
+      for (const dc of deal.contracts) {
+        if (dc.legalContractId && dc.folioContractId) {
+          map.set(dc.legalContractId, dc.folioContractId)
+        }
+      }
+    }
+    return map
+  }, [deals])
 
   useEffect(() => {
     if (!open || !seed) return
     setFormError('')
-    setOrderSearch('')
-    setContractSearch('')
+    setLinkQuery('')
+    setLinkDropdownOpen(false)
+    setExpandedDropdownContracts(new Set())
+    setExpandedSelectedContracts(new Set())
+
+    const normalizeContractIds = (rawIds: ReadonlyArray<string>): string[] =>
+      [...new Set(rawIds.map((id) => legalToFolioContractId.get(id) ?? id).filter(Boolean))]
 
     if (seed.mode === 'edit' && seed.expense) {
       const exp = seed.expense
@@ -267,12 +365,24 @@ export function BusinessExpenseModal({
       }
       setManualAmounts(manuals)
 
-      setSelectedContractIds(
+      const explicitContracts = normalizeContractIds(
         exp.contracts
           .map((c) => c.folioContractId || c.legalContractId)
           .filter((id): id is string => Boolean(id)),
       )
-      setDealId(exp.dealId ?? '')
+      const orderContractIds = new Set<string>()
+      for (const lid of lineIds) {
+        for (const oc of candidateByLineId.get(lid)?.contracts ?? []) {
+          orderContractIds.add(oc.folioContractId)
+        }
+      }
+      const mergedContracts = [...new Set([...orderContractIds, ...explicitContracts])]
+      const nextWhole = new Set<string>()
+      for (const cid of mergedContracts) {
+        if (!orderContractIds.has(cid)) nextWhole.add(cid)
+      }
+      setSelectedContractIds(mergedContracts)
+      setWholeContractIds(nextWhole)
       setAllocationBasis(exp.allocationBasis ?? 'auto_tonnage')
       const hasExt = Boolean(exp.externalSharedTonnage && Number(exp.externalSharedTonnage) > 0)
       setIncludeExternal(hasExt)
@@ -282,7 +392,19 @@ export function BusinessExpenseModal({
     }
 
     const initLineIds = seed.initialOrderLineIds ?? []
-    const initContractIds = seed.initialContractIds ?? []
+    const initExplicitContracts = normalizeContractIds(seed.initialContractIds ?? [])
+    const orderContractIds = new Set<string>()
+    for (const lid of initLineIds) {
+      for (const oc of candidateByLineId.get(lid)?.contracts ?? []) {
+        orderContractIds.add(oc.folioContractId)
+      }
+    }
+    const mergedContracts = [...new Set([...orderContractIds, ...initExplicitContracts])]
+    const nextWhole = new Set<string>()
+    for (const cid of initExplicitContracts) {
+      if (!orderContractIds.has(cid)) nextWhole.add(cid)
+    }
+
     setCostType(seed.initialCostType ?? 'freight')
     setLabel(seed.initialLabel ?? '')
     setReferenceNo(seed.initialReferenceNo ?? '')
@@ -299,14 +421,14 @@ export function BusinessExpenseModal({
     setPeriodEnd('')
     setNotes('')
     setSelectedLineIds(initLineIds)
-    setSelectedContractIds(initContractIds)
-    setDealId(seed.initialDealId ?? '')
+    setSelectedContractIds(mergedContracts)
+    setWholeContractIds(nextWhole)
     setAllocationBasis('auto_tonnage')
     setManualAmounts({})
     setIncludeExternal(false)
     setExternalTonnage('')
     setExternalNote('')
-  }, [open, seed])
+  }, [candidateByLineId, legalToFolioContractId, open, seed])
 
   const selectedOrders = useMemo(
     () =>
@@ -316,39 +438,26 @@ export function BusinessExpenseModal({
     [candidateByLineId, selectedLineIds],
   )
 
-  const derivedContractsFromOrders = useMemo(() => {
-    const map = new Map<string, { folioContractId: string; code: string; title: string | null; ownEntityId: string | null }>()
-    for (const order of selectedOrders) {
-      for (const c of order.contracts) {
-        if (!map.has(c.folioContractId)) {
-          map.set(c.folioContractId, {
-            folioContractId: c.folioContractId,
-            code: c.contractCode,
-            title: c.contractTitle,
-            ownEntityId: c.ownEntityId ?? null,
-          })
-        }
-      }
-    }
-    return [...map.values()]
-  }, [selectedOrders])
+  const attribution = useMemo(
+    () =>
+      deriveExpenseAttribution({
+        selectedOrders,
+        selectedContractIds,
+        contractById,
+        legacyDeal: isEdit && editingExpense ? { dealId: editingExpense.dealId, dealName: editingExpense.dealName } : null,
+      }),
+    [contractById, editingExpense, isEdit, selectedContractIds, selectedOrders],
+  )
 
-  // Auto-derive ownEntityId and dealId when linked orders or contracts change (unless user explicitly chose one)
+  // Auto-derive ownEntityId when linked orders or contracts change (unless user explicitly chose one)
   const ownEntityScope = useMemo(() => {
     const ids = new Set<string>()
-    if (selectedOrders.length > 0) {
-      for (const c of derivedContractsFromOrders) {
-        const full = contractById.get(c.folioContractId)
-        for (const oe of full?.ownEntityIds ?? []) ids.add(oe)
-      }
-    } else {
-      for (const cid of selectedContractIds) {
-        const full = contractById.get(cid)
-        for (const oe of full?.ownEntityIds ?? []) ids.add(oe)
-      }
+    for (const cid of attribution.effectiveContractIds) {
+      const full = contractById.get(cid)
+      for (const oe of full?.ownEntityIds ?? []) ids.add(oe)
     }
     return [...ids]
-  }, [contractById, derivedContractsFromOrders, selectedContractIds, selectedOrders.length])
+  }, [attribution.effectiveContractIds, contractById])
 
   useEffect(() => {
     if (!open || isEdit || ownEntityTouched) return
@@ -359,20 +468,6 @@ export function BusinessExpenseModal({
     }
   }, [catalog.serviceCompanies, isEdit, open, ownEntityScope, ownEntityTouched])
 
-  useEffect(() => {
-    if (!open || isEdit || selectedLineIds.length > 0) return
-    if (selectedContractIds.length > 0) {
-      const matchedDeals = new Set(
-        selectedContractIds
-          .map((cid) => contractById.get(cid)?.dealId)
-          .filter((d): d is string => Boolean(d)),
-      )
-      if (matchedDeals.size === 1) {
-        setDealId([...matchedDeals][0]!)
-      }
-    }
-  }, [contractById, isEdit, open, selectedContractIds, selectedLineIds.length])
-
   const payeeOptions = useMemo(
     () => buildPayeeOptions(catalog, carriers, editingExpense?.payeePartyId, editingExpense?.payeePartyName),
     [carriers, catalog, editingExpense?.payeePartyId, editingExpense?.payeePartyName],
@@ -382,38 +477,64 @@ export function BusinessExpenseModal({
     [catalog, editingExpense?.ownEntityId, editingExpense?.ownEntityName],
   )
 
-  const filteredOrderCandidates = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase()
-    return orderCandidates
-      .filter((c) => {
-        if (!q) return true
-        const haystack = [
-          c.batchCode,
-          c.vehicleCode ?? '',
-          c.vehicleNumber ?? '',
-          c.productName,
-          c.customerName ?? '',
-          c.contracts.map((x) => `${x.contractCode} ${x.contractTitle ?? ''}`).join(' '),
-        ]
-          .join(' ')
-          .toLowerCase()
-        return haystack.includes(q)
-      })
-      .slice(0, 60)
-  }, [orderCandidates, orderSearch])
+  const canPickOrders = !isEdit || editingExpense?.allocationScope === 'order_allocated'
 
-  const filteredContracts = useMemo(() => {
-    const q = contractSearch.trim().toLowerCase()
+  const searchableContracts = useMemo(() => {
     return contracts
       .filter((c) => c.status === 'active')
-      .filter((c) => {
-        if (!q) return true
-        return `${c.code} ${c.title} ${c.counterpartyEntityNames.join(' ')} ${c.dealName ?? ''}`
-          .toLowerCase()
-          .includes(q)
+      .map((c) => {
+        const dealLabel = (c.dealName?.trim() || c.dealCode) ?? ''
+        const text = `${c.code} ${c.title} ${c.counterpartyEntityNames.join(' ')} ${dealLabel}`.toLowerCase()
+        return {
+          contract: c,
+          searchText: text,
+          pinyinInitials: buildPinyinInitials(text),
+        }
       })
-      .slice(0, 60)
-  }, [contractSearch, contracts])
+  }, [contracts])
+
+  const searchableOrders = useMemo(() => {
+    return orderCandidates.map((o) => {
+      const dealLabels = o.contracts
+        .map((ct) => {
+          const summary = contractById.get(ct.folioContractId)
+          return summary?.dealName?.trim() || summary?.dealCode || ''
+        })
+        .filter(Boolean)
+        .join(' ')
+      const text = [
+        o.batchCode,
+        o.vehicleCode ?? '',
+        o.vehicleNumber ?? '',
+        o.productName,
+        o.customerName ?? '',
+        o.contracts.map((x) => `${x.contractCode} ${x.contractTitle ?? ''}`).join(' '),
+        dealLabels,
+      ]
+        .join(' ')
+        .toLowerCase()
+      return {
+        order: o,
+        searchText: text,
+        pinyinInitials: buildPinyinInitials(text),
+      }
+    })
+  }, [contractById, orderCandidates])
+
+  const matchedContracts = useMemo(() => {
+    return searchableContracts
+      .filter((item) => matchesSearchQuery(item.searchText, item.pinyinInitials, linkQuery))
+      .map((item) => item.contract)
+      .slice(0, linkQuery.trim() ? 25 : 12)
+  }, [linkQuery, searchableContracts])
+
+  const matchedOrders = useMemo(() => {
+    if (!canPickOrders) return []
+    return searchableOrders
+      .filter((item) => matchesSearchQuery(item.searchText, item.pinyinInitials, linkQuery))
+      .map((item) => item.order)
+      .slice(0, linkQuery.trim() ? 25 : 15)
+  }, [canPickOrders, linkQuery, searchableOrders])
 
   const isOrderAllocated = isEdit
     ? editingExpense!.allocationScope === 'order_allocated'
@@ -431,18 +552,120 @@ export function BusinessExpenseModal({
     })
   }, [allocationBasis, externalTonnage, grossAmount, includeExternal, isOrderAllocated, manualAmounts, selectedOrders])
 
+  const selectedTreeGroups = useMemo(() => {
+    const selectedLineSet = new Set(selectedLineIds)
+    const placedLineIds = new Set<string>()
+    const contractGroups = attribution.effectiveContractIds.map((cid) => {
+      const contract = contractById.get(cid) ?? null
+      const legacyContractMeta = editingExpense?.contracts.find(
+        (c) => (c.folioContractId || c.legalContractId) === cid,
+      )
+      const allOrders = ordersByContractId.get(cid) ?? []
+      const childSelectedOrders = allOrders.filter((o) => selectedLineSet.has(o.fulfillmentLineId))
+      for (const o of childSelectedOrders) placedLineIds.add(o.fulfillmentLineId)
+      const dealName =
+        (contract?.dealName?.trim() || contract?.dealCode) ??
+        legacyContractMeta?.dealName ??
+        null
+      return {
+        contractId: cid,
+        code: contract?.code ?? legacyContractMeta?.contractNumber ?? cid.slice(0, 8),
+        title: contract?.title ?? legacyContractMeta?.title ?? '关联合同',
+        dealName,
+        allOrders,
+        selectedOrders: childSelectedOrders,
+        isWholeContract: childSelectedOrders.length === 0 && (wholeContractIds.has(cid) || allOrders.length === 0),
+      }
+    })
+    const standaloneOrders = selectedOrders.filter((o) => !placedLineIds.has(o.fulfillmentLineId))
+    return { contractGroups, standaloneOrders }
+  }, [
+    attribution.effectiveContractIds,
+    contractById,
+    editingExpense?.contracts,
+    ordersByContractId,
+    selectedLineIds,
+    selectedOrders,
+    wholeContractIds,
+  ])
+
   const toggleOrderLine = (lineId: string) => {
-    if (readOnly) return
-    setSelectedLineIds((prev) =>
-      prev.includes(lineId) ? prev.filter((id) => id !== lineId) : [...prev, lineId],
-    )
+    if (readOnly || !canPickOrders) return
+    const order = candidateByLineId.get(lineId)
+    const parentContractIds = order?.contracts.map((c) => c.folioContractId) ?? []
+    const currentlySelected = selectedLineIds.includes(lineId)
+
+    if (currentlySelected) {
+      if (isEdit && editingExpense?.allocationScope === 'order_allocated' && selectedLineIds.length <= 1) {
+        return
+      }
+      const nextLineIds = selectedLineIds.filter((id) => id !== lineId)
+      const remainingSet = new Set(nextLineIds)
+      setSelectedLineIds(nextLineIds)
+      setSelectedContractIds((prevContracts) =>
+        prevContracts.filter((cid) => {
+          if (!parentContractIds.includes(cid)) return true
+          if (wholeContractIds.has(cid)) return true
+          const contractOrders = ordersByContractId.get(cid) ?? []
+          return contractOrders.some((o) => remainingSet.has(o.fulfillmentLineId))
+        }),
+      )
+      return
+    }
+
+    setSelectedLineIds((prev) => (prev.includes(lineId) ? prev : [...prev, lineId]))
+    if (parentContractIds.length > 0) {
+      setSelectedContractIds((prev) => [...new Set([...prev, ...parentContractIds])])
+    }
   }
 
   const toggleContract = (contractId: string) => {
     if (readOnly) return
-    setSelectedContractIds((prev) =>
-      prev.includes(contractId) ? prev.filter((id) => id !== contractId) : [...prev, contractId],
-    )
+    const currentlySelected = selectedContractIds.includes(contractId)
+
+    if (currentlySelected) {
+      const contractOrders = ordersByContractId.get(contractId) ?? []
+      const contractLineSet = new Set(contractOrders.map((o) => o.fulfillmentLineId))
+      const remainingContractSet = new Set(selectedContractIds.filter((id) => id !== contractId))
+      const nextLineIds = selectedLineIds.filter((lid) => {
+        if (!contractLineSet.has(lid)) return true
+        const ord = candidateByLineId.get(lid)
+        return Boolean(ord?.contracts.some((c) => remainingContractSet.has(c.folioContractId)))
+      })
+      if (isEdit && editingExpense?.allocationScope === 'order_allocated' && nextLineIds.length === 0) {
+        setFormError('按订单分摊的费用编辑时至少需保留 1 笔关联订单')
+        return
+      }
+      setWholeContractIds((prev) => {
+        const next = new Set(prev)
+        next.delete(contractId)
+        return next
+      })
+      setSelectedContractIds((prev) => prev.filter((id) => id !== contractId))
+      setSelectedLineIds(nextLineIds)
+      return
+    }
+
+    setWholeContractIds((prev) => new Set(prev).add(contractId))
+    setSelectedContractIds((prev) => (prev.includes(contractId) ? prev : [...prev, contractId]))
+  }
+
+  const toggleExpandDropdownContract = (contractId: string) => {
+    setExpandedDropdownContracts((prev) => {
+      const next = new Set(prev)
+      if (next.has(contractId)) next.delete(contractId)
+      else next.add(contractId)
+      return next
+    })
+  }
+
+  const toggleExpandSelectedContract = (contractId: string) => {
+    setExpandedSelectedContracts((prev) => {
+      const next = new Set(prev)
+      if (next.has(contractId)) next.delete(contractId)
+      else next.add(contractId)
+      return next
+    })
   }
 
   const handleManualAmountChange = (lineId: string, nextVal: string) => {
@@ -507,8 +730,8 @@ export function BusinessExpenseModal({
         setFormError(preview.error)
         return
       }
-    } else if (!dealId && selectedContractIds.length === 0) {
-      setFormError('未选择关联订单时，请至少关联 1 份合同或 1 个合同归组')
+    } else if (attribution.effectiveContractIds.length === 0 && !attribution.isLegacyDealOnly) {
+      setFormError('请至少关联 1 笔订单或 1 份合同')
       return
     }
 
@@ -522,9 +745,8 @@ export function BusinessExpenseModal({
         }))
       : undefined
 
-    const contractIdsPayload = isOrderAllocated
-      ? derivedContractsFromOrders.map((c) => c.folioContractId)
-      : selectedContractIds
+    const contractIdsPayload = attribution.effectiveContractIds
+    const derivedDealIdPayload = attribution.submitDealId
 
     setSaving(true)
     try {
@@ -538,6 +760,7 @@ export function BusinessExpenseModal({
           borneBy,
           grossAmount: grossAmount.trim(),
           occurredOn,
+          dealId: derivedDealIdPayload,
           ownEntityId: ownEntityId || null,
           payeePartyId: payeePartyId || null,
           periodStart: periodStart || null,
@@ -563,7 +786,7 @@ export function BusinessExpenseModal({
           entryType,
           grossAmount: grossAmount.trim(),
           occurredOn,
-          dealId: isOrderAllocated ? null : dealId || null,
+          dealId: derivedDealIdPayload,
           ownEntityId: ownEntityId || null,
           payeePartyId: payeePartyId || null,
           periodStart: periodStart || null,
@@ -674,183 +897,390 @@ export function BusinessExpenseModal({
           ) : null}
         </FormGrid>
 
-        {/* Scope & Order Selection */}
-        {(!isEdit || isOrderAllocated) ? (
-          <div className="pacta-expense-scope-block">
-            <div className="pacta-expense-scope-block__head">
-              <strong>
-                关联订单（已选 {selectedOrders.length} 笔
-                {selectedOrders.length === 0 ? ' · 未选订单将按合同/归组级费用登记' : ' · 将自动按吨分摊'}）
-              </strong>
-              {selectedOrders.length > 0 && derivedContractsFromOrders.length > 0 ? (
-                <span className="pacta-cell-secondary">
-                  自动带出关联合同：{derivedContractsFromOrders.map((c) => c.code).join('、')}
-                </span>
-              ) : null}
-            </div>
+        {/* Unified Attribution Selector: 订单 → 合同 → 合同归组 */}
+        <div className="pacta-expense-scope-block">
+          <div className="pacta-expense-scope-block__head">
+            <strong>
+              {selectedOrders.length > 0
+                ? `费用归属（已选 ${selectedOrders.length} 笔订单 · 自动按吨分摊）`
+                : `费用归属（已选 ${attribution.effectiveContractIds.length} 份合同${
+                    isEdit && editingExpense?.allocationScope === 'contract_only'
+                      ? ' · 合同级费用'
+                      : ' · 选订单后自动切入按单分摊'
+                  }）`}
+            </strong>
+          </div>
 
-            {selectedOrders.length > 0 ? (
-              <div className="pacta-invoice-selected-chips" aria-label="已选关联订单">
-                {selectedOrders.map((o) => (
-                  <span key={o.fulfillmentLineId} className="pacta-contract-chip pacta-invoice-chip">
-                    <span>
-                      {o.batchCode} · {o.productName}
-                      {o.contracts.length > 0 ? ` (${o.contracts.map((c) => c.contractCode).join('/')})` : ''}
-                    </span>
-                    {!readOnly && !(isEdit && selectedOrders.length <= 1) ? (
-                      <button
-                        type="button"
-                        className="pacta-invoice-chip__remove"
-                        aria-label={`移除订单 ${o.batchCode}`}
-                        onClick={() => toggleOrderLine(o.fulfillmentLineId)}
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
+          {selectedTreeGroups.contractGroups.length > 0 || selectedTreeGroups.standaloneOrders.length > 0 ? (
+            <div className="pacta-invoice-selected-tree" aria-label="已选费用归属对象">
+              {selectedTreeGroups.contractGroups.map((group) => {
+                const expanded = expandedSelectedContracts.has(group.contractId)
+                const canExpand = !readOnly && canPickOrders && group.allOrders.length > 0
+                return (
+                  <div key={group.contractId} className="pacta-invoice-tree-group">
+                    <div className="pacta-invoice-tree-group__head">
+                      <div className="pacta-invoice-tree-group__identity">
+                        <span className="pacta-invoice-kind-tag">合同</span>
+                        <span className="pacta-cell-primary pacta-row-code">{`${group.code} · ${group.title}`}</span>
+                        <span
+                          className={`pacta-invoice-deal-tag${
+                            group.dealName ? '' : ' pacta-invoice-deal-tag--muted'
+                          }`}
+                        >
+                          {group.dealName ? `归组 · ${group.dealName}` : '未归组'}
+                        </span>
+                        {group.isWholeContract ? <MicroStatus tone="info">整份合同</MicroStatus> : null}
+                      </div>
+                      <div className="pacta-invoice-tree-group__actions">
+                        {canExpand ? (
+                          <TextAction
+                            icon={
+                              expanded ? (
+                                <ChevronDown size={13} aria-hidden="true" />
+                              ) : (
+                                <ChevronRight size={13} aria-hidden="true" />
+                              )
+                            }
+                            onClick={() => toggleExpandSelectedContract(group.contractId)}
+                          >
+                            {expanded ? '收起订单' : `展开订单 (${group.allOrders.length})`}
+                          </TextAction>
+                        ) : null}
+                        {!readOnly ? (
+                          <button
+                            type="button"
+                            className="pacta-invoice-chip__remove"
+                            aria-label={`移除关联合同 ${group.code}`}
+                            onClick={() => toggleContract(group.contractId)}
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {group.selectedOrders.length > 0 ? (
+                      <div className="pacta-invoice-tree-children" aria-label={`合同 ${group.code} 旗下已选订单`}>
+                        {group.selectedOrders.map((ord) => (
+                          <span key={ord.fulfillmentLineId} className="pacta-contract-chip pacta-invoice-chip">
+                            <span>
+                              订单 {ord.batchCode} · {ord.productName}（{formatOrderTonLabel(ord)}）
+                            </span>
+                            {!readOnly && !(isEdit && selectedLineIds.length <= 1) ? (
+                              <button
+                                type="button"
+                                className="pacta-invoice-chip__remove"
+                                aria-label={`移除订单 ${ord.batchCode}`}
+                                onClick={() => toggleOrderLine(ord.fulfillmentLineId)}
+                              >
+                                <X size={12} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </span>
+                        ))}
+                      </div>
                     ) : null}
-                  </span>
-                ))}
-              </div>
-            ) : null}
 
-            {!readOnly ? (
-              <>
-                <SearchField
-                  ariaLabel="搜索关联订单"
-                  value={orderSearch}
-                  onValueChange={setOrderSearch}
-                  placeholder="搜索 PD- 批次号、PV- 车次号、车牌、产品、客户或合同号（支持跨合同多选）…"
-                />
-                <ScrollArea className="pacta-expense-candidate-scroll" viewportClassName="pacta-expense-candidate-scroll__viewport">
-                  {filteredOrderCandidates.length === 0 ? (
-                    <div className="pacta-invoice-link-empty">暂无匹配的活跃订单明细</div>
-                  ) : (
-                    <ul className="pacta-invoice-link-list" role="list">
-                      {filteredOrderCandidates.map((c) => {
-                        const checked = selectedLineIds.includes(c.fulfillmentLineId)
-                        const isReceived = c.receiptStatus !== 'pending_receipt' && c.receivedQtyTon != null
-                        const tonLabel = isReceived
-                          ? `实收 ${formatTonQty(c.receivedQtyTon)}`
-                          : c.pickupQtyTon != null
-                            ? `实发 ${formatTonQty(c.pickupQtyTon)}`
-                            : c.orderedQtyTon != null
-                              ? `下单 ${formatTonQty(c.orderedQtyTon)}`
-                              : '缺折算吨位'
-                        return (
-                          <li key={c.fulfillmentLineId} className="pacta-invoice-link-item">
+                    {expanded && canExpand ? (
+                      <div className="pacta-invoice-tree-expand-list" aria-label={`勾选合同 ${group.code} 名下订单`}>
+                        {group.allOrders.map((ord) => {
+                          const checked = selectedLineIds.includes(ord.fulfillmentLineId)
+                          return (
                             <Checkbox
-                              ariaLabel={`选择订单 ${c.batchCode} ${c.productName}`}
+                              key={ord.fulfillmentLineId}
+                              ariaLabel={`勾选合同内订单 ${ord.batchCode} ${ord.productName}`}
                               checked={checked}
                               disabled={isEdit && checked && selectedLineIds.length <= 1}
-                              onCheckedChange={() => toggleOrderLine(c.fulfillmentLineId)}
+                              size="compact"
+                              onCheckedChange={() => toggleOrderLine(ord.fulfillmentLineId)}
                             >
-                              <span className="pacta-invoice-link-item__content">
-                                <span className="pacta-invoice-link-item__top">
-                                  <span className="pacta-row-code">{c.batchCode}</span>
-                                  <span className="pacta-cell-primary">{c.productName}</span>
-                                  <span className="pacta-cell-secondary">({tonLabel})</span>
+                              <span className="pacta-invoice-link-item__top">
+                                <span className="pacta-row-code">{ord.batchCode}</span>
+                                <span>
+                                  {ord.productName}（{formatOrderTonLabel(ord)}）
                                 </span>
-                                <span className="pacta-cell-secondary">
-                                  {[
-                                    c.vehicleCode ? `${c.vehicleCode}${c.vehicleNumber ? `·${c.vehicleNumber}` : ''}` : null,
-                                    c.contracts.map((ct) => ct.contractCode).join(' / ') || null,
-                                    c.customerName,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </span>
+                                {ord.orderDate ? <span className="pacta-cell-secondary">· {ord.orderDate}</span> : null}
                               </span>
                             </Checkbox>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </ScrollArea>
-              </>
-            ) : null}
-          </div>
-        ) : null}
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
 
-        {/* Contract / Deal binding when 0 orders selected */}
-        {!isOrderAllocated ? (
-          <div className="pacta-expense-scope-block">
-            <FormGrid>
-              <SelectField
-                label="关联合同归组（可选）"
-                disabled={readOnly}
-                value={dealId}
-                onChange={setDealId}
-                options={deals.map((d) => ({ value: d.id, label: `${d.name}（${d.code}）` }))}
-                emptyLabel="不选归组（按合同挂接）"
-              />
-            </FormGrid>
-
-            <div className="pacta-expense-scope-block__head">
-              <strong>关联合同（已选 {selectedContractIds.length} 份）</strong>
-            </div>
-
-            {selectedContractIds.length > 0 ? (
-              <div className="pacta-invoice-selected-chips" aria-label="已选关联合同">
-                {selectedContractIds.map((cid) => {
-                  const c = contractById.get(cid)
-                  return (
-                    <span key={cid} className="pacta-contract-chip pacta-invoice-chip">
-                      <span>{c ? `${c.code} · ${c.title}` : cid.slice(0, 8)}</span>
-                      {!readOnly ? (
+              {selectedTreeGroups.standaloneOrders.length > 0 ? (
+                <div className="pacta-invoice-selected-chips" aria-label="未关联合同的已选订单">
+                  {selectedTreeGroups.standaloneOrders.map((o) => (
+                    <span key={o.fulfillmentLineId} className="pacta-contract-chip pacta-invoice-chip">
+                      <span>
+                        订单 {o.batchCode} · {o.productName}（{formatOrderTonLabel(o)} · 未归属合同）
+                      </span>
+                      {!readOnly && !(isEdit && selectedLineIds.length <= 1) ? (
                         <button
                           type="button"
                           className="pacta-invoice-chip__remove"
-                          aria-label={`移除合同 ${c?.code ?? cid}`}
-                          onClick={() => toggleContract(cid)}
+                          aria-label={`移除订单 ${o.batchCode}`}
+                          onClick={() => toggleOrderLine(o.fulfillmentLineId)}
                         >
                           <X size={12} aria-hidden="true" />
                         </button>
                       ) : null}
                     </span>
-                  )
-                })}
-              </div>
-            ) : null}
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
-            {!readOnly ? (
-              <>
-                <SearchField
-                  ariaLabel="搜索关联合同"
-                  value={contractSearch}
-                  onValueChange={setContractSearch}
-                  placeholder="搜索合同编号 FC-、名称、往来方或归组…"
-                />
-                <ScrollArea className="pacta-expense-candidate-scroll" viewportClassName="pacta-expense-candidate-scroll__viewport">
-                  {filteredContracts.length === 0 ? (
-                    <div className="pacta-invoice-link-empty">暂无匹配的合同</div>
-                  ) : (
-                    <ul className="pacta-invoice-link-list" role="list">
-                      {filteredContracts.map((c) => (
-                        <li key={c.contractId} className="pacta-invoice-link-item">
-                          <Checkbox
-                            ariaLabel={`选择合同 ${c.code} ${c.title}`}
-                            checked={selectedContractIds.includes(c.contractId)}
-                            onCheckedChange={() => toggleContract(c.contractId)}
-                          >
-                            <span className="pacta-invoice-link-item__content">
-                              <span className="pacta-invoice-link-item__top">
-                                <span className="pacta-row-code">{c.code}</span>
-                                <span className="pacta-cell-primary">{c.title}</span>
-                              </span>
-                              <span className="pacta-cell-secondary">
-                                {[c.counterpartyEntityNames.join('、'), c.dealName].filter(Boolean).join(' · ') || '未归组'}
-                              </span>
-                            </span>
-                          </Checkbox>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </ScrollArea>
-              </>
-            ) : null}
-          </div>
-        ) : null}
+          {/* Real-time read-only derivation summary */}
+          {attribution.contracts.length > 0 || attribution.isLegacyDealOnly ? (
+            <div className="pacta-expense-derived-summary" aria-label="自动归属推导">
+              {attribution.contracts.length > 0 ? (
+                <div className="pacta-expense-derived-summary__row">
+                  <span className="pacta-expense-derived-summary__label">
+                    {selectedOrders.length > 0 ? '自动关联合同：' : '已关联合同：'}
+                  </span>
+                  <span className="pacta-cell-primary">
+                    {attribution.contracts.map((c) => c.code).join('、')}
+                  </span>
+                </div>
+              ) : null}
+              <div className="pacta-expense-derived-summary__row">
+                <span className="pacta-expense-derived-summary__label">所属合同归组：</span>
+                {attribution.isLegacyDealOnly ? (
+                  <span className="pacta-invoice-deal-tag">
+                    {`历史仅挂归组（只读兼容）：${editingExpense?.dealName || editingExpense?.dealId}`}
+                  </span>
+                ) : (
+                  <>
+                    {attribution.deals.map((d) => (
+                      <span key={d.dealId} className="pacta-invoice-deal-tag">
+                        {d.dealName}
+                      </span>
+                    ))}
+                    {attribution.hasUngrouped ? (
+                      <span className="pacta-invoice-deal-tag pacta-invoice-deal-tag--muted">未归组</span>
+                    ) : null}
+                    {attribution.deals.length > 1 ? (
+                      <span className="pacta-cell-secondary">
+                        跨 {attribution.deals.length} 个归组拼单，将按各订单/合同分别汇总至所属归组
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {!readOnly ? (
+            <div
+              className="pacta-invoice-search-box"
+              ref={linkSelectorRef}
+              onFocus={() => setLinkDropdownOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setLinkDropdownOpen(false)
+              }}
+            >
+              <SearchField
+                ariaLabel="搜索关联合同或订单"
+                value={linkQuery}
+                onValueChange={(next) => {
+                  setLinkQuery(next)
+                  setLinkDropdownOpen(true)
+                }}
+                placeholder={
+                  canPickOrders
+                    ? '搜合同 FC-、订单 PD-、车次 PV-、产品、往来方或合同归组（支持拼音首字母）…'
+                    : '搜合同 FC-、合同名称、往来方或合同归组…'
+                }
+              />
+
+              {linkDropdownOpen ? (
+                <div className="pacta-invoice-dropdown" role="region" aria-label="合同与订单联想候选">
+                  <div className="pacta-invoice-dropdown__head">
+                    <span className="pacta-cell-secondary">
+                      {canPickOrders
+                        ? `匹配 ${matchedContracts.length} 份合同 · ${matchedOrders.length} 笔订单（选订单自动带出合同与归组）`
+                        : `匹配 ${matchedContracts.length} 份合同（合同级费用仅可调整关联合同）`}
+                    </span>
+                    <TextAction onClick={() => setLinkDropdownOpen(false)}>收起</TextAction>
+                  </div>
+
+                  <ScrollArea
+                    className="pacta-invoice-link-scroll"
+                    viewportClassName="pacta-invoice-link-scroll__viewport"
+                  >
+                    {matchedContracts.length === 0 && matchedOrders.length === 0 ? (
+                      <div className="pacta-invoice-link-empty">
+                        <FileText size={16} aria-hidden="true" />
+                        <span>没有匹配的活跃合同或订单明细</span>
+                      </div>
+                    ) : (
+                      <div className="pacta-invoice-dropdown__sections">
+                        {matchedContracts.length > 0 ? (
+                          <div className="pacta-invoice-dropdown__section">
+                            <div className="pacta-invoice-dropdown__section-title">
+                              {canPickOrders
+                                ? '合同（可直接整份关联，或展开选订单）'
+                                : '合同（勾选自动带出所属合同归组）'}
+                            </div>
+                            <ul className="pacta-invoice-link-list" role="list">
+                              {matchedContracts.map((c) => {
+                                const checked = selectedContractIds.includes(c.contractId)
+                                const contractOrders = canPickOrders ? (ordersByContractId.get(c.contractId) ?? []) : []
+                                const expanded = expandedDropdownContracts.has(c.contractId)
+                                const cDealLabel = (c.dealName?.trim() || c.dealCode) ?? null
+                                return (
+                                  <li key={c.contractId} className="pacta-invoice-link-item">
+                                    <div className="pacta-invoice-contract-option-row">
+                                      <Checkbox
+                                        ariaLabel={`选择合同 ${c.code} ${c.title}`}
+                                        checked={checked}
+                                        onCheckedChange={() => toggleContract(c.contractId)}
+                                      >
+                                        <span className="pacta-invoice-link-item__content">
+                                          <span className="pacta-invoice-link-item__top">
+                                            <span className="pacta-row-code">{c.code}</span>
+                                            <span className="pacta-cell-primary">{c.title}</span>
+                                            <span
+                                              className={`pacta-invoice-deal-tag${
+                                                cDealLabel ? '' : ' pacta-invoice-deal-tag--muted'
+                                              }`}
+                                            >
+                                              {cDealLabel ?? '未归组'}
+                                            </span>
+                                          </span>
+                                          <span className="pacta-cell-secondary">
+                                            {[
+                                              c.counterpartyEntityNames.join('、'),
+                                              contractOrders.length > 0 ? `${contractOrders.length} 笔订单` : '',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ') || '暂无往来方信息'}
+                                          </span>
+                                        </span>
+                                      </Checkbox>
+                                      {contractOrders.length > 0 ? (
+                                        <TextAction
+                                          icon={
+                                            expanded ? (
+                                              <ChevronDown size={13} aria-hidden="true" />
+                                            ) : (
+                                              <ChevronRight size={13} aria-hidden="true" />
+                                            )
+                                          }
+                                          onClick={() => toggleExpandDropdownContract(c.contractId)}
+                                        >
+                                          {expanded ? '收起' : `展开订单 (${contractOrders.length})`}
+                                        </TextAction>
+                                      ) : null}
+                                    </div>
+
+                                    {expanded && contractOrders.length > 0 ? (
+                                      <div className="pacta-invoice-tree-expand-list">
+                                        {contractOrders.map((ord) => {
+                                          const ordChecked = selectedLineIds.includes(ord.fulfillmentLineId)
+                                          return (
+                                            <Checkbox
+                                              key={`${c.contractId}:${ord.fulfillmentLineId}`}
+                                              ariaLabel={`选择订单 ${ord.batchCode} ${ord.productName}`}
+                                              checked={ordChecked}
+                                              disabled={isEdit && ordChecked && selectedLineIds.length <= 1}
+                                              size="compact"
+                                              onCheckedChange={() => toggleOrderLine(ord.fulfillmentLineId)}
+                                            >
+                                              <span className="pacta-invoice-link-item__top">
+                                                <span className="pacta-row-code">{ord.batchCode}</span>
+                                                <span>
+                                                  {ord.productName}（{formatOrderTonLabel(ord)}）
+                                                </span>
+                                                {ord.orderDate ? (
+                                                  <span className="pacta-cell-secondary">· {ord.orderDate}</span>
+                                                ) : null}
+                                              </span>
+                                            </Checkbox>
+                                          )
+                                        })}
+                                      </div>
+                                    ) : null}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        ) : null}
+
+                        {canPickOrders && matchedOrders.length > 0 ? (
+                          <div className="pacta-invoice-dropdown__section">
+                            <div className="pacta-invoice-dropdown__section-title">
+                              订单明细（勾选自动带出所属合同与归组）
+                            </div>
+                            <ul className="pacta-invoice-link-list" role="list">
+                              {matchedOrders.map((c) => {
+                                const checked = selectedLineIds.includes(c.fulfillmentLineId)
+                                const orderDealNames = [
+                                  ...new Set(
+                                    c.contracts
+                                      .map((ct) => {
+                                        const summary = contractById.get(ct.folioContractId)
+                                        return (summary?.dealName?.trim() || summary?.dealCode) ?? null
+                                      })
+                                      .filter((v): v is string => Boolean(v)),
+                                  ),
+                                ]
+                                return (
+                                  <li key={c.fulfillmentLineId} className="pacta-invoice-link-item">
+                                    <Checkbox
+                                      ariaLabel={`选择订单 ${c.batchCode} ${c.productName}`}
+                                      checked={checked}
+                                      disabled={isEdit && checked && selectedLineIds.length <= 1}
+                                      onCheckedChange={() => toggleOrderLine(c.fulfillmentLineId)}
+                                    >
+                                      <span className="pacta-invoice-link-item__content">
+                                        <span className="pacta-invoice-link-item__top">
+                                          <span className="pacta-row-code">{c.batchCode}</span>
+                                          <span className="pacta-cell-primary">
+                                            {c.productName}（{formatOrderTonLabel(c)}）
+                                          </span>
+                                          {orderDealNames.length > 0 ? (
+                                            <span className="pacta-invoice-deal-tag">
+                                              {orderDealNames.join(' / ')}
+                                            </span>
+                                          ) : (
+                                            <span className="pacta-invoice-deal-tag pacta-invoice-deal-tag--muted">
+                                              未归组
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="pacta-cell-secondary">
+                                          {[
+                                            c.vehicleCode
+                                              ? `${c.vehicleCode}${c.vehicleNumber ? `·${c.vehicleNumber}` : ''}`
+                                              : null,
+                                            c.contracts.map((ct) => ct.contractCode).join(' / ') || '未关联合同',
+                                            c.customerName,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </span>
+                                      </span>
+                                    </Checkbox>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {/* Amount & Dates */}
         <FormGrid>

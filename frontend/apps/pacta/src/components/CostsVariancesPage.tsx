@@ -37,6 +37,7 @@ import {
   CURRENCY_OPTIONS,
   EXPENSE_STATUS_META,
   RECONCILIATION_MICRO_STATUS_LABELS,
+  resolveExpenseDealsForItem,
 } from '../utils/businessExpense'
 import { formatPactaMoney, formatTonQty } from '../utils/format'
 import {
@@ -478,6 +479,11 @@ export function CostsVariancesPage({
     }
   }
 
+  const contractById = useMemo(
+    () => new Map(contracts.map((c) => [c.contractId, c])),
+    [contracts],
+  )
+
   const filteredExpenses = useMemo(() => {
     const q = expenseSearch.trim().toLowerCase()
     return expenses.filter((item) => {
@@ -495,6 +501,7 @@ export function CostsVariancesPage({
         if (financeFilter === 'settled' && fs.settlementStatus !== 'settled') return false
       }
       if (!q) return true
+      const resolvedDeals = resolveExpenseDealsForItem(item, contractById)
       const haystack = [
         item.code ?? '',
         item.referenceNo ?? '',
@@ -503,6 +510,7 @@ export function CostsVariancesPage({
         item.payeePartyName ?? '',
         item.ownEntityName ?? '',
         item.dealName ?? '',
+        resolvedDeals.map((d) => `${d.dealCode ?? ''} ${d.dealName}`).join(' '),
         item.contracts.map((c) => `${c.contractNumber ?? ''} ${c.title ?? ''}`).join(' '),
         item.orderAllocations.map((a) => `${a.batchCode ?? ''} ${a.productName ?? ''}`).join(' '),
         item.notes,
@@ -511,7 +519,7 @@ export function CostsVariancesPage({
         .toLowerCase()
       return haystack.includes(q)
     })
-  }, [expenses, costTypeFilter, borneByFilter, statusFilter, financeFilter, expenseSearch])
+  }, [expenses, costTypeFilter, borneByFilter, statusFilter, financeFilter, expenseSearch, contractById])
 
   const unresolvedCandidateCount = useMemo(
     () => varianceCandidates.filter((c) => !c.resolvedAmountItemId).length,
@@ -726,20 +734,28 @@ export function CostsVariancesPage({
                         <span className="pacta-cell-secondary">
                           {item.allocationScope === 'order_allocated'
                             ? `按单分摊 · ${item.orderAllocations.length} 笔`
-                            : '合同 / 归组直挂'}
+                            : item.contracts.length > 0
+                              ? '合同级'
+                              : '历史仅挂归组'}
                         </span>
                       </div>
                     ),
                   },
                   {
                     key: 'target',
-                    title: '归属合同 / 订单',
+                    title: '归属合同 / 订单 / 归组',
                     width: 'wide-content',
-                    minWidth: 196,
+                    minWidth: 210,
+                    getValue: (item) => {
+                      const contractsText = item.contracts.map((c) => c.contractNumber || c.title || '').join(' ')
+                      const dealsText = resolveExpenseDealsForItem(item, contractById).map((d) => d.dealName).join(' ')
+                      const batchText = item.orderAllocations.map((a) => a.batchCode || '').join(' ')
+                      return `${contractsText} ${batchText} ${dealsText}`.trim()
+                    },
                     render: (item) => {
                       const contractLabel = item.contracts.length
                         ? item.contracts.map((c) => c.contractNumber || c.title || '合同').join('、')
-                        : item.dealName
+                        : ''
                       const batchLabel = item.orderAllocations
                         .map((a) => a.batchCode)
                         .filter((v): v is string => Boolean(v))
@@ -747,15 +763,22 @@ export function CostsVariancesPage({
                         (sum, a) => sum + (a.weightTon ? Number(a.weightTon) : 0),
                         0,
                       )
+                      const resolvedDeals = resolveExpenseDealsForItem(item, contractById)
+                      const dealLabel = resolvedDeals.map((d) => d.dealName).join('、')
                       return (
                         <div className="pacta-cell-stack">
-                          <span>{contractLabel || '—'}</span>
+                          <span>{contractLabel || (dealLabel ? `仅挂归组：${dealLabel}` : '—')}</span>
                           {batchLabel.length > 0 ? (
                             <span className="pacta-cell-secondary">
                               {[...new Set(batchLabel)].slice(0, 3).join('、')}
                               {[...new Set(batchLabel)].length > 3 ? ` 等 ${[...new Set(batchLabel)].length} 单` : ''}
                               {totalTon > 0 ? ` · ${formatTonQty(totalTon)}` : ''}
                             </span>
+                          ) : null}
+                          {contractLabel && dealLabel ? (
+                            <span className="pacta-cell-secondary">归组：{dealLabel}</span>
+                          ) : contractLabel && !dealLabel ? (
+                            <span className="pacta-cell-secondary">未归组</span>
                           ) : null}
                           {item.isScopeTruncated ? (
                             <MicroStatus tone="warning">跨集团拼单（仅显示授权内明细）</MicroStatus>

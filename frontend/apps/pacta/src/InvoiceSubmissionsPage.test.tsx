@@ -48,9 +48,9 @@ const sampleContracts: PactaContractSummary[] = [
     ownEntityNames: ['广荟食品有限公司'],
     counterpartyEntityIds: ['cust-1'],
     counterpartyEntityNames: ['顺新晖（东莞）供应链管理有限公司'],
-    dealId: null,
-    dealCode: null,
-    dealName: null,
+    dealId: 'deal-1',
+    dealCode: 'DL-000001',
+    dealName: '顺新晖贸易归组',
     productProgress: [],
     orders: [],
     summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
@@ -704,5 +704,39 @@ describe('InvoiceSubmissionsPage (per-invoice cards, batch upload, contract-orde
     )
     expect(await screen.findByText(/未授予「发票单据：上传与提交核验」权限/)).toBeInTheDocument()
     expect(container.querySelector('input[type="file"]')).toBeDisabled()
+  })
+
+  it('[TRADA-40] shows contract deal tag in InvoiceLinkSelector hierarchy & dropdown when grouped, omits placeholder when ungrouped, and maintains zero-amount isolation', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listInvoiceSubmissions').mockResolvedValue({ submissions: [] })
+    vi.spyOn(api, 'previewRecognizeInvoice').mockResolvedValue({
+      preview: null,
+      fileSha256: 'sha-deal-tag',
+      duplicateWarning: null,
+      fallbackToManual: false,
+      warning: null,
+    })
+
+    const { container } = render(<InvoiceSubmissionsPage actor={salesActor} />)
+    const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'deal-link.pdf', { type: 'application/pdf' })
+    await user.upload(uploadInput, file)
+
+    const card = await screen.findByRole('article', { name: '发票卡片 deal-link.pdf' })
+    const searchInput = within(card).getByRole('searchbox', { name: '搜索关联合同或订单' })
+    await user.click(searchInput)
+
+    // FC-000001 has dealName '顺新晖贸易归组' -> displayed in dropdown; FC-000002 is ungrouped -> no redundant placeholder
+    const dropdown = within(card).getByRole('region', { name: '合同与订单联想候选' })
+    expect(within(dropdown).getByText('归组 · 顺新晖贸易归组')).toBeInTheDocument()
+    expect(within(dropdown).queryByText('未归组')).not.toBeInTheDocument()
+
+    await user.click(within(dropdown).getByRole('checkbox', { name: /关联合同 FC-000001/ }))
+    await user.click(within(dropdown).getByRole('checkbox', { name: /关联合同 FC-000002/ }))
+
+    const tree = within(card).getByLabelText('已选关联对象')
+    expect(within(tree).getByText('归组 · 顺新晖贸易归组')).toBeInTheDocument()
+    expect(within(tree).queryByText('未归组')).not.toBeInTheDocument()
+    expect(card.textContent).not.toMatch(/3,?200\.00|[¥￥$]/)
   })
 })

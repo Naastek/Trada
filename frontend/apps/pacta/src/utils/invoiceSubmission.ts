@@ -47,6 +47,8 @@ export interface InvoiceOrderNode {
     code: string
     title: string
     contractKind: string
+    dealId?: string | null
+    dealName?: string | null
   }>
   searchText: string
   pinyinInitials: string
@@ -58,6 +60,9 @@ export interface InvoiceContractNode {
   title: string
   contractKind: PactaContractSummary['contractKind']
   kindLabel: string
+  dealId: string | null
+  dealCode: string | null
+  dealName: string | null
   counterpartyNames: string[]
   ownEntityNames: string[]
   counterpartyText: string
@@ -344,6 +349,7 @@ export function buildInvoiceLinkGraph(
   const attachOrderToContract = (order: InvoiceOrderNode, contractId: string) => {
     const c = contractMetaById.get(contractId)
     if (!c) return
+    const cDealName = (c.dealName?.trim() || c.dealCode) ?? null
     if (!order.contractIds.includes(contractId)) {
       order.contractIds.push(contractId)
       order.contracts.push({
@@ -351,11 +357,13 @@ export function buildInvoiceLinkGraph(
         code: c.code,
         title: c.title || c.code,
         contractKind: c.contractKind,
+        dealId: c.dealId ?? null,
+        dealName: cDealName,
       })
       for (const own of c.ownEntityNames) {
         if (!order.ownEntityNames.includes(own)) order.ownEntityNames.push(own)
       }
-      const enrichedText = `${order.searchText} ${c.code} ${c.title} ${c.counterpartyEntityNames.join(' ')}`.toLowerCase()
+      const enrichedText = `${order.searchText} ${c.code} ${c.title} ${cDealName ?? ''} ${c.dealCode ?? ''} ${c.counterpartyEntityNames.join(' ')}`.toLowerCase()
       order.searchText = enrichedText
       order.pinyinInitials = buildPinyinInitials(enrichedText)
     }
@@ -419,13 +427,18 @@ export function buildInvoiceLinkGraph(
     const childMap = ordersByContractId.get(contract.contractId)
     const childOrders = childMap ? [...childMap.values()] : []
     const kindLabel = contractKindLabel(contract.contractKind)
-    const searchText = `${contract.code} ${contract.title} ${kindLabel} ${counterpartyNames.join(' ')} ${childOrders.map((o) => `${o.batchCode} ${o.productName}`).join(' ')}`.toLowerCase()
+    const dealName = (contract.dealName?.trim() || contract.dealCode) ?? null
+    const dealCode = contract.dealCode ?? null
+    const searchText = `${contract.code} ${contract.title} ${kindLabel} ${dealName ?? ''} ${dealCode ?? ''} ${counterpartyNames.join(' ')} ${childOrders.map((o) => `${o.batchCode} ${o.productName}`).join(' ')}`.toLowerCase()
     const node: InvoiceContractNode = {
       contractId: contract.contractId,
       code: contract.code,
       title: contract.title || contract.code,
       contractKind: contract.contractKind,
       kindLabel,
+      dealId: contract.dealId ?? null,
+      dealCode,
+      dealName,
       counterpartyNames,
       ownEntityNames: contract.ownEntityNames,
       counterpartyText,
@@ -453,9 +466,17 @@ export function buildInvoiceLinkGraph(
           .filter(Boolean),
       ),
     ].join('、')
+    const dealSummary = [
+      ...new Set(
+        [
+          ...(exp.deals ?? []).map((d) => d.dealName),
+          ...(exp.dealName ? [exp.dealName] : []),
+        ].filter(Boolean),
+      ),
+    ].join('、')
     const code = exp.code ?? exp.id.slice(0, 8)
     // Strictly zero-amount: never include amounts or currency in labels or search text
-    const searchText = `${code} ${exp.label} ${costTypeLabel} ${exp.referenceNo ?? ''} ${exp.payeePartyName ?? ''} ${exp.ownEntityName ?? ''} ${contractSummary} ${exp.dealName ?? ''} ${orderSummary}`.toLowerCase()
+    const searchText = `${code} ${exp.label} ${costTypeLabel} ${exp.referenceNo ?? ''} ${exp.payeePartyName ?? ''} ${exp.ownEntityName ?? ''} ${contractSummary} ${dealSummary} ${orderSummary}`.toLowerCase()
     const node: InvoiceExpenseNode = {
       expenseId: exp.id,
       code,
@@ -463,11 +484,12 @@ export function buildInvoiceLinkGraph(
       costTypeLabel,
       payeePartyName: exp.payeePartyName,
       ownEntityName: exp.ownEntityName,
-      contractSummary: contractSummary || exp.dealName || '',
+      contractSummary: contractSummary || dealSummary || '',
       orderSummary,
       meta: [
         exp.payeePartyName ?? '待补服务商',
-        contractSummary || exp.dealName || '',
+        contractSummary || dealSummary || '',
+        dealSummary && contractSummary ? `归组 ${dealSummary}` : '',
         orderSummary,
       ]
         .filter(Boolean)
@@ -676,6 +698,7 @@ export interface SelectedContractGroupView {
   contract: InvoiceContractNode | null
   code: string
   title: string
+  dealName: string | null
   meta: string
   selectedOrders: InvoiceOrderNode[]
   isWholeContract: boolean
@@ -718,6 +741,7 @@ export function groupSelectedLinksForDisplay(
       contract,
       code: contract?.code ?? fallbackOpt?.code ?? link.targetId.slice(0, 8),
       title: contract?.title ?? fallbackOpt?.title ?? '关联合同',
+      dealName: contract?.dealName ?? null,
       meta: contract ? [contract.kindLabel, contract.counterpartyText].filter(Boolean).join(' · ') : fallbackOpt?.meta ?? '',
       selectedOrders,
       isWholeContract: selectedOrders.length === 0 && (wholeContractIds.has(link.targetId) || !contract?.orders.length),
@@ -779,6 +803,14 @@ export function buildInvoiceLinkOptions(
     if (exp.borneBy !== 'company' || exp.isScopeTruncated) continue
     const costLabel = BUSINESS_COST_TYPE_LABELS[exp.costType] ?? exp.costType
     const contractCodes = exp.contracts.map((c) => c.contractNumber || c.title).filter(Boolean).join('、')
+    const dealNames = [
+      ...new Set(
+        [
+          ...(exp.deals ?? []).map((d) => d.dealName),
+          ...(exp.dealName ? [exp.dealName] : []),
+        ].filter(Boolean),
+      ),
+    ].join('、')
     const batchCodes = [...new Set(exp.orderAllocations.map((a) => a.batchCode).filter(Boolean))].join('、')
     const code = exp.code ?? exp.id.slice(0, 8)
     // Strictly zero-amount: never include金额 in link option labels or search text
@@ -788,8 +820,15 @@ export function buildInvoiceLinkOptions(
       targetId: exp.id,
       code,
       title: `${exp.label}（${costLabel}）`,
-      meta: [exp.payeePartyName ?? '待补服务商', contractCodes || exp.dealName, batchCodes].filter(Boolean).join(' · '),
-      searchText: `${code} ${exp.label} ${costLabel} ${exp.referenceNo ?? ''} ${exp.payeePartyName ?? ''} ${contractCodes} ${batchCodes}`.toLowerCase(),
+      meta: [
+        exp.payeePartyName ?? '待补服务商',
+        contractCodes || dealNames,
+        dealNames && contractCodes ? `归组 ${dealNames}` : '',
+        batchCodes,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      searchText: `${code} ${exp.label} ${costLabel} ${exp.referenceNo ?? ''} ${exp.payeePartyName ?? ''} ${contractCodes} ${dealNames} ${batchCodes}`.toLowerCase(),
     })
   }
 

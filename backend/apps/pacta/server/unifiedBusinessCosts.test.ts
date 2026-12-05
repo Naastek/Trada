@@ -560,4 +560,174 @@ describe('Pacta Unified Business Expenses — Policy A-1, Hard Constraint #6 & 4
       .expect(403)
     await request(appSalesA).delete(`/api/costs/expenses/${actId}`).expect(403)
   })
+
+  it('[TRADA-40] derives unique dealId from order->contract->deal, keeps null across multi-deal pools, aggregates scoped deals, and updates dealId on PATCH', async () => {
+    const { appAdmin, appSalesA, pool, batchA, batchB, contractA, contractB } = await createPactaUnifiedCostFixture()
+
+    await pool.query(`
+      INSERT INTO public.customer_groups (id, name, folio_group_id) VALUES
+        ('grp-a', 'A集团', 'grp-a'),
+        ('grp-b', 'B集团', 'grp-b')
+      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO public.trade_deals (id, code, name, customer_group_id, status) VALUES
+        ('deal-a', 'DL-A', 'A集团归组', 'grp-a', 'active'),
+        ('deal-b', 'DL-B', 'B集团归组', 'grp-b', 'active');
+    `)
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, direction, contract_number, title, folio_contract_id, deal_id) VALUES
+         ('lc-a', 'sale', $1, 'A集团销售合同', $2, 'deal-a'),
+         ('lc-b', 'sale', $3, 'B集团销售合同', $4, 'deal-b')`,
+      [contractA.code, contractA.id, contractB.code, contractB.id],
+    )
+    const lineA = (
+      await pool.query<{ id: string }>(`SELECT id FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 LIMIT 1`, [
+        batchA.id,
+      ])
+    ).rows[0]!
+    const lineB = (
+      await pool.query<{ id: string }>(`SELECT id FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 LIMIT 1`, [
+        batchB.id,
+      ])
+    ).rows[0]!
+    await pool.query(
+      `INSERT INTO pacta.contract_allocations (
+         id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
+         allocation_mode, split_sequence, allocated_ordered_box_qty, variance_disposition, allocation_status
+       ) VALUES
+         ('ca-a', $1, 'sale', $2, 'prod-1', 'single', 0, 600, 'keep_open', 'confirmed'),
+         ('ca-b', $3, 'sale', $4, 'prod-1', 'single', 0, 400, 'keep_open', 'confirmed')
+       ON CONFLICT (id) DO NOTHING`,
+      [lineA.id, contractA.id, lineB.id, contractB.id],
+    )
+
+    // 1. Order-allocated expense without explicit dealId or contractIds -> automatically derives unique deal-a!
+    const singleOrderRes = await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: 'A归组单边运费',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '300.00',
+        occurredOn: '2026-07-02',
+        orderAllocations: [{ dispatchBatchId: batchA.id }],
+      })
+      .expect(201)
+    expect(singleOrderRes.body.item.dealId).toBe('deal-a')
+    expect(singleOrderRes.body.item.dealName).toBe('A集团归组')
+    expect(singleOrderRes.body.item.deals).toEqual([
+      expect.objectContaining({ dealId: 'deal-a', dealCode: 'DL-A', dealName: 'A集团归组' }),
+    ])
+
+    // 2. Contract-only expense with single contract -> automatically derives unique deal-a!
+    const singleContractRes = await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'warehousing',
+        label: 'A归组合同级仓储费',
+        allocationScope: 'contract_only',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '200.00',
+        occurredOn: '2026-07-02',
+        contractIds: [contractA.id],
+      })
+      .expect(201)
+    expect(singleContractRes.body.item.dealId).toBe('deal-a')
+    expect(singleContractRes.body.item.deals).toHaveLength(1)
+
+    // 3. Cross-deal pooled order expense -> header dealId MUST stay null, while deals lists all authorized deals!
+    const multiDealRes = await request(appAdmin)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: '跨AB归组拼单运费',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '1000.00',
+        occurredOn: '2026-07-03',
+        orderAllocations: [{ dispatchBatchId: batchA.id }, { dispatchBatchId: batchB.id }],
+      })
+      .expect(201)
+    const multiDealId = multiDealRes.body.item.id
+    expect(multiDealRes.body.item.dealId).toBeNull()
+    expect(multiDealRes.body.item.dealName).toBeNull()
+    expect(multiDealRes.body.item.deals.map((d: { dealId: string }) => d.dealId).sort()).toEqual(['deal-a', 'deal-b'])
+
+    // Group A user viewing cross-deal expense sees ONLY deal-a in deals (never leaks deal-b!)
+    const multiViewForA = await request(appSalesA).get(`/api/costs/expenses/${multiDealId}`).expect(200)
+    expect(multiViewForA.body.item.isScopeTruncated).toBe(true)
+    expect(multiViewForA.body.item.deals.map((d: { dealId: string }) => d.dealId)).toEqual(['deal-a'])
+    expect(JSON.stringify(multiViewForA.body.item)).not.toContain('deal-b')
+    expect(JSON.stringify(multiViewForA.body.item)).not.toContain('B集团归组')
+
+    // 4. Cross-deal contract-only expense -> header dealId MUST stay null (must NOT pick first contract's dealId)
+    const multiContractRes = await request(appAdmin)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'customs',
+        label: '跨AB归组合同费',
+        allocationScope: 'contract_only',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '400.00',
+        occurredOn: '2026-07-03',
+        contractIds: [contractA.id, contractB.id],
+      })
+      .expect(201)
+    expect(multiContractRes.body.item.dealId).toBeNull()
+    expect(multiContractRes.body.item.deals.map((d: { dealId: string }) => d.dealId).sort()).toEqual([
+      'deal-a',
+      'deal-b',
+    ])
+
+    // 5. PATCH dynamic re-derivation:
+    // 5a) Narrowing cross-deal pooled order expense down to batchA -> auto-populates header dealId = 'deal-a'
+    const narrowedRes = await request(appAdmin)
+      .patch(`/api/costs/expenses/${multiDealId}`)
+      .send({
+        occurredOn: '2026-07-04',
+        orderAllocations: [{ dispatchBatchId: batchA.id }],
+      })
+      .expect(200)
+    expect(narrowedRes.body.item.dealId).toBe('deal-a')
+    expect(narrowedRes.body.item.dealName).toBe('A集团归组')
+
+    // 5b) Expanding back to batchA + batchB -> clears header dealId back to null
+    const expandedRes = await request(appAdmin)
+      .patch(`/api/costs/expenses/${multiDealId}`)
+      .send({
+        occurredOn: '2026-07-04',
+        orderAllocations: [{ dispatchBatchId: batchA.id }, { dispatchBatchId: batchB.id }],
+      })
+      .expect(200)
+    expect(expandedRes.body.item.dealId).toBeNull()
+
+    // 5c) Legacy deal-only expense keeps its deal_id when edited without contracts/orders
+    const legacyDealOnlyRes = await request(appSalesA)
+      .post('/api/costs/expenses')
+      .send({
+        dealId: 'deal-a',
+        costType: 'other',
+        label: '历史仅挂归组旧费用',
+        allocationScope: 'contract_only',
+        borneBy: 'company',
+        entryType: 'estimate',
+        grossAmount: '150.00',
+        occurredOn: '2026-07-01',
+      })
+      .expect(201)
+    const editedLegacyRes = await request(appSalesA)
+      .patch(`/api/costs/expenses/${legacyDealOnlyRes.body.item.id}`)
+      .send({
+        label: '历史仅挂归组旧费用（已改说明）',
+        grossAmount: '180.00',
+        occurredOn: '2026-07-05',
+      })
+      .expect(200)
+    expect(editedLegacyRes.body.item.dealId).toBe('deal-a')
+    expect(editedLegacyRes.body.item.dealName).toBe('A集团归组')
+  })
 })

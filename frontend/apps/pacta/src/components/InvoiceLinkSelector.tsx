@@ -258,6 +258,9 @@ export function InvoiceLinkSelector({
                   <div className="pacta-invoice-tree-group__identity">
                     <span className="pacta-invoice-kind-tag">合同</span>
                     <span className="pacta-cell-primary pacta-row-code">{`${group.code} · ${group.title}`}</span>
+                    {group.dealName ? (
+                      <span className="pacta-invoice-deal-tag">{`归组 · ${group.dealName}`}</span>
+                    ) : null}
                     {group.isWholeContract ? <MicroStatus tone="info">整份合同</MicroStatus> : null}
                   </div>
                   <div className="pacta-invoice-tree-group__actions">
@@ -539,6 +542,9 @@ export function InvoiceLinkSelector({
                                     <span className="pacta-invoice-link-item__top">
                                       <span className="pacta-row-code">{contract.code}</span>
                                       <span className="pacta-cell-primary">{contract.title}</span>
+                                      {contract.dealName ? (
+                                        <span className="pacta-invoice-deal-tag">{`归组 · ${contract.dealName}`}</span>
+                                      ) : null}
                                       {match.matched ? (
                                         <MicroStatus tone="info">{match.reason || 'AI 推荐'}</MicroStatus>
                                       ) : null}
@@ -627,7 +633,9 @@ export function InvoiceLinkSelector({
                                   <span className="pacta-cell-secondary">
                                     {[
                                       ord.contracts.length > 0
-                                        ? `属 ${ord.contracts.map((c) => c.code).join('、')}`
+                                        ? `属 ${ord.contracts
+                                            .map((c) => (c.dealName ? `${c.code}（${c.dealName}）` : c.code))
+                                            .join('、')}`
                                         : '未关联合同',
                                       ord.counterparty,
                                       ord.vehicleNumber ? `车牌 ${ord.vehicleNumber}` : '',
