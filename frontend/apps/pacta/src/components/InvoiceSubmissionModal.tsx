@@ -1,6 +1,7 @@
 import { Modal } from '@trada/ui/surfaces'
 import type {
   PactaActor,
+  PactaBusinessExpenseView,
   PactaContractSummary,
   PactaDispatchBatch,
   PactaInvoiceSubmission,
@@ -23,6 +24,7 @@ export function InvoiceSubmissionModal({
   actor,
   contracts,
   batches,
+  expenses,
   onClose,
   onSubmitted,
 }: {
@@ -30,6 +32,7 @@ export function InvoiceSubmissionModal({
   actor: PactaActor | null
   contracts: ReadonlyArray<PactaContractSummary>
   batches: ReadonlyArray<PactaDispatchBatch>
+  expenses?: ReadonlyArray<PactaBusinessExpenseView>
   onClose: () => void
   onSubmitted: (submission: PactaInvoiceSubmission) => void | Promise<void>
 }) {
@@ -45,6 +48,7 @@ export function InvoiceSubmissionModal({
           actor={actor}
           contracts={contracts}
           batches={batches}
+          expenses={expenses}
           mode={request.mode}
           resubmitTarget={request.resubmitTarget}
           initialKind={request.initialKind}

@@ -1,0 +1,752 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from './api'
+import { CostsVariancesPage } from './components/CostsVariancesPage'
+import { InvoiceSubmissionComposer } from './components/InvoiceSubmissionComposer'
+import { OrdersPage } from './components/OrdersPage'
+import { clearAllPactaCaches } from './dataCache'
+import type {
+  PactaActor,
+  PactaBusinessExpenseView,
+  PactaCatalog,
+  PactaContractSummary,
+  PactaDispatchBatch,
+} from './types'
+import { computeBusinessCostPreview, type BusinessCostOrderCandidate } from './utils/businessExpense'
+
+const fullActor: PactaActor = {
+  authUserId: 'user-1',
+  username: 'dispatcher-1',
+  displayName: '调度员',
+  isPlatformAdmin: false,
+  role: 'dispatcher',
+  customerGroupIds: ['grp-zx'],
+  phone: '13800000000',
+  permissionKeys: [
+    'pacta.contracts.read',
+    'pacta.contracts.write',
+    'pacta.fulfillment.read',
+    'pacta.fulfillment.write',
+    'pacta.invoices.submit',
+  ],
+}
+
+const ownEntityItem = {
+  id: 'own-hw',
+  code: 'FE-000001',
+  name: '恒伟实创（上海）有限公司',
+  shortName: '恒伟实创',
+  usage: ['我方主体'],
+  roles: [],
+  groupIds: [],
+}
+const custEntityItem = {
+  id: 'cust-1',
+  code: 'FE-000002',
+  name: '上海正新食品有限公司',
+  shortName: '上海正新',
+  usage: ['往来主体'],
+  roles: ['客户'],
+  groupIds: ['grp-zx'],
+}
+const supEntityItem = {
+  id: 'sup-1',
+  code: 'FE-000003',
+  name: '南侨食品集团',
+  shortName: '南侨食品',
+  usage: ['往来主体'],
+  roles: ['供应商'],
+  groupIds: ['grp-zx'],
+}
+const carrierEntityItem = {
+  id: 'carrier-1',
+  code: 'FE-000004',
+  name: '顺丰冷运有限公司',
+  shortName: '顺丰冷运',
+  usage: ['往来主体'],
+  roles: ['服务商'],
+  groupIds: [],
+}
+
+const sampleCatalog: PactaCatalog = {
+  groups: [{ id: 'grp-zx', code: 'FG-000001', name: '正新集团' }],
+  entities: [ownEntityItem, custEntityItem, supEntityItem, carrierEntityItem],
+  serviceCompanies: [ownEntityItem],
+  customers: [custEntityItem],
+  upstreamCompanies: [supEntityItem],
+  products: [],
+  locations: [],
+  shipFromWarehouses: [],
+  receivingWarehouses: [],
+}
+
+const sampleContracts: PactaContractSummary[] = [
+  {
+    contractId: 'c-1',
+    code: 'FC-000001',
+    title: '正新销售合同 XS-01',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-06-01',
+    expiryDate: '2026-12-31',
+    ownEntityIds: ['own-hw'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: ['cust-1'],
+    counterpartyEntityNames: ['上海正新'],
+    dealId: 'deal-1',
+    dealCode: 'DL-2026-001',
+    dealName: '正新薯条归组',
+    productProgress: [],
+    orders: [],
+    summary: { totalOrderLines: 1, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 1 },
+  },
+]
+
+const sampleBatches: PactaDispatchBatch[] = [
+  {
+    id: 'b-1',
+    code: 'PD-000001',
+    sourceKind: 'pacta_native',
+    sourceExportKey: null,
+    exportRevision: 1,
+    businessType: 'normal_trade',
+    attributionStatus: 'matched',
+    attributionReason: null,
+    fulfillmentStatus: 'received',
+    revisionAlert: null,
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    customerEntityId: 'cust-1',
+    customerEntityName: '上海正新',
+    receivingCompanyName: '上海正新仓',
+    upstreamEntityId: 'sup-1',
+    upstreamEntityName: '南侨食品',
+    pickupServiceEntityId: null,
+    deliveryServiceEntityId: null,
+    shipFromWarehouseId: null,
+    shipFromWarehouseName: null,
+    shipFromWarehouseKind: 'xsy_port_warehouse',
+    shipFromWarehouseRaw: null,
+    shipToLocationId: null,
+    shipToLocationName: null,
+    shipToWarehouseRaw: null,
+    destinationCity: '上海',
+    receiverName: null,
+    receiverPhone: null,
+    receiverAddress: null,
+    customerReceivingTime: null,
+    orderDate: '2026-06-10',
+    fillDate: null,
+    pickupDate: '2026-06-10',
+    shippingDate: '2026-06-10',
+    arrivalDate: '2026-06-11',
+    actualReceivedDate: '2026-06-11',
+    rawUpstreamContractNumber: null,
+    rawDownstreamContractNumber: null,
+    notes: null,
+    createdAt: '2026-06-10T00:00:00Z',
+    updatedAt: '2026-06-11T00:00:00Z',
+    vehicles: [],
+    lines: [
+      {
+        id: 'line-1',
+        lineNo: 1,
+        vehicleGroupId: 'vg-1',
+        vehicleCode: 'PV-000001',
+        vehicleNumber: '沪A12345',
+        productId: 'prod-1',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        orderedBoxQty: 500,
+        orderedQtyTon: 8,
+        pickupBoxQty: 500,
+        pickupQtyTon: 8,
+        pickupStatus: 'picked_up',
+        receivedBoxQty: 500,
+        receivedQtyTon: 8,
+        varianceBoxQty: 0,
+        varianceReason: null,
+        receiptStatus: 'received',
+        batchText: null,
+        pickupNotes: null,
+        deliveryNotes: null,
+        allocations: [
+          {
+            allocationId: 'alloc-1',
+            contractDirection: 'sale',
+            folioContractId: 'c-1',
+            contractCode: 'FC-000001',
+            contractTitle: '正新销售合同 XS-01',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            allocatedOrderedBoxQty: 500,
+            allocatedOrderedQtyTon: 8,
+            allocatedPickupBoxQty: 500,
+            allocatedPickupQtyTon: 8,
+            allocatedReceivedBoxQty: 500,
+            allocatedReceivedQtyTon: 8,
+            varianceDisposition: 'keep_open',
+          },
+        ],
+      },
+    ],
+    documents: [],
+  },
+]
+
+const baseExpense = (overrides: Partial<PactaBusinessExpenseView> = {}): PactaBusinessExpenseView => ({
+  id: 'exp-1',
+  code: 'BC-000001',
+  referenceNo: 'SF-8801',
+  costType: 'freight',
+  label: '华东干线冷链运费',
+  allocationScope: 'order_allocated',
+  allocationBasis: 'auto_tonnage',
+  borneBy: 'company',
+  currency: 'CNY',
+  dealId: 'deal-1',
+  dealName: '正新薯条归组',
+  ownEntityId: null,
+  ownEntityName: null,
+  payeePartyId: null,
+  payeePartyName: null,
+  periodStart: null,
+  periodEnd: null,
+  expectedPaymentDate: null,
+  externalTonnageNote: null,
+  notes: '',
+  status: 'estimated',
+  grossAmount: '2400.00',
+  externalSharedTonnage: null,
+  externalSharedAmount: null,
+  estimatedAmount: '2400.00',
+  actualAmount: '0.00',
+  offsetAmount: '0.00',
+  effectiveAmount: '2400.00',
+  scopedAllocatedTotal: '2400.00',
+  orderAllocations: [
+    {
+      id: 'oa-1',
+      dispatchBatchId: 'b-1',
+      batchCode: 'PD-000001',
+      fulfillmentLineId: 'line-1',
+      productName: '紫维艺起酥油',
+      customerGroupId: 'grp-zx',
+      weightTon: '8.0000',
+      weightSource: 'received',
+      allocatedAmount: '2400.00',
+      isManualOverride: false,
+    },
+  ],
+  contracts: [
+    {
+      legalContractId: null,
+      folioContractId: 'c-1',
+      contractNumber: 'FC-000001',
+      title: '正新销售合同 XS-01',
+      customerGroupId: 'grp-zx',
+    },
+  ],
+  financeStatus: {
+    reconciliationStatus: 'unreconciled',
+    invoiceStatus: 'uninvoiced',
+    settlementStatus: 'unsettled',
+    isLocked: false,
+  },
+  isScopeTruncated: false,
+  canEdit: true,
+  editBlockedReason: null,
+  createdAt: '2026-06-11T00:00:00Z',
+  updatedAt: '2026-06-11T00:00:00Z',
+  ...overrides,
+})
+
+describe('computeBusinessCostPreview precision & conservation', () => {
+  const candidates: BusinessCostOrderCandidate[] = [
+    {
+      fulfillmentLineId: 'line-a',
+      dispatchBatchId: 'b-a',
+      batchCode: 'PD-A',
+      vehicleGroupId: 'vg-1',
+      vehicleCode: 'PV-1',
+      vehicleNumber: null,
+      productName: 'A',
+      packageUnit: '箱',
+      orderedBoxQty: 100,
+      pickupBoxQty: 100,
+      receivedBoxQty: 100,
+      orderedQtyTon: 6,
+      pickupQtyTon: 6,
+      receivedQtyTon: 6,
+      receiptStatus: 'received',
+      orderDate: '2026-06-01',
+      customerName: '客户A',
+      contracts: [],
+    },
+    {
+      fulfillmentLineId: 'line-b',
+      dispatchBatchId: 'b-b',
+      batchCode: 'PD-B',
+      vehicleGroupId: 'vg-1',
+      vehicleCode: 'PV-1',
+      vehicleNumber: null,
+      productName: 'B',
+      packageUnit: '箱',
+      orderedBoxQty: 100,
+      pickupBoxQty: 100,
+      receivedBoxQty: 100,
+      orderedQtyTon: 4,
+      pickupQtyTon: 4,
+      receivedQtyTon: 4,
+      receiptStatus: 'received',
+      orderDate: '2026-06-01',
+      customerName: '客户B',
+      contracts: [],
+    },
+  ]
+
+  it('splits by tonnage including external shared tonnage and conserves fen exact totals', () => {
+    const res = computeBusinessCostPreview({
+      grossAmount: '1500.00',
+      allocationBasis: 'auto_tonnage',
+      rows: candidates,
+      manualAmounts: {},
+      includeExternal: true,
+      externalSharedTonnage: '5',
+    })
+    expect(res).not.toBeNull()
+    expect(res!.error).toBeNull()
+    expect(res!.externalSharedAmount).toBe('500.00')
+    expect(res!.effectiveBusinessAmount).toBe('1000.00')
+    expect(res!.allocations.get('line-a')?.allocatedAmount).toBe('600.00')
+    expect(res!.allocations.get('line-b')?.allocatedAmount).toBe('400.00')
+  })
+
+  it('rejects manual override sums that do not equal gross amount when no external tonnage exists', () => {
+    const res = computeBusinessCostPreview({
+      grossAmount: '1000.00',
+      allocationBasis: 'manual_override',
+      rows: candidates,
+      manualAmounts: { 'line-a': '400.00', 'line-b': '500.00' },
+      includeExternal: false,
+      externalSharedTonnage: '',
+    })
+    expect(res).not.toBeNull()
+    expect(res!.error).toContain('相差')
+  })
+})
+
+describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () => {
+  beforeEach(() => {
+    window.localStorage?.clear?.()
+    clearAllPactaCaches()
+    vi.restoreAllMocks()
+  })
+
+  afterEach(() => {
+    cleanup()
+    window.localStorage?.clear?.()
+    clearAllPactaCaches()
+    vi.restoreAllMocks()
+  })
+
+  it('renders unified table with discrete MicroStatus badges, blocks reconcile without payee/ownEntity, and submits reconcile + invoice link', async () => {
+    const user = userEvent.setup()
+    const expenses: PactaBusinessExpenseView[] = [
+      baseExpense(),
+      baseExpense({
+        id: 'exp-2',
+        code: 'BC-000002',
+        costType: 'customs',
+        label: '报关查验费',
+        referenceNo: 'BG-09',
+        allocationScope: 'contract_only',
+        allocationBasis: null,
+        status: 'reconciled',
+        payeePartyId: 'carrier-1',
+        payeePartyName: '顺丰冷运',
+        ownEntityId: 'own-hw',
+        ownEntityName: '恒伟实创',
+        effectiveAmount: null,
+        scopedAllocatedTotal: '880.00',
+        isScopeTruncated: true,
+        canEdit: false,
+        editBlockedReason: '跨客户集团拼单仅可查看',
+        orderAllocations: [],
+        financeStatus: {
+          reconciliationStatus: 'reconciled',
+          invoiceStatus: 'invoiced',
+          settlementStatus: 'settled',
+          isLocked: true,
+        },
+      }),
+    ]
+
+    vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({ items: expenses })
+    vi.spyOn(api, 'listVariances').mockResolvedValue({ candidates: [], amountItems: [], contracts: [] })
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: sampleContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: sampleBatches })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.spyOn(api, 'listVehicleFreight').mockResolvedValue({ vehicleGroups: [], carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }] })
+
+    const reconcileSpy = vi.spyOn(api, 'reconcileBusinessExpense').mockResolvedValue({
+      item: baseExpense({
+        status: 'reconciled',
+        actualAmount: '2500.00',
+        effectiveAmount: '2500.00',
+        payeePartyId: 'carrier-1',
+        payeePartyName: '顺丰冷运有限公司',
+        ownEntityId: 'own-hw',
+        ownEntityName: '恒伟实创（上海）有限公司',
+      }),
+    })
+
+    const onDataChanged = vi.fn()
+    render(
+      <CostsVariancesPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        activeTab="expenses"
+        onTabChange={vi.fn()}
+        onDataChanged={onDataChanged}
+      />,
+    )
+
+    // Unified rows visible in a single table
+    expect(await screen.findByText('华东干线冷链运费')).toBeInTheDocument()
+    expect(screen.getByText('报关查验费')).toBeInTheDocument()
+    expect(screen.getByText('跨集团拼单（仅显示授权内明细）')).toBeInTheDocument()
+    expect(screen.getByText('880.00 CNY（授权内）')).toBeInTheDocument()
+    expect(screen.getByText('待补收款服务商')).toBeInTheDocument()
+    expect(screen.getByText('已开票')).toBeInTheDocument()
+    expect(screen.getByText('已结清')).toBeInTheDocument()
+    expect(screen.getByText('已对账 · 已锁账')).toBeInTheDocument()
+
+    // Click 核平实际 on exp-1 -> requires payeePartyId & ownEntityId
+    const row1 = screen.getByText('华东干线冷链运费').closest('tr') as HTMLElement
+    await user.click(within(row1).getByRole('button', { name: '核平实际' }))
+
+    const reconcileDialog = await screen.findByRole('dialog', { name: /核平实际账单 · BC-000001/ })
+    const actualAmountInput = within(reconcileDialog).getByLabelText(/实际账单金额/)
+    await user.clear(actualAmountInput)
+    await user.type(actualAmountInput, '2500')
+    await user.click(within(reconcileDialog).getByRole('button', { name: '确认核平并冲抵预估' }))
+    expect(await within(reconcileDialog).findByText('转实际账单前必须补齐收款服务商')).toBeInTheDocument()
+    expect(reconcileSpy).not.toHaveBeenCalled()
+
+    await user.click(within(reconcileDialog).getByRole('combobox', { name: /收款服务商/ }))
+    await user.click(await screen.findByRole('option', { name: /顺丰冷运/ }))
+    await user.click(within(reconcileDialog).getByRole('combobox', { name: /我方付款主体/ }))
+    await user.click(await screen.findByRole('option', { name: /恒伟实创/ }))
+    await user.click(within(reconcileDialog).getByRole('button', { name: '确认核平并冲抵预估' }))
+
+    await waitFor(() => {
+      expect(reconcileSpy).toHaveBeenCalledWith(
+        'exp-1',
+        expect.objectContaining({
+          actualAmount: '2500',
+          payeePartyId: 'carrier-1',
+          ownEntityId: 'own-hw',
+        }),
+      )
+    })
+
+    // Click 费用收票 -> opens InvoiceSubmissionModal pre-linked to other_cost_item without financial amounts
+    await user.click(within(row1).getByRole('button', { name: '费用收票' }))
+    const invoiceDialog = await screen.findByRole('dialog', { name: '提交费用发票 · BC-000001' })
+    expect(within(invoiceDialog).getByText(/BC-000001 · 华东干线冷链运费/)).toBeInTheDocument()
+    expect(within(invoiceDialog).queryByText(/2,400\.00/)).not.toBeInTheDocument()
+  })
+
+  it('supports 费用收票 (freight_invoice) linking to other_cost_item inside InvoiceSubmissionComposer with zero amounts', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'previewRecognizeInvoice').mockResolvedValue({
+      preview: {
+        invoiceKind: { value: 'vat_normal', sourceText: null, confidence: 'high' },
+        invoiceNumber: { value: 'INV-9988', sourceText: null, confidence: 'high' },
+        invoiceCode: { value: null, sourceText: null, confidence: 'low' },
+        issueDate: { value: '2026-06-15', sourceText: null, confidence: 'high' },
+        sellerName: { value: '顺丰冷运有限公司', sourceText: null, confidence: 'high' },
+        sellerTaxId: { value: null, sourceText: null, confidence: 'low' },
+        buyerName: { value: '恒伟实创（上海）有限公司', sourceText: null, confidence: 'high' },
+        buyerTaxId: { value: null, sourceText: null, confidence: 'low' },
+        warnings: [],
+        provider: 'qwen',
+        model: 'qwen-vl',
+      },
+      fileSha256: 'sha-exp',
+      duplicateWarning: null,
+      fallbackToManual: false,
+      warning: null,
+    })
+    const createSpy = vi.spyOn(api, 'createInvoiceSubmission').mockResolvedValue({
+      submission: {
+        id: 'sub-1',
+        code: 'PI-000101',
+        submissionKind: 'freight_invoice',
+        fileName: 'freight.pdf',
+        mimeType: 'application/pdf',
+        byteSize: 2048,
+        fileSha256: 'sha-exp',
+        customerGroupId: 'grp-zx',
+        counterpartyEntityId: 'carrier-1',
+        status: 'pending_verification',
+        submitterNote: '',
+        returnReasonCode: null,
+        returnReasonLabel: null,
+        previewRecognition: null,
+        submittedByAuthUserId: 'user-1',
+        submittedByDisplayName: '调度员',
+        reviewedAt: null,
+        createdAt: '2026-06-15T00:00:00Z',
+        updatedAt: '2026-06-15T00:00:00Z',
+        links: [{ linkKind: 'other_cost_item', targetId: 'exp-1' }],
+      },
+    })
+
+    const { container } = render(
+      <InvoiceSubmissionComposer
+        actor={fullActor}
+        batches={sampleBatches}
+        contracts={sampleContracts}
+        expenses={[baseExpense()]}
+        initialKind="freight_invoice"
+        onSubmitted={vi.fn()}
+      />,
+    )
+
+    // Switch link tab to 业务费用 and verify option text never shows money
+    await user.click(screen.getByText('业务费用'))
+    const expenseCheckbox = await screen.findByRole('checkbox', { name: /关联 BC-000001 华东干线冷链运费/ })
+    expect(document.body.textContent).not.toMatch(/2,?400\.00/)
+
+    const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'freight.pdf', { type: 'application/pdf' })
+    await user.upload(uploadInput, file)
+    await user.click(expenseCheckbox)
+    await user.click(screen.getByRole('button', { name: '提交财务核验' }))
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(createSpy.mock.calls[0]![0]).toMatchObject({
+      submissionKind: 'freight_invoice',
+      links: [{ linkKind: 'other_cost_item', targetId: 'exp-1' }],
+    })
+  })
+
+  it('supports multi-select cross-contract orders in OrdersPage to open BusinessExpenseModal and allocate tonnage', async () => {
+    const user = userEvent.setup()
+    const twoContracts: PactaContractSummary[] = [
+      {
+        ...sampleContracts[0]!,
+        contractId: 'c-1',
+        code: 'FC-000001',
+        title: '正新销售合同 XS-01',
+        orders: [
+          {
+            allocationId: 'a-1',
+            fulfillmentLineId: 'line-1',
+            dispatchBatchId: 'b-1',
+            batchCode: 'PD-000001',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'received',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'received',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-1',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '正新',
+            shipFromWarehouseName: '上海港仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新仓',
+            destinationCity: '上海',
+            vehicleGroupCode: 'PV-000001',
+            vehicleNumber: '沪A12345',
+            orderDate: '2026-06-10',
+            pickupDate: '2026-06-10',
+            shippingDate: '2026-06-10',
+            arrivalDate: '2026-06-11',
+            actualReceivedDate: '2026-06-11',
+            allocatedOrderedBoxQty: 500,
+            allocatedOrderedQtyTon: 8,
+            allocatedPickupBoxQty: 500,
+            allocatedPickupQtyTon: 8,
+            allocatedReceivedBoxQty: 500,
+            allocatedReceivedQtyTon: 8,
+            lineOrderedBoxQty: 500,
+            linePickupBoxQty: 500,
+            lineReceivedBoxQty: 500,
+            varianceBoxQty: 0,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 0,
+            notes: null,
+          },
+        ],
+      },
+      {
+        ...sampleContracts[0]!,
+        contractId: 'c-2',
+        code: 'FC-000002',
+        title: '正新销售合同 XS-02',
+        orders: [
+          {
+            allocationId: 'a-2',
+            fulfillmentLineId: 'line-2',
+            dispatchBatchId: 'b-2',
+            batchCode: 'PD-000002',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'received',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'received',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-1',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '正新苏州',
+            receivingCompanyName: '正新苏州',
+            shipFromWarehouseName: '上海港仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '苏州仓',
+            destinationCity: '苏州',
+            vehicleGroupCode: 'PV-000001',
+            vehicleNumber: '沪A12345',
+            orderDate: '2026-06-10',
+            pickupDate: '2026-06-10',
+            shippingDate: '2026-06-10',
+            arrivalDate: '2026-06-11',
+            actualReceivedDate: '2026-06-11',
+            allocatedOrderedBoxQty: 250,
+            allocatedOrderedQtyTon: 4,
+            allocatedPickupBoxQty: 250,
+            allocatedPickupQtyTon: 4,
+            allocatedReceivedBoxQty: 250,
+            allocatedReceivedQtyTon: 4,
+            lineOrderedBoxQty: 250,
+            linePickupBoxQty: 250,
+            lineReceivedBoxQty: 250,
+            varianceBoxQty: 0,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 0,
+            notes: null,
+          },
+        ],
+      },
+    ]
+    const twoBatches: PactaDispatchBatch[] = [
+      sampleBatches[0]!,
+      {
+        ...sampleBatches[0]!,
+        id: 'b-2',
+        code: 'PD-000002',
+        lines: [
+          {
+            ...sampleBatches[0]!.lines[0]!,
+            id: 'line-2',
+            orderedBoxQty: 250,
+            orderedQtyTon: 4,
+            pickupBoxQty: 250,
+            pickupQtyTon: 4,
+            receivedBoxQty: 250,
+            receivedQtyTon: 4,
+            allocations: [
+              {
+                ...sampleBatches[0]!.lines[0]!.allocations[0]!,
+                allocationId: 'a-2',
+                folioContractId: 'c-2',
+                contractCode: 'FC-000002',
+                contractTitle: '正新销售合同 XS-02',
+                allocatedOrderedBoxQty: 250,
+                allocatedOrderedQtyTon: 4,
+                allocatedPickupBoxQty: 250,
+                allocatedPickupQtyTon: 4,
+                allocatedReceivedBoxQty: 250,
+                allocatedReceivedQtyTon: 4,
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: twoContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: twoBatches })
+    vi.spyOn(api, 'listPendingAttributions').mockResolvedValue({ items: [] })
+    vi.spyOn(api, 'listVehicleFreight').mockResolvedValue({
+      vehicleGroups: [],
+      carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }],
+    })
+    const createExpenseSpy = vi.spyOn(api, 'createBusinessExpense').mockResolvedValue({
+      item: baseExpense({ id: 'exp-multi', code: 'BC-000099' }),
+    })
+
+    render(
+      <OrdersPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const cb1 = await screen.findByRole('checkbox', { name: '选择订单 PD-000001' })
+    const cb2 = await screen.findByRole('checkbox', { name: '选择订单 PD-000002' })
+    await user.click(cb1)
+    await user.click(cb2)
+
+    await user.click(screen.getByRole('button', { name: '登记关联费用 (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: '登记业务费用' })
+    expect(within(dialog).getByText(/FC-000001、FC-000002/)).toBeInTheDocument()
+
+    await user.type(within(dialog).getByLabelText(/费用说明/), '跨合同拼车运费')
+    await user.type(within(dialog).getByLabelText(/费用金额/), '1200')
+    expect(within(dialog).getByText(/1,200\.00/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '保存并按单分摊' }))
+
+    await waitFor(() => {
+      expect(createExpenseSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(createExpenseSpy.mock.calls[0]![0]).toMatchObject({
+      label: '跨合同拼车运费',
+      allocationScope: 'order_allocated',
+      grossAmount: '1200',
+      contractIds: ['c-1', 'c-2'],
+      orderAllocations: [
+        { dispatchBatchId: 'b-1', fulfillmentLineId: 'line-1' },
+        { dispatchBatchId: 'b-2', fulfillmentLineId: 'line-2' },
+      ],
+    })
+  })
+})

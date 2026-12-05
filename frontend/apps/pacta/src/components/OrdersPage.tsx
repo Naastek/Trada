@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Edit3, FileText, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Coins, Edit3, FileText, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
@@ -18,7 +18,7 @@ import {
 } from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
-import { getContractsCache, getDispatchesCache } from '../dataCache'
+import { getContractsCache, getDispatchesCache, pactaDealsCache, pactaFreightCache } from '../dataCache'
 import { formatPactaDateTime, PACTA_TIME_ZONE } from '../utils/format'
 import {
   canSubmitInvoices,
@@ -39,6 +39,7 @@ import type {
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
+import { BusinessExpenseModal, type BusinessExpenseModalSeed } from './BusinessExpenseModal'
 import type { VarianceClaimDeepLink } from './CostsVariancesPage'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 import { ReceiptConfirmModal, type ReceiptModalMode, type ReceiptModalTarget } from './ReceiptConfirmModal'
@@ -163,6 +164,10 @@ export function OrdersPage({
   const [activeTab, setActiveTab] = useState<OrdersViewTab>('list')
   const [receiptTarget, setReceiptTarget] = useState<ReceiptModalTarget | null>(null)
   const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
+  const [expenseModalSeed, setExpenseModalSeed] = useState<BusinessExpenseModalSeed | null>(null)
+  const [carriers, setCarriers] = useState<Array<{ id: string; name: string }>>(
+    () => pactaFreightCache.read()?.carriers ?? [],
+  )
   const [restoreChoiceDialog, setRestoreChoiceDialog] = useState<{
     batchId: string
     batchCode: string
@@ -522,6 +527,24 @@ export function OrdersPage({
     })
   }
 
+  const openBusinessExpenseModalForOrders = (targetRows: OrderRow[]) => {
+    if (targetRows.length === 0) return
+    const uniqueLineIds = [...new Set(targetRows.map((r) => r.order.fulfillmentLineId))]
+    if (carriers.length === 0 && typeof api.listVehicleFreight === 'function') {
+      void api
+        .listVehicleFreight()
+        .then((res) => {
+          if (res?.carriers) setCarriers(res.carriers)
+        })
+        .catch(() => undefined)
+    }
+    setExpenseModalSeed({
+      mode: 'create',
+      initialCostType: 'freight',
+      initialOrderLineIds: uniqueLineIds,
+    })
+  }
+
   const resetAllFilters = () => {
     setStatusFilter([])
     setInvoiceStatusFilter([])
@@ -591,14 +614,24 @@ export function OrdersPage({
                 </Button>
               ) : null}
               {selectedInvoiceRows.length >= 1 ? (
-                <Button
-                  variant="secondary"
-                  icon={<Receipt size={14} aria-hidden="true" />}
-                  disabled={readOnlyPreview || !hasInvoicePermission}
-                  onClick={() => openInvoiceModalForOrders(selectedInvoiceRows)}
-                >
-                  提交关联发票 ({selectedInvoiceRows.length})
-                </Button>
+                <>
+                  <Button
+                    variant="secondary"
+                    icon={<Coins size={14} aria-hidden="true" />}
+                    disabled={readOnlyPreview}
+                    onClick={() => openBusinessExpenseModalForOrders(selectedInvoiceRows)}
+                  >
+                    登记关联费用 ({selectedInvoiceRows.length})
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    icon={<Receipt size={14} aria-hidden="true" />}
+                    disabled={readOnlyPreview || !hasInvoicePermission}
+                    onClick={() => openInvoiceModalForOrders(selectedInvoiceRows)}
+                  >
+                    提交关联发票 ({selectedInvoiceRows.length})
+                  </Button>
+                </>
               ) : null}
               {onOpenVariances && selectedClaimRow ? (
                 <Button
@@ -1143,6 +1176,17 @@ export function OrdersPage({
                 label: ({ order }) => `批次 ${order.batchCode} 操作`,
                 items: ({ contract, order, statusKey, invoiceStatus, settlementStatus }) => {
                   const items: DataTableRowContextMenuItem[] = []
+                  if (!readOnlyPreview) {
+                    items.push({
+                      key: 'register-expense',
+                      label: '登记关联费用',
+                      icon: <Coins size={14} aria-hidden="true" />,
+                      onSelect: () =>
+                        openBusinessExpenseModalForOrders([
+                          { contract, order, statusKey, invoiceStatus, settlementStatus },
+                        ]),
+                    })
+                  }
                   if (!readOnlyPreview && hasInvoicePermission) {
                     items.push({
                       key: 'submit-invoice',
@@ -1346,6 +1390,22 @@ export function OrdersPage({
           </>
         ) : null}
       </Modal>
+
+      <BusinessExpenseModal
+        open={Boolean(expenseModalSeed)}
+        seed={expenseModalSeed}
+        catalog={catalog}
+        contracts={contracts}
+        batches={batches}
+        deals={pactaDealsCache.read()?.deals ?? []}
+        carriers={carriers}
+        onClose={() => setExpenseModalSeed(null)}
+        onSaved={() => {
+          setSelectedLineIds([])
+          void loadContracts()
+          onDataChanged()
+        }}
+      />
 
       <InvoiceSubmissionModal
         request={invoiceModalRequest}

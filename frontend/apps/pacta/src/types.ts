@@ -791,9 +791,172 @@ export interface PactaTargetFinanceStatusBundle {
   payable: PactaOrderFinanceMicroStatus | null
 }
 
+export type PactaBusinessCostType =
+  | 'freight'
+  | 'warehousing'
+  | 'handling'
+  | 'customs'
+  | 'inspection'
+  | 'insurance'
+  | 'commission'
+  | 'sample'
+  | 'other'
+
+export type PactaBusinessCostAllocationScope = 'order_allocated' | 'contract_only'
+
+export type PactaBusinessCostAllocationBasis =
+  | 'auto_tonnage'
+  | 'received_tonnage'
+  | 'dispatched_tonnage'
+  | 'manual_override'
+  | 'quantity'
+
+export type PactaBusinessCostBorneBy = 'company' | 'supplier' | 'customer'
+
+export interface PactaBusinessExpenseOrderAllocationView {
+  id: string
+  dispatchBatchId: string | null
+  batchCode: string | null
+  fulfillmentLineId: string | null
+  productName: string | null
+  customerGroupId: string | null
+  weightTon: string | null
+  weightSource: string
+  allocatedAmount: string
+  isManualOverride: boolean
+}
+
+export interface PactaBusinessExpenseContractView {
+  legalContractId: string | null
+  folioContractId: string | null
+  contractNumber: string | null
+  title: string | null
+  customerGroupId: string | null
+}
+
+export interface PactaBusinessExpenseFinanceStatus {
+  reconciliationStatus: PactaReconciliationStatus
+  invoiceStatus: PactaInvoiceMicroStatus
+  settlementStatus: PactaSettlementMicroStatus
+  isLocked: boolean
+}
+
+export interface PactaBusinessExpenseView {
+  id: string
+  code: string | null
+  referenceNo: string | null
+  costType: PactaBusinessCostType | string
+  label: string
+  allocationScope: PactaBusinessCostAllocationScope
+  allocationBasis: PactaBusinessCostAllocationBasis | null
+  borneBy: PactaBusinessCostBorneBy
+  currency: string
+  dealId: string | null
+  dealName: string | null
+  ownEntityId: string | null
+  ownEntityName: string | null
+  payeePartyId: string | null
+  payeePartyName: string | null
+  periodStart: string | null
+  periodEnd: string | null
+  expectedPaymentDate: string | null
+  externalTonnageNote: string | null
+  notes: string
+  status: 'estimated' | 'actual' | 'reconciled'
+  grossAmount: string | null
+  externalSharedTonnage: string | null
+  externalSharedAmount: string | null
+  estimatedAmount: string | null
+  actualAmount: string | null
+  offsetAmount: string | null
+  effectiveAmount: string | null
+  scopedAllocatedTotal: string | null
+  orderAllocations: PactaBusinessExpenseOrderAllocationView[]
+  contracts: PactaBusinessExpenseContractView[]
+  financeStatus: PactaBusinessExpenseFinanceStatus
+  isScopeTruncated: boolean
+  canEdit: boolean
+  editBlockedReason: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PactaBusinessExpenseOrderInput {
+  dispatchBatchId?: string | null
+  fulfillmentLineId?: string | null
+  manualAllocatedAmount?: string | number | null
+}
+
+export interface PactaCreateBusinessExpenseInput {
+  costType: string
+  label: string
+  referenceNo?: string | null
+  allocationScope?: PactaBusinessCostAllocationScope
+  allocationBasis?: PactaBusinessCostAllocationBasis | null
+  borneBy?: PactaBusinessCostBorneBy
+  currency?: string
+  entryType?: 'estimate' | 'actual'
+  grossAmount?: string | number
+  amount?: string | number
+  occurredOn: string
+  dealId?: string | null
+  ownEntityId?: string | null
+  payeePartyId?: string | null
+  periodStart?: string | null
+  periodEnd?: string | null
+  expectedPaymentDate?: string | null
+  externalSharedTonnage?: string | number | null
+  externalTonnageNote?: string | null
+  notes?: string
+  orderAllocations?: PactaBusinessExpenseOrderInput[]
+  contractIds?: string[]
+  contractId?: string | null
+}
+
+export interface PactaUpdateBusinessExpenseInput {
+  costType?: string
+  label?: string
+  referenceNo?: string | null
+  allocationBasis?: PactaBusinessCostAllocationBasis | null
+  borneBy?: PactaBusinessCostBorneBy
+  currency?: string
+  grossAmount?: string | number
+  occurredOn?: string
+  dealId?: string | null
+  ownEntityId?: string | null
+  payeePartyId?: string | null
+  periodStart?: string | null
+  periodEnd?: string | null
+  expectedPaymentDate?: string | null
+  externalSharedTonnage?: string | number | null
+  externalTonnageNote?: string | null
+  notes?: string
+  orderAllocations?: PactaBusinessExpenseOrderInput[]
+  contractIds?: string[]
+}
+
+export interface PactaReconcileBusinessExpenseInput {
+  actualAmount: string | number
+  grossAmount?: string | number
+  occurredOn: string
+  ownEntityId?: string | null
+  payeePartyId?: string | null
+  expectedPaymentDate?: string | null
+  allocationBasis?: PactaBusinessCostAllocationBasis | null
+  externalSharedTonnage?: string | number | null
+  externalTonnageNote?: string | null
+  orderAllocations?: PactaBusinessExpenseOrderInput[]
+  notes?: string
+}
+
 export type PactaInvoiceSubmissionKind = 'sale_invoice' | 'purchase_invoice' | 'freight_invoice'
 export type PactaInvoiceSubmissionStatus = 'pending_verification' | 'posted' | 'returned' | 'withdrawn'
-export type PactaInvoiceSubmissionLinkKind = 'dispatch_batch' | 'fulfillment_line' | 'vehicle_group' | 'folio_contract'
+export type PactaInvoiceSubmissionLinkKind =
+  | 'dispatch_batch'
+  | 'fulfillment_line'
+  | 'vehicle_group'
+  | 'folio_contract'
+  | 'other_cost_item'
 
 export interface PactaInvoicePreviewField {
   value: string | null

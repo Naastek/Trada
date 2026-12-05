@@ -235,6 +235,14 @@ export function DealsView({
     selectTab("list")
   }
 
+  const portfolioByDeal = useMemo(() => {
+    const map = new Map<string, Bootstrap["reporting"]["portfolio"]>()
+    for (const row of boot.reporting.portfolio ?? []) {
+      map.set(row.dealId, [...(map.get(row.dealId) ?? []), row])
+    }
+    return map
+  }, [boot.reporting.portfolio])
+
   const contractAnalysisByDeal = useMemo(() => {
     const map = new Map<string, NonNullable<Bootstrap["reporting"]["contractAnalysis"]>["byDeal"]>()
     for (const row of boot.reporting.contractAnalysis?.byDeal ?? []) {
@@ -303,9 +311,24 @@ export function DealsView({
 
   const renderDealDetail = (deal: TradeDeal, detailTab: ProjectDetailTab) => {
     const dealContracts = boot.legalContracts.filter((contract) => contract.dealId === deal.id)
+    const dealContractIds = new Set(dealContracts.map((contract) => contract.id))
+    const dealExecutionIds = new Set(boot.executions.filter((e) => e.dealId === deal.id).map((e) => e.id))
     const purchaseContracts = dealContracts.filter((contract) => contract.direction === "purchase")
     const saleContracts = dealContracts.filter((contract) => contract.direction === "sale")
-    const dealCosts = boot.otherCosts.filter((cost) => cost.dealId === deal.id)
+    const dealCosts = boot.otherCosts.filter((cost) =>
+      cost.dealId === deal.id ||
+      (cost.contractId ? dealContractIds.has(cost.contractId) : false) ||
+      (cost.contractIds ?? []).some((cid) => dealContractIds.has(cid)) ||
+      (cost.orderAllocations ?? []).some((a) => Boolean(a.legacyExecutionId && dealExecutionIds.has(a.legacyExecutionId))),
+    )
+    const missingPayDateCosts = dealCosts.filter((cost) => (!cost.borneBy || cost.borneBy === "company") && !cost.expectedPaymentDate)
+    const portfolioRows = portfolioByDeal.get(deal.id) ?? []
+    const foreignCostMap = new Map<string, { currency: import("../api").Currency; amount: string; count: number }>()
+    for (const pr of portfolioRows) {
+      for (const fc of pr.foreignCurrencyCosts ?? []) {
+        if (!foreignCostMap.has(fc.currency)) foreignCostMap.set(fc.currency, fc)
+      }
+    }
     const analyses = contractAnalysisByDeal.get(deal.id) ?? []
     const primaryAnalysis = analyses[0] ?? null
 
@@ -355,8 +378,32 @@ export function DealsView({
                   value={primaryAnalysis?.peakCashOccupationAmount != null ? formatAmount(primaryAnalysis.peakCashOccupationAmount, primaryAnalysis.currency) : "待补日期/账期"}
                   note={primaryAnalysis?.peakDate ? `预计峰值日 ${formatBusinessDate(primaryAnalysis.peakDate)}` : "按采销与费用日期轧差"}
                 />
-                <Metric label="挂接其他费用" value={`${dealCosts.length} 项`} note="含挂接到具体合同及归组级的费用" />
+                <Metric label="挂接其他费用" value={`${dealCosts.length} 项`} note="含订单分摊及合同/归组直挂费用" />
               </div>
+              {analyses.length > 1 ? (
+                <div className="richer-coverage-note" role="status" style={{ marginTop: 12 }}>
+                  <Status tone="neutral">多币种并列</Status>
+                  <span>
+                    {analyses.map((a) => `${a.currency} 预计毛利 ${a.contributionMarginAmount != null ? formatAmount(a.contributionMarginAmount, a.currency) : "待配齐"}`).join(" · ")}
+                  </span>
+                </div>
+              ) : null}
+              {foreignCostMap.size > 0 ? (
+                <div className="richer-coverage-note" role="status" style={{ marginTop: 12 }}>
+                  <Status tone="warning">异币种业务费用（不跨币种混减）</Status>
+                  <span>
+                    {[...foreignCostMap.values()].map((fc) => `${formatAmount(fc.amount, fc.currency)}（${fc.count} 笔）`).join(" · ")}
+                  </span>
+                </div>
+              ) : null}
+              {missingPayDateCosts.length > 0 ? (
+                <div className="richer-coverage-note richer-coverage-note--warning" role="status" style={{ marginTop: 12 }}>
+                  <Status tone="warning">资金缺口提示</Status>
+                  <span>
+                    {missingPayDateCosts.length} 笔我方承担业务费用缺少预计付款日（{missingPayDateCosts.slice(0, 3).map((c) => c.code ?? c.label).join("、")}），未纳入现金占用峰值测算。
+                  </span>
+                </div>
+              ) : null}
               {primaryAnalysis?.warnings?.length ? (
                 <div className="richer-coverage-note richer-coverage-note--warning" role="status" style={{ marginTop: 12 }}>
                   <Status tone="warning">待补齐提示</Status>
@@ -407,11 +454,15 @@ export function DealsView({
                       key: "item",
                       title: "费用项目",
                       width: "wide-content",
-                      getValue: (cost) => `${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
+                      getValue: (cost) => `${cost.code ?? ""} ${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
                       render: (cost) => (
                         <>
-                          <strong>{cost.label}</strong>
-                          <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
+                          <strong>{cost.code ? `${cost.code} · ` : ""}{cost.label}</strong>
+                          <div className="richer-cell-muted">
+                            {OTHER_COST_TYPE_LABELS[cost.costType]}
+                            {cost.payeePartyId ? ` · ${labelOfParty(boot.parties, cost.payeePartyId)}` : (!cost.borneBy || cost.borneBy === "company") ? " · 待补收款服务商" : ""}
+                            {cost.borneBy && cost.borneBy !== "company" ? ` · ${cost.borneBy === "supplier" ? "供应商承担（不计毛利）" : "客户承担（不计毛利）"}` : ""}
+                          </div>
                         </>
                       ),
                     },
@@ -419,8 +470,16 @@ export function DealsView({
                       key: "source",
                       title: "挂接来源",
                       width: "content",
-                      getValue: (cost) => cost.contractId ? (boot.legalContracts.find((c) => c.id === cost.contractId)?.contractNumber ?? "合同") : "归组级费用",
+                      getValue: (cost) => cost.allocationScope === "order_allocated" ? "按订单分摊" : cost.contractId ? (boot.legalContracts.find((c) => c.id === cost.contractId)?.contractNumber ?? "合同") : "归组级费用",
                       render: (cost) => {
+                        if (cost.allocationScope === "order_allocated") {
+                          return (
+                            <>
+                              <Status tone="neutral">按订单分摊</Status>
+                              <div className="richer-cell-muted">{cost.orderAllocations?.length ?? 0} 笔订单</div>
+                            </>
+                          )
+                        }
                         const attachedContract = cost.contractId ? boot.legalContracts.find((c) => c.id === cost.contractId) : undefined
                         return attachedContract ? (
                           <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: attachedContract })}>
@@ -438,7 +497,13 @@ export function DealsView({
                       render: (cost) => (
                         <>
                           <div>{formatBusinessDate(cost.periodStart)} 至 {formatBusinessDate(cost.periodEnd)}</div>
-                          <div className="richer-cell-muted">预计付款 {formatBusinessDate(cost.expectedPaymentDate)}</div>
+                          {cost.expectedPaymentDate ? (
+                            <div className="richer-cell-muted">预计付款 {formatBusinessDate(cost.expectedPaymentDate)}</div>
+                          ) : (!cost.borneBy || cost.borneBy === "company") ? (
+                            <Status tone="warning">缺预计付款日</Status>
+                          ) : (
+                            <div className="richer-cell-muted">—</div>
+                          )}
                         </>
                       ),
                     },
@@ -681,13 +746,34 @@ export function DealsView({
               filterType: "number",
               getValue: (deal) => ((contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null)?.contributionMarginAmount ?? null,
               render: (deal) => {
-                const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
-                return analysis?.contributionMarginAmount != null ? (
+                const dealAnalyses = contractAnalysisByDeal.get(deal.id) ?? []
+                const portfolioRows = portfolioByDeal.get(deal.id) ?? []
+                const foreignCosts = portfolioRows.flatMap((pr) => pr.foreignCurrencyCosts ?? [])
+                const primary = dealAnalyses[0] ?? null
+                if (!dealAnalyses.length || dealAnalyses.every((a) => a.contributionMarginAmount == null)) {
+                  return foreignCosts.length > 0 ? (
+                    <div className="richer-cell-muted">
+                      异币种费用 {foreignCosts.map((fc) => formatAmount(fc.amount, fc.currency)).join(" / ")}
+                    </div>
+                  ) : <span className="richer-cell-muted">—</span>
+                }
+                return (
                   <>
-                    <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong>
-                    <div className="richer-cell-muted">{analysis.marginRate ? `毛利率 ${formatPercent(analysis.marginRate)}` : ""}</div>
+                    {dealAnalyses
+                      .filter((a) => a.contributionMarginAmount != null)
+                      .map((a) => (
+                        <div key={a.currency}>
+                          <strong>{formatAmount(a.contributionMarginAmount, a.currency)}</strong>
+                        </div>
+                      ))}
+                    <div className="richer-cell-muted">
+                      {primary?.marginRate ? `毛利率 ${formatPercent(primary.marginRate)}` : ""}
+                      {foreignCosts.length > 0
+                        ? ` · 异币种 ${foreignCosts.map((fc) => formatAmount(fc.amount, fc.currency)).join(" / ")}`
+                        : ""}
+                    </div>
                   </>
-                ) : <span className="richer-cell-muted">—</span>
+                )
               },
             },
             {

@@ -191,6 +191,13 @@ export function ArApInvoiceDrawer({
         } else if (link.linkKind === 'vehicle_group') {
           const matched = sources.find((s) => s.valuation.pactaVehicleGroupId === link.targetId)
           if (matched) preSelected.add(sourceKey(matched.valuation.sourceType, matched.valuation.sourceId))
+        } else if (link.linkKind === 'other_cost_item') {
+          const matched = sources.find(
+            (s) =>
+              (s.valuation.sourceType === 'other_cost_item' || s.valuation.sourceType === 'other_cost_entry') &&
+              s.valuation.sourceId === link.targetId,
+          )
+          if (matched) preSelected.add(sourceKey(matched.valuation.sourceType, matched.valuation.sourceId))
         }
       }
       setSelectedSourceKeys(preSelected)

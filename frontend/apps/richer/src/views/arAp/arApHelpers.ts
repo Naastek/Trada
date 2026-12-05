@@ -59,14 +59,15 @@ export const SOURCE_TYPE_LABELS: Record<ArApSourceType, string> = {
   execution_sale: '销售订单',
   execution_purchase: '采购订单',
   freight_order: '整车运费',
-  other_cost_entry: '其他费用',
+  other_cost_entry: '业务费用',
+  other_cost_item: '业务费用',
   contract_amount_item: '合同增减项',
 }
 
 export const SUBMISSION_KIND_LABELS: Record<string, string> = {
   sale_invoice: '销售开票',
   purchase_invoice: '采购收票',
-  freight_invoice: '运费收票',
+  freight_invoice: '费用收票',
 }
 
 export const SUBMISSION_STATUS_META: Record<string, { label: string; tone: StatusTone }> = {
@@ -169,6 +170,10 @@ export function formatSubmissionLinkSummary(
       if (l.linkKind === 'dispatch_batch') {
         const exec = boot.executions.find((e) => e.pactaBatchCode === l.targetId)
         return exec ? `批次 ${exec.pactaBatchCode}` : `批次 ${l.targetId.slice(0, 8)}`
+      }
+      if (l.linkKind === 'other_cost_item') {
+        const oc = boot.otherCosts.find((c) => c.id === l.targetId)
+        return oc ? `费用 ${oc.code || oc.label}` : `费用 ${l.targetId.slice(0, 8)}`
       }
       return `${l.linkKind}:${l.targetId.slice(0, 8)}`
     })

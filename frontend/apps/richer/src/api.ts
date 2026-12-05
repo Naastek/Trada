@@ -242,8 +242,52 @@ export type FolioContractOption = {
 }
 export type ContractLink = { id: string; dealId: string; purchaseContractId: string; saleContractId: string; createdByAuthUserId: string; createdAt: string }
 export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'sample' | 'other'
-export type OtherCostEntry = { id: string; costItemId: string; entryType: 'estimate' | 'actual' | 'offset'; amount: string; occurredOn: string; evidenceDocumentId: string | null; notes: string; createdByAuthUserId: string; createdAt: string }
-export type OtherCostItem = { id: string; contractId?: string | null; contractLinkId: string | null; dealId: string | null; purchaseContractId: string | null; saleContractId: string | null; costType: OtherCostType; label: string; currency: Currency; periodStart: string | null; periodEnd: string | null; expectedPaymentDate: string | null; notes: string; entries: OtherCostEntry[]; estimatedAmount: string; actualAmount: string; offsetAmount: string; effectiveAmount: string; varianceAmount: string | null; status: 'estimated' | 'actual' | 'reconciled'; createdByAuthUserId: string; createdAt: string; updatedAt: string }
+export type OtherCostEntry = { id: string; costItemId: string; entryType: 'estimate' | 'actual' | 'offset'; amount: string; occurredOn: string; evidenceDocumentId: string | null; sourceStatementId?: string | null; sourceStatementRevision?: number | null; reversalOfEntryId?: string | null; notes: string; createdByAuthUserId: string; createdAt: string }
+export type OtherCostOrderAllocation = { id: string; costItemId: string; dispatchBatchId: string | null; fulfillmentLineId: string | null; legacyExecutionId: string | null; weightTon: string | null; weightSource: string; allocatedAmount: string; isManualOverride: boolean }
+export type OtherCostAllocationLedgerEntry = { id: string; costItemId: string; targetKey: string; dispatchBatchId: string | null; fulfillmentLineId: string | null; executionId: string | null; dealId: string | null; currency: Currency; effectiveMonth: string; deltaAmount: string; entryKind: string; sourceEntryId: string | null; sourceStatementId: string | null; sourceStatementRevision: number | null; idempotencyKey: string; createdAt: string }
+export type OtherCostItem = {
+  id: string
+  code?: string | null
+  referenceNo?: string | null
+  contractId?: string | null
+  contractLinkId: string | null
+  dealId: string | null
+  purchaseContractId: string | null
+  saleContractId: string | null
+  costType: OtherCostType
+  label: string
+  currency: Currency
+  allocationScope?: 'contract_only' | 'order_allocated'
+  allocationBasis?: 'auto_tonnage' | 'received_tonnage' | 'dispatched_tonnage' | 'manual_override' | 'quantity' | null
+  borneBy?: 'company' | 'supplier' | 'customer'
+  ownEntityId?: string | null
+  payeePartyId?: string | null
+  grossAmount?: string | null
+  externalSharedTonnage?: string | null
+  externalSharedAmount?: string | null
+  externalTonnageNote?: string | null
+  legacyFreightOrderId?: string | null
+  legacyVehicleGroupId?: string | null
+  legacyExecutionId?: string | null
+  deletedAt?: string | null
+  periodStart: string | null
+  periodEnd: string | null
+  expectedPaymentDate: string | null
+  notes: string
+  entries: OtherCostEntry[]
+  orderAllocations?: OtherCostOrderAllocation[]
+  allocationLedgerEntries?: OtherCostAllocationLedgerEntry[]
+  contractIds?: string[]
+  estimatedAmount: string
+  actualAmount: string
+  offsetAmount: string
+  effectiveAmount: string
+  varianceAmount: string | null
+  status: 'estimated' | 'actual' | 'reconciled'
+  createdByAuthUserId: string
+  createdAt: string
+  updatedAt: string
+}
 export type ProfitSnapshot = { id: string; executionId: string; dealId: string | null; termsVersion: number | null; revision: number; policyVersion: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; allocatedDirectCostAmount: string; contributionMarginAmount: string; contributionMarginRate: string; inputHash: string; createdAt: string }
 export type Execution = {
   id: string
@@ -442,7 +486,7 @@ export type DocumentKind = 'main_contract' | 'quotation' | 'addendum' | 'order' 
 export type BusinessDocument = { id: string; fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; linkedType: LinkedType; linkedId: string; ownerAuthUserId: string; contractRevisionId: string | null; rootDocumentId: string; version: number; isCurrent: boolean; documentKind: DocumentKind; changeReason: string; createdAt: string }
 export type BusinessHealth = 'loss' | 'thin' | 'healthy'
 export type BusinessCashOccupation = { currency: Currency; peakAmount: string | null; peakDate: string | null; coverage: 'complete' | 'partial' | 'unavailable' | 'execution_plan_required'; warnings: string[] }
-export type PortfolioHealthRow = { dealId: string; code: string; customerGroupId: string | null; customerGroupName: string | null; customerPartyId: string | null; customerName: string | null; productId: string | null; productName: string | null; category: string; ownerAuthUserId: string; currency: Currency; quantityUnit: string; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; directCostAmount: string; marginRate: string; unitMargin: string; health: BusinessHealth; contributionMarginAmount: string; cashOccupation: BusinessCashOccupation }
+export type PortfolioHealthRow = { dealId: string; code: string; customerGroupId: string | null; customerGroupName: string | null; customerPartyId: string | null; customerName: string | null; productId: string | null; productName: string | null; category: string; ownerAuthUserId: string; currency: Currency; quantityUnit: string; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; directCostAmount: string; marginRate: string; unitMargin: string; crossMonthCostAdjustmentAmount?: string; foreignCurrencyCosts?: Array<{ currency: Currency; amount: string; count: number }>; health: BusinessHealth; contributionMarginAmount: string; cashOccupation: BusinessCashOccupation }
 export type FullCycleProjectionRow = { dealId: string; code: string; category: string; productId: string | null; productName: string | null; customerGroupId: string | null; customerGroupName: string | null; ownerAuthUserId: string; currency: Currency; quantityUnit: string; purchaseQuantity: string; saleQuantity: string; revenueAmount: string | null; purchaseCostAmount: string | null; directCostAmount: string; contributionMarginAmount: string | null; marginRate: string | null; health: BusinessHealth | null; coverage: 'complete' | 'partial'; notes: string[]; warnings: string[]; cashOccupation: BusinessCashOccupation }
 export type MarginTrendPoint = { date: string; currency: Currency; quantityUnit: string; quantity: string; contributionMarginAmount: string; unitMargin: string }
 export type CashTimelinePoint = { date: string; netFlowAmount: string; cumulativePosition: string }

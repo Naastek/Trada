@@ -510,7 +510,7 @@ export function Reports({
                       { key: "revenue", title: "预计销售额", width: "amount", numeric: true, filterType: "number", getValue: (row) => row.revenueAmount, render: (row) => formatAmount(row.revenueAmount, row.currency) },
                       {
                         key: "cost",
-                        title: "采购成本 / 其他费用",
+                        title: "采购成本 / 业务费用",
                         width: "amount",
                         minWidth: "10.5rem",
                         numeric: true,
@@ -519,7 +519,9 @@ export function Reports({
                         render: (row) => (
                           <>
                             <div>{formatAmount(row.purchaseCostAmount, row.currency)}</div>
-                            <div className="richer-cell-muted">其他费用 {formatAmount(row.otherCostAmount ?? row.directCostAmount, row.currency)}</div>
+                            <div className="richer-cell-muted">
+                              业务费用 {formatAmount(row.otherCostAmount ?? row.directCostAmount, row.currency)}
+                            </div>
                           </>
                         ),
                       },

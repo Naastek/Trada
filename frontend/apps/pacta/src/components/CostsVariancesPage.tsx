@@ -1,29 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Coins, Plus, Receipt, RefreshCw, Truck } from 'lucide-react'
-import { CheckboxField } from '@trada/ui/checkbox'
+import { AlertTriangle, Coins, Edit3, Eye, Plus, Receipt, RefreshCw, Trash2 } from 'lucide-react'
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
-import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Modal, ModalActions, Panel } from '@trada/ui/surfaces'
+import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
+import { Modal, ModalActions, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
-import { pactaFreightCache, pactaOtherCostsCache, pactaVariancesCache } from '../dataCache'
-import { todayDateString } from '../draftBuilder'
 import {
-  computeSplitFreightPreview,
-  formatPactaMoney,
-  formatTonQty,
-} from '../utils/format'
+  getContractsCache,
+  getDispatchesCache,
+  pactaBusinessExpensesCache,
+  pactaDealsCache,
+  pactaFreightCache,
+  pactaVariancesCache,
+} from '../dataCache'
+import { todayDateString } from '../draftBuilder'
 import type {
+  PactaActor,
+  PactaBusinessExpenseView,
+  PactaCatalog,
   PactaContractAmountItemView,
-  PactaOtherCostItemView,
+  PactaContractSummary,
+  PactaDealSummary,
+  PactaDispatchBatch,
   PactaVarianceCandidateView,
-  PactaVehicleFreightItem,
 } from '../types'
+import {
+  BORNE_BY_SHORT_LABELS,
+  BUSINESS_COST_TYPE_LABELS,
+  BUSINESS_COST_TYPE_OPTIONS,
+  CURRENCY_OPTIONS,
+  EXPENSE_STATUS_META,
+  RECONCILIATION_MICRO_STATUS_LABELS,
+} from '../utils/businessExpense'
+import { formatPactaMoney, formatTonQty } from '../utils/format'
+import {
+  canSubmitInvoices,
+  ORDER_INVOICE_MICRO_STATUS_META,
+  ORDER_SETTLEMENT_MICRO_STATUS_META,
+} from '../utils/invoiceSubmission'
+import {
+  BusinessExpenseModal,
+  ReconcileBusinessExpenseModal,
+  type BusinessExpenseModalSeed,
+} from './BusinessExpenseModal'
+import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 
 export type CostsTab = 'expenses' | 'claims'
 export type CostsExpenseKind = 'freight' | 'other'
@@ -34,6 +60,7 @@ export interface CostsExpenseDeepLink {
   vehicleGroupId?: string | null
   dealId?: string | null
   contractId?: string | null
+  orderLineIds?: string[]
   nonce: number
 }
 
@@ -52,29 +79,6 @@ export interface VarianceClaimDeepLink {
   actualReceivedDate?: string | null
   nonce: number
 }
-
-const CURRENCY_OPTIONS = [
-  { value: 'CNY', label: 'CNY' },
-  { value: 'USD', label: 'USD' },
-  { value: 'HKD', label: 'HKD' },
-  { value: 'EUR', label: 'EUR' },
-]
-
-const OTHER_COST_TYPE_OPTIONS = [
-  { value: 'warehousing', label: '仓储费' },
-  { value: 'handling', label: '装卸费' },
-  { value: 'customs', label: '报关清关费' },
-  { value: 'inspection', label: '检验检疫费' },
-  { value: 'insurance', label: '保险费' },
-  { value: 'commission', label: '佣金' },
-  { value: 'sample', label: '样品费' },
-  { value: 'other', label: '其他杂费' },
-  { value: 'freight', label: '运费' },
-]
-
-const OTHER_COST_TYPE_LABELS: Record<string, string> = Object.fromEntries(
-  OTHER_COST_TYPE_OPTIONS.map((item) => [item.value, item.label]),
-)
 
 const AMOUNT_TYPE_LABELS: Record<string, string> = {
   compensation: '货损 / 责任方赔付',
@@ -99,91 +103,76 @@ const AMOUNT_STATUS_LABELS: Record<string, string> = {
   paid: '已付款',
 }
 
+const EMPTY_CATALOG: PactaCatalog = {
+  groups: [],
+  entities: [],
+  serviceCompanies: [],
+  customers: [],
+  upstreamCompanies: [],
+  products: [],
+  locations: [],
+  shipFromWarehouses: [],
+  receivingWarehouses: [],
+}
+
 export function CostsVariancesPage({
+  actor = null,
+  catalog = EMPTY_CATALOG,
   activeTab,
   onTabChange,
   expenseDeepLink = null,
   varianceClaimDeepLink = null,
   onClearExpenseDeepLink,
   onClearVarianceDeepLink,
+  onInvoiceSubmitted,
   onDataChanged,
 }: {
+  actor?: PactaActor | null
+  catalog?: PactaCatalog
   activeTab: CostsTab
   onTabChange: (tab: CostsTab) => void
   expenseDeepLink?: CostsExpenseDeepLink | null
   varianceClaimDeepLink?: VarianceClaimDeepLink | null
   onClearExpenseDeepLink?: () => void
   onClearVarianceDeepLink?: () => void
+  onInvoiceSubmitted?: () => void
   onDataChanged: () => void
 }) {
-  const initialFreight = pactaFreightCache.read()
-  const initialOtherCosts = pactaOtherCostsCache.read()
+  const readOnlyPreview = isReadOnlyPreviewActive()
+  const hasSubmitInvoicePerm = canSubmitInvoices(actor)
+  const { confirm, confirmDialog } = useConfirmDialog()
+
+  const initialExpenses = pactaBusinessExpensesCache.read()
   const initialVariances = pactaVariancesCache.read()
-  const hasInitialCache = Boolean(initialFreight && initialOtherCosts && initialVariances)
+  const hasInitialCache = Boolean(initialExpenses && initialVariances)
   const [loading, setLoading] = useState(() => !hasInitialCache)
   const [error, setError] = useState('')
 
-  // Expenses subview & filters
-  const [expenseSubView, setExpenseSubView] = useState<CostsExpenseKind>(() =>
-    expenseDeepLink?.kind === 'other' ? 'other' : 'freight',
+  // Unified expenses state & filters
+  const [expenses, setExpenses] = useState<PactaBusinessExpenseView[]>(() => initialExpenses?.items ?? [])
+  const [contracts, setContracts] = useState<PactaContractSummary[]>(
+    () => getContractsCache('all', 'active').read()?.contracts ?? [],
   )
-  const [expenseSearch, setExpenseSearch] = useState('')
-  const [freightStatusFilter, setFreightStatusFilter] = useState<'all' | 'pending' | 'saved'>('all')
-  const [otherStatusFilter, setOtherStatusFilter] = useState<'all' | 'estimated' | 'actual' | 'reconciled'>('all')
-
-  // Freight data & modal fields
-  const [vehicleGroups, setVehicleGroups] = useState<PactaVehicleFreightItem[]>(
-    () => initialFreight?.vehicleGroups ?? [],
+  const [batches, setBatches] = useState<PactaDispatchBatch[]>(
+    () => getDispatchesCache('all').read()?.batches ?? [],
+  )
+  const [deals, setDeals] = useState<PactaDealSummary[]>(
+    () => pactaDealsCache.read()?.deals ?? [],
   )
   const [carriers, setCarriers] = useState<Array<{ id: string; name: string }>>(
-    () => initialFreight?.carriers ?? [],
+    () => pactaFreightCache.read()?.carriers ?? [],
   )
-  const [selectedVehicleGroupId, setSelectedVehicleGroupId] = useState('')
-  const [carrierPartyId, setCarrierPartyId] = useState('')
-  const [freightRef, setFreightRef] = useState('')
-  const [grossVehicleAmount, setGrossVehicleAmount] = useState('')
-  const [freightCurrency, setFreightCurrency] = useState('CNY')
-  const [borneBy, setBorneBy] = useState<'company' | 'supplier' | 'customer'>('company')
-  const [allocationBasis, setAllocationBasis] = useState<'received_tonnage' | 'dispatched_tonnage'>('received_tonnage')
-  const [expectedPaymentDate, setExpectedPaymentDate] = useState('')
-  const [includeExternal, setIncludeExternal] = useState(false)
-  const [externalTonnage, setExternalTonnage] = useState('')
-  const [externalNote, setExternalNote] = useState('')
-  const [savingFreight, setSavingFreight] = useState(false)
 
-  // Other costs data & modal fields
-  const [otherCosts, setOtherCosts] = useState<PactaOtherCostItemView[]>(() => initialOtherCosts?.items ?? [])
-  const [costDeals, setCostDeals] = useState<Array<{ id: string; code: string; name: string }>>(
-    () => initialOtherCosts?.deals ?? [],
-  )
-  const [costContracts, setCostContracts] = useState<
-    Array<{ id: string; contractNumber: string; title: string; dealId: string | null }>
-  >(() => initialOtherCosts?.contracts ?? [])
-  const [costDealId, setCostDealId] = useState('')
-  const [costContractId, setCostContractId] = useState('')
-  const [costType, setCostType] = useState('warehousing')
-  const [costLabel, setCostLabel] = useState('')
-  const [costCurrency, setCostCurrency] = useState('CNY')
-  const [costEntryType, setCostEntryType] = useState<'estimate' | 'actual'>('estimate')
-  const [costAmount, setCostAmount] = useState('')
-  const [costOccurredOn, setCostOccurredOn] = useState(todayDateString())
-  const [costPeriodStart, setCostPeriodStart] = useState('')
-  const [costPeriodEnd, setCostPeriodEnd] = useState('')
-  const [costExpectedPayDate, setCostExpectedPayDate] = useState('')
-  const [costNotes, setCostNotes] = useState('')
-  const [savingCost, setSavingCost] = useState(false)
+  const [expenseSearch, setExpenseSearch] = useState('')
+  const [costTypeFilter, setCostTypeFilter] = useState<string>('all')
+  const [borneByFilter, setBorneByFilter] = useState<string>('all')
+  const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [financeFilter, setFinanceFilter] = useState<string>('all')
 
-  // Unified expense modal state
-  const [expenseModalOpen, setExpenseModalOpen] = useState(false)
-  const [expenseEntryMode, setExpenseEntryMode] = useState<CostsExpenseKind>('freight')
-
-  // Reconcile modal state
-  const [reconcileTarget, setReconcileTarget] = useState<PactaOtherCostItemView | null>(null)
-  const [reconcileAmount, setReconcileAmount] = useState('')
-  const [reconcileDate, setReconcileDate] = useState(todayDateString())
-  const [reconcilePayDate, setReconcilePayDate] = useState('')
-  const [reconcileNotes, setReconcileNotes] = useState('')
-  const [savingReconcile, setSavingReconcile] = useState(false)
+  // Unified expense & reconcile & invoice modals
+  const [expenseModalSeed, setExpenseModalSeed] = useState<BusinessExpenseModalSeed | null>(null)
+  const [reconcileTarget, setReconcileTarget] = useState<PactaBusinessExpenseView | null>(null)
+  const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
 
   // Variances / Claims state
   const [varianceCandidates, setVarianceCandidates] = useState<PactaVarianceCandidateView[]>(
@@ -219,46 +208,53 @@ export function CostsVariancesPage({
   const handledVarianceNonceRef = useRef<number | null>(null)
 
   const loadData = useCallback(async (options?: { background?: boolean }) => {
-    const hasAllCache = Boolean(
-      pactaFreightCache.read() && pactaOtherCostsCache.read() && pactaVariancesCache.read(),
-    )
+    const hasAllCache = Boolean(pactaBusinessExpensesCache.read() && pactaVariancesCache.read())
     const background = Boolean(options?.background && hasAllCache)
     if (!background) {
       setLoading(true)
       setError('')
     }
     try {
-      const [freightRes, otherRes, varianceRes] = await Promise.all([
-        api.listVehicleFreight(),
-        api.listOtherCosts(),
+      const [expRes, varianceRes, contractRes, dispatchRes, dealsRes, freightRes] = await Promise.all([
+        api.listBusinessExpenses(),
         api.listVariances(),
+        api.listContracts({ kind: 'all', status: 'active' }).catch(() => null),
+        api.listDispatches({ stage: 'all' }).catch(() => null),
+        api.listDeals().catch(() => null),
+        api.listVehicleFreight().catch(() => null),
       ])
-      const normalizedFreight = {
-        vehicleGroups: freightRes?.vehicleGroups ?? [],
-        carriers: freightRes?.carriers ?? [],
-      }
-      const normalizedOther = {
-        items: otherRes?.items ?? [],
-        deals: otherRes?.deals ?? [],
-        contracts: otherRes?.contracts ?? [],
-      }
+
+      const normalizedExpenses = { items: expRes?.items ?? [] }
       const normalizedVariances = {
         candidates: varianceRes?.candidates ?? [],
         amountItems: varianceRes?.amountItems ?? [],
         contracts: varianceRes?.contracts ?? [],
       }
-      pactaFreightCache.write(normalizedFreight)
-      pactaOtherCostsCache.write(normalizedOther)
+
+      pactaBusinessExpensesCache.write(normalizedExpenses)
       pactaVariancesCache.write(normalizedVariances)
 
-      setVehicleGroups(normalizedFreight.vehicleGroups)
-      setCarriers(normalizedFreight.carriers)
-      setOtherCosts(normalizedOther.items)
-      setCostDeals(normalizedOther.deals)
-      setCostContracts(normalizedOther.contracts)
+      setExpenses(normalizedExpenses.items)
       setVarianceCandidates(normalizedVariances.candidates)
       setAmountItems(normalizedVariances.amountItems)
       setVarianceContracts(normalizedVariances.contracts)
+
+      if (contractRes) {
+        getContractsCache('all', 'active').write(contractRes)
+        setContracts(contractRes.contracts)
+      }
+      if (dispatchRes) {
+        getDispatchesCache('all').write(dispatchRes)
+        setBatches(dispatchRes.batches)
+      }
+      if (dealsRes) {
+        pactaDealsCache.write(dealsRes)
+        setDeals(dealsRes.deals)
+      }
+      if (freightRes) {
+        pactaFreightCache.write(freightRes)
+        setCarriers(freightRes.carriers ?? [])
+      }
     } catch (cause) {
       if (!background) {
         setError(cause instanceof ApiError ? cause.message : '加载费用管理数据失败')
@@ -273,121 +269,48 @@ export function CostsVariancesPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadData])
 
-  const populateFreightFields = useCallback(
-    (vg: PactaVehicleFreightItem | null, carrierList: Array<{ id: string; name: string }>) => {
-      if (!vg) {
-        setSelectedVehicleGroupId('')
-        setCarrierPartyId(carrierList[0]?.id ?? '')
-        setFreightRef('')
-        setGrossVehicleAmount('')
-        setFreightCurrency('CNY')
-        setBorneBy('company')
-        setAllocationBasis('received_tonnage')
-        setExpectedPaymentDate('')
-        setIncludeExternal(false)
-        setExternalTonnage('')
-        setExternalNote('')
-        return
-      }
-      const existing = vg.existingFreightOrder
-      setSelectedVehicleGroupId(vg.vehicleGroupId)
-      setCarrierPartyId(existing?.carrierPartyId ?? carrierList[0]?.id ?? '')
-      setFreightRef(existing?.reference ?? `FRT-${vg.vehicleGroupCode}`)
-      setGrossVehicleAmount(
-        existing?.grossVehicleAmount != null
-          ? String(existing.grossVehicleAmount)
-          : existing?.amount != null
-            ? String(existing.amount)
-            : '',
-      )
-      setFreightCurrency(existing?.currency ?? 'CNY')
-      setBorneBy(existing?.borneBy ?? 'company')
-      setAllocationBasis(
-        existing?.allocationBasis === 'dispatched_tonnage'
-          ? 'dispatched_tonnage'
-          : vg.hasAllReceivedTonnage
-            ? 'received_tonnage'
-            : 'dispatched_tonnage',
-      )
-      setExpectedPaymentDate(existing?.expectedPaymentDate ?? '')
-      const ext = existing?.externalSharedTonnage ?? (Number(vg.externalSharedTonnage) > 0 ? vg.externalSharedTonnage : '')
-      setIncludeExternal(Number(ext || 0) > 0)
-      setExternalTonnage(ext || '')
-      setExternalNote(existing?.externalTonnageNote ?? vg.externalTonnageNote ?? '')
-    },
-    [],
-  )
-
-  const resetOtherCostFields = useCallback(
-    (overrides?: { dealId?: string; contractId?: string }) => {
-      setCostDealId(overrides?.dealId ?? (overrides?.contractId ? '' : (costDeals[0]?.id ?? '')))
-      setCostContractId(overrides?.contractId ?? '')
-      setCostType('warehousing')
-      setCostLabel('')
-      setCostCurrency('CNY')
-      setCostEntryType('estimate')
-      setCostAmount('')
-      setCostOccurredOn(todayDateString())
-      setCostPeriodStart('')
-      setCostPeriodEnd('')
-      setCostExpectedPayDate('')
-      setCostNotes('')
-    },
-    [costDeals],
-  )
-
-  const openUnifiedExpenseModal = useCallback(
-    (mode: CostsExpenseKind, options?: { vehicleGroup?: PactaVehicleFreightItem; dealId?: string; contractId?: string }) => {
-      setExpenseEntryMode(mode)
-      if (mode === 'freight') {
-        const targetVg = options?.vehicleGroup ?? vehicleGroups[0] ?? null
-        populateFreightFields(targetVg, carriers)
-        if (!options?.dealId && !options?.contractId) {
-          resetOtherCostFields()
-        }
-      } else {
-        const targetVg = vehicleGroups[0] ?? null
-        populateFreightFields(targetVg, carriers)
-        resetOtherCostFields({ dealId: options?.dealId, contractId: options?.contractId })
-      }
-      setExpenseModalOpen(true)
-    },
-    [carriers, populateFreightFields, resetOtherCostFields, vehicleGroups],
-  )
-
-  const handleSelectVehicleGroupInModal = (vgId: string) => {
-    const match = vehicleGroups.find((vg) => vg.vehicleGroupId === vgId) ?? null
-    populateFreightFields(match, carriers)
-  }
-
-  // Handle deep links into 业务费用 (from legacy ?view=freight / ?view=other-costs / ContractsOrdersPage)
+  // Handle deep links into unified 业务费用 (?view=freight / ?view=other-costs / ContractsOrdersPage)
   useEffect(() => {
     if (loading || !expenseDeepLink) return
     if (handledExpenseNonceRef.current === expenseDeepLink.nonce) return
     handledExpenseNonceRef.current = expenseDeepLink.nonce
 
-    setExpenseSubView(expenseDeepLink.kind)
-    if (expenseDeepLink.kind === 'freight') {
-      if (expenseDeepLink.vehicleGroupId && vehicleGroups.length > 0) {
-        const match = vehicleGroups.find(
-          (vg) =>
-            vg.vehicleGroupId === expenseDeepLink.vehicleGroupId ||
-            vg.vehicleGroupCode === expenseDeepLink.vehicleGroupId,
+    if (expenseDeepLink.orderLineIds?.length) {
+      setExpenseModalSeed({
+        mode: 'create',
+        initialCostType: 'freight',
+        initialOrderLineIds: expenseDeepLink.orderLineIds,
+      })
+    } else if (expenseDeepLink.vehicleGroupId) {
+      const vgTarget = expenseDeepLink.vehicleGroupId
+      const matchingLines = batches
+        .filter((b) => !b.deletedAt && b.fulfillmentStatus !== 'cancelled')
+        .flatMap((b) =>
+          b.lines.filter((l) => l.vehicleGroupId === vgTarget || l.vehicleCode === vgTarget),
         )
-        if (match) {
-          openUnifiedExpenseModal('freight', { vehicleGroup: match })
-        }
-      } else if (expenseDeepLink.openModal) {
-        openUnifiedExpenseModal('freight')
+      const matchedLineIds = matchingLines.map((l) => l.id)
+      const existingVgExpense = expenses.find((e) =>
+        matchedLineIds.some((lid) => e.orderAllocations.some((a) => a.fulfillmentLineId === lid)),
+      )
+      if (existingVgExpense) {
+        setExpenseModalSeed({ mode: 'edit', expense: existingVgExpense })
+      } else {
+        setExpenseModalSeed({
+          mode: 'create',
+          initialCostType: 'freight',
+          initialOrderLineIds: matchedLineIds,
+        })
       }
     } else if (expenseDeepLink.openModal || expenseDeepLink.dealId || expenseDeepLink.contractId) {
-      openUnifiedExpenseModal('other', {
-        dealId: expenseDeepLink.dealId ?? '',
-        contractId: expenseDeepLink.contractId ?? '',
+      setExpenseModalSeed({
+        mode: 'create',
+        initialCostType: expenseDeepLink.kind === 'freight' ? 'freight' : 'warehousing',
+        initialContractIds: expenseDeepLink.contractId ? [expenseDeepLink.contractId] : [],
+        initialDealId: expenseDeepLink.dealId ?? null,
       })
     }
     onClearExpenseDeepLink?.()
-  }, [loading, expenseDeepLink, vehicleGroups, openUnifiedExpenseModal, onClearExpenseDeepLink])
+  }, [loading, expenseDeepLink, batches, expenses, onClearExpenseDeepLink])
 
   const openVarianceFromCandidate = useCallback(
     (c: PactaVarianceCandidateView) => {
@@ -431,7 +354,7 @@ export function CostsVariancesPage({
     setVarianceModalOpen(true)
   }, [varianceContracts])
 
-  // Handle deep links into 货损与扣款 (from OrdersPage shortcut or legacy ?view=variances)
+  // Handle deep links into 货损与扣款
   useEffect(() => {
     if (loading || !varianceClaimDeepLink) return
     if (handledVarianceNonceRef.current === varianceClaimDeepLink.nonce) return
@@ -456,15 +379,21 @@ export function CostsVariancesPage({
     const isPurchase =
       resolvedContract?.direction === 'purchase' ||
       varianceClaimDeepLink.contractDirection === 'purchase' ||
-      Boolean(!resolvedContract && varianceClaimDeepLink.purchaseContractId && preferredContractId === varianceClaimDeepLink.purchaseContractId)
+      Boolean(
+        !resolvedContract &&
+          varianceClaimDeepLink.purchaseContractId &&
+          preferredContractId === varianceClaimDeepLink.purchaseContractId,
+      )
 
     setVarianceContextBanner(
       varianceClaimDeepLink.batchCode
         ? {
             batchCode: varianceClaimDeepLink.batchCode,
             productName: varianceClaimDeepLink.productName ?? '',
-            purchaseContractId: varianceClaimDeepLink.purchaseContractId ?? matchedCandidate?.purchaseContractId ?? null,
-            saleContractId: varianceClaimDeepLink.saleContractId ?? matchedCandidate?.saleContractId ?? null,
+            purchaseContractId:
+              varianceClaimDeepLink.purchaseContractId ?? matchedCandidate?.purchaseContractId ?? null,
+            saleContractId:
+              varianceClaimDeepLink.saleContractId ?? matchedCandidate?.saleContractId ?? null,
           }
         : null,
     )
@@ -497,115 +426,22 @@ export function CostsVariancesPage({
     onClearVarianceDeepLink?.()
   }, [loading, varianceClaimDeepLink, varianceCandidates, varianceContracts, onClearVarianceDeepLink])
 
-  const selectedFreightTarget = useMemo(
-    () => vehicleGroups.find((vg) => vg.vehicleGroupId === selectedVehicleGroupId) ?? null,
-    [selectedVehicleGroupId, vehicleGroups],
-  )
-
-  const freightPreview = useMemo(() => {
-    if (!selectedFreightTarget) return null
-    const bizTonnage =
-      allocationBasis === 'received_tonnage' && Number(selectedFreightTarget.businessReceivedTonnage) > 0
-        ? selectedFreightTarget.businessReceivedTonnage
-        : selectedFreightTarget.businessDispatchedTonnage
-    return computeSplitFreightPreview(grossVehicleAmount, bizTonnage, externalTonnage, includeExternal)
-  }, [allocationBasis, externalTonnage, selectedFreightTarget, grossVehicleAmount, includeExternal])
-
-  const handleSaveFreight = async () => {
-    if (!selectedFreightTarget) {
-      toast('请选择要登记运费的车次', 'error')
-      return
-    }
-    if (!carrierPartyId) {
-      toast('请选择承运商', 'error')
-      return
-    }
-    setSavingFreight(true)
+  const handleDeleteExpense = async (item: PactaBusinessExpenseView) => {
+    const ok = await confirm({
+      title: `删除业务费用 · ${item.code ?? item.label}`,
+      message: `确定删除业务费用「${item.label}」吗？`,
+      impact: ['删除后将不再计入 Richer 毛利核算与应付对账池（仅未对账、未开票、未付款的费用可删除）。'],
+      confirmLabel: '确认删除',
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
     try {
-      await api.saveVehicleFreight(selectedFreightTarget.vehicleGroupId, {
-        carrierPartyId,
-        reference: freightRef.trim(),
-        grossVehicleAmount: grossVehicleAmount.trim(),
-        currency: freightCurrency,
-        borneBy,
-        allocationBasis,
-        expectedPaymentDate: expectedPaymentDate.trim() || null,
-        includeExternalSharedTonnage: includeExternal,
-        externalSharedTonnageOverride: includeExternal && externalTonnage.trim() ? externalTonnage.trim() : null,
-        externalTonnageNote: includeExternal && externalNote.trim() ? externalNote.trim() : null,
-      })
-      toast(`车次 ${selectedFreightTarget.vehicleGroupCode} 整车运费已保存并同步至核算`)
-      setExpenseModalOpen(false)
+      await api.deleteBusinessExpense(item.id)
+      toast(`已删除业务费用 ${item.code ?? item.label}`)
       await loadData()
       onDataChanged()
     } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '保存整车运费失败', 'error')
-    } finally {
-      setSavingFreight(false)
-    }
-  }
-
-  const handleSaveOtherCost = async () => {
-    if (!costDealId && !costContractId) {
-      toast('请至少选择一个合同归组或合同', 'error')
-      return
-    }
-    if (!costLabel.trim() || !costAmount.trim()) {
-      toast('请填写费用说明与金额', 'error')
-      return
-    }
-    setSavingCost(true)
-    try {
-      await api.createOtherCost({
-        dealId: costDealId || null,
-        contractId: costContractId || null,
-        costType,
-        label: costLabel.trim(),
-        currency: costCurrency,
-        entryType: costEntryType,
-        amount: costAmount.trim(),
-        occurredOn: costOccurredOn,
-        periodStart: costPeriodStart || null,
-        periodEnd: costPeriodEnd || null,
-        expectedPaymentDate: costExpectedPayDate || null,
-        notes: costNotes.trim(),
-      })
-      toast('业务杂费已登记并实时同步至 Richer')
-      setExpenseModalOpen(false)
-      setExpenseSubView('other')
-      setCostLabel('')
-      setCostAmount('')
-      setCostNotes('')
-      await loadData()
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '保存业务杂费失败', 'error')
-    } finally {
-      setSavingCost(false)
-    }
-  }
-
-  const handleReconcileCost = async () => {
-    if (!reconcileTarget || !reconcileAmount.trim()) {
-      toast('请填写实际账单金额', 'error')
-      return
-    }
-    setSavingReconcile(true)
-    try {
-      await api.reconcileOtherCost(reconcileTarget.id, {
-        actualAmount: reconcileAmount.trim(),
-        occurredOn: reconcileDate,
-        expectedPaymentDate: reconcilePayDate || null,
-        notes: reconcileNotes.trim(),
-      })
-      toast('已登记实际账单并冲抵原预估')
-      setReconcileTarget(null)
-      await loadData()
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '冲抵核销失败', 'error')
-    } finally {
-      setSavingReconcile(false)
+      toast(cause instanceof ApiError ? cause.message : '删除业务费用失败', 'error')
     }
   }
 
@@ -642,43 +478,40 @@ export function CostsVariancesPage({
     }
   }
 
-  const filteredVehicleGroups = useMemo(() => {
+  const filteredExpenses = useMemo(() => {
     const q = expenseSearch.trim().toLowerCase()
-    return vehicleGroups.filter((vg) => {
-      if (freightStatusFilter === 'pending' && vg.existingFreightOrder) return false
-      if (freightStatusFilter === 'saved' && !vg.existingFreightOrder) return false
+    return expenses.filter((item) => {
+      if (costTypeFilter !== 'all' && item.costType !== costTypeFilter) return false
+      if (borneByFilter !== 'all' && item.borneBy !== borneByFilter) return false
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false
+      if (financeFilter !== 'all') {
+        const fs = item.financeStatus
+        if (financeFilter === 'unreconciled' && fs.reconciliationStatus !== 'unreconciled') return false
+        if (financeFilter === 'reconciling' && fs.reconciliationStatus !== 'reconciling') return false
+        if (financeFilter === 'reconciled' && fs.reconciliationStatus !== 'reconciled') return false
+        if (financeFilter === 'uninvoiced' && fs.invoiceStatus !== 'uninvoiced') return false
+        if (financeFilter === 'invoiced' && fs.invoiceStatus !== 'invoiced') return false
+        if (financeFilter === 'unsettled' && fs.settlementStatus !== 'unsettled') return false
+        if (financeFilter === 'settled' && fs.settlementStatus !== 'settled') return false
+      }
       if (!q) return true
       const haystack = [
-        vg.vehicleGroupCode,
-        vg.vehicleNumber ?? '',
-        vg.driverName ?? '',
-        vg.batchCodes.join(' '),
-        vg.existingFreightOrder?.carrierName ?? '',
-        vg.existingFreightOrder?.reference ?? '',
-      ]
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [vehicleGroups, freightStatusFilter, expenseSearch])
-
-  const filteredOtherCosts = useMemo(() => {
-    const q = expenseSearch.trim().toLowerCase()
-    return otherCosts.filter((item) => {
-      if (otherStatusFilter !== 'all' && item.status !== otherStatusFilter) return false
-      if (!q) return true
-      const haystack = [
+        item.code ?? '',
+        item.referenceNo ?? '',
         item.label,
-        OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType,
+        BUSINESS_COST_TYPE_LABELS[item.costType] ?? item.costType,
+        item.payeePartyName ?? '',
+        item.ownEntityName ?? '',
         item.dealName ?? '',
-        item.contractNumber ?? '',
+        item.contracts.map((c) => `${c.contractNumber ?? ''} ${c.title ?? ''}`).join(' '),
+        item.orderAllocations.map((a) => `${a.batchCode ?? ''} ${a.productName ?? ''}`).join(' '),
         item.notes,
       ]
         .join(' ')
         .toLowerCase()
       return haystack.includes(q)
     })
-  }, [otherCosts, otherStatusFilter, expenseSearch])
+  }, [expenses, costTypeFilter, borneByFilter, statusFilter, financeFilter, expenseSearch])
 
   const unresolvedCandidateCount = useMemo(
     () => varianceCandidates.filter((c) => !c.resolvedAmountItemId).length,
@@ -712,12 +545,17 @@ export function CostsVariancesPage({
 
   const hasExpenseFilterActive =
     Boolean(expenseSearch.trim()) ||
-    (expenseSubView === 'freight' ? freightStatusFilter !== 'all' : otherStatusFilter !== 'all')
+    costTypeFilter !== 'all' ||
+    borneByFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    financeFilter !== 'all'
 
   const resetExpenseFilters = () => {
     setExpenseSearch('')
-    setFreightStatusFilter('all')
-    setOtherStatusFilter('all')
+    setCostTypeFilter('all')
+    setBorneByFilter('all')
+    setStatusFilter('all')
+    setFinanceFilter('all')
   }
 
   return (
@@ -737,7 +575,13 @@ export function CostsVariancesPage({
               <Button
                 variant="primary"
                 icon={<Plus size={14} aria-hidden="true" />}
-                onClick={() => openUnifiedExpenseModal(expenseSubView)}
+                disabled={readOnlyPreview}
+                onClick={() =>
+                  setExpenseModalSeed({
+                    mode: 'create',
+                    initialCostType: 'freight',
+                  })
+                }
               >
                 登记费用
               </Button>
@@ -745,6 +589,7 @@ export function CostsVariancesPage({
               <Button
                 variant="primary"
                 icon={<Plus size={14} aria-hidden="true" />}
+                disabled={readOnlyPreview}
                 onClick={openBlankVarianceModal}
               >
                 登记差额 / 赔付
@@ -758,304 +603,316 @@ export function CostsVariancesPage({
           {loading ? <LoadingState variant="page" message="正在加载费用管理数据..." /> : null}
 
           {!loading && activeTab === 'expenses' ? (
-            <Panel
-              title="业务费用台账"
-              actions={
-                <SegmentedControl
-                  ariaLabel="业务费用列表切换"
-                  value={expenseSubView}
-                  onChange={(v) => setExpenseSubView(v as CostsExpenseKind)}
-                  options={[
-                    { value: 'freight', label: `整车运费（${vehicleGroups.length}）` },
-                    { value: 'other', label: `业务杂费（${otherCosts.length}）` },
-                  ]}
-                />
-              }
-            >
+            <Panel title="业务费用台账">
               <TableToolbar
                 label="筛选业务费用"
-                summary={
-                  expenseSubView === 'freight'
-                    ? `共 ${filteredVehicleGroups.length} 个车次`
-                    : `共 ${filteredOtherCosts.length} 条杂费`
-                }
+                summary={`共 ${filteredExpenses.length} 笔业务费用`}
                 onReset={hasExpenseFilterActive ? resetExpenseFilters : undefined}
               >
                 <SearchField
-                  ariaLabel="搜索费用记录"
-                  placeholder={
-                    expenseSubView === 'freight'
-                      ? '搜索车次号、车牌、司机、批次或承运商'
-                      : '搜索费用名称、类型、合同号或归组'
-                  }
+                  ariaLabel="搜索业务费用"
+                  placeholder="搜索费用编号 BC-、名称、运单号、服务商、合同或订单批次"
                   value={expenseSearch}
                   onValueChange={setExpenseSearch}
                 />
-                {expenseSubView === 'freight' ? (
-                  <ChoiceSelectControl
-                    label="登记状态"
-                    options={[
-                      { value: 'all', label: '全部车次' },
-                      { value: 'pending', label: '待登记' },
-                      { value: 'saved', label: '已登记' },
-                    ]}
-                    selectedValues={[freightStatusFilter]}
-                    onSelectedValuesChange={(values) =>
-                      setFreightStatusFilter((values[0] as 'all' | 'pending' | 'saved') ?? 'all')
-                    }
-                    sortOptions={false}
-                  />
-                ) : (
-                  <ChoiceSelectControl
-                    label="核平状态"
-                    options={[
-                      { value: 'all', label: '全部状态' },
-                      { value: 'estimated', label: '预估待对账' },
-                      { value: 'actual', label: '已登记实际' },
-                      { value: 'reconciled', label: '已冲抵' },
-                    ]}
-                    selectedValues={[otherStatusFilter]}
-                    onSelectedValuesChange={(values) =>
-                      setOtherStatusFilter(
-                        (values[0] as 'all' | 'estimated' | 'actual' | 'reconciled') ?? 'all',
-                      )
-                    }
-                    sortOptions={false}
-                  />
-                )}
+                <ChoiceSelectControl
+                  label="费用类型"
+                  options={[
+                    { value: 'all', label: '全部类型' },
+                    ...BUSINESS_COST_TYPE_OPTIONS,
+                  ]}
+                  selectedValues={[costTypeFilter]}
+                  onSelectedValuesChange={(values) => setCostTypeFilter(values[0] ?? 'all')}
+                  sortOptions={false}
+                />
+                <ChoiceSelectControl
+                  label="承担方"
+                  options={[
+                    { value: 'all', label: '全部承担方' },
+                    { value: 'company', label: '我方承担' },
+                    { value: 'supplier', label: '供应商承担' },
+                    { value: 'customer', label: '客户承担' },
+                  ]}
+                  selectedValues={[borneByFilter]}
+                  onSelectedValuesChange={(values) => setBorneByFilter(values[0] ?? 'all')}
+                  sortOptions={false}
+                />
+                <ChoiceSelectControl
+                  label="入账口径"
+                  options={[
+                    { value: 'all', label: '全部口径' },
+                    { value: 'estimated', label: '预估待核平' },
+                    { value: 'actual', label: '已登记实际' },
+                    { value: 'reconciled', label: '已核平冲抵' },
+                  ]}
+                  selectedValues={[statusFilter]}
+                  onSelectedValuesChange={(values) => setStatusFilter(values[0] ?? 'all')}
+                  sortOptions={false}
+                />
+                <ChoiceSelectControl
+                  label="票款状态"
+                  options={[
+                    { value: 'all', label: '全部票款' },
+                    { value: 'unreconciled', label: '财务未对账' },
+                    { value: 'reconciling', label: '财务对账中' },
+                    { value: 'reconciled', label: '财务已对账' },
+                    { value: 'uninvoiced', label: '未收票' },
+                    { value: 'invoiced', label: '已收票' },
+                    { value: 'unsettled', label: '未付款' },
+                    { value: 'settled', label: '已结清' },
+                  ]}
+                  selectedValues={[financeFilter]}
+                  onSelectedValuesChange={(values) => setFinanceFilter(values[0] ?? 'all')}
+                  sortOptions={false}
+                />
               </TableToolbar>
 
-              {expenseSubView === 'freight' ? (
-                <DataTable<PactaVehicleFreightItem>
-                  tableId="pacta.vehicle_freight"
-                  viewMode="full"
-                  ariaLabel="整车运费台账"
-                  rows={filteredVehicleGroups}
-                  rowKey={(vg) => vg.vehicleGroupId}
-                  stickyFirstColumn
-                  emptyTitle="暂无可登记运费的车次"
-                  emptyMessage="在「订单管理」或「制单台」中排车后，系统将按车次聚合显示在此。"
-                  columns={[
-                    {
-                      key: 'vehicle',
-                      title: '车次与车辆',
-                      width: 'identity',
-                      minWidth: 168,
-                      required: true,
-                      getValue: (vg) => `${vg.vehicleGroupCode} ${vg.vehicleNumber ?? ''} ${vg.driverName ?? ''}`.trim(),
-                      render: (vg) => (
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-cell-primary">{vg.vehicleGroupCode}</span>
-                          <span className="pacta-cell-secondary">
-                            {[vg.vehicleNumber, vg.vehicleType, vg.driverName].filter(Boolean).join(' · ') || '未填车辆信息'}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'batches',
-                      title: '关联履约批次',
-                      width: 'content',
-                      minWidth: 150,
-                      render: (vg) => (
-                        <div className="pacta-cell-stack">
-                          <span>{vg.batchCodes.join('、')}</span>
-                          <span className="pacta-cell-secondary">{vg.lineCount} 条明细</span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'tonnage',
-                      title: '业务吨数（发 / 收）',
-                      width: 'quantity',
-                      minWidth: 144,
-                      render: (vg) => (
-                        <div className="pacta-cell-stack">
-                          <span>发 {formatTonQty(vg.businessDispatchedTonnage)}</span>
-                          <span className="pacta-cell-secondary">
-                            收 {vg.hasAllReceivedTonnage ? formatTonQty(vg.businessReceivedTonnage) : '部分在途'}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'external',
-                      title: '外部拼车吨位',
-                      width: 'content',
-                      minWidth: 132,
-                      render: (vg) =>
-                        Number(vg.externalSharedTonnage) > 0 ? (
-                          <div className="pacta-cell-stack">
-                            <span>{formatTonQty(vg.externalSharedTonnage)}</span>
-                            {vg.externalTonnageNote ? (
-                              <span className="pacta-cell-secondary">{vg.externalTonnageNote}</span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="pacta-cell-secondary">无外部拼车</span>
-                        ),
-                    },
-                    {
-                      key: 'freight',
-                      title: '已登记整车运费',
-                      width: 'wide-content',
-                      minWidth: 196,
-                      render: (vg) =>
-                        vg.existingFreightOrder ? (
-                          <div className="pacta-cell-stack">
-                            <strong>
-                              {formatPactaMoney(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}
-                            </strong>
-                            <span className="pacta-cell-secondary">
-                              {vg.existingFreightOrder.carrierName}
-                              {vg.existingFreightOrder.expectedPaymentDate
-                                ? ` · 预计付 ${vg.existingFreightOrder.expectedPaymentDate}`
-                                : ' · 未填付款日'}
-                            </span>
-                          </div>
-                        ) : (
-                          <MicroStatus tone="warning">待登记</MicroStatus>
-                        ),
-                    },
-                    {
-                      key: 'actions',
-                      title: '操作',
-                      width: 'actions',
-                      minWidth: 136,
-                      align: 'right',
-                      resizable: false,
-                      render: (vg) => (
-                        <TableActions>
-                          <TextAction
-                            icon={<Truck size={13} aria-hidden="true" />}
-                            onClick={() => openUnifiedExpenseModal('freight', { vehicleGroup: vg })}
-                          >
-                            {vg.existingFreightOrder ? '修改 / 重算' : '登记运费'}
-                          </TextAction>
-                        </TableActions>
-                      ),
-                    },
-                  ] satisfies DataTableColumn<PactaVehicleFreightItem>[]}
-                />
-              ) : (
-                <DataTable<PactaOtherCostItemView>
-                  tableId="pacta.other_costs"
-                  viewMode="full"
-                  ariaLabel="业务杂费台账"
-                  rows={filteredOtherCosts}
-                  rowKey={(item) => item.id}
-                  stickyFirstColumn
-                  emptyTitle="暂无业务杂费记录"
-                  emptyMessage="点击右上角「登记费用」记录仓储、装卸、清关、检验、保险或佣金。"
-                  emptyAction={
-                    <Button
-                      variant="primary"
-                      icon={<Plus size={14} aria-hidden="true" />}
-                      onClick={() => openUnifiedExpenseModal('other')}
-                    >
-                      登记业务杂费
-                    </Button>
-                  }
-                  columns={[
-                    {
-                      key: 'label',
-                      title: '费用项目',
-                      width: 'identity',
-                      minWidth: 180,
-                      required: true,
-                      getValue: (item) => `${item.label} ${OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType}`,
-                      render: (item) => (
-                        <div className="pacta-cell-stack">
+              <DataTable<PactaBusinessExpenseView>
+                tableId="pacta.business_costs"
+                viewMode="full"
+                ariaLabel="统一业务费用台账"
+                rows={filteredExpenses}
+                rowKey={(item) => item.id}
+                stickyFirstColumn
+                emptyTitle="暂无业务费用记录"
+                emptyMessage="点击右上角「登记费用」或在「订单管理」多选订单登记运费、仓储、装卸、报关等业务费用。"
+                emptyAction={
+                  <Button
+                    variant="primary"
+                    icon={<Plus size={14} aria-hidden="true" />}
+                    disabled={readOnlyPreview}
+                    onClick={() =>
+                      setExpenseModalSeed({
+                        mode: 'create',
+                        initialCostType: 'freight',
+                      })
+                    }
+                  >
+                    登记费用
+                  </Button>
+                }
+                columns={[
+                  {
+                    key: 'codeAndLabel',
+                    title: '费用编号 / 名称',
+                    width: 'identity',
+                    minWidth: 196,
+                    required: true,
+                    getValue: (item) => `${item.code ?? ''} ${item.label} ${item.referenceNo ?? ''}`.trim(),
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-code-inline">
+                          {item.code ? <span className="pacta-row-code">{item.code}</span> : null}
                           <span className="pacta-cell-primary">{item.label}</span>
+                          {item.code ? (
+                            <CopyButton iconOnly label={`复制费用编号 ${item.code}`} value={item.code} />
+                          ) : null}
+                        </span>
+                        {item.referenceNo ? (
+                          <span className="pacta-cell-secondary">单号 {item.referenceNo}</span>
+                        ) : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'costType',
+                    title: '费用类型',
+                    width: 'content',
+                    minWidth: 124,
+                    getValue: (item) => BUSINESS_COST_TYPE_LABELS[item.costType] ?? item.costType,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span>{BUSINESS_COST_TYPE_LABELS[item.costType] ?? item.costType}</span>
+                        <span className="pacta-cell-secondary">
+                          {item.allocationScope === 'order_allocated'
+                            ? `按单分摊 · ${item.orderAllocations.length} 笔`
+                            : '合同 / 归组直挂'}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'target',
+                    title: '归属合同 / 订单',
+                    width: 'wide-content',
+                    minWidth: 196,
+                    render: (item) => {
+                      const contractLabel = item.contracts.length
+                        ? item.contracts.map((c) => c.contractNumber || c.title || '合同').join('、')
+                        : item.dealName
+                      const batchLabel = item.orderAllocations
+                        .map((a) => a.batchCode)
+                        .filter((v): v is string => Boolean(v))
+                      const totalTon = item.orderAllocations.reduce(
+                        (sum, a) => sum + (a.weightTon ? Number(a.weightTon) : 0),
+                        0,
+                      )
+                      return (
+                        <div className="pacta-cell-stack">
+                          <span>{contractLabel || '—'}</span>
+                          {batchLabel.length > 0 ? (
+                            <span className="pacta-cell-secondary">
+                              {[...new Set(batchLabel)].slice(0, 3).join('、')}
+                              {[...new Set(batchLabel)].length > 3 ? ` 等 ${[...new Set(batchLabel)].length} 单` : ''}
+                              {totalTon > 0 ? ` · ${formatTonQty(totalTon)}` : ''}
+                            </span>
+                          ) : null}
+                          {item.isScopeTruncated ? (
+                            <MicroStatus tone="warning">跨集团拼单（仅显示授权内明细）</MicroStatus>
+                          ) : null}
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'payeeAndBorne',
+                    title: '收款服务商 / 承担方',
+                    width: 'wide-content',
+                    minWidth: 176,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        {item.payeePartyName ? (
+                          <span>{item.payeePartyName}</span>
+                        ) : item.borneBy === 'company' ? (
+                          <MicroStatus tone="warning">待补收款服务商</MicroStatus>
+                        ) : (
+                          <span className="pacta-cell-secondary">—</span>
+                        )}
+                        <span className="pacta-cell-secondary">
+                          {BORNE_BY_SHORT_LABELS[item.borneBy]}
+                          {item.ownEntityName ? ` · ${item.ownEntityName}` : ''}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'effectiveAmount',
+                    title: '有效金额',
+                    width: 'amount',
+                    minWidth: 140,
+                    numeric: true,
+                    render: (item) => {
+                      const statusMeta = EXPENSE_STATUS_META[item.status]
+                      const displayAmt =
+                        item.effectiveAmount !== null
+                          ? formatPactaMoney(item.effectiveAmount, item.currency)
+                          : item.scopedAllocatedTotal !== null
+                            ? `${formatPactaMoney(item.scopedAllocatedTotal, item.currency)}（授权内）`
+                            : '—'
+                      return (
+                        <div className="pacta-cell-stack">
+                          <strong>{displayAmt}</strong>
+                          <MicroStatus tone={statusMeta.tone}>{statusMeta.label}</MicroStatus>
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'dates',
+                    title: '周期 / 预计付款日',
+                    width: 'date',
+                    minWidth: 152,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span>
+                          {item.periodStart || item.periodEnd
+                            ? `${item.periodStart || '—'} ~ ${item.periodEnd || '—'}`
+                            : item.createdAt.slice(0, 10)}
+                        </span>
+                        <span className="pacta-cell-secondary">
+                          {item.expectedPaymentDate ? `预计付 ${item.expectedPaymentDate}` : '未填付款日'}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'invoiceStatus',
+                    title: '收票状态',
+                    width: 'status',
+                    minWidth: 108,
+                    render: (item) => {
+                      if (item.borneBy !== 'company') {
+                        return <span className="pacta-cell-secondary">不适用</span>
+                      }
+                      const meta = ORDER_INVOICE_MICRO_STATUS_META[item.financeStatus.invoiceStatus]
+                      return <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
+                    },
+                  },
+                  {
+                    key: 'settlementStatus',
+                    title: '付款状态',
+                    width: 'status',
+                    minWidth: 132,
+                    render: (item) => {
+                      if (item.borneBy !== 'company') {
+                        return <span className="pacta-cell-secondary">不适用</span>
+                      }
+                      const meta = ORDER_SETTLEMENT_MICRO_STATUS_META[item.financeStatus.settlementStatus]
+                      const reconLabel = RECONCILIATION_MICRO_STATUS_LABELS[item.financeStatus.reconciliationStatus]
+                      return (
+                        <div className="pacta-cell-stack">
+                          <MicroStatus tone={meta.tone}>{meta.label}</MicroStatus>
                           <span className="pacta-cell-secondary">
-                            {OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType}
+                            {reconLabel}
+                            {item.financeStatus.isLocked ? ' · 已锁账' : ''}
                           </span>
                         </div>
-                      ),
+                      )
                     },
-                    {
-                      key: 'target',
-                      title: '关联归组 / 合同',
-                      width: 'content',
-                      minWidth: 164,
-                      render: (item) => (
-                        <div className="pacta-cell-stack">
-                          {item.dealName ? <span>{item.dealName}</span> : null}
-                          {item.contractNumber ? (
-                            <span className="pacta-cell-secondary">合同 {item.contractNumber}</span>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'dates',
-                      title: '周期 / 预计付款日',
-                      width: 'date',
-                      minWidth: 160,
-                      render: (item) => (
-                        <div className="pacta-cell-stack">
-                          <span>{item.periodStart || '—'} ~ {item.periodEnd || '—'}</span>
-                          <span className="pacta-cell-secondary">预计付 {item.expectedPaymentDate || '未填'}</span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'estimated',
-                      title: '预估金额',
-                      width: 'amount',
-                      minWidth: 116,
-                      numeric: true,
-                      render: (item) => formatPactaMoney(item.estimatedAmount, item.currency),
-                    },
-                    {
-                      key: 'actual',
-                      title: '实际账单',
-                      width: 'amount',
-                      minWidth: 116,
-                      numeric: true,
-                      render: (item) =>
-                        item.status === 'estimated' ? '—' : formatPactaMoney(item.actualAmount, item.currency),
-                    },
-                    {
-                      key: 'effective',
-                      title: '当前有效额',
-                      width: 'amount',
-                      minWidth: 120,
-                      numeric: true,
-                      render: (item) => <strong>{formatPactaMoney(item.effectiveAmount, item.currency)}</strong>,
-                    },
-                    {
-                      key: 'status',
-                      title: '状态与操作',
-                      width: 'actions',
-                      minWidth: 176,
-                      align: 'right',
-                      resizable: false,
-                      render: (item) => (
-                        <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
-                          <MicroStatus tone={item.status === 'reconciled' ? 'ok' : 'warning'}>
-                            {item.status === 'estimated' ? '预估待对账' : item.status === 'actual' ? '已登记实际' : '已冲抵'}
-                          </MicroStatus>
-                          {item.status === 'estimated' ? (
-                            <TextAction
-                              icon={<Receipt size={13} aria-hidden="true" />}
-                              onClick={() => {
-                                setReconcileTarget(item)
-                                setReconcileAmount(item.estimatedAmount)
-                                setReconcileDate(todayDateString())
-                                setReconcilePayDate(item.expectedPaymentDate ?? '')
-                                setReconcileNotes('')
-                              }}
-                            >
-                              登记实际并冲抵
-                            </TextAction>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                  ] satisfies DataTableColumn<PactaOtherCostItemView>[]}
-                />
-              )}
+                  },
+                  {
+                    key: 'actions',
+                    title: '操作',
+                    width: 'actions',
+                    minWidth: 210,
+                    align: 'right',
+                    resizable: false,
+                    render: (item) => (
+                      <TableActions>
+                        <TextAction
+                          icon={item.canEdit ? <Edit3 size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+                          onClick={() => setExpenseModalSeed({ mode: 'edit', expense: item })}
+                        >
+                          {item.canEdit ? '编辑' : '查看'}
+                        </TextAction>
+                        {item.status === 'estimated' && item.canEdit && !readOnlyPreview ? (
+                          <TextAction
+                            icon={<Coins size={13} aria-hidden="true" />}
+                            onClick={() => setReconcileTarget(item)}
+                          >
+                            核平实际
+                          </TextAction>
+                        ) : null}
+                        {item.borneBy === 'company' && !item.isScopeTruncated && hasSubmitInvoicePerm && !readOnlyPreview ? (
+                          <TextAction
+                            icon={<Receipt size={13} aria-hidden="true" />}
+                            onClick={() =>
+                              setInvoiceModalRequest({
+                                mode: 'create',
+                                title: `提交费用发票 · ${item.code ?? item.label}`,
+                                initialKind: 'freight_invoice',
+                                initialLinks: [{ linkKind: 'other_cost_item', targetId: item.id }],
+                                initialNote: `${item.code ? `${item.code} ` : ''}${item.label}`,
+                              })
+                            }
+                          >
+                            费用收票
+                          </TextAction>
+                        ) : null}
+                        {item.canEdit && !readOnlyPreview ? (
+                          <TextAction
+                            danger
+                            icon={<Trash2 size={13} aria-hidden="true" />}
+                            onClick={() => void handleDeleteExpense(item)}
+                          >
+                            删除
+                          </TextAction>
+                        ) : null}
+                      </TableActions>
+                    ),
+                  },
+                ] satisfies DataTableColumn<PactaBusinessExpenseView>[]}
+              />
             </Panel>
           ) : null}
 
@@ -1250,240 +1107,47 @@ export function CostsVariancesPage({
         </Stack>
       </WorkspaceTabsPage>
 
-      {/* Unified Expense Entry Modal */}
-      <Modal
-        open={expenseModalOpen}
-        mobilePresentation="sheet"
-        title={
-          expenseEntryMode === 'freight'
-            ? selectedFreightTarget
-              ? `登记整车运费 · ${selectedFreightTarget.vehicleGroupCode}`
-              : '登记整车运费（按车分摊）'
-            : '登记仓储与业务杂费'
-        }
-        onClose={() => setExpenseModalOpen(false)}
-      >
-        <Stack>
-          <SegmentedControl
-            ariaLabel="费用录入模式"
-            value={expenseEntryMode}
-            onChange={(v) => setExpenseEntryMode(v as CostsExpenseKind)}
-            options={[
-              { value: 'freight', label: '整车运费（按车分摊）' },
-              { value: 'other', label: '仓储与业务杂费' },
-            ]}
-          />
+      <BusinessExpenseModal
+        open={Boolean(expenseModalSeed)}
+        seed={expenseModalSeed}
+        catalog={catalog}
+        contracts={contracts}
+        batches={batches}
+        deals={deals}
+        carriers={carriers}
+        onClose={() => setExpenseModalSeed(null)}
+        onSaved={async () => {
+          await loadData()
+          onDataChanged()
+        }}
+      />
 
-          {expenseEntryMode === 'freight' ? (
-            <>
-              {vehicleGroups.length === 0 ? (
-                <EmptyState
-                  title="暂无可登记运费的车次"
-                  message="请先在「订单管理」或「制单台」中完成排车，或切换上方模式录入仓储与业务杂费。"
-                />
-              ) : (
-                <>
-                  <FormGrid>
-                    <SelectField
-                      label="选择车次"
-                      required
-                      value={selectedVehicleGroupId}
-                      onChange={handleSelectVehicleGroupInModal}
-                      options={vehicleGroups.map((vg) => ({
-                        value: vg.vehicleGroupId,
-                        label: `${vg.vehicleGroupCode}${vg.vehicleNumber ? ` · ${vg.vehicleNumber}` : ''}（${vg.batchCodes.join('、')}）`,
-                      }))}
-                      emptyLabel="请选择已排车次"
-                    />
-                    <SelectField
-                      label="承运商"
-                      required
-                      value={carrierPartyId}
-                      onChange={setCarrierPartyId}
-                      options={carriers.map((c) => ({ value: c.id, label: c.name }))}
-                      emptyLabel="请选择承运商"
-                    />
-                    <Field label="运费单号" value={freightRef} onChange={setFreightRef} placeholder="如 FRT-PV-2026-0001" />
-                    <Field
-                      label="整车运费总额"
-                      required
-                      inputMode="decimal"
-                      value={grossVehicleAmount}
-                      onChange={setGrossVehicleAmount}
-                      placeholder="输入整车总运费"
-                    />
-                    <SelectField
-                      label="币种"
-                      value={freightCurrency}
-                      onChange={setFreightCurrency}
-                      options={CURRENCY_OPTIONS}
-                      showEmptyOption={false}
-                    />
-                    <SelectField
-                      label="承担方"
-                      value={borneBy}
-                      onChange={(v) => setBorneBy(v as 'company' | 'supplier' | 'customer')}
-                      options={[
-                        { value: 'company', label: '我方承担（计入毛利与应付）' },
-                        { value: 'supplier', label: '供应商承担' },
-                        { value: 'customer', label: '客户承担' },
-                      ]}
-                      showEmptyOption={false}
-                    />
-                    <SelectField
-                      label="分摊权重口径"
-                      value={allocationBasis}
-                      onChange={(v) => setAllocationBasis(v as 'received_tonnage' | 'dispatched_tonnage')}
-                      options={[
-                        { value: 'received_tonnage', label: '按实收吨位分摊' },
-                        { value: 'dispatched_tonnage', label: '按发运吨位分摊' },
-                      ]}
-                      showEmptyOption={false}
-                    />
-                    <Field
-                      label="预计付款日"
-                      type="date"
-                      value={expectedPaymentDate}
-                      onChange={setExpectedPaymentDate}
-                    />
-                  </FormGrid>
-
-                  <CheckboxField
-                    label="存在外部拼车捎带吨位（按吨位扣减表外分摊）"
-                    checked={includeExternal}
-                    onCheckedChange={setIncludeExternal}
-                  />
-                  {includeExternal ? (
-                    <FormGrid>
-                      <Field
-                        label="外部拼车吨位（吨）"
-                        inputMode="decimal"
-                        value={externalTonnage}
-                        onChange={setExternalTonnage}
-                        placeholder="如 5.5"
-                      />
-                      <Field label="拼车备注" value={externalNote} onChange={setExternalNote} placeholder="说明表外拼车货主或备注" />
-                    </FormGrid>
-                  ) : null}
-
-                  {freightPreview ? (
-                    <div className="pacta-freight-preview">
-                      <span>
-                        业务吨位 {formatTonQty(freightPreview.bizMilli)} → 我方分摊{' '}
-                        <strong>{formatPactaMoney(freightPreview.bizMinor, freightCurrency)}</strong>
-                      </span>
-                      {freightPreview.extMilli > 0n ? (
-                        <span>
-                          {' '}
-                          · 外部拼车 {formatTonQty(freightPreview.extMilli)} → 扣减{' '}
-                          {formatPactaMoney(freightPreview.extMinor, freightCurrency)}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </>
-              )}
-
-              <ModalActions>
-                <Button onClick={() => setExpenseModalOpen(false)}>取消</Button>
-                <Button
-                  variant="primary"
-                  disabled={!selectedFreightTarget}
-                  loading={savingFreight}
-                  onClick={() => void handleSaveFreight()}
-                >
-                  保存并分摊
-                </Button>
-              </ModalActions>
-            </>
-          ) : (
-            <>
-              <FormGrid>
-                <SelectField
-                  label="关联合同归组"
-                  value={costDealId}
-                  onChange={setCostDealId}
-                  options={costDeals.map((d) => ({ value: d.id, label: `${d.name}（${d.code}）` }))}
-                  emptyLabel="不选归组（按合同挂接）"
-                />
-                <SelectField
-                  label="关联合同（可选）"
-                  value={costContractId}
-                  onChange={setCostContractId}
-                  options={costContracts.map((c) => ({ value: c.id, label: `${c.contractNumber} · ${c.title}` }))}
-                  emptyLabel="归组级杂费"
-                />
-                <SelectField
-                  label="费用类型"
-                  value={costType}
-                  onChange={setCostType}
-                  options={OTHER_COST_TYPE_OPTIONS}
-                  showEmptyOption={false}
-                />
-                <Field label="费用名称" required value={costLabel} onChange={setCostLabel} placeholder="如：4月上海仓冷库仓储费" />
-                <SelectField
-                  label="入账口径"
-                  value={costEntryType}
-                  onChange={(v) => setCostEntryType(v as 'estimate' | 'actual')}
-                  options={[
-                    { value: 'estimate', label: '预估金额（后续可对账冲抵）' },
-                    { value: 'actual', label: '实际账单金额' },
-                  ]}
-                  showEmptyOption={false}
-                />
-                <Field label="金额" required inputMode="decimal" value={costAmount} onChange={setCostAmount} placeholder="0.00" />
-                <SelectField
-                  label="币种"
-                  value={costCurrency}
-                  onChange={setCostCurrency}
-                  options={CURRENCY_OPTIONS}
-                  showEmptyOption={false}
-                />
-                <Field label="发生日期" required type="date" value={costOccurredOn} onChange={setCostOccurredOn} />
-                <Field label="预计付款日" type="date" value={costExpectedPayDate} onChange={setCostExpectedPayDate} />
-                <Field label="费用周期开始" type="date" value={costPeriodStart} onChange={setCostPeriodStart} />
-                <Field label="费用周期结束" type="date" value={costPeriodEnd} onChange={setCostPeriodEnd} />
-              </FormGrid>
-              <TextAreaField label="备注" value={costNotes} onChange={setCostNotes} rows={2} />
-              <ModalActions>
-                <Button onClick={() => setExpenseModalOpen(false)}>取消</Button>
-                <Button variant="primary" loading={savingCost} onClick={() => void handleSaveOtherCost()}>
-                  保存杂费
-                </Button>
-              </ModalActions>
-            </>
-          )}
-        </Stack>
-      </Modal>
-
-      {/* Reconcile Cost Modal */}
-      <Modal
-        open={Boolean(reconcileTarget)}
-        mobilePresentation="sheet"
-        title={reconcileTarget ? `实际账单冲抵 · ${reconcileTarget.label}` : '实际账单冲抵'}
+      <ReconcileBusinessExpenseModal
+        target={reconcileTarget}
+        catalog={catalog}
+        batches={batches}
+        contracts={contracts}
+        carriers={carriers}
         onClose={() => setReconcileTarget(null)}
-      >
-        <Stack>
-          <FormGrid>
-            <Field
-              label="实际账单金额"
-              required
-              inputMode="decimal"
-              value={reconcileAmount}
-              onChange={setReconcileAmount}
-            />
-            <Field label="对账发生日期" required type="date" value={reconcileDate} onChange={setReconcileDate} />
-            <Field label="更新预计付款日" type="date" value={reconcilePayDate} onChange={setReconcilePayDate} />
-          </FormGrid>
-          <TextAreaField label="对账备注" value={reconcileNotes} onChange={setReconcileNotes} rows={2} />
-          <ModalActions>
-            <Button onClick={() => setReconcileTarget(null)}>取消</Button>
-            <Button variant="primary" loading={savingReconcile} onClick={() => void handleReconcileCost()}>
-              确认冲抵
-            </Button>
-          </ModalActions>
-        </Stack>
-      </Modal>
+        onReconciled={async () => {
+          await loadData()
+          onDataChanged()
+        }}
+      />
+
+      <InvoiceSubmissionModal
+        request={invoiceModalRequest}
+        actor={actor}
+        contracts={contracts}
+        batches={batches}
+        expenses={expenses}
+        onClose={() => setInvoiceModalRequest(null)}
+        onSubmitted={async () => {
+          await loadData()
+          onInvoiceSubmitted?.()
+          onDataChanged()
+        }}
+      />
 
       {/* Variance / Contract Amount Modal */}
       <Modal
@@ -1579,6 +1243,8 @@ export function CostsVariancesPage({
           </ModalActions>
         </Stack>
       </Modal>
+
+      {confirmDialog}
     </>
   )
 }

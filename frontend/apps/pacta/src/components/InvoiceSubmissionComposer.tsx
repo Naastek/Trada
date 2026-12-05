@@ -9,6 +9,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { api, ApiError, toast } from '../api'
 import type {
   PactaActor,
+  PactaBusinessExpenseView,
   PactaContractSummary,
   PactaDispatchBatch,
   PactaInvoicePreviewPayload,
@@ -28,12 +29,13 @@ import {
   type InvoiceLinkOption,
 } from '../utils/invoiceSubmission'
 
-type LinkCategoryTab = 'orders' | 'vehicles' | 'contracts'
+type LinkCategoryTab = 'orders' | 'vehicles' | 'contracts' | 'expenses'
 
 function linkKindTag(kind: PactaInvoiceSubmissionLinkKind): string {
   if (kind === 'fulfillment_line') return '订单'
   if (kind === 'dispatch_batch') return '批次'
   if (kind === 'vehicle_group') return '车次'
+  if (kind === 'other_cost_item') return '费用'
   return '合同'
 }
 
@@ -41,6 +43,7 @@ export interface InvoiceSubmissionComposerProps {
   actor: PactaActor | null
   contracts: ReadonlyArray<PactaContractSummary>
   batches: ReadonlyArray<PactaDispatchBatch>
+  expenses?: ReadonlyArray<PactaBusinessExpenseView>
   mode?: 'create' | 'resubmit'
   resubmitTarget?: PactaInvoiceSubmission | null
   initialKind?: PactaInvoiceSubmissionKind
@@ -52,11 +55,13 @@ export interface InvoiceSubmissionComposerProps {
 }
 
 const EMPTY_LINKS: PactaInvoiceSubmissionLink[] = []
+const EMPTY_EXPENSES: PactaBusinessExpenseView[] = []
 
 export function InvoiceSubmissionComposer({
   actor,
   contracts,
   batches,
+  expenses = EMPTY_EXPENSES,
   mode = 'create',
   resubmitTarget = null,
   initialKind = 'sale_invoice',
@@ -103,6 +108,7 @@ export function InvoiceSubmissionComposer({
   )
   const [linkCategory, setLinkCategory] = useState<LinkCategoryTab>(() => {
     const seed = resubmitTarget?.links ?? initialLinks
+    if (seed.some((l) => l.linkKind === 'other_cost_item')) return 'expenses'
     if (seed.some((l) => l.linkKind === 'vehicle_group')) return 'vehicles'
     if (seed.length > 0 && seed.every((l) => l.linkKind === 'folio_contract')) return 'contracts'
     return 'orders'
@@ -142,7 +148,10 @@ export function InvoiceSubmissionComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resubmitTargetId, initialKind, initialLinksSignature, initialNote])
 
-  const allLinkOptions = useMemo(() => buildInvoiceLinkOptions(contracts, batches), [contracts, batches])
+  const allLinkOptions = useMemo(
+    () => buildInvoiceLinkOptions(contracts, batches, expenses),
+    [contracts, batches, expenses],
+  )
   const optionByKey = useMemo(() => {
     const map = new Map<string, InvoiceLinkOption>()
     for (const opt of allLinkOptions) map.set(opt.key, opt)
@@ -163,6 +172,9 @@ export function InvoiceSubmissionComposer({
         }
         if (linkCategory === 'vehicles') {
           return opt.linkKind === 'vehicle_group'
+        }
+        if (linkCategory === 'expenses') {
+          return opt.linkKind === 'other_cost_item'
         }
         return opt.linkKind === 'folio_contract'
       })
@@ -268,7 +280,7 @@ export function InvoiceSubmissionComposer({
       return
     }
     if (selectedLinks.length === 0) {
-      setSubmitError('请至少选择一个关联订单、车次或合同')
+      setSubmitError('请至少选择一个关联订单、车次、合同或业务费用')
       return
     }
     if (hasDuplicateBlocker) {
@@ -475,6 +487,7 @@ export function InvoiceSubmissionComposer({
               onChange={(v) => setLinkCategory(v as LinkCategoryTab)}
               options={[
                 { value: 'orders', label: '订单与批次' },
+                { value: 'expenses', label: '业务费用' },
                 { value: 'vehicles', label: '运输车次' },
                 { value: 'contracts', label: '关联合同' },
               ]}
@@ -507,10 +520,10 @@ export function InvoiceSubmissionComposer({
           ) : null}
 
           <SearchField
-            ariaLabel="搜索关联订单、车次或合同"
+            ariaLabel="搜索关联订单、业务费用、车次或合同"
             value={linkQuery}
             onValueChange={setLinkQuery}
-            placeholder="搜索批次号 PD-、车次 PV-、合同 FC-、产品或往来方…"
+            placeholder="搜索批次号 PD-、费用 BC-、车次 PV-、合同 FC-、产品或往来方…"
           />
 
           <ScrollArea className="pacta-invoice-link-scroll" viewportClassName="pacta-invoice-link-scroll__viewport">

@@ -408,7 +408,7 @@ export function ContractDetailTabPanel({
       ) : null}
       {onOpenOtherCosts && resolvedStatus === 'active' ? (
         <Button icon={<Coins size={14} aria-hidden="true" />} onClick={onOpenOtherCosts}>
-          业务杂费
+          登记业务费用
         </Button>
       ) : null}
       {resolvedStatus === 'active' ? (

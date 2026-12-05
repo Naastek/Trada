@@ -543,19 +543,19 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(screen.queryByRole('button', { name: '排车制单' })).toBeNull()
     expect(screen.queryByRole('button', { name: /杂费/ })).toBeNull()
 
-    // Return to 合同管理 tab: contract row context menu and contract detail tab expose 业务杂费
+    // Return to 合同管理 tab: contract row context menu and contract detail tab expose 登记业务费用
     await user.click(screen.getByRole('tab', { name: '合同管理' }))
     const groupedRow = container.querySelector('tbody > tr') as HTMLElement
     fireEvent.contextMenu(groupedRow, { clientX: 240, clientY: 180 })
     const contractMenu = await screen.findByRole('menu', { name: '合同 FC-000021 操作' })
-    await user.click(within(contractMenu).getByRole('menuitem', { name: '业务杂费' }))
+    await user.click(within(contractMenu).getByRole('menuitem', { name: '登记业务费用' }))
     expect(onOpenOtherCostsForContract).toHaveBeenCalledWith('lc-1', 'deal-alpha')
 
-    // Open contract detail tab and click 业务杂费 button
+    // Open contract detail tab and click 登记业务费用 button
     await user.click(groupedRow)
     const detailTab = await screen.findByRole('tab', { name: /正新采购合同/ })
     expect(detailTab).toHaveAttribute('aria-selected', 'true')
-    await user.click(screen.getByRole('button', { name: '业务杂费' }))
+    await user.click(screen.getByRole('button', { name: '登记业务费用' }))
     expect(onOpenOtherCostsForContract).toHaveBeenCalledTimes(2)
     expect(onOpenOtherCostsForContract).toHaveBeenLastCalledWith('lc-1', 'deal-alpha')
 

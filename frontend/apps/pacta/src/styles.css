@@ -1753,3 +1753,78 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* Unified Business Expense Modal */
+.pacta-expense-scope-block {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-expense-scope-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.pacta-expense-candidate-scroll {
+  max-height: 190px;
+  background: var(--color-surface);
+  border-radius: 6px;
+  border: 1px solid var(--color-border-hairline);
+}
+
+.pacta-expense-candidate-scroll__viewport {
+  padding: 6px 8px;
+}
+
+.pacta-expense-alloc-table {
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-expense-alloc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider-row);
+}
+
+.pacta-expense-alloc-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+}
+
+.pacta-expense-alloc-row__amount {
+  width: 140px;
+  flex-shrink: 0;
+}
+
+.pacta-expense-external-details {
+  font-size: 13px;
+}
+
+.pacta-expense-external-details > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.pacta-expense-external-details__body {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}

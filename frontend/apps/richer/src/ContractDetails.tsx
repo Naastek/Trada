@@ -75,7 +75,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
     && (revisionId ? item.contractRevisionId === revisionId || item.id === interval?.sourceDocumentId : item.isCurrent));
   const currentMainDocument = boot.documents.find(item => item.linkedType === "legal_contract" && item.linkedId === contract.id && item.documentKind === "main_contract" && item.isCurrent);
   const orders = boot.executions.filter(item => item.purchaseContractId === contract.id || item.saleContractId === contract.id);
-  const contractCosts = boot.otherCosts.filter(item => item.contractId === contract.id);
+  const contractCosts = boot.otherCosts.filter(item => item.contractId === contract.id || Boolean(item.contractIds?.includes(contract.id)));
   const lines = contract.lines ?? [];
   const perProductTerms = lines.some((line) => Boolean(line.taxBasis || line.tradeTerm || line.priceBasis || line.paymentDays != null));
   const dealActive = !deal || deal.status === "active";
@@ -339,15 +339,29 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                   key: "label",
                   title: "费用类型与名称",
                   width: "wide-content",
-                  getValue: (cost) => `${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
+                  getValue: (cost) => `${cost.code ?? ""} ${cost.label} ${OTHER_COST_TYPE_LABELS[cost.costType]}`,
                   render: (cost) => (
                     <>
-                      <strong>{cost.label}</strong>
-                      <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
+                      <strong>{cost.code ? `${cost.code} · ` : ""}{cost.label}</strong>
+                      <div className="richer-cell-muted">
+                        {OTHER_COST_TYPE_LABELS[cost.costType]}
+                        {cost.allocationScope === "order_allocated" ? " · 按订单分摊" : " · 合同直挂"}
+                        {cost.payeePartyId ? ` · ${labelOfParty(boot.parties, cost.payeePartyId)}` : ""}
+                        {cost.borneBy && cost.borneBy !== "company" ? ` · ${cost.borneBy === "supplier" ? "供应商承担" : "客户承担"}` : ""}
+                      </div>
                     </>
                   ),
                 },
-                { key: "expectedPaymentDate", title: "预计付款日", width: "date", render: (cost) => formatBusinessDate(cost.expectedPaymentDate ?? undefined) },
+                {
+                  key: "expectedPaymentDate",
+                  title: "预计付款日",
+                  width: "date",
+                  render: (cost) => cost.expectedPaymentDate
+                    ? formatBusinessDate(cost.expectedPaymentDate)
+                    : (!cost.borneBy || cost.borneBy === "company")
+                      ? <Status tone="warning">缺预计付款日</Status>
+                      : "—",
+                },
                 { key: "amount", title: "当前经营口径", width: "amount", numeric: true, render: (cost) => <strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong> },
                 {
                   key: "status",

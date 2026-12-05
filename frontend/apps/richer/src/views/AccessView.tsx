@@ -26,7 +26,7 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
     const row = boot.legalContracts.flatMap((contract) => contract.executionBases).flatMap((basis) => basis.priceIntervals.map((interval) => ({ basis, interval }))).find(({ interval }) => interval.id === targetId);
     return row ? `${row.basis.basisNumber}，${formatBusinessDate(row.interval.startDate ?? undefined)} 至 ${formatBusinessDate(row.interval.endDate ?? undefined)}` : "报价区间已不可见";
   }
-  if (targetType === "other_cost") return boot.otherCosts.find((row) => row.id === targetId)?.label.trim() || "其他成本记录已不可见";
+  if (targetType === "other_cost" || targetType === "other_cost_item") return boot.otherCosts.find((row) => row.id === targetId)?.label.trim() || "业务费用记录已不可见";
   if (targetType === "contract_amount_item") return boot.legalContracts.flatMap((contract) => contract.amountItems ?? []).find((item) => item.id === targetId)?.reason || "合同附加金额记录已不可见";
   if (targetType === "document") return boot.documents.find((row) => row.id === targetId)?.fileName ?? "资料已不可见";
   if (targetType === "party") return labelOfParty(boot.parties, targetId);
@@ -55,8 +55,12 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     "execution_basis.completed": "完成执行依据",
     "price_interval.created": "新增报价区间",
     "freight.allocated": "分摊运费",
-    "other_cost.created": "新增其他成本",
-    "other_cost.reconciled": "核对其他成本",
+    "other_cost.created": "新增业务费用",
+    "other_cost.reconciled": "核对业务费用",
+    "business_cost.created": "新增业务费用",
+    "business_cost.updated": "修改业务费用",
+    "business_cost.reconciled": "核平业务费用",
+    "business_cost.deleted": "删除业务费用",
     "contract_link.created": "关联采销合同",
     "contract_link.deleted": "解除采销合同关联",
     "contract_amount_item.created": "新增合同附加金额",
@@ -111,7 +115,8 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     contract_link: "采销合同关联",
     execution_basis: "执行依据",
     price_interval: "报价区间",
-    other_cost: "其他成本",
+    other_cost: "业务费用",
+    other_cost_item: "业务费用",
     contract_amount_item: "合同附加金额",
     document: "业务资料",
     party: "往来主体",

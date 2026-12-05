@@ -23,7 +23,7 @@ import {
 import { richerFulfillmentOverviewCache } from "../dataCache"
 import { Metric, Status } from "../components/WorkspacePrimitives"
 import { centsToDecimal, decimalToScale, decimalToWorking, divideRounded, scaleToDecimal, workingToCents } from "../amountMath"
-import { pactaContractUrl, pactaFreightUrl, pactaVariancesUrl } from "../pactaLinks"
+import { pactaContractUrl, pactaFreightUrl, pactaOtherCostsUrl, pactaVariancesUrl } from "../pactaLinks"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
 import {
@@ -576,14 +576,39 @@ export function FulfillmentCostingView({
               },
               {
                 key: "freightMargin",
-                title: "运费 / 毛利",
+                title: "业务费用 / 毛利",
                 width: "amount",
-                render: (item) => (
-                  <>
-                    <div className="richer-cell-muted">运 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency) : "—"}</div>
-                    <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency) : "—"}</strong></div>
-                  </>
-                ),
+                render: (item) => {
+                  const relatedForeignCosts = boot.otherCosts.filter((c) => {
+                    if (c.borneBy === "supplier" || c.borneBy === "customer") return false
+                    if (!c.currency || c.currency === item.currency) return false
+                    return Boolean(c.orderAllocations?.some((a) => a.fulfillmentLineId === item.fulfillmentLineId || a.dispatchBatchId === item.dispatchBatchId))
+                  })
+                  const missingPayDateCount = boot.otherCosts.filter((c) => {
+                    if (c.borneBy === "supplier" || c.borneBy === "customer" || c.expectedPaymentDate) return false
+                    return Boolean(c.orderAllocations?.some((a) => a.fulfillmentLineId === item.fulfillmentLineId || a.dispatchBatchId === item.dispatchBatchId))
+                  }).length
+                  return (
+                    <>
+                      <div className="richer-cell-muted">费 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency) : "—"}</div>
+                      {relatedForeignCosts.length > 0 ? (
+                        <div className="richer-cell-muted">
+                          另含异币{" "}
+                          {relatedForeignCosts
+                            .map((c) => {
+                              const match = c.orderAllocations?.find((a) => a.fulfillmentLineId === item.fulfillmentLineId || a.dispatchBatchId === item.dispatchBatchId)
+                              return formatAmount(match?.allocatedAmount ?? c.effectiveAmount, c.currency)
+                            })
+                            .join(" / ")}
+                        </div>
+                      ) : null}
+                      <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency) : "—"}</strong></div>
+                      {missingPayDateCount > 0 ? (
+                        <div className="richer-cell-muted">含 {missingPayDateCount} 笔缺预计付款日费用</div>
+                      ) : null}
+                    </>
+                  )
+                },
               },
               {
                 key: "actions",
@@ -701,11 +726,11 @@ export function FulfillmentCostingView({
                 render: (vg) => (
                   <a
                     className="text-action"
-                    href={pactaFreightUrl(vg.vehicleGroupId)}
+                    href={vg.vehicleGroupId ? pactaFreightUrl(vg.vehicleGroupId) : pactaOtherCostsUrl()}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 维护运费
+                    <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 维护业务费用
                   </a>
                 ),
               },

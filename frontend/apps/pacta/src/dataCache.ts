@@ -1,6 +1,7 @@
 import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDataCache'
 import type {
   PactaBootstrapResponse,
+  PactaBusinessExpenseView,
   PactaContractAmountItemView,
   PactaContractSummary,
   PactaDealsPayload,
@@ -53,6 +54,12 @@ export const pactaVariancesCache: SessionSwrCache<{
   key: 'pacta.costs.variances.v2',
 })
 
+export const pactaBusinessExpensesCache: SessionSwrCache<{
+  items: PactaBusinessExpenseView[]
+}> = createSessionSwrCache({
+  key: 'pacta.costs.expenses.v1',
+})
+
 export const pactaPreferencesCache: SessionSwrCache<{
   profile: PactaUserProfile
   signatures: PersonalSignatureSummary[]
@@ -100,6 +107,7 @@ export function clearPactaListCaches(): void {
   pactaFreightCache.clear()
   pactaOtherCostsCache.clear()
   pactaVariancesCache.clear()
+  pactaBusinessExpensesCache.clear()
   pactaInvoiceSubmissionsCache.clear()
 }
 

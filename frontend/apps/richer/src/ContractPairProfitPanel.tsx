@@ -12,7 +12,7 @@ export function ContractPairProfit({ boot, link }: { boot: Bootstrap; link: Cont
     <strong>本组经营毛利，当前已执行预估</strong>
     <p className="richer-cell-muted">{result.executions.length ? `${result.start} 至 ${result.end}，${result.executions.length} 笔订单` : '尚无本组订单，暂无法计算已执行毛利。'} 按订单冻结快照归集，扣除本组已录入其他成本当前有效额；未登记费用与特殊损失未纳入，不代表结算确认利润。</p>
     {result.rows.map(row => <div key={row.currency}>
-      <p><strong>{row.currency}，{row.margin === null ? '经营毛利待确认' : `预估经营毛利 ${amount(row.margin, row.currency)}`}</strong></p>
+      <p><strong>{row.currency}，{row.margin === null ? '经营毛利待确认' : `预估经营毛利 ${amount(row.margin, row.currency)}`}</strong>{row.foreignCosts.length > 0 ? <span className="richer-cell-muted"> · 另含异币种费用 {row.foreignCosts.map(fc => formatAmount(fc.amount, fc.currency)).join(' / ')}（不跨币种混减）</span> : null}</p>
       {row.warning ? <p className="richer-cell-muted">{row.warning}</p> : null}
       <details><summary>查看利润构成，{row.executionCount} 笔订单</summary>
         <dl className="richer-pair-profit__breakdown">

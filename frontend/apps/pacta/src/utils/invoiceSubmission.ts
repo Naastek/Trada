@@ -1,5 +1,6 @@
 import type {
   PactaActor,
+  PactaBusinessExpenseView,
   PactaContractDirection,
   PactaContractSummary,
   PactaDispatchBatch,
@@ -13,6 +14,7 @@ import type {
   PactaSettlementMicroStatus,
   PactaTargetFinanceStatusBundle,
 } from '../types'
+import { BUSINESS_COST_TYPE_LABELS } from './businessExpense'
 
 export interface InvoiceLinkOption {
   key: string
@@ -27,6 +29,7 @@ export interface InvoiceLinkOption {
 export function buildInvoiceLinkOptions(
   contracts: ReadonlyArray<PactaContractSummary>,
   batches: ReadonlyArray<PactaDispatchBatch>,
+  expenses: ReadonlyArray<PactaBusinessExpenseView> = [],
 ): InvoiceLinkOption[] {
   const options: InvoiceLinkOption[] = []
   const seen = new Set<string>()
@@ -35,6 +38,24 @@ export function buildInvoiceLinkOptions(
     if (seen.has(opt.key)) return
     seen.add(opt.key)
     options.push(opt)
+  }
+
+  for (const exp of expenses) {
+    if (exp.borneBy !== 'company' || exp.isScopeTruncated) continue
+    const costLabel = BUSINESS_COST_TYPE_LABELS[exp.costType] ?? exp.costType
+    const contractCodes = exp.contracts.map((c) => c.contractNumber || c.title).filter(Boolean).join('、')
+    const batchCodes = [...new Set(exp.orderAllocations.map((a) => a.batchCode).filter(Boolean))].join('、')
+    const code = exp.code ?? exp.id.slice(0, 8)
+    // Strictly zero-amount: never include金额 in link option labels or search text
+    pushOption({
+      key: `other_cost_item:${exp.id}`,
+      linkKind: 'other_cost_item',
+      targetId: exp.id,
+      code,
+      title: `${exp.label}（${costLabel}）`,
+      meta: [exp.payeePartyName ?? '待补服务商', contractCodes || exp.dealName, batchCodes].filter(Boolean).join(' · '),
+      searchText: `${code} ${exp.label} ${costLabel} ${exp.referenceNo ?? ''} ${exp.payeePartyName ?? ''} ${contractCodes} ${batchCodes}`.toLowerCase(),
+    })
   }
 
   for (const batch of batches) {
@@ -117,7 +138,7 @@ export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024
 export const INVOICE_SUBMISSION_KIND_LABELS: Record<PactaInvoiceSubmissionKind, string> = {
   sale_invoice: '销售开票',
   purchase_invoice: '采购收票',
-  freight_invoice: '运费收票',
+  freight_invoice: '费用收票',
 }
 
 export const INVOICE_SUBMISSION_STATUS_META: Record<

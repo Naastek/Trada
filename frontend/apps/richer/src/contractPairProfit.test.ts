@@ -66,4 +66,42 @@ describe('paired contract profit evidence', () => {
     const boot = fixture(); boot.executions = [];
     expect(contractPairProfit(boot, link)).toMatchObject({ rows: [], costOnlyCurrencies: ['CNY'] });
   });
+  it('excludes order_allocated and non-company expenses, and buckets foreign-currency contract_only costs separately', () => {
+    const boot = fixture();
+    boot.otherCosts.push(
+      {
+        ...boot.otherCosts[0],
+        id: 'oc-order-alloc',
+        allocationScope: 'order_allocated',
+        borneBy: 'company',
+        currency: 'CNY',
+        effectiveAmount: '99.00',
+      },
+      {
+        ...boot.otherCosts[0],
+        id: 'oc-supplier',
+        allocationScope: 'contract_only',
+        borneBy: 'supplier',
+        currency: 'CNY',
+        effectiveAmount: '88.00',
+      },
+      {
+        ...boot.otherCosts[0],
+        id: 'oc-usd',
+        allocationScope: 'contract_only',
+        borneBy: 'company',
+        currency: 'USD',
+        effectiveAmount: '15.50',
+      },
+    );
+    const result = contractPairProfit(boot, link);
+    expect(result.rows).toEqual([
+      expect.objectContaining({
+        currency: 'CNY',
+        otherCosts: '20.03',
+        margin: '220.01',
+        foreignCosts: [{ currency: 'USD', amount: '15.50', count: 1 }],
+      }),
+    ]);
+  });
 });

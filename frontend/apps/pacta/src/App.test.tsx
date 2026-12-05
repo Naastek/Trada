@@ -217,9 +217,9 @@ const mockBatches: PactaDispatchBatch[] = [
       {
         id: 'l-1',
         lineNo: 1,
-        vehicleGroupId: null,
-        vehicleCode: null,
-        vehicleNumber: null,
+        vehicleGroupId: 'vg-1',
+        vehicleCode: 'PV-000001',
+        vehicleNumber: '沪A12345',
         productId: 'prod-16',
         productCode: 'FP-000001',
         productName: '紫维艺起酥油',
@@ -357,6 +357,126 @@ function installFetchMock(
       reason: '外箱挤压折让',
       notes: '',
       createdAt: '2026-06-12T00:00:00Z',
+    },
+  ]
+
+  const businessExpenses: Array<Record<string, unknown>> = [
+    {
+      id: 'exp-1',
+      code: 'BC-000001',
+      referenceNo: 'PV-000001',
+      costType: 'freight',
+      label: '上海冷链干线运费',
+      allocationScope: 'order_allocated',
+      allocationBasis: 'auto_tonnage',
+      borneBy: 'company',
+      currency: 'CNY',
+      dealId: 'deal-1',
+      dealName: '正新薯条业务',
+      ownEntityId: 'own-hw',
+      ownEntityName: '恒伟实创（上海）有限公司',
+      payeePartyId: 'carrier-1',
+      payeePartyName: '顺丰冷运',
+      periodStart: null,
+      periodEnd: null,
+      expectedPaymentDate: '2026-07-10',
+      externalTonnageNote: null,
+      notes: '',
+      status: 'estimated',
+      grossAmount: '3200.00',
+      externalSharedTonnage: null,
+      externalSharedAmount: null,
+      estimatedAmount: '3200.00',
+      actualAmount: '0.00',
+      offsetAmount: '0.00',
+      effectiveAmount: '3200.00',
+      scopedAllocatedTotal: '3200.00',
+      orderAllocations: [
+        {
+          id: 'oa-1',
+          dispatchBatchId: 'b-1',
+          batchCode: 'PD-000001',
+          fulfillmentLineId: 'l-other-batch',
+          productName: '紫维艺起酥油',
+          customerGroupId: 'grp-zx',
+          weightTon: '4.8000',
+          weightSource: 'ordered',
+          allocatedAmount: '3200.00',
+          isManualOverride: false,
+        },
+      ],
+      contracts: [
+        {
+          legalContractId: null,
+          folioContractId: 'c-old',
+          contractNumber: 'FC-000001',
+          title: '正新销售合同 XS-2026-01',
+          customerGroupId: 'grp-zx',
+        },
+      ],
+      financeStatus: {
+        reconciliationStatus: 'unreconciled',
+        invoiceStatus: 'uninvoiced',
+        settlementStatus: 'unsettled',
+        isLocked: false,
+      },
+      isScopeTruncated: false,
+      canEdit: true,
+      editBlockedReason: null,
+      createdAt: '2026-06-10T00:00:00Z',
+      updatedAt: '2026-06-10T00:00:00Z',
+    },
+    {
+      id: 'exp-2',
+      code: 'BC-000002',
+      referenceNo: 'WH-202606',
+      costType: 'warehousing',
+      label: '6月上海仓冷藏费',
+      allocationScope: 'contract_only',
+      allocationBasis: null,
+      borneBy: 'company',
+      currency: 'CNY',
+      dealId: 'deal-1',
+      dealName: '正新薯条业务',
+      ownEntityId: 'own-hw',
+      ownEntityName: '恒伟实创（上海）有限公司',
+      payeePartyId: null,
+      payeePartyName: null,
+      periodStart: '2026-06-01',
+      periodEnd: '2026-06-30',
+      expectedPaymentDate: '2026-07-05',
+      externalTonnageNote: null,
+      notes: '',
+      status: 'estimated',
+      grossAmount: '1200.00',
+      externalSharedTonnage: null,
+      externalSharedAmount: null,
+      estimatedAmount: '1200.00',
+      actualAmount: '0.00',
+      offsetAmount: '0.00',
+      effectiveAmount: '1200.00',
+      scopedAllocatedTotal: null,
+      orderAllocations: [],
+      contracts: [
+        {
+          legalContractId: null,
+          folioContractId: 'c-old',
+          contractNumber: 'FC-000001',
+          title: '正新销售合同 XS-2026-01',
+          customerGroupId: 'grp-zx',
+        },
+      ],
+      financeStatus: {
+        reconciliationStatus: 'unreconciled',
+        invoiceStatus: 'uninvoiced',
+        settlementStatus: 'unsettled',
+        isLocked: false,
+      },
+      isScopeTruncated: false,
+      canEdit: true,
+      editBlockedReason: null,
+      createdAt: '2026-06-01T00:00:00Z',
+      updatedAt: '2026-06-01T00:00:00Z',
     },
   ]
 
@@ -659,6 +779,34 @@ function installFetchMock(
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
+    }
+    if (url.includes('/costs/expenses') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      options.createdOtherCostPayloads?.push(payload)
+      const created = {
+        ...businessExpenses[1],
+        id: `exp-new-${businessExpenses.length + 1}`,
+        code: `BC-00000${businessExpenses.length + 1}`,
+        costType: String(payload.costType ?? 'warehousing'),
+        label: String(payload.label ?? '新增业务费用'),
+        referenceNo: payload.referenceNo ? String(payload.referenceNo) : null,
+        allocationScope: String(payload.allocationScope ?? 'contract_only'),
+        allocationBasis: payload.allocationBasis ? String(payload.allocationBasis) : null,
+        grossAmount: String(payload.grossAmount ?? '0.00'),
+        effectiveAmount: String(payload.grossAmount ?? '0.00'),
+        estimatedAmount: String(payload.grossAmount ?? '0.00'),
+      }
+      businessExpenses.unshift(created)
+      return new Response(JSON.stringify({ item: created }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/costs/expenses')) {
+      return new Response(JSON.stringify({ items: businessExpenses }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
     if (url.includes('/costs/freight/vehicle-groups/') && init?.method === 'POST') {
       const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
@@ -1001,11 +1149,10 @@ describe('Pacta App workspace', () => {
     expect(window.location.search).toContain('view=invoices')
   })
 
-  it('switches 费用管理 tabs with URL persistence, shows pending claim badge, and supports unified expense modal mode switching', async () => {
-    const savedFreightPayloads: Array<Record<string, unknown>> = []
-    const createdOtherCostPayloads: Array<Record<string, unknown>> = []
+  it('switches 费用管理 tabs with URL persistence, shows pending claim badge, and supports unified expense entry', async () => {
+    const createdExpensePayloads: Array<Record<string, unknown>> = []
     vi.restoreAllMocks()
-    installFetchMock([], { savedFreightPayloads, createdOtherCostPayloads })
+    installFetchMock([], { createdOtherCostPayloads: createdExpensePayloads })
 
     const user = userEvent.setup()
     render(<App />)
@@ -1022,43 +1169,50 @@ describe('Pacta App workspace', () => {
     const claimsTab = await screen.findByRole('tab', { name: /货损与扣款/ })
     expect(within(claimsTab).getByText('待定损货损，1 条待处理')).toBeInTheDocument()
 
-    // Switch subview between 整车运费 and 业务杂费
-    expect(await screen.findByText('PV-000001')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: /业务杂费/ }))
-    expect(await screen.findByText('6月上海仓冷藏费')).toBeInTheDocument()
+    // Single unified table shows both order-allocated freight and contract-only warehousing rows
+    expect(await screen.findByText(/PV-000001/)).toBeInTheDocument()
+    expect(screen.getByText('6月上海仓冷藏费')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /整车运费/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /业务杂费/ })).not.toBeInTheDocument()
 
-    // Open unified expense entry modal and switch modes
-    await user.click(screen.getByRole('button', { name: '登记费用' }))
-    const expenseDialog = await screen.findByRole('dialog', { name: /登记仓储与业务杂费/ })
-    expect(within(expenseDialog).getByRole('tab', { name: '整车运费（按车分摊）' })).toBeInTheDocument()
-    expect(within(expenseDialog).getByRole('tab', { name: '仓储与业务杂费' })).toBeInTheDocument()
-
-    await user.type(within(expenseDialog).getByLabelText(/费用名称/), '7月装卸人工费')
-    await user.type(within(expenseDialog).getByLabelText(/^金额/), '650')
-    await user.click(within(expenseDialog).getByRole('button', { name: '保存杂费' }))
+    // Open single unified expense entry modal and create a contract-level warehousing expense
+    await user.click(screen.getAllByRole('button', { name: '登记费用' })[0]!)
+    const expenseDialog = await screen.findByRole('dialog', { name: '登记业务费用' })
+    await user.click(within(expenseDialog).getByRole('combobox', { name: /费用类型/ }))
+    await user.click(await screen.findByRole('option', { name: '装卸费' }))
+    await user.type(within(expenseDialog).getByLabelText(/费用说明/), '7月装卸人工费')
+    await user.click(within(expenseDialog).getByRole('checkbox', { name: /选择合同 FC-000001/ }))
+    await user.type(within(expenseDialog).getByLabelText(/费用金额/), '650')
+    await user.click(within(expenseDialog).getByRole('button', { name: '保存业务费用' }))
 
     await waitFor(() => {
-      expect(createdOtherCostPayloads).toHaveLength(1)
+      expect(createdExpensePayloads).toHaveLength(1)
     })
-    expect(createdOtherCostPayloads[0]).toMatchObject({
+    expect(createdExpensePayloads[0]).toMatchObject({
+      costType: 'handling',
       label: '7月装卸人工费',
-      amount: '650',
+      allocationScope: 'contract_only',
+      contractIds: ['c-old'],
+      grossAmount: '650',
     })
 
-    // Open modal again, switch to 整车运费（按车分摊）, enter amount -> preview & save
-    await user.click(screen.getByRole('button', { name: '登记费用' }))
-    const modal2 = await screen.findByRole('dialog')
-    await user.click(within(modal2).getByRole('tab', { name: '整车运费（按车分摊）' }))
-    await user.type(within(modal2).getByLabelText(/整车运费总额/), '3500')
+    // Open modal again, select an order line -> switches automatically to order-allocated mode with preview & save
+    await user.click(screen.getAllByRole('button', { name: '登记费用' })[0]!)
+    const modal2 = await screen.findByRole('dialog', { name: '登记业务费用' })
+    await user.type(within(modal2).getByLabelText(/费用说明/), '新增冷链整车运费')
+    await user.click(within(modal2).getByRole('checkbox', { name: /选择订单 PD-000001/ }))
+    await user.type(within(modal2).getByLabelText(/费用金额/), '3500')
     expect(within(modal2).getByText(/3,500\.00/)).toBeInTheDocument()
-    await user.click(within(modal2).getByRole('button', { name: '保存并分摊' }))
+    await user.click(within(modal2).getByRole('button', { name: '保存并按单分摊' }))
 
     await waitFor(() => {
-      expect(savedFreightPayloads).toHaveLength(1)
+      expect(createdExpensePayloads).toHaveLength(2)
     })
-    expect(savedFreightPayloads[0]).toMatchObject({
-      grossVehicleAmount: '3500',
-      carrierPartyId: 'carrier-1',
+    expect(createdExpensePayloads[1]).toMatchObject({
+      costType: 'freight',
+      label: '新增冷链整车运费',
+      allocationScope: 'order_allocated',
+      grossAmount: '3500',
     })
 
     // Switch to 货损与扣款 tab -> updates URL tab=claims
@@ -1090,12 +1244,13 @@ describe('Pacta App workspace', () => {
     expect(within(claimDialog).getByLabelText(/关联合同/)).toHaveValue('c-old')
   })
 
-  it('redirects legacy ?view=freight&vehicleGroupId=vg-1 into 费用管理 业务费用 with vehicle freight modal open', async () => {
+  it('redirects legacy ?view=freight&vehicleGroupId=vg-1 into 费用管理 业务费用 with unified expense modal prefilled', async () => {
     window.history.replaceState(null, '', '/trada/pacta/?view=freight&vehicleGroupId=vg-1')
     render(<App />)
 
     expect(await screen.findByRole('tab', { name: '业务费用' })).toHaveAttribute('aria-selected', 'true')
-    expect(await screen.findByRole('dialog', { name: '登记整车运费 · PV-000001' })).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: '登记业务费用' })
+    expect(within(dialog).getByRole('checkbox', { name: /选择订单 PD-000001/ })).toBeChecked()
     expect(window.location.search).toContain('view=costs')
     expect(window.location.search).toContain('tab=expenses')
   })

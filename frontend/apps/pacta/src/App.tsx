@@ -52,10 +52,9 @@ import {
   clearAllPactaCaches,
   getContractsCache,
   pactaBootstrapCache,
+  pactaBusinessExpensesCache,
   pactaDealsCache,
-  pactaFreightCache,
   pactaInvoiceSubmissionsCache,
-  pactaOtherCostsCache,
   pactaVariancesCache,
 } from './dataCache'
 import type { OpenContractRequest } from './components/ContractsOrdersPage'
@@ -588,15 +587,10 @@ export default function App() {
       const data = await api.listDeals()
       pactaDealsCache.write(data, authUserId)
     }
-    const prefetchFreight = async () => {
-      if (pactaFreightCache.isFresh(60_000, authUserId)) return
-      const data = await api.listVehicleFreight()
-      pactaFreightCache.write(data, authUserId)
-    }
-    const prefetchOtherCosts = async () => {
-      if (pactaOtherCostsCache.isFresh(60_000, authUserId)) return
-      const data = await api.listOtherCosts()
-      pactaOtherCostsCache.write(data, authUserId)
+    const prefetchBusinessExpenses = async () => {
+      if (pactaBusinessExpensesCache.isFresh(60_000, authUserId)) return
+      const data = await api.listBusinessExpenses()
+      pactaBusinessExpensesCache.write(data, authUserId)
     }
     const prefetchVariances = async () => {
       if (pactaVariancesCache.isFresh(60_000, authUserId)) return
@@ -647,7 +641,7 @@ export default function App() {
           return {
             ...base,
             prefetchData: async () => {
-              await Promise.all([prefetchFreight(), prefetchOtherCosts(), prefetchVariances()])
+              await Promise.all([prefetchBusinessExpenses(), prefetchVariances()])
             },
           }
         case 'folio-groups':
@@ -1092,13 +1086,19 @@ export default function App() {
               <div hidden={view !== 'costs'} style={view === 'costs' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <CostsVariancesPage
+                    actor={bootstrap.actor}
+                    catalog={bootstrap.catalog}
                     activeTab={costsTab}
                     onTabChange={setCostsTab}
                     expenseDeepLink={expenseDeepLink}
                     varianceClaimDeepLink={varianceClaimDeepLink}
                     onClearExpenseDeepLink={() => setExpenseDeepLink(null)}
                     onClearVarianceDeepLink={() => setVarianceClaimDeepLink(null)}
-                    onDataChanged={() => void loadBootstrap({ background: true })}
+                    onInvoiceSubmitted={() => void refreshReturnedInvoiceCount()}
+                    onDataChanged={() => {
+                      setDataRefreshKey((k) => k + 1)
+                      void loadBootstrap({ background: true })
+                    }}
                   />
                 </Suspense>
               </div>

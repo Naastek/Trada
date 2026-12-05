@@ -126,10 +126,16 @@ function Status({ tone = "neutral", children }: { tone?: StatusTone; children: R
 export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
   const executions = boot.executions.filter((row) => row.dealId === deal.id);
   const executionIds = new Set(executions.map((row) => row.id));
-  const freightAllocations = boot.freightOrders.flatMap((freight) => freight.allocations
-    .filter((allocation) => executionIds.has(allocation.executionId))
-    .map((allocation) => ({ freight, allocation, execution: executions.find((row) => row.id === allocation.executionId) })));
-  const costs = boot.otherCosts.filter((row) => row.dealId === deal.id);
+  const costs = boot.otherCosts.filter((row) =>
+    row.dealId === deal.id ||
+    (row.orderAllocations ?? []).some((a) => Boolean(a.legacyExecutionId && executionIds.has(a.legacyExecutionId))),
+  );
+  const migratedFreightIds = new Set(costs.map((c) => c.legacyFreightOrderId).filter((id): id is string => Boolean(id)));
+  const freightAllocations = boot.freightOrders
+    .filter((freight) => !migratedFreightIds.has(freight.id))
+    .flatMap((freight) => freight.allocations
+      .filter((allocation) => executionIds.has(allocation.executionId))
+      .map((allocation) => ({ freight, allocation, execution: executions.find((row) => row.id === allocation.executionId) })));
   const links = new Map(boot.contractLinks.filter((link) => link.dealId === deal.id).map((link) => [link.id, link]));
   const contracts = new Map(boot.legalContracts.map((contract) => [contract.id, contract]));
   const editable = deal.status === "active";
@@ -201,7 +207,14 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
                 render: (entry) => entry.kind === "freight" ? (
                   <><strong>运费，{entry.freight.reference}</strong><br /><span className="richer-cell-muted">物流单分摊，{freightBorneLabels[entry.freight.borneBy]}</span></>
                 ) : (
-                  <><strong>{entry.cost.label}</strong><br /><span className="richer-cell-muted">{otherCostLabels[entry.cost.costType]}，{entry.cost.entries.length} 条流水</span></>
+                  <>
+                    <strong>{entry.cost.code ? `${entry.cost.code} · ` : ""}{entry.cost.label}</strong><br />
+                    <span className="richer-cell-muted">
+                      {otherCostLabels[entry.cost.costType]}
+                      {entry.cost.borneBy ? ` · ${freightBorneLabels[entry.cost.borneBy]}` : ""}
+                      {` · ${entry.cost.entries.length} 条流水`}
+                    </span>
+                  </>
                 ),
               },
               {
@@ -210,6 +223,9 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
                 width: "wide-content",
                 render: (entry) => {
                   if (entry.kind === "freight") return executionLabel(entry.execution, deal.code, executions);
+                  if (entry.cost.allocationScope === "order_allocated") {
+                    return `按订单分摊（${entry.cost.orderAllocations?.length ?? 0} 笔）`;
+                  }
                   const link = entry.cost.contractLinkId ? links.get(entry.cost.contractLinkId) : undefined;
                   const purchase = entry.cost.purchaseContractId ? contracts.get(entry.cost.purchaseContractId)?.contractNumber ?? "采购合同已不可见" : null;
                   const sale = entry.cost.saleContractId ? contracts.get(entry.cost.saleContractId)?.contractNumber ?? "销售合同已不可见" : null;
@@ -221,7 +237,14 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
                 title: "日期或周期",
                 width: "date",
                 render: (entry) => entry.kind === "freight" ? "按数量分摊" : (
-                  <>{date(entry.cost.periodStart)} 至 {date(entry.cost.periodEnd)}<br /><span className="richer-cell-muted">预计付款 {date(entry.cost.expectedPaymentDate)}</span></>
+                  <>
+                    {date(entry.cost.periodStart)} 至 {date(entry.cost.periodEnd)}<br />
+                    {entry.cost.expectedPaymentDate
+                      ? <span className="richer-cell-muted">预计付款 {date(entry.cost.expectedPaymentDate)}</span>
+                      : (!entry.cost.borneBy || entry.cost.borneBy === "company")
+                        ? <Status tone="warning">缺预计付款日</Status>
+                        : <span className="richer-cell-muted">—</span>}
+                  </>
                 ),
               },
               {

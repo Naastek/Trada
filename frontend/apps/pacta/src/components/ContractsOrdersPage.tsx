@@ -1937,7 +1937,7 @@ export function ContractsOrdersPage({
                       if (onOpenOtherCostsForContract && !dealLocked && row.contract.status === 'active') {
                         items.push({
                           key: 'other-costs',
-                          label: '业务杂费',
+                          label: '登记业务费用',
                           icon: <Coins size={14} aria-hidden="true" />,
                           onSelect: () => {
                             const grouped = groupedContractByFolioId.get(row.contract.contractId)

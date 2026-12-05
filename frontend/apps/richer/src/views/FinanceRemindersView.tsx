@@ -649,24 +649,46 @@ export function FinanceRemindersView({
       else nextReceivables.push(item)
     }
 
+    const migratedLegacyFreightOrderIds = new Set(
+      boot.otherCosts
+        .map((c) => c.legacyFreightOrderId)
+        .filter((id): id is string => Boolean(id)),
+    )
+
     for (const cost of boot.otherCosts) {
+      if (cost.borneBy === "supplier" || cost.borneBy === "customer") continue
       const effectiveVal = Number(cost.effectiveAmount)
       if (!Number.isFinite(effectiveVal) || effectiveVal <= 0) continue
-      const contract = cost.contractId ? contractsById.get(cost.contractId) ?? null : null
+      const resolvedContractId = cost.contractId ?? cost.contractIds?.[0] ?? null
+      const contract = resolvedContractId ? contractsById.get(resolvedContractId) ?? null : null
       const dealId = contract?.dealId ?? cost.dealId ?? null
       const deal = dealId ? dealsById.get(dealId) ?? null : null
+      const typeLabel = OTHER_COST_TYPE_LABELS[cost.costType] ?? cost.costType
+      const payeeName = cost.payeePartyId ? labelOfParty(boot.parties, cost.payeePartyId) : null
+      const counterparty = payeeName
+        ? payeeName
+        : contract
+          ? `挂接合同 ${contract.contractNumber}`
+          : deal
+            ? dealProjectName(deal)
+            : "待补收款服务商"
+      const titlePrefix = cost.code ? `${cost.code} · ` : ""
 
       if (!cost.expectedPaymentDate) {
+        const missingReasons = [
+          "缺少预计付款日期",
+          ...(!cost.payeePartyId ? ["缺少收款服务商"] : []),
+        ]
         nextMissing.push({
           id: `cost:${cost.id}`,
           kind: "other_cost",
-          title: `${cost.label}（${OTHER_COST_TYPE_LABELS[cost.costType]}）`,
-          directionLabel: "其他费用（应付）",
-          counterparty: contract ? `挂接合同 ${contract.contractNumber}` : deal ? dealProjectName(deal) : "费用项",
+          title: `${titlePrefix}${cost.label}（${typeLabel}）`,
+          directionLabel: "业务费用（应付）",
+          counterparty,
           deal,
           contract,
           otherCost: cost,
-          missingReasons: ["缺少预计付款日期"],
+          missingReasons,
         })
         continue
       }
@@ -697,6 +719,7 @@ export function FinanceRemindersView({
     }
 
     for (const freight of boot.freightOrders) {
+      if (migratedLegacyFreightOrderIds.has(freight.id)) continue
       if (freight.borneBy !== "company") continue
       const amountVal = Number(freight.amount)
       if (!Number.isFinite(amountVal) || amountVal <= 0) continue
@@ -913,7 +936,7 @@ export function FinanceRemindersView({
                 title: "款项来源",
                 width: "status",
                 minWidth: "7rem",
-                getValue: (item) => item.kind === "other_cost" ? "其他费用" : item.kind === "freight_order" ? "整车运费" : item.kind === "execution_payable" ? "履约应付" : item.kind === "contract_amount" ? "特殊单" : "采购合同",
+                getValue: (item) => item.kind === "other_cost" ? "业务费用" : item.kind === "freight_order" ? "整车运费" : item.kind === "execution_payable" ? "履约应付" : item.kind === "contract_amount" ? "特殊单" : "采购合同",
                 render: (item) => (
                   <Status tone={item.kind === "other_cost" || item.kind === "freight_order" ? "neutral" : "warning"}>
                     {item.kind === "other_cost"

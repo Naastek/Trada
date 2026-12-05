@@ -17,6 +17,7 @@ import {
   getContractsCache,
   getDispatchesCache,
   pactaBootstrapCache,
+  pactaBusinessExpensesCache,
   pactaDealsCache,
   pactaFreightCache,
   pactaInvoiceSubmissionsCache,
@@ -29,11 +30,13 @@ import type {
   CrossContractSplitPreview,
   PactaAuditLog,
   PactaBootstrapResponse,
+  PactaBusinessExpenseView,
   PactaBusinessType,
   PactaCompanyStamp,
   PactaContractAmountItemView,
   PactaContractDirection,
   PactaContractSummary,
+  PactaCreateBusinessExpenseInput,
   PactaDealSummary,
   PactaDealsPayload,
   PactaDispatchBatch,
@@ -45,10 +48,12 @@ import type {
   PactaOtherCostItemView,
   PactaPendingAttributionItem,
   PactaReceiptFileSummary,
+  PactaReconcileBusinessExpenseInput,
   PactaRole,
   PactaRulesConfig,
   PactaShipFromWarehouseKind,
   PactaSyncStatus,
+  PactaUpdateBusinessExpenseInput,
   PactaUserProfile,
   PactaVarianceCandidateView,
   PactaVehicleFreightItem,
@@ -630,6 +635,54 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ contractId, dealId }),
     }),
+
+  // Unified Business Expenses (统一业务费用)
+  listBusinessExpenses: () =>
+    dedupedRead('costs:expenses', () =>
+      conditionalGet<{ items: PactaBusinessExpenseView[] }>(
+        '/costs/expenses',
+        pactaBusinessExpensesCache,
+      ),
+    ),
+
+  getBusinessExpense: (id: string) =>
+    requestJson<{ item: PactaBusinessExpenseView }>(`/costs/expenses/${encodeURIComponent(id)}`),
+
+  createBusinessExpense: async (input: PactaCreateBusinessExpenseInput) => {
+    const res = await requestJson<{ item: PactaBusinessExpenseView }>('/costs/expenses', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    pactaBusinessExpensesCache.clear()
+    return res
+  },
+
+  updateBusinessExpense: async (id: string, input: PactaUpdateBusinessExpenseInput) => {
+    const res = await requestJson<{ item: PactaBusinessExpenseView }>(
+      `/costs/expenses/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+    )
+    pactaBusinessExpensesCache.clear()
+    return res
+  },
+
+  reconcileBusinessExpense: async (id: string, input: PactaReconcileBusinessExpenseInput) => {
+    const res = await requestJson<{ item: PactaBusinessExpenseView }>(
+      `/costs/expenses/${encodeURIComponent(id)}/reconcile`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+    pactaBusinessExpensesCache.clear()
+    return res
+  },
+
+  deleteBusinessExpense: async (id: string) => {
+    const res = await requestJson<{ deleted: true; id: string }>(
+      `/costs/expenses/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    )
+    pactaBusinessExpensesCache.clear()
+    return res
+  },
 
   // Costs & Variances (费用与差额)
   listVehicleFreight: () =>

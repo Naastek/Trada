@@ -40,15 +40,95 @@ export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boo
 }
 
 function FreightTable({ boot }: { boot: Bootstrap }) {
-  const columns: DataTableColumn<Bootstrap["freightOrders"][number]>[] = [
-    { key: "reference", title: "运费单号", width: "identity", render: (row) => row.reference },
+  const migratedFreightIds = useMemo(
+    () => new Set(boot.otherCosts.map((c) => c.legacyFreightOrderId).filter((id): id is string => Boolean(id))),
+    [boot.otherCosts],
+  )
+  const unifiedOrderCosts = useMemo(
+    () => boot.otherCosts.filter((c) => c.allocationScope === "order_allocated"),
+    [boot.otherCosts],
+  )
+  const legacyFreightRows = useMemo(
+    () => boot.freightOrders.filter((fo) => !migratedFreightIds.has(fo.id)),
+    [boot.freightOrders, migratedFreightIds],
+  )
+
+  type UnifiedRow =
+    | {
+        kind: "unified"
+        id: string
+        reference: string
+        partyName: string
+        borneBy: "company" | "supplier" | "customer"
+        currency: Bootstrap["executions"][number]["profitSnapshot"] extends never ? never : import("../api").Currency | null
+        amount: string
+        expectedPaymentDate: string | null
+        details: string
+      }
+    | {
+        kind: "legacy"
+        id: string
+        reference: string
+        partyName: string
+        borneBy: "company" | "supplier" | "customer"
+        currency: import("../api").Currency | null
+        amount: string
+        expectedPaymentDate: string | null
+        details: string
+      }
+
+  const rows: UnifiedRow[] = useMemo(() => {
+    const out: UnifiedRow[] = unifiedOrderCosts.map((c) => ({
+      kind: "unified",
+      id: c.id,
+      reference: c.code ? `${c.code} · ${c.label}` : c.label,
+      partyName: c.payeePartyId ? labelOfParty(boot.parties, c.payeePartyId) : "待补服务商",
+      borneBy: c.borneBy ?? "company",
+      currency: c.currency,
+      amount: c.effectiveAmount,
+      expectedPaymentDate: c.expectedPaymentDate,
+      details: (c.orderAllocations ?? [])
+        .map((a) => {
+          const exec = a.legacyExecutionId ? boot.executions.find((e) => e.id === a.legacyExecutionId) : undefined
+          const label = exec?.dealId ? labelOfDeal(boot.deals, exec.dealId) : a.dispatchBatchId ? `批次 ${a.dispatchBatchId.slice(0, 8)}` : "订单分摊"
+          return `${label}，${formatAmount(a.allocatedAmount, c.currency)}`
+        })
+        .join("；"),
+    }))
+    for (const row of legacyFreightRows) {
+      const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency ?? row.currency ?? null
+      out.push({
+        kind: "legacy",
+        id: row.id,
+        reference: row.reference,
+        partyName: folioReferenceLabel(row.folioReferences, "parties", row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
+        borneBy: row.borneBy,
+        currency,
+        amount: row.amount,
+        expectedPaymentDate: row.expectedPaymentDate ?? null,
+        details: row.allocations
+          .map(
+            (allocation) =>
+              `${labelOfDeal(
+                boot.deals,
+                boot.executions.find((execution) => execution.id === allocation.executionId)?.dealId ?? "",
+              )}，${formatAmount(allocation.amount, currency)}`,
+          )
+          .join("；"),
+      })
+    }
+    return out
+  }, [boot.deals, boot.executions, boot.parties, legacyFreightRows, unifiedOrderCosts])
+
+  const columns: DataTableColumn<UnifiedRow>[] = [
+    { key: "reference", title: "费用单号 / 说明", width: "identity", render: (row) => row.reference },
     {
       key: "carrier",
-      title: "物流商",
+      title: "收款服务商",
       width: "content",
       minWidth: "10rem",
-      getValue: (row) => folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
-      render: (row) => folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
+      getValue: (row) => row.partyName,
+      render: (row) => row.partyName,
     },
     { key: "borneBy", title: "承担方", width: "status", minWidth: "7.5rem", getValue: (row) => BORNE_LABELS[row.borneBy], render: (row) => BORNE_LABELS[row.borneBy] },
     {
@@ -56,44 +136,30 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
       title: "金额",
       width: "amount",
       numeric: true,
-      render: (row) => {
-        const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency;
-        return formatAmount(row.amount, currency);
-      },
+      render: (row) => formatAmount(row.amount, row.currency),
+    },
+    {
+      key: "expectedPay",
+      title: "预计付款日",
+      width: "date",
+      render: (row) => row.expectedPaymentDate ? formatBusinessDate(row.expectedPaymentDate) : row.borneBy === "company" ? "缺预计付款日" : "—",
     },
     {
       key: "allocations",
       title: "分摊明细",
       width: "wide-content",
       minWidth: "15rem",
-      render: (row) => {
-        const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency;
-        return (
-          <TruncatedCell>
-            {row.allocations
-              .map(
-                (allocation) =>
-                  `${labelOfDeal(
-                    boot.deals,
-                    boot.executions.find(
-                      (execution) => execution.id === allocation.executionId,
-                    )?.dealId ?? "",
-                  )}，${formatAmount(allocation.amount, currency)}`,
-              )
-              .join("；")}
-          </TruncatedCell>
-        );
-      },
+      render: (row) => <TruncatedCell>{row.details || "—"}</TruncatedCell>,
     },
-  ];
-  return boot.freightOrders.length ? (
-    <DataTable ariaLabel="运费单" columns={columns} rowKey={(row) => row.id} rows={boot.freightOrders} stickyFirstColumn tableClassName="richer-table" tableId="richer.operations.freight_orders" viewMode="full" viewportClassName="richer-table-scroll" />
+  ]
+  return rows.length ? (
+    <DataTable ariaLabel="业务费用分摊" columns={columns} rowKey={(row) => `${row.kind}:${row.id}`} rows={rows} stickyFirstColumn tableClassName="richer-table" tableId="richer.operations.freight_orders" viewMode="full" viewportClassName="richer-table-scroll" />
   ) : (
     <EmptyState
-      title="暂无运费单"
-      message="登记订单后可录入运费。"
+      title="暂无订单分摊费用"
+      message="在 Pacta 登记订单分摊业务费用后将自动在此展示。"
     />
-  );
+  )
 }
 
 function ExecutionTable({

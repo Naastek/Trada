@@ -22,9 +22,11 @@ export type PairProfitRow = {
   currency: Currency; executionCount: number; revenue: string | null; purchase: string | null;
   freight: string | null; direct: string | null; snapshotMargin: string | null; otherCosts: string | null;
   margin: string | null; warning: string | null;
+  foreignCosts: Array<{ currency: Currency; amount: string; count: number }>;
 };
 export function contractPairProfit(boot: Bootstrap, link: ContractLink) {
   const executions = boot.executions.filter(row => row.dealId === link.dealId && row.purchaseContractId === link.purchaseContractId && row.saleContractId === link.saleContractId);
+  const executionIds = new Set(executions.map(row => row.id));
   const buckets = new Map<Currency, Execution[]>();
   let unresolvedCount = 0;
   for (const execution of executions) {
@@ -33,9 +35,21 @@ export function contractPairProfit(boot: Bootstrap, link: ContractLink) {
     if (!purchase || !sale || purchase !== sale) { unresolvedCount += 1; continue; }
     buckets.set(sale, [...(buckets.get(sale) ?? []), execution]);
   }
-  const costs = boot.otherCosts.filter(row => row.contractLinkId === link.id && row.dealId === link.dealId && row.purchaseContractId === link.purchaseContractId && row.saleContractId === link.saleContractId);
+  const companyCosts = boot.otherCosts.filter(row => !row.borneBy || row.borneBy === 'company');
+  const costs = companyCosts.filter(row =>
+    (row.allocationScope ?? 'contract_only') === 'contract_only'
+    && row.contractLinkId === link.id
+    && row.dealId === link.dealId
+    && row.purchaseContractId === link.purchaseContractId
+    && row.saleContractId === link.saleContractId,
+  );
+  const orderAllocatedForExecs = companyCosts.filter(row =>
+    row.allocationScope === 'order_allocated'
+    && (row.orderAllocations ?? []).some(a => Boolean(a.legacyExecutionId && executionIds.has(a.legacyExecutionId))),
+  );
   const hasAdjustments = boot.legalContracts.filter(row => row.dealId === link.dealId && (row.id === link.purchaseContractId || row.id === link.saleContractId)).some(row => (row.amountItems ?? []).length > 0);
   const rows: PairProfitRow[] = [...buckets].map(([currency, records]) => {
+    const bucketExecIds = new Set(records.map(r => r.id));
     const snapshots = records.map(row => row.profitSnapshot);
     const revenue = sum(snapshots.map(row => row?.revenueAmount));
     const purchase = sum(snapshots.map(row => row?.purchaseCostAmount));
@@ -43,6 +57,35 @@ export function contractPairProfit(boot: Bootstrap, link: ContractLink) {
     const direct = sum(snapshots.map(row => row?.allocatedDirectCostAmount));
     const snapshotMargin = sum(snapshots.map(row => row?.contributionMarginAmount));
     const otherCosts = sum(costs.filter(row => row.currency === currency).map(row => row.effectiveAmount));
+
+    // Foreign-currency costs strictly isolated side-by-side (never FX-guessed into same-currency margin)
+    const foreignByCurrency = new Map<Currency, { cents: bigint; count: number }>();
+    for (const row of costs) {
+      if (row.currency === currency) continue;
+      const c = cents(row.effectiveAmount);
+      if (c === null || c === 0n) continue;
+      const prev = foreignByCurrency.get(row.currency);
+      foreignByCurrency.set(row.currency, { cents: (prev?.cents ?? 0n) + c, count: (prev?.count ?? 0) + 1 });
+    }
+    for (const row of orderAllocatedForExecs) {
+      if (row.currency === currency) continue;
+      const matched = (row.orderAllocations ?? []).filter(a => Boolean(a.legacyExecutionId && bucketExecIds.has(a.legacyExecutionId)));
+      let sub = 0n;
+      let valid = matched.length > 0;
+      for (const a of matched) {
+        const c = cents(a.allocatedAmount);
+        if (c === null) { valid = false; break; }
+        sub += c;
+      }
+      if (valid && sub !== 0n) {
+        const prev = foreignByCurrency.get(row.currency);
+        foreignByCurrency.set(row.currency, { cents: (prev?.cents ?? 0n) + sub, count: (prev?.count ?? 0) + 1 });
+      }
+    }
+    const foreignCosts = [...foreignByCurrency.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([fc, info]) => ({ currency: fc, amount: decimal(info.cents), count: info.count }));
+
     const consistent = snapshots.every(row => {
       if (!row) return false;
       const values = [row.revenueAmount, row.purchaseCostAmount, row.freightCostAmount, row.allocatedDirectCostAmount, row.contributionMarginAmount].map(cents);
@@ -50,7 +93,7 @@ export function contractPairProfit(boot: Bootstrap, link: ContractLink) {
     });
     const mixedTax = new Set(snapshots.map(row => row?.taxBasis)).size !== 1 || !snapshots[0]?.taxBasis;
     const warning = hasAdjustments ? '合同另有折让、赔偿等金额事项，尚未合并到本组，经营毛利待核对。' : unresolvedCount ? '部分订单缺少冻结币种依据或采销币种不同，暂不汇总关系毛利。' : mixedTax ? '订单税口径不一致或缺失，暂不汇总关系毛利。' : !consistent || otherCosts === null ? '金额证据不完整或不一致，暂不汇总关系毛利。' : null;
-    return { currency, executionCount: records.length, revenue, purchase, freight, direct, snapshotMargin, otherCosts,
+    return { currency, executionCount: records.length, revenue, purchase, freight, direct, snapshotMargin, otherCosts, foreignCosts,
       margin: warning || snapshotMargin === null || otherCosts === null ? null : decimal(cents(snapshotMargin)! - cents(otherCosts)!), warning };
   });
   const contracts = boot.legalContracts.filter(row => row.dealId === link.dealId);

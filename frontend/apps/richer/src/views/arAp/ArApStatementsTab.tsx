@@ -589,7 +589,7 @@ export function ArApStatementsTab({
               onChange={(val) => setFormDirection(val as ArApDirection)}
               options={[
                 { value: 'receivable', label: '销售应收对账' },
-                { value: 'payable', label: '采购/运费应付对账' },
+                { value: 'payable', label: '采购/费用应付对账' },
               ]}
               sortOptions={false}
               showEmptyOption={false}
@@ -649,7 +649,7 @@ export function ArApStatementsTab({
 
           <div className="richer-arap-section-block">
             <div className="richer-arap-section-block__head">
-              <h3>勾选跨合同待对账单据（含订单、退货扣减与运费）</h3>
+              <h3>勾选跨合同待对账单据（含订单、退货扣减与业务费用）</h3>
               <span className="richer-cell-muted">
                 已选 {selectedSummary.count} 笔 · 确认总额：
                 <strong>{formatMoneyStrict(selectedSummary.confirmedTotal, formCurrency)}</strong>
@@ -884,7 +884,7 @@ export function ArApStatementsTab({
           {actionError ? <div className="richer-arap-inline-alert" role="alert">{actionError}</div> : null}
           <p className="richer-guidance">
             {actionModal?.kind === 'confirm'
-              ? '确认锁账后将冻结对账单金额快照与账期边界；锁账后如需修改必须先重开并留痕。'
+              ? '确认锁账后将冻结对账单金额快照与账期边界；若勾选了预估业务费用且调整了确认金额，锁账时将自动核平冲抵原预估费用；锁账后如需修改必须先重开并留痕。'
               : actionModal?.kind === 'reopen'
                 ? '重开对账单将记录审计原因，并同步回退关联履约单的微状态至「对账中」。'
                 : '仅未关联有效发票分摊的非锁账对账单允许作废。'}

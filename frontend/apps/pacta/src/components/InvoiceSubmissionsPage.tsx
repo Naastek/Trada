@@ -8,9 +8,10 @@ import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
-import { getContractsCache, getDispatchesCache, pactaInvoiceSubmissionsCache } from '../dataCache'
+import { getContractsCache, getDispatchesCache, pactaBusinessExpensesCache, pactaInvoiceSubmissionsCache } from '../dataCache'
 import type {
   PactaActor,
+  PactaBusinessExpenseView,
   PactaContractSummary,
   PactaDispatchBatch,
   PactaInvoiceSubmission,
@@ -50,6 +51,9 @@ export function InvoiceSubmissionsPage({
   const [batches, setBatches] = useState<PactaDispatchBatch[]>(
     () => getDispatchesCache('all').read()?.batches ?? [],
   )
+  const [expenses, setExpenses] = useState<PactaBusinessExpenseView[]>(
+    () => pactaBusinessExpensesCache.read()?.items ?? [],
+  )
   const [loading, setLoading] = useState(() => !cachedSubmissions)
   const [error, setError] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -71,10 +75,11 @@ export function InvoiceSubmissionsPage({
         setError('')
       }
       try {
-        const [subRes, contractRes, dispatchRes] = await Promise.all([
+        const [subRes, contractRes, dispatchRes, expenseRes] = await Promise.all([
           api.listInvoiceSubmissions(),
           api.listContracts({ kind: 'all', status: 'active' }).catch(() => null),
           api.listDispatches({ stage: 'all' }).catch(() => null),
+          typeof api.listBusinessExpenses === 'function' ? api.listBusinessExpenses().catch(() => null) : Promise.resolve(null),
         ])
         pactaInvoiceSubmissionsCache.write(subRes, authUserId)
         setSubmissions(subRes.submissions)
@@ -86,6 +91,10 @@ export function InvoiceSubmissionsPage({
         if (dispatchRes) {
           getDispatchesCache('all').write(dispatchRes, authUserId)
           setBatches(dispatchRes.batches)
+        }
+        if (expenseRes) {
+          pactaBusinessExpensesCache.write(expenseRes, authUserId)
+          setExpenses(expenseRes.items)
         }
       } catch (cause) {
         if (!background) {
@@ -103,9 +112,9 @@ export function InvoiceSubmissionsPage({
   }, [loadAll, refreshKey])
 
   const optionByKey = useMemo(() => {
-    const opts = buildInvoiceLinkOptions(contracts, batches)
+    const opts = buildInvoiceLinkOptions(contracts, batches, expenses)
     return new Map(opts.map((o) => [o.key, o]))
-  }, [contracts, batches])
+  }, [contracts, batches, expenses])
 
   const filteredSubmissions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -153,6 +162,7 @@ export function InvoiceSubmissionsPage({
             actor={actor}
             contracts={contracts}
             batches={batches}
+            expenses={expenses}
             onSubmitted={async () => {
               await loadAll()
             }}
@@ -377,6 +387,7 @@ export function InvoiceSubmissionsPage({
         actor={actor}
         contracts={contracts}
         batches={batches}
+        expenses={expenses}
         onClose={() => setResubmitModal(null)}
         onSubmitted={async () => {
           await loadAll()

@@ -10,7 +10,7 @@ import { DataTable, TableToolbar, TruncatedCell, type DataTableColumn } from '@t
 import type { Bootstrap, Currency } from '../../api'
 import type { ArApInvoice, ArApOverviewResult, ArApPayment, ArApStatement, SourceLedgerRow } from '../../arApApi'
 import { Status } from '../../components/WorkspacePrimitives'
-import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl } from '../../pactaLinks'
+import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from '../../pactaLinks'
 import { formatBusinessDate } from '../../workspaceModel'
 import {
   contractDisplay,
@@ -613,11 +613,17 @@ export function ArApOverviewTab({
                       href={
                         row.valuation.sourceType === 'freight_order'
                           ? pactaFreightUrl()
-                          : row.valuation.folioContractId
-                            ? pactaContractUrl(row.valuation.folioContractId)
-                            : row.valuation.dealId
-                              ? pactaGroupUrl(row.valuation.dealId)
-                              : pactaContractUrl()
+                          : row.valuation.sourceType === 'other_cost_item' ||
+                              row.valuation.sourceType === 'other_cost_entry'
+                            ? pactaOtherCostsUrl({
+                                dealId: row.valuation.dealId,
+                                contractId: row.valuation.folioContractId ?? row.valuation.legalContractId,
+                              })
+                            : row.valuation.folioContractId
+                              ? pactaContractUrl(row.valuation.folioContractId)
+                              : row.valuation.dealId
+                                ? pactaGroupUrl(row.valuation.dealId)
+                                : pactaContractUrl()
                       }
                       target="_blank"
                       rel="noreferrer"

@@ -6,6 +6,7 @@ export type ArApSourceType =
   | 'execution_sale'
   | 'execution_purchase'
   | 'freight_order'
+  | 'other_cost_item'
   | 'other_cost_entry'
   | 'contract_amount_item'
 
@@ -17,6 +18,7 @@ export type BillableValuationStatus =
   | 'pending_tax_rate'
   | 'pending_currency'
   | 'pending_own_entity'
+  | 'pending_party'
 
 export type PactaReconciliationStatus = 'unreconciled' | 'reconciling' | 'reconciled'
 export type PactaInvoiceMicroStatus = 'uninvoiced' | 'partially_invoiced' | 'invoiced'
@@ -81,6 +83,7 @@ export const VALUATION_STATUS_LABELS: Record<BillableValuationStatus, string> = 
   pending_tax_rate: '待补税率',
   pending_currency: '待补币种',
   pending_own_entity: '待补我方主体',
+  pending_party: '待补收款服务商',
 }
 
 export interface BillableSourceValuation {
@@ -113,6 +116,7 @@ export interface BillableSourceValuation {
   pactaFulfillmentLineId: string | null
   pactaVehicleGroupId: string | null
   pactaDispatchBatchId: string | null
+  legacyFreightOrderId?: string | null
   legacySettlementConflict: boolean
   legacySettlementPeriodId: string | null
 }
