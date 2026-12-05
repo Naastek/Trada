@@ -345,13 +345,13 @@ test('accepts current App paths and rejects retired CLI arguments', () => {
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
-    '--folio-sqlite', '/private/folio.sqlite',
     '--calculator-sqlite', '/private/calculator.sqlite',
     '--skip-stoka',
   ])
   assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
+  assert.equal(calculator.folioRequired, false)
   assert.throws(() => parseArgs([
-    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--folio-sqlite', '/private/folio.sqlite', '--skip-stoka',
+    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--skip-stoka',
   ]), /Label account erasure requires an absolute/)
 })
 

@@ -8,12 +8,8 @@ import {
   parsePlatformAuthVerifyUrl,
 } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl, localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
-import {
-  consumeAppFileCleanupJobs,
-  createRicherContractRecognitionClient,
-  createRicherInvoicePreviewClient,
-  purgeExpiredPactaDispatchBatches,
-} from '@trada/core-db'
+import { consumeAppFileCleanupJobs, createRicherContractRecognitionClient } from '@trada/core-db/folio-master'
+import { createRicherInvoicePreviewClient, purgeExpiredPactaDispatchBatches } from '@trada/core-db/pacta-fulfillment'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
 import { createPactaApp } from './createApp.js'
 import { PactaStore, type PactaAccountDirectoryEntry } from './pactaStore.js'

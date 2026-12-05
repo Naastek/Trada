@@ -4,15 +4,14 @@ import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { applyOverrideAddendumToParent, createFolioContract } from '@trada/core-db/folio-master'
 import {
-  applyOverrideAddendumToParent,
   assignPactaDispatchAndPickup,
-  createFolioContract,
   createPactaOrderBatch,
-  ensureCoreSchema,
-  listActiveOverrideRetroactiveGrants,
   recordPactaReceipt,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
+import { listActiveOverrideRetroactiveGrants } from '@trada/core-db/richer-finance'
 import { createApp } from './createApp.js'
 import type { Execution, LegalContract } from './domain.js'
 import { FileDocumentStorage } from './documentStorage.js'

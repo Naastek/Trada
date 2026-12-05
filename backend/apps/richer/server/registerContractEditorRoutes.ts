@@ -28,7 +28,7 @@ import {
   updateFolioContract,
   upsertFolioFile,
   type FolioContractKind,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
 import type { ApiSettingsStore } from './apiSettings.js'
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
 import type { ContractRecognizer } from './contractRecognition.js'

@@ -17,7 +17,7 @@ import {
   isFolioRecordActive,
   isFolioSupplierOnlyGroup,
   resolvePrintableContractRef,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-read'
 import type {
   AssignableUserAccount,
   BootstrapPayload,

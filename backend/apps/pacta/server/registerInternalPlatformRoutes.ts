@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import type { QueryResultRow } from 'pg'
-import { folioGroupName, isFolioRecordActive } from '@trada/core-db'
+import { folioGroupName, isFolioRecordActive } from '@trada/core-db/folio-read'
 import { getTradaApp } from '@trada/shared/appManifest'
 import type { PactaRole } from './auth.js'
 import { HttpError } from './httpError.js'

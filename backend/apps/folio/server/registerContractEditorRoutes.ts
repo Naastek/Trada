@@ -23,7 +23,7 @@ import {
   updateFolioContract,
   type ContractRecognitionClient,
   type FolioContractKind,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
 import { requireActor, requireEditor, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'

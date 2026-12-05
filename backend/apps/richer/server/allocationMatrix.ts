@@ -4,8 +4,8 @@ import {
   type PriceFreeAllocationChildRow,
   type PriceFreeAllocationMatrixRow,
   type PriceFreeAllocationMatrixSummary,
-  type Queryable,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
+import { type Queryable } from '@trada/core-db/folio-read'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import { isGlobalReader, type ContractLine, type Currency, type LegalContract, type RicherActor } from './domain.js'
 import { effectiveContractUnitPrice } from './postgresRepositoryHelpers.js'

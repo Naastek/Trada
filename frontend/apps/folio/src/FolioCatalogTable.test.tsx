@@ -302,9 +302,9 @@ describe('Folio catalog search and row activation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '取消冻结此列' }))
     expect(container.querySelector('th[data-col-key="code"]')).not.toHaveAttribute('data-frozen', 'true')
 
-    // Freeze up to 税号 via quick menu
+    // Freeze 税号 via quick menu
     fireEvent.click(screen.getByRole('button', { name: '税号列快捷菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '冻结至此列' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '冻结此列' }))
     expect(container.querySelector('th[data-col-key="税号"]')).toHaveAttribute('data-frozen', 'true')
   })
 

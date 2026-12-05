@@ -71,7 +71,7 @@ test('shared operational tables expose a deliberately small semantic column cont
   assert.ok(widthOf('quantity') < widthOf('wide-actions'))
   assert.equal(find('.trada-data-table__column--grant'), undefined)
   const allRules = collectCssRules(readCssBundle(new URL('../src/styles/components.css', import.meta.url)))
-  assert.ok(!allRules.some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('data-table--semantic') || selector.includes('nth-child'))))
+  assert.ok(!allRules.some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('data-table--semantic') || (selector.includes('data-table') && selector.includes('nth-child')))))
 })
 
 test('shared TableFilterHeader opens a content-sized viewport-bounded column funnel popover', async () => {

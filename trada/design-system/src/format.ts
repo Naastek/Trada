@@ -182,6 +182,39 @@ export function toMinorUnits(value: DecimalInput, scale: number): bigint | null 
   return parsed.negative ? -minor : minor
 }
 
+export interface CurrencyAmountRow {
+  currency: string | null | undefined
+  amount: DecimalInput
+}
+
+/**
+ * 同币种精确求和（返回最小单位 bigint，如 scale=2 → 分）：
+ * - 强制要求显式传入 3 字母 ISO 币种，编译期与运行期双重阻止无币种或跨币种直接相加；
+ * - 任一行金额缺失或无法按 scale 无损解析时返回 null（绝不静默补 0）。
+ */
+export function sumSameCurrency<T extends CurrencyAmountRow>(
+  rows: readonly T[],
+  currency: string,
+  scale = 2,
+): bigint | null {
+  assertScale(scale)
+  const expectedCurrency = currency?.trim().toUpperCase() ?? ''
+  if (!/^[A-Z]{3}$/.test(expectedCurrency)) {
+    throw new RangeError(`sumSameCurrency requires a valid 3-letter ISO currency code, received "${currency}"`)
+  }
+  let total = 0n
+  for (const row of rows) {
+    const rowCurrency = row.currency?.trim().toUpperCase() ?? ''
+    if (rowCurrency !== expectedCurrency) {
+      throw new RangeError(`Cannot sum mixed currencies: expected ${expectedCurrency}, received "${row.currency ?? ''}"`)
+    }
+    const minor = toMinorUnits(row.amount, scale)
+    if (minor === null) return null
+    total += minor
+  }
+  return total
+}
+
 const CALENDAR_VALUE = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/
 const NAIVE_DATE_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/
 const formatterCache = new Map<string, Intl.DateTimeFormat>()

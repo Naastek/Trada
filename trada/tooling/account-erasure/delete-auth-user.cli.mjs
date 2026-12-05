@@ -1,5 +1,13 @@
 import { defaultSqlitePath, repoRoot, nowStamp, APPLY_CONFIRMATION, expensesStorageFileStatus, ACCOUNT_ERASURE_CHECKPOINT_SCHEMA_VERSION, ACCOUNT_ERASURE_PHASES, ExpensesPostCommitCleanupRequiredError } from './delete-auth-user-core.mjs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+
+export function loadRuntimeManifestAppKeys() {
+  const manifest = JSON.parse(
+    readFileSync(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'),
+  )
+  return manifest.apps.filter((app) => app.runtimeEnabled).map((app) => app.key)
+}
 import { normalizeAuthUserId, buildStokaSummarySql, buildStokaTargetSnapshotSql, buildStokaApplySql } from './delete-auth-user.stoka-sql.mjs'
 import { runStokaPsql } from './delete-auth-user.stoka-runtime.mjs'
 import { purgePlatformSqlite, freezePlatformAccountForDeletion } from './delete-auth-user.platform.mjs'
@@ -49,7 +57,7 @@ export function parseArgs(argv) {
     labelSqlite: process.env.TRADA_LABEL_SQLITE_PATH || process.env.LABEL_SQLITE_PATH || '',
     labelRequired: true,
     folioSqlite: process.env.TRADA_FOLIO_SQLITE_PATH || '',
-    folioRequired: true,
+    folioRequired: false,
     expensesStorageDir: process.env.EXPENSES_STORAGE_DIR || path.join(
       path.dirname(defaultExpensesSqlite),
       'uploads',
@@ -107,8 +115,8 @@ export function parseArgs(argv) {
     options.expensesStorageDir = path.join(path.dirname(options.expensesSqlite), 'uploads')
   }
   options.authUserId = normalizeAuthUserId(options.authUserId)
-  for (const app of ['folio']) {
-    if (!options[`${app}Sqlite`] || !path.isAbsolute(options[`${app}Sqlite`])) throw new Error(`${app} requires an explicit absolute --${app}-sqlite path`)
+  if (options.folioSqlite && !path.isAbsolute(options.folioSqlite)) {
+    throw new Error('folio requires an explicit absolute --folio-sqlite path when provided')
   }
   if (!options.labelSqlite || !path.isAbsolute(options.labelSqlite)) {
     throw new Error('Label account erasure requires an absolute --label-sqlite path or private TRADA_LABEL_SQLITE_PATH')

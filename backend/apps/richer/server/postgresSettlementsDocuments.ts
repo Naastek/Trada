@@ -1,7 +1,7 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type QueryResultRow } from 'pg'
-import { attachFolioContractFile } from '@trada/core-db'
+import { attachFolioContractFile } from '@trada/core-db/folio-master'
 import type { ConfirmSettlementInput,InsertDocumentInput } from './businessRepository.js'
 import { DecimalValue,sumDecimals } from './decimal.js'
 import type { Execution,RicherActor,RicherDocument,SettlementPeriod } from './domain.js'

@@ -6,13 +6,8 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import {
   AUTO_NUMBER_KINDS,
   FOLIO_CONTRACT_RETENTION_DAYS,
-  folioEntityName,
-  folioEntityRoles,
-  folioEntitySupplierSubtypes,
   getFolioContract,
   inspectFolioContractReferences,
-  isFolioOwnEntity,
-  isFolioRecordActive,
   purgeDeletedContractById,
   purgeDeletedContractsBatch,
   redactContractReferenceBlockers,
@@ -20,7 +15,14 @@ import {
   softDeleteFolioContract,
   type ContractRecognitionClient,
   type DownstreamViewerScope,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
+import {
+  folioEntityName,
+  folioEntityRoles,
+  folioEntitySupplierSubtypes,
+  isFolioOwnEntity,
+  isFolioRecordActive,
+} from '@trada/core-db/folio-read'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest, type FolioActor } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogsWithOptions } from './catalog.js'

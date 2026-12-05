@@ -1,7 +1,7 @@
 import { hasRicherPermission } from './permissions.js'
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
-import { isFolioRecordActive, resolveLocalSourceId } from '@trada/core-db'
+import { isFolioRecordActive, resolveLocalSourceId } from '@trada/core-db/folio-read'
 import { isFolioCounterpartyEntity, mappedPartyRoles } from './folioMasterDataSync.js'
 import type { CreateLegalContractInput,CreateTradeDealInput,UpdateTradeDealInput } from './businessRepository.js'
 import { dealCodePrefix,nextDealCode } from './dealCode.js'

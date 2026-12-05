@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { parseDataUrlBytes } from '@trada/core-db'
+import { parseDataUrlBytes } from '@trada/core-db/signing-assets'
 
 import {
   clip, endPath, PDFDocument, popGraphicsState,

@@ -1052,7 +1052,7 @@ button.trada-table-state-chip:hover {
   border-radius: 999px;
   background: var(--color-brand);
   color: var(--color-brand-contrast);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -1484,7 +1484,7 @@ button.trada-table-state-chip:hover {
   border-radius: 999px;
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   flex: 0 0 auto;
 }

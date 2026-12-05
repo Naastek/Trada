@@ -481,8 +481,15 @@ export function FolioCatalogTable({
     }
   }, [canDrag, edited?.id, sourceColumn?.key, sticky.width, actionWidth])
   const rangePick = rangeSource !== null && rangePickSource === rangeSource
-  function rangeTargets(endId: string | null) {
+  function rangeTargets(endId: string | null, liveEntries = orderedFillRows) {
     if (!canDrag || !sourceField || !sourceColumn || !endId || !activeSourceId) return []
+    const following = followingRowsInSameGroup(liveEntries, activeSourceId)
+    const endOffset = following.findIndex(record => record.id === endId)
+    if (endOffset < 0) return []
+    return following.slice(0, endOffset + 1).filter(record =>
+      editableField(record, sourceColumn.key))
+  }
+  function liveRangeTargets(endId: string | null) {
     const liveEntries = tableRef.current?.tBodies[0]
       ? readRenderedFillRows(tableRef.current)
           .map(entry => {
@@ -491,11 +498,7 @@ export function FolioCatalogTable({
           })
           .filter((entry): entry is { record: FolioRecord; group: number } => Boolean(entry))
       : orderedFillRows
-    const following = followingRowsInSameGroup(liveEntries, activeSourceId)
-    const endOffset = following.findIndex(record => record.id === endId)
-    if (endOffset < 0) return []
-    return following.slice(0, endOffset + 1).filter(record =>
-      editableField(record, sourceColumn.key))
+    return rangeTargets(endId, liveEntries)
   }
   function fieldValue(record: FolioRecord, name: string) {
     const fields = edited?.id === record.id ? rowEditor?.draftFields : parkedFields?.[record.id]
@@ -505,7 +508,7 @@ export function FolioCatalogTable({
     return targets.filter(record => !sameFillValue(field, fieldValue(record, field.name), sourceValue))
   }
   function stageRange(endId: string | null) {
-    const targets = rangeTargets(endId)
+    const targets = liveRangeTargets(endId)
     if (targets.length && sourceField && sourceColumn && rangeSource) {
       const changed = changedTargets(targets, sourceField)
       setRangeSummary({ source: rangeSource, count: targets.length, changed: changed.length })

@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveVerifyConcurrency, runParallelPool } from './verify.mjs'
+import { resolveVerifyConcurrency, runParallelPool, summarizeRealPostgresSuiteResults } from './verify.mjs'
 
 const cli = fileURLToPath(new URL('./verify.mjs', import.meta.url))
 test('incremental plans classify changes and include untracked files', async t => {
@@ -279,4 +279,40 @@ test('multi-workspace execution runs prerequisites first, preserves per-workspac
   const failEvents = (await readFile(path.join(stateDirFail, 'events.log'), 'utf8'))
     .trim().split('\n').map(line => JSON.parse(line))
   assert.ok(!failEvents.some(e => e.ws === 'frontend/apps/beta' && e.stage === 'build'))
+})
+
+test('summarizeRealPostgresSuiteResults accurately counts executed, failed, and skipped real PG tests', () => {
+  const skippedOutput = [
+    ' ✓ server/verifiedProfit.test.ts (8 tests) 120ms',
+    ' ↓ server/arApPostgres.test.ts (14 tests | 14 skipped)',
+  ].join('\n')
+  const skippedSummary = summarizeRealPostgresSuiteResults(skippedOutput, 'backend/apps/richer')
+  assert.equal(skippedSummary.totalExecuted, 0)
+  assert.equal(skippedSummary.totalPassed, 0)
+  assert.equal(skippedSummary.totalFailed, 0)
+  assert.equal(skippedSummary.totalSkipped, 14)
+  assert.equal(skippedSummary.suites[0].file, 'server/arApPostgres.test.ts')
+
+  const executedOutput = [
+    ' ✓ server/arApPostgres.test.ts (14 tests) 4.2s',
+  ].join('\n')
+  const executedSummary = summarizeRealPostgresSuiteResults(executedOutput, 'backend/apps/richer')
+  assert.equal(executedSummary.totalExecuted, 14)
+  assert.equal(executedSummary.totalPassed, 14)
+  assert.equal(executedSummary.totalFailed, 0)
+  assert.equal(executedSummary.totalSkipped, 0)
+
+  const mixedOutput = [
+    ' ❯ server/arApPostgres.test.ts (14 tests | 2 failed | 3 skipped) 2.1s',
+  ].join('\n')
+  const mixedSummary = summarizeRealPostgresSuiteResults(mixedOutput, 'backend/apps/richer')
+  assert.equal(mixedSummary.totalExecuted, 11)
+  assert.equal(mixedSummary.totalPassed, 9)
+  assert.equal(mixedSummary.totalFailed, 2)
+  assert.equal(mixedSummary.totalSkipped, 3)
+
+  const noneSummary = summarizeRealPostgresSuiteResults(' ✓ server/other.test.ts (5 tests) 50ms', 'backend/apps/richer')
+  assert.equal(noneSummary.suites.length, 0)
+  assert.equal(noneSummary.totalExecuted, 0)
+  assert.equal(noneSummary.totalSkipped, 0)
 })

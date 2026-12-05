@@ -6,10 +6,6 @@ import {
   CONTRACT_KIND_TO_LABEL,
   createFolioContract,
   DOCUMENT_NATURE_TO_LABEL,
-  ensureCoreSchema,
-  FOLIO_CORE_SUPPLIER_SUBTYPES,
-  FOLIO_SUPPLIER_SUBTYPE_FIELD,
-  getContractFulfillmentProgress,
   getFolioContract,
   isAutoNumberKind,
   LABEL_TO_CONTRACT_KIND,
@@ -24,8 +20,13 @@ import {
   type FolioContract,
   type FolioContractProductQuotaInput,
   type FolioCurrency,
-  type PactaContractFulfillmentProgress,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
+import {
+  ensureCoreSchema,
+  FOLIO_CORE_SUPPLIER_SUBTYPES,
+  FOLIO_SUPPLIER_SUBTYPE_FIELD,
+} from '@trada/core-db/folio-read'
+import { getContractFulfillmentProgress, type PactaContractFulfillmentProgress } from '@trada/core-db/pacta-fulfillment'
 import {
   catalogFor,
   normalizeFields,

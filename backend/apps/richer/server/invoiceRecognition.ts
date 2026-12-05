@@ -1,4 +1,4 @@
-import { sanitizePactaInvoicePreviewPayload, type PactaInvoicePreviewPayload } from '@trada/core-db'
+import { sanitizePactaInvoicePreviewPayload, type PactaInvoicePreviewPayload } from '@trada/core-db/pacta-fulfillment'
 import type { ApiSettingsStore } from './apiSettings.js'
 import type { ContractVisionImage } from './contractVision.js'
 import { DecimalValue } from './decimal.js'

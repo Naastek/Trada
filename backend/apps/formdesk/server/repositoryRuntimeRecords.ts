@@ -1,5 +1,5 @@
 import type { CreateRecordInputMap,ExportDocumentSide,MasterDataResourceName,MasterDataSet,SigningPresetInput,SigningPresetRecord,UpdateRecordInputMap,UserRecord } from '../shared/types.js'
-import type { PactaAttributionStatus } from '@trada/core-db'
+import type { PactaAttributionStatus } from '@trada/core-db/pacta-fulfillment'
 import { insertDocumentEvidence,readDocumentEvidence } from './documentEvidenceStorage.js'
 import { HttpError } from './httpError.js'
 import type { DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence,PactaExportSyncRecord,PactaExportSyncStatus,PactaExportSyncSummary,PactaExportSyncUpsertInput } from './repository.js'

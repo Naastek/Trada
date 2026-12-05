@@ -5,12 +5,9 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import {
-  acquireFulfillmentFinanceLocks,
-  ensureCoreSchema,
-  recordPactaReceipt,
-  sanitizePactaInvoicePreviewPayload,
-} from '@trada/core-db'
+import { acquireFulfillmentFinanceLocks } from '@trada/core-db/folio-master'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
+import { recordPactaReceipt, sanitizePactaInvoicePreviewPayload } from '@trada/core-db/pacta-fulfillment'
 import { ArApOpeningImportService } from './arApOpeningImport.js'
 import { ArApRepository } from './arApRepository.js'
 import type { RicherActor } from './domain.js'

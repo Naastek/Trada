@@ -2,7 +2,11 @@ import { isGlobalReader } from './domain.js'
 import { createHash,randomUUID } from 'node:crypto'
 
 import pg,{ type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import { safeCoreTableColumns, safeCoreTableExists, toDateOnly } from '@trada/core-db'
+import {
+  safeCoreTableColumns,
+  safeCoreTableExists,
+  toDateOnly,
+} from '@trada/core-db/folio-read'
 
 
 import type { ExecutionBasisInput } from './businessRepository.js'

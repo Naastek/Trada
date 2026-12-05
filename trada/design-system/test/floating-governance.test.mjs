@@ -16,10 +16,17 @@ async function files(directory) {
     return entry.isDirectory() ? files(url) : /\.(css|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [url] : []
   }))).flat()
 }
-const sources = (await Promise.all(apps.map(async app => {
-  const paths = await files(new URL(`${app.frontend.workspace}/src/`, repo))
-  return Promise.all(paths.map(async path => ({ app: app.key, path, source: await readFile(path, 'utf8') })))
-}))).flat()
+const sources = [
+  ...(await Promise.all(apps.map(async app => {
+    const paths = await files(new URL(`${app.frontend.workspace}/src/`, repo))
+    return Promise.all(paths.map(async path => ({ app: app.key, path, source: await readFile(path, 'utf8') })))
+  }))).flat(),
+  ...(await Promise.all((await files(new URL('frontend/integrations/', repo))).map(async path => ({
+    app: 'integrations',
+    path,
+    source: await readFile(path, 'utf8'),
+  })))),
+]
 
 test('both shared style entry points deliver floating styles to every runtime app', async () => {
   const cssImports = css => {

@@ -115,9 +115,14 @@ test('deploy-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db mi
     'packages/trada-core-db/src/sequences.ts',
     'packages/trada-core-db/src/signingAssets.ts',
     'packages/trada-core-db/src/originalContractNumberMerge.ts',
+    'packages/trada-core-db/src/orderDeletion.ts',
+    'packages/trada-core-db/src/folioRoleMigration.ts',
+    'packages/trada-core-db/src/businessCostsMigration.ts',
+    'packages/trada-core-db/src/futureCustomMigration.ts',
   ]) {
     assert.ok(isSharedMigrationOrSchemaPath(migrationPath), `expected migration path: ${migrationPath}`)
   }
+  assert.equal(isSharedMigrationOrSchemaPath('packages/trada-core-db/src/folioFields.ts'), null)
   const coreDbMigrationResult = classifyChanges({ apps: runtimeApps, globalChangedPaths: ['packages/trada-core-db/src/schema.ts'] })
   assert.equal(coreDbMigrationResult.mode, 'app')
   assert.equal(coreDbMigrationResult.requiresConfirmation, true)

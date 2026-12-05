@@ -1,12 +1,9 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient, type QueryResultRow } from 'pg'
-import {
-  computeSameCurrencyOrderCostsForExecution,
-  formatFenToMoney,
-  isExecutionMonthLocked,
-  toDateOnly,
-} from '@trada/core-db'
+import { computeSameCurrencyOrderCostsForExecution, isExecutionMonthLocked } from '@trada/core-db/richer-finance'
+import { formatFenToMoney } from '@trada/core-db/pacta-fulfillment'
+import { toDateOnly } from '@trada/core-db/folio-read'
 import type { AllocateVehicleFreightInput, CreateFreightInput } from './businessRepository.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import type { Currency, FreightAllocationBasis, FreightOrder, RicherActor } from './domain.js'

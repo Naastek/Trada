@@ -4,7 +4,11 @@ import path from 'node:path'
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createFolioSigningAsset, createFolioSigningAssetFolder, ensureCoreSchema } from '@trada/core-db'
+import {
+  createFolioSigningAsset,
+  createFolioSigningAssetFolder,
+  ensureCoreSchema,
+} from '@trada/core-db/signing-assets'
 import { createApp } from './createApp.js'
 import { createRepository } from './repository.js'
 

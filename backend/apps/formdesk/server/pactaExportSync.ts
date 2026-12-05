@@ -7,11 +7,13 @@ import {
   folioEntityShortName,
   folioLinkedGroupIds,
   isFolioGoodsSupplierEntity,
+} from '@trada/core-db/folio-read'
+import {
   syncFormDeskExportToPacta,
   type FormDeskExportSyncLineInput,
   type FormDeskExportSyncPayload,
   type PactaAttributionStatus,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
 import type {
   DraftFormValues,
   ExportDocumentSide,

@@ -1,6 +1,7 @@
 import { createApp } from './createApp.js'
 import pg from 'pg'
-import { consumeAppFileCleanupJobs, ensureCoreSchema } from '@trada/core-db'
+import { consumeAppFileCleanupJobs } from '@trada/core-db/folio-master'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
 
 import { PostgresProfileRepository } from './profileRepository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'

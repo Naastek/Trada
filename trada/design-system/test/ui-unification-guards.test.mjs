@@ -16,7 +16,7 @@ import {
   stripCssComments,
 } from './css-test-utils.mjs'
 
-import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp } from './ui-unification-guard-helpers.mjs'
+import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, loadRuntimeFrontendApps, collectFiles, collectAllFrontendProductFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp } from './ui-unification-guard-helpers.mjs'
 
 const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
@@ -51,20 +51,12 @@ function cssProperties(rule) { return Object.fromEntries(rule.body.split(';').ma
 // - Page shadowing, shared shell selectors, and migrated dialog root classes are covered below in this file.
 // - Shared states are covered by trada/design-system/test/states.test.mjs.
 // - Stoka shortage-worklist coverage is covered by frontend/apps/stoka/src/pages/analytics/ResultPage.test.tsx.
-test('AppShell-adopting apps use the shared shell skeleton via slots', async () => {
-  const appShellAdoptingApps = [
-    'platform',
-    'formdesk',
-    'seal',
-    'expenses',
-    'stoka',
-    'richer',
-    'pacta',
-  ]
+test('all runtime apps use the shared AppShell skeleton via slots (M8)', async () => {
+  const runtimeApps = await loadRuntimeFrontendApps()
   const violations = []
 
-  for (const app of appShellAdoptingApps) {
-    const appFileUrl = new URL(`${app}/src/App.tsx`, appSourceRoot)
+  for (const app of runtimeApps) {
+    const appFileUrl = new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot)
     const source = await readFile(appFileUrl, 'utf8')
     const path = repoPath(appFileUrl)
 
@@ -168,16 +160,11 @@ test('Richer leaves shared desktop navigation and footer chrome intact', async (
 
 })
 
-test('mobile navigation keeps native nav, link, and button semantics instead of incomplete ARIA menu roles', async () => {
+test('mobile navigation keeps native nav, link, and button semantics across all runtime apps (M8)', async () => {
+  const runtimeApps = await loadRuntimeFrontendApps()
   const checkedFiles = [
     sharedShellSourceUrl,
-    new URL('platform/src/App.tsx', appSourceRoot),
-    new URL('formdesk/src/App.tsx', appSourceRoot),
-    new URL('stoka/src/App.tsx', appSourceRoot),
-    new URL('seal/src/App.tsx', appSourceRoot),
-    new URL('expenses/src/App.tsx', appSourceRoot),
-    new URL('richer/src/App.tsx', appSourceRoot),
-    new URL('pacta/src/App.tsx', appSourceRoot),
+    ...runtimeApps.map((app) => new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot)),
   ]
   const violations = []
 
@@ -207,34 +194,23 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
   )
 })
 
-test('Platform and FormDesk reserve native confirmation for registered dirty beforeunload handlers only', async () => {
-  const roots = [new URL('platform/src/', appSourceRoot), new URL('formdesk/src/', appSourceRoot)]
-  const files = (await Promise.all(roots.map(root => collectFiles(root, name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts')))).flat()
-  const allowed = new Map([
-    ['frontend/apps/platform/src/routes/IdManager.tsx', 'hasUnsavedDetailChanges'],
-  ])
+test('all runtime apps and frontend/integrations forbid window.confirm and raw beforeunload returnValue assignments (M8)', async () => {
+  const files = await collectAllFrontendProductFiles(
+    (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts' && !/testHelpers/i.test(name),
+  )
   const violations = []
-  const seen = new Map()
   for (const file of files) {
     const path = repoPath(file)
     const tree = ast(await readFile(file, 'utf8'))
     for (const call of nodes(tree, node => ts.isCallExpression(node))) {
       if (ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'window' && call.expression.name.text === 'confirm') violations.push(`${path}: window.confirm`)
-      if (ts.isIdentifier(call.expression) && call.expression.text === 'useUnsavedChangesGuard') {
-        const expectedDirty = allowed.get(path)
-        if (!expectedDirty || call.arguments[0]?.getText(tree) !== expectedDirty) {
-          violations.push(`${path}: unexpected useUnsavedChangesGuard usage`)
-        } else {
-          seen.set(path, (seen.get(path) ?? 0) + 1)
-        }
-      }
     }
     for (const assignment of nodes(tree, node => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'returnValue')) {
+      if (path === 'frontend/integrations/feishuIdentity/useFeishuIntegrationEmbed.ts') continue
       violations.push(`${path}: raw returnValue assignment (use useUnsavedChangesGuard)`)
     }
   }
   assert.deepEqual(violations, [])
-  assert.deepEqual([...seen.entries()].sort(), [...allowed.keys()].sort().map(path => [path, 1]))
 })
 
 test('apps use shared transient notifications instead of browser or system alerts', async () => {

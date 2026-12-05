@@ -1,4 +1,4 @@
-import { isFolioCustomerEntity } from '@trada/core-db'
+import { isFolioCustomerEntity } from '@trada/core-db/folio-read'
 import type { BootstrapPayload } from '../shared/types.js'
 import type { FolioConsumerCatalog } from './coreFolioReader.js'
 

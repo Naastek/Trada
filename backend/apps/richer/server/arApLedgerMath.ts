@@ -2,7 +2,7 @@ import type {
   PactaInvoiceMicroStatus,
   PactaReconciliationStatus,
   PactaSettlementMicroStatus,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
 import { DecimalValue } from './decimal.js'
 import { HttpError } from './httpError.js'
 

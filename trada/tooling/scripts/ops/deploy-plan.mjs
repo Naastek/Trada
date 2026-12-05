@@ -30,6 +30,7 @@ const DEPLOY_IGNORED_DIRTY_PREFIX = '.ai-memory/'
 const MIGRATION_OR_SEED_PATH = /(?:^|\/)(?:drizzle|migrations?|seeds?)(?:\/|$)|(?:migrat|seed)[^/]*\.[cm]?[jt]s$|\.sql$/i
 const PERMISSION_PATH = /(?:^|\/)(?:permissions?|rbac|capabilit(?:y|ies)|auth-?polic(?:y|ies)|grants?)(?:\/|\.|$)/i
 const DDL_PATTERN = /\b(?:create\s+(?:table|index|view|trigger)|alter\s+table|drop\s+(?:table|index|view|trigger)|truncate\s+table)\b/i
+const DESTRUCTIVE_DDL_PATTERN = /\b(?:drop\s+(?:table|column)|truncate(?:\s+table)?)\b/i
 
 const shellQuote = value => `'${String(value).replaceAll("'", "'\"'\"'")}'`
 
@@ -236,9 +237,23 @@ export function isMigrationPath(filePath, diffText = '') {
   return false
 }
 
+export function isDestructiveDdlPath(filePath, diffText = '') {
+  if (isInertPath(filePath) || !diffText) return false
+  if (!/\.sql$/i.test(filePath) && !/\.[cm]?[jt]s$/i.test(filePath)) return false
+  if (!(filePath.startsWith('backend/apps/') || filePath.startsWith('packages/') || filePath.startsWith('trada/foundation/'))) {
+    return false
+  }
+  const addedOrChangedLines = diffText
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('+') && !line.startsWith('+++'))
+    .join('\n')
+  return DESTRUCTIVE_DDL_PATTERN.test(addedOrChangedLines)
+}
+
 export function isRiskyPath(filePath, diffText = '') {
   if (isInertPath(filePath)) return false
   if (isMigrationPath(filePath, diffText)) return true
+  if (isDestructiveDdlPath(filePath, diffText)) return true
   if (filePath.startsWith('backend/apps/') || filePath.startsWith('packages/') || filePath.startsWith('trada/foundation/')) {
     if (PERMISSION_PATH.test(filePath)) return true
   }
@@ -256,6 +271,7 @@ export function classifyChanges({
   perAppBackendPaths = null,
   riskyPathDetector = (filePath) => isRiskyPath(filePath),
   migrationPathDetector = (filePath) => isMigrationPath(filePath),
+  destructiveDdlDetector = (filePath) => isDestructiveDdlPath(filePath),
   nginxConfigChanged = false,
   needsInitialConvergence = false,
 }) {
@@ -265,6 +281,7 @@ export function classifyChanges({
   const reasons = new Set()
   const riskyPathsByApp = new Map()
   const migrationPathsByApp = new Map()
+  const destructiveDdlPathsByApp = new Map()
   let nginxChanged = Boolean(nginxConfigChanged)
   let lockfileChanged = false
 
@@ -278,6 +295,12 @@ export function classifyChanges({
       if (migrationPathDetector(filePath, appKey)) {
         if (!migrationPathsByApp.has(appKey)) migrationPathsByApp.set(appKey, new Set())
         migrationPathsByApp.get(appKey).add(filePath)
+      }
+      if (destructiveDdlDetector(filePath, appKey)) {
+        if (!destructiveDdlPathsByApp.has(appKey)) destructiveDdlPathsByApp.set(appKey, new Set())
+        destructiveDdlPathsByApp.get(appKey).add(filePath)
+        if (!riskyPathsByApp.has(appKey)) riskyPathsByApp.set(appKey, new Set())
+        riskyPathsByApp.get(appKey).add(filePath)
       }
     }
   }
@@ -390,6 +413,7 @@ export function classifyChanges({
   const riskyPathsByAppObj = {}
   const migrationPaths = new Set()
   const migrationPathsByAppObj = {}
+  const destructiveDdlPaths = new Set()
   for (const appKey of backendApps) {
     const appRisks = riskyPathsByApp.get(appKey)
     if (appRisks && appRisks.size > 0) {
@@ -401,9 +425,14 @@ export function classifyChanges({
       migrationPathsByAppObj[appKey] = [...appMigrations].sort()
       for (const p of appMigrations) migrationPaths.add(p)
     }
+    const appDestructive = destructiveDdlPathsByApp.get(appKey)
+    if (appDestructive && appDestructive.size > 0) {
+      for (const p of appDestructive) destructiveDdlPaths.add(p)
+    }
   }
   const requiresConfirmation = riskyPaths.size > 0
   const requiresMigration = migrationPaths.size > 0
+  const destructiveDdlRequiresConfirmation = destructiveDdlPaths.size > 0
 
   let mode = 'noop'
   if (needsInitialConvergence) {
@@ -428,11 +457,13 @@ export function classifyChanges({
     lockfileChanged,
     requiresConfirmation,
     requiresMigration,
+    destructiveDdlRequiresConfirmation,
     requiresMaintenance,
     riskyPaths: [...riskyPaths].sort(),
     riskyPathsByApp: riskyPathsByAppObj,
     migrationPaths: [...migrationPaths].sort(),
     migrationPathsByApp: migrationPathsByAppObj,
+    destructiveDdlPaths: [...destructiveDdlPaths].sort(),
     reasons: [...reasons].sort(),
   }
 }
@@ -460,7 +491,9 @@ export function suggestDeployCommand({ plan, metadataError, dirty }) {
     const extraArgs = [scopeArg, confirmFlag].filter(Boolean).join(' ')
     const command = extraArgs ? `npm run deploy:production -- ${extraArgs}` : 'npm run deploy:production'
     let message = `无迁移后端增量更新（${plan.backendApps.join(', ')}）：直接秒级重启服务，不挂 503 维护页。`
-    if (plan.requiresMigration) {
+    if (plan.destructiveDdlRequiresConfirmation) {
+      message = `[高危破坏性 DDL] 检测到 DROP TABLE / DROP COLUMN / TRUNCATE（${(plan.destructiveDdlPaths || []).join(', ')}）：必须先获主理人一次确认并带 --confirm-risky-change 执行，期间开启 503 维护门。`
+    } else if (plan.requiresMigration) {
       message = `检测到数据库迁移/Schema/Seed变更（${plan.migrationPaths.join(', ')}）：需确认后带 --confirm-risky-change 执行，将短暂开启 503 维护门。`
     } else if (plan.requiresConfirmation) {
       message = `检测到权限相关变更（${plan.riskyPaths.join(', ')}）：需确认后带 --confirm-risky-change 执行，直接秒级重启服务，不挂 503 维护页。`
@@ -475,7 +508,9 @@ export function suggestDeployCommand({ plan, metadataError, dirty }) {
   if (plan.mode === 'full') {
     const extraArgs = ['--full', confirmFlag].filter(Boolean).join(' ')
     let message = '全量协调发布（本机并行预构建 + 缓存复用 + 单次快照备份），期间短暂开启 503 维护门。'
-    if (plan.requiresMigration) {
+    if (plan.destructiveDdlRequiresConfirmation) {
+      message = `[高危破坏性 DDL] 检测到 DROP TABLE / DROP COLUMN / TRUNCATE（${(plan.destructiveDdlPaths || []).join(', ')}）：必须先获主理人一次确认并带 --confirm-risky-change 执行，期间开启 503 维护门。`
+    } else if (plan.requiresMigration) {
       message = `全量发布且含数据库迁移/Schema/Seed变更（${plan.migrationPaths.join(', ')}）：确认后执行，期间开启 503 维护门。`
     } else if (plan.requiresConfirmation) {
       message = `全量发布且含权限相关变更（${plan.riskyPaths.join(', ')}）：确认后执行，期间开启 503 维护门。`
@@ -540,7 +575,7 @@ export function buildReport({
 
     const fileDiffCache = new Map()
     const readFileDiff = (filePath, appKey = null) => {
-      if (!((filePath.startsWith('backend/apps/') || filePath.startsWith('packages/')) && /\.[cm]?[jt]s$/i.test(filePath))) {
+      if (!((filePath.startsWith('backend/apps/') || filePath.startsWith('packages/')) && /(?:\.[cm]?[jt]s|\.sql)$/i.test(filePath))) {
         return ''
       }
       const compareCommit = (appKey && perAppBackendCommit[appKey]) || baselineCommit
@@ -555,6 +590,9 @@ export function buildReport({
     )
     const migrationPathDetector = (filePath, appKey = null) => (
       isMigrationPath(filePath) || isMigrationPath(filePath, readFileDiff(filePath, appKey))
+    )
+    const destructiveDdlDetector = (filePath, appKey = null) => (
+      isDestructiveDdlPath(filePath, readFileDiff(filePath, appKey))
     )
 
     const globalChangedPaths = changedSince(baselineCommit)
@@ -578,6 +616,7 @@ export function buildReport({
       perAppBackendPaths: hasPerAppState ? perAppBackendPaths : null,
       riskyPathDetector,
       migrationPathDetector,
+      destructiveDdlDetector,
       nginxConfigChanged,
       needsInitialConvergence: !baseline && production.online && production.stateSource === 'legacy',
     })

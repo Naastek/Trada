@@ -4,6 +4,7 @@ import { resolve, dirname } from 'node:path'
 import test from 'node:test'
 import ts from 'typescript'
 import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+import { collectAllFrontendProductFiles, repoPath } from './ui-unification-guard-helpers.mjs'
 
 const repoRoot = new URL('../../../', import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL('trada/foundation/shared/src/app-manifest.json', repoRoot), 'utf8'))
@@ -18,7 +19,7 @@ function violations(source, file = 'fixture.tsx') {
   const issues = []
   function resolveExport(specifier, name, from, seen = new Set()) {
     if (specifier === '@trada/ui/controls') return ['Button', 'TextAction', 'IconButton'].includes(name) ? name : undefined
-    if (['@trada/ui/layout', '@trada/ui/surfaces'].includes(specifier)) return ['PageActions', 'ModalActions', 'RowActions', 'TableActions'].includes(name) ? name : undefined
+    if (['@trada/ui/layout', '@trada/ui/surfaces'].includes(specifier)) return ['PageActions', 'ModalActions', 'FormActions', 'RowActions', 'TableActions'].includes(name) ? name : undefined
     if (!specifier.startsWith('.')) return undefined
     const base = resolve(dirname(resolve(repoRoot.pathname, from)), specifier)
     const path = [base + '.ts', base + '.tsx', base + '/index.ts', base + '/index.tsx'].find(existsSync)
@@ -70,6 +71,33 @@ function violations(source, file = 'fixture.tsx') {
         }
         node.children.forEach(collect)
         if ((kinds.has('Button') && kinds.has('TextAction')) || (actionGroups.get(opening.tagName.getText(ast)) === 'PageActions' && kinds.has('TextAction'))) issues.push(`${file}:${ast.getLineAndCharacterOfPosition(opening.getStart(ast)).line + 1} action group uses compact TextAction in a standard button group`)
+
+        const groupKind = actionGroups.get(opening.tagName.getText(ast))
+        if (['PageActions', 'ModalActions', 'FormActions'].includes(groupKind)) {
+          let primaryCount = 0
+          function countSameBranchPrimary(child) {
+            if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+              const open = ts.isJsxElement(child) ? child.openingElement : child
+              if (controls.get(open.tagName.getText(ast)) === 'Button') {
+                const variantAttr = open.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText(ast) === 'variant')
+                if (text(variantAttr?.initializer) === 'primary') primaryCount += 1
+              }
+              return
+            }
+            if (ts.isJsxFragment(child)) {
+              child.children.forEach(countSameBranchPrimary)
+            } else if (ts.isJsxExpression(child) && child.expression) {
+              if (ts.isConditionalExpression(child.expression)) return
+              if (ts.isBinaryExpression(child.expression) && child.expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+                countSameBranchPrimary(child.expression.right)
+              }
+            }
+          }
+          node.children.forEach(countSameBranchPrimary)
+          if (primaryCount > 1) {
+            issues.push(`${file}:${ast.getLineAndCharacterOfPosition(opening.getStart(ast)).line + 1} ${groupKind} renders ${primaryCount} primary buttons in the same branch (max 1)`)
+          }
+        }
       }
       if (['Button', 'TextAction', 'IconButton'].includes(control)) {
         const attributes = new Map(opening.attributes.properties.filter(ts.isJsxAttribute).map((attr) => [attr.name.getText(ast), attr]))
@@ -107,34 +135,38 @@ test('Stoka shared re-exports cannot hide destructive controls from the guard', 
   assert.equal(violations(source, 'frontend/apps/stoka/src/pages/system/fixture.tsx').length, 1)
 })
 
-test('all runtime apps declare destructive semantics on shared buttons', () => {
+test('action groups reject multiple primary buttons in the same branch while allowing mutually exclusive ternary branches (M11)', () => {
+  const imports = `import { Button } from '@trada/ui/controls'; import { PageActions } from '@trada/ui/layout';`
+  assert.equal(
+    violations(`${imports}<PageActions><Button variant="primary">保存</Button><Button variant="primary">提交</Button></PageActions>`).length,
+    1,
+  )
+  assert.deepEqual(
+    violations(`${imports}<PageActions>{isEdit ? <Button variant="primary">保存</Button> : <Button variant="primary">创建</Button>}<Button variant="secondary">取消</Button></PageActions>`),
+    [],
+  )
+})
+
+test('all runtime apps and frontend/integrations declare destructive semantics and <=1 primary button per action group (M8, M11)', async () => {
   const issues = []
-  function scan(directory) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const url = new URL(entry.name, directory)
-      if (entry.isDirectory()) scan(new URL(`${entry.name}/`, directory))
-      else if (/\.tsx$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name)) issues.push(...violations(readFileSync(url, 'utf8'), url.pathname.replace(repoRoot.pathname, '')))
-    }
+  const files = await collectAllFrontendProductFiles((name) => /\.tsx$/.test(name) && !/\.(?:test|spec)\./.test(name))
+  for (const fileUrl of files) {
+    issues.push(...violations(readFileSync(fileUrl, 'utf8'), repoPath(fileUrl)))
   }
-  for (const app of manifest.apps.filter((app) => app.runtimeEnabled)) scan(new URL(`${app.frontend.workspace}/src/`, repoRoot))
   assert.deepEqual(issues, [])
 })
 
 
-test('app CSS leaves standard button appearance to the shared design system', () => {
+test('app and integration CSS leaves standard button appearance to the shared design system (M8)', async () => {
   const issues = []
-  function scan(directory) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const url = new URL(entry.name, directory)
-      if (entry.isDirectory()) scan(new URL(`${entry.name}/`, directory))
-      else if (entry.name.endsWith('.css')) for (const rule of collectCssRules(readFileSync(url, 'utf8'))) {
-        // Context-specific layout may set width/alignment. Global button
-        // variants must not redefine shared geometry, typography or colors.
-        const standardVariant = splitSelectorList(rule.selector).some((selector) => /^\.(?:primary|secondary|danger|black)-button(?::[^ ]+)?$/.test(selector))
-        if (standardVariant && /(?:^|;)\s*(?:min-height|height|padding(?:-[a-z]+)?|font(?:-[a-z]+)?|line-height|border(?:-[a-z]+)?|background(?:-[a-z]+)?|color)\s*:/.test(rule.body)) issues.push(`${url.pathname.replace(repoRoot.pathname, '')}:${rule.line} redefines standard button appearance`)
-      }
+  const cssFiles = await collectAllFrontendProductFiles((name) => name.endsWith('.css'))
+  for (const fileUrl of cssFiles) {
+    for (const rule of collectCssRules(readFileSync(fileUrl, 'utf8'))) {
+      // Context-specific layout may set width/alignment. Global button
+      // variants must not redefine shared geometry, typography or colors.
+      const standardVariant = splitSelectorList(rule.selector).some((selector) => /^\.(?:primary|secondary|danger|black)-button(?::[^ ]+)?$/.test(selector))
+      if (standardVariant && /(?:^|;)\s*(?:min-height|height|padding(?:-[a-z]+)?|font(?:-[a-z]+)?|line-height|border(?:-[a-z]+)?|background(?:-[a-z]+)?|color)\s*:/.test(rule.body)) issues.push(`${repoPath(fileUrl)}:${rule.line} redefines standard button appearance`)
     }
   }
-  for (const app of manifest.apps.filter((app) => app.runtimeEnabled)) scan(new URL(`${app.frontend.workspace}/src/`, repoRoot))
   assert.deepEqual(issues, [])
 })

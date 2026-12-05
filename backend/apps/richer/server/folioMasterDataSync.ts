@@ -16,7 +16,7 @@ import {
   isFolioOwnEntity,
   isFolioRecordActive,
   resolveLocalSourceId,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-read'
 import type { Party } from './domain.js'
 import { withTransaction, type Queryable } from './postgresRepositoryHelpers.js'
 import { nextProductCode } from './productCode.js'

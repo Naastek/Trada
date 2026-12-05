@@ -1,13 +1,10 @@
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  ensureCoreSchema,
-  getContractFulfillmentProgress,
-  listRicherFulfillmentFeed,
-  listStokaCustomerOrdersProjection,
-  upsertFolioContractFromRicher,
-} from '@trada/core-db'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
+import { getContractFulfillmentProgress } from '@trada/core-db/pacta-fulfillment'
+import { listRicherFulfillmentFeed, upsertFolioContractFromRicher } from '@trada/core-db/richer-finance'
+import { listStokaCustomerOrdersProjection } from '@trada/core-db/stoka-projection'
 import type { DraftFormValues } from '../shared/types'
 import { listCoreShipFromWarehouses, fetchCoreFolioCatalog } from './coreFolioReader'
 import type { Repository } from './repository'

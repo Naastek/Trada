@@ -6,7 +6,7 @@ import {
   consumeAppFileCleanupJobs,
   createRicherContractRecognitionClient,
   purgeExpiredDeletedContracts,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
 
 import { createCoreFolioApp } from './createCoreApp.js'
 import { createTaskAssigneeDirectory } from './taskAssignees.js'

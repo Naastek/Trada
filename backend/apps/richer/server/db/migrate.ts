@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
 
-import { ensureCoreSchema } from '@trada/core-db'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { loadRuntimeConfig } from '../runtimeConfig.js'
 
 const config = loadRuntimeConfig()

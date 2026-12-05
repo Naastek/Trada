@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import express from 'express'
 import { sendConditionalJson } from './conditionalJson.js'
-import { parseDataUrlBytes } from '@trada/core-db'
+import { parseDataUrlBytes } from '@trada/core-db/signing-assets'
 import type {
 CreateRecordInputMap,
 SigningPresetInput,

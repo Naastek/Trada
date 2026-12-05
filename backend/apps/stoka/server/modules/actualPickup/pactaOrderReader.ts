@@ -2,9 +2,9 @@ import {
   listContractFulfillmentSummaries,
   listStokaCustomerOrdersProjection,
   type PactaContractFulfillmentProgress,
-  type Queryable as CoreDbQueryable,
   type StokaCustomerOrderProjection,
-} from '@trada/core-db'
+} from '@trada/core-db/stoka-projection'
+import { type Queryable as CoreDbQueryable } from '@trada/core-db/folio-read'
 import { dateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'

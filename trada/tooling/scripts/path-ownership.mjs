@@ -91,9 +91,50 @@ export const APP_OWNED_PACKAGES = Object.freeze([
       'src/signingAssets.ts',
       'src/originalContractNumberMerge.ts',
       'src/contractDeletion.ts',
+      'src/orderDeletion.ts',
+      'src/folioRoleMigration.ts',
+      'src/businessCostsMigration.ts',
     ]),
   }),
 ])
+
+/**
+ * Explicit consumer matrix for `@trada/core-db/*` domain subpath exports.
+ * Production backend apps must import only their authorized subpaths (never the
+ * bare root barrel `@trada/core-db`).
+ */
+export const CORE_DB_SUBPATH_CONSUMERS = Object.freeze({
+  '@trada/core-db/folio-read': Object.freeze([
+    'backend/apps/folio',
+    'backend/apps/formdesk',
+    'backend/apps/pacta',
+    'backend/apps/richer',
+    'backend/apps/stoka',
+  ]),
+  '@trada/core-db/signing-assets': Object.freeze([
+    'backend/apps/folio',
+    'backend/apps/formdesk',
+    'backend/apps/pacta',
+    'backend/apps/seal',
+  ]),
+  '@trada/core-db/stoka-projection': Object.freeze([
+    'backend/apps/stoka',
+  ]),
+  '@trada/core-db/folio-master': Object.freeze([
+    'backend/apps/folio',
+    'backend/apps/pacta',
+    'backend/apps/richer',
+  ]),
+  '@trada/core-db/pacta-fulfillment': Object.freeze([
+    'backend/apps/folio',
+    'backend/apps/formdesk',
+    'backend/apps/pacta',
+    'backend/apps/richer',
+  ]),
+  '@trada/core-db/richer-finance': Object.freeze([
+    'backend/apps/richer',
+  ]),
+})
 
 export const FOUNDATION_SHARED_WORKSPACES = Object.freeze([
   'trada/design-system',
@@ -495,8 +536,9 @@ export function isSharedMigrationOrSchemaPath(sourcePath) {
   if (/\.sql$/i.test(relative)) return pkg
   if (/^drizzle\/meta\/[^/]+\.json$/i.test(relative)) return pkg
   if (/^scripts\/.*\.(?:[cm]?js|ts)$/i.test(relative)) return pkg
-  if (/^(?:migrate|migration)(?:[-_.].*)?(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')) return pkg
-  if (/^(?:schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')) return pkg
+  const basename = relative.split('/').pop() ?? ''
+  if (/(?:^|\/|[a-z])(?:migrat|seed)[a-z0-9_.-]*\.[cm]?[jt]s$/i.test(basename)) return pkg
+  if (/^(?:schema|schemaSql)(?:\.[a-z]+)+$/i.test(basename)) return pkg
   return null
 }
 

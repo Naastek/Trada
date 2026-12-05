@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { ensureCoreSchema } from '@trada/core-db'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { env } from '../env.js'
 import { createPool } from './client.js'
 import type { Queryable } from '../shared/types.js'

@@ -14,7 +14,7 @@ import {
   type FolioSigningAsset,
   type FolioSigningAssetFolder,
   type Queryable,
-} from '@trada/core-db'
+} from '@trada/core-db/signing-assets'
 import sharp from 'sharp'
 import type { SealAssetFolder, SealAssetVersion, SealLayer } from '../shared/types.js'
 import { HttpError } from './httpError.js'

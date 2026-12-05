@@ -355,7 +355,7 @@ export function InvoiceBatchWorkspace({
                     清除已提交
                   </Button>
                 ) : null}
-                <Button icon={<Trash2 size={14} aria-hidden="true" />} disabled={batchSubmitting} onClick={clearAll}>
+                <Button variant="danger-subtle" icon={<Trash2 size={14} aria-hidden="true" />} disabled={batchSubmitting} onClick={clearAll}>
                   清空列表
                 </Button>
                 {drafts.length > 1 ? (
@@ -421,6 +421,7 @@ export function InvoiceBatchWorkspace({
                       {cardStatusNode}
                     </div>
                     <TextAction
+                      danger
                       icon={<X size={13} aria-hidden="true" />}
                       disabled={isSubmitting || batchSubmitting}
                       onClick={() => removeDraft(draft.id)}

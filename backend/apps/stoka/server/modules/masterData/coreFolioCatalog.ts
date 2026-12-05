@@ -7,7 +7,7 @@ import {
   folioProductShortOrFullName,
   isFolioCustomerGroup,
   isFolioRecordActive,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-read'
 import type { Queryable } from '../../shared/types.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
 import { folioProductPackaging, resolveFolioProductSpecOverlay } from './folioProduct.js'

@@ -505,7 +505,11 @@ export async function runDeploy(opts) {
       nginxCandidatePath: nginxCandidateRemote,
       nginxLiveSite: env.TRADA_NGINX_SITE || '/etc/nginx/sites-available/formdesk',
       nginxHash,
-      publicOrigin: env.TRADA_PUBLIC_ORIGIN || 'https://111.231.23.215',
+      publicOrigin:
+        env.TRADA_PUBLIC_ORIGIN ||
+        (env.TRADA_DEPLOY_REMOTE && env.TRADA_DEPLOY_REMOTE.includes('@')
+          ? `https://${env.TRADA_DEPLOY_REMOTE.split('@').at(-1)}`
+          : 'https://127.0.0.1'),
       webRoots: defaultWebRoots(env),
       opsDir: path.join(remoteStageDir, '_ops'),
     }

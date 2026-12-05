@@ -592,7 +592,7 @@ export function BatchOrderEntryPanel({
           </div>
         </div>
 
-        <ScrollArea className="pacta-batch-scroll">
+        <ScrollArea className="pacta-batch-scroll" viewportClassName="table-viewport">
           {/* 批量录单保持固定列序以保障 Excel TSV 粘贴对齐，不接入列序/隐藏/分组视图变换 */}
           <table className="pacta-batch-table" aria-label="批量录入待排车订单表" data-fixed-entry-columns="true">
             <thead>

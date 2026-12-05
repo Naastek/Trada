@@ -1,5 +1,5 @@
 import { SharedIdentityError } from '@trada/feishu-identity'
-import type { Queryable } from '@trada/core-db'
+import type { Queryable } from '@trada/core-db/signing-assets'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import express from 'express'

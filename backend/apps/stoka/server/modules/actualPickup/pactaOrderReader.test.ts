@@ -4,11 +4,11 @@ import { DataType, newDb } from 'pg-mem'
 import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
-  ensurePactaCoreSchema,
   getContractFulfillmentProgress,
   recordPactaReceipt,
-  type Queryable as CoreDbQueryable,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
+import { ensurePactaCoreSchema } from '@trada/core-db/folio-master'
+import { type Queryable as CoreDbQueryable } from '@trada/core-db/folio-read'
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageOrders } from './actualPickupService.js'
 import { getCustomerOrdersOverview } from './pactaOrderReader.js'

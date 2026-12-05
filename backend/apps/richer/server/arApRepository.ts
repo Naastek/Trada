@@ -2,16 +2,18 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   acquireAdvisoryXactLock,
-  acquireCanonicalSourceAndBatchLocks,
-  acquireFulfillmentFinanceLocks,
-  isInvoiceReturnReasonCode,
   loadLegacyFreightAliasMap,
   resolveCanonicalBusinessCostSource,
+} from '@trada/core-db/richer-finance'
+import {
+  acquireCanonicalSourceAndBatchLocks,
+  isInvoiceReturnReasonCode,
   type InvoiceReturnReasonCode,
   type PactaInvoiceMicroStatus,
   type PactaReconciliationStatus,
   type PactaSettlementMicroStatus,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
+import { acquireFulfillmentFinanceLocks } from '@trada/core-db/folio-master'
 import {
   reconcileBusinessCostsOnStatementConfirm,
   reverseBusinessCostsOnStatementReopenOrVoid,

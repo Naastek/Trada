@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import ExcelJS from 'exceljs'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
-import { acquireAdvisoryXactLock } from '@trada/core-db'
+import { acquireAdvisoryXactLock } from '@trada/core-db/richer-finance'
 import type { RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
 import { hasRicherPermission } from './permissions.js'

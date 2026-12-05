@@ -8,7 +8,7 @@ import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
   recordPactaReceipt,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
 import { createCoreFolioApp } from './createCoreApp.js'
 import { PostgresFolioRepository } from './postgresRepository.js'
 

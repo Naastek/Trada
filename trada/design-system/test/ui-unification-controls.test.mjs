@@ -367,19 +367,52 @@ test('app upload flows use shared FileInput instead of native file controls', as
   const files = await collectAppSrcFiles(
     (name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name),
   )
+  // Shrink-only baseline for legacy hidden file pickers; new files must use FileInput (0 allowed).
+  const legacyFileInputBaseline = new Map([
+    ['frontend/apps/expenses/src/components/InvoiceApprovalGroupRow.tsx', 1],
+    ['frontend/apps/expenses/src/components/Workbench.tsx', 1],
+    ['frontend/apps/expenses/src/components/WorkbenchReviewComponents.tsx', 2],
+    ['frontend/apps/pacta/src/components/ReceiptConfirmModal.tsx', 1],
+  ])
   const violations = []
 
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
-    walk(source, repoPath(fileUrl), (node, file) => {
-      if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).includes('file')) violations.push(`${repoPath(fileUrl)}:${line(file, node)}`)
+    const filePath = repoPath(fileUrl)
+    const hits = []
+    walk(source, filePath, (node, file) => {
+      if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).includes('file')) hits.push(`${filePath}:${line(file, node)}`)
     })
+    const allowed = legacyFileInputBaseline.get(filePath) ?? 0
+    if (hits.length > allowed) {
+      violations.push(...hits)
+    }
   }
 
   assert.deepEqual(
     violations,
     [],
     `App source must use @trada/ui/form FileInput; native file inputs belong only in the shared component:${formatList(violations)}`,
+  )
+})
+
+test('business views never pass indicator="dot" on StatusBadge or MicroStatus (M13)', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name))
+  const violations = []
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    walk(source, repoPath(fileUrl), (node, file) => {
+      if (!opening(node, 'StatusBadge') && !opening(node, 'MicroStatus')) return
+      const indicator = attr(node, 'indicator')
+      if (indicator && strings(indicator.initializer).includes('dot')) {
+        violations.push(`${repoPath(fileUrl)}:${line(file, node)} <${node.tagName.getText(file)} indicator="dot">`)
+      }
+    })
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Status indicators must use crisp micro-icons (default indicator="icon"), never indicator="dot":${formatList(violations)}`,
   )
 })
 

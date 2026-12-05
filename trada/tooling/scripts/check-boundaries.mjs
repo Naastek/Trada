@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { APP_OWNED_PACKAGES, FRONTEND_PRODUCT_INTEGRATIONS } from './path-ownership.mjs'
+import { APP_OWNED_PACKAGES, CORE_DB_SUBPATH_CONSUMERS, FRONTEND_PRODUCT_INTEGRATIONS } from './path-ownership.mjs'
 
 const appManifestRelativePath = 'trada/foundation/shared/src/app-manifest.json'
 const appOwnedPackages = APP_OWNED_PACKAGES
@@ -727,6 +727,20 @@ function ownsAppPackageConsumer(file, entry) {
   return file.startsWith(`${entry.root}/`) || entry.consumers.some((consumer) => file.startsWith(`${consumer}/`))
 }
 
+function coreDbSubpathImportViolation(file, specifier) {
+  if (!matchesPackageName(specifier, '@trada/core-db')) return undefined
+  if (!file.startsWith('backend/apps/')) return undefined
+  const allowedConsumers = CORE_DB_SUBPATH_CONSUMERS[specifier]
+  if (!allowedConsumers) {
+    return { file, rule: 'core-db-subpath-required', import: specifier }
+  }
+  const appWorkspace = file.split('/').slice(0, 3).join('/')
+  if (!allowedConsumers.includes(appWorkspace)) {
+    return { file, rule: 'core-db-subpath-consumer', import: specifier }
+  }
+  return undefined
+}
+
 function appOwnedImportViolation(repoRoot, file, specifier, sourceDescriptor) {
   const candidates = [specifier]
   if (specifier.startsWith('.')) candidates.push(relativeToRepo(repoRoot, path.resolve(repoRoot, path.dirname(file), specifier)))
@@ -859,6 +873,8 @@ export async function evaluateDependencyBoundaries(options = {}) {
         if (ingressViolation) violations.push(ingressViolation)
         const ownedViolation = appOwnedImportViolation(repoRoot, file, specifier, sourceDescriptor)
         if (ownedViolation) violations.push(ownedViolation)
+        const coreDbSubpathViolation = coreDbSubpathImportViolation(file, specifier)
+        if (coreDbSubpathViolation) violations.push(coreDbSubpathViolation)
         for (const rule of rules) {
           if (rule.appliesTo(file) && rule.matches(specifier)) {
             violations.push({ file, rule: rule.id, import: specifier })

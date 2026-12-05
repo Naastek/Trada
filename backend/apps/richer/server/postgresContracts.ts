@@ -1,18 +1,17 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
+import { acquireCanonicalSourceAndBatchLocks, inspectBusinessCostFinanceLock } from '@trada/core-db/pacta-fulfillment'
 import {
-  acquireCanonicalSourceAndBatchLocks,
   findFolioContractByFileSha256,
-  inspectBusinessCostFinanceLock,
   softDeleteFolioContract,
   getFolioContract,
-  resolveFolioRecordId,
-  upsertFolioContractFromRicher,
   upsertFolioContractProductQuotas,
   upsertFolioFile,
   type FolioContractProductQuotaInput,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
+import { resolveFolioRecordId } from '@trada/core-db/folio-read'
+import { upsertFolioContractFromRicher } from '@trada/core-db/richer-finance'
 import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
 import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'

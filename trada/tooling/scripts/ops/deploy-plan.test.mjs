@@ -245,3 +245,42 @@ test('dirty working tree check ignores .ai-memory/ while still blocking real cha
   assert.equal(blockedPlan.suggestion.ready, false)
   assert.match(blockedPlan.suggestion.blockers[0], /工作区不干净/)
 })
+
+test('deploy-plan flags destructive DDL (DROP TABLE / DROP COLUMN / TRUNCATE) explicitly in plan and suggestion', async (t) => {
+  const { isDestructiveDdlPath } = await import('./deploy-plan.mjs')
+  assert.equal(isDestructiveDdlPath('backend/apps/richer/drizzle/0099_cleanup.sql', '+ALTER TABLE foo DROP COLUMN bar;\n'), true)
+  assert.equal(isDestructiveDdlPath('backend/apps/richer/drizzle/0099_cleanup.sql', '+DROP TABLE old_cache;\n'), true)
+  assert.equal(isDestructiveDdlPath('backend/apps/richer/drizzle/0099_cleanup.sql', '+TRUNCATE TABLE tmp_rows;\n'), true)
+  assert.equal(isDestructiveDdlPath('backend/apps/richer/drizzle/0099_add.sql', '+ALTER TABLE foo ADD COLUMN bar text;\n'), false)
+
+  const tmpRepo = mkdtempSync(path.join(os.tmpdir(), 'trada-deploy-plan-ddl-'))
+  t.after(() => rmSync(tmpRepo, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', tmpRepo, ...args], { encoding: 'utf8' }).trim()
+  const writeRepoFile = (rel, content) => {
+    const abs = path.join(tmpRepo, rel)
+    mkdirSync(path.dirname(abs), { recursive: true })
+    writeFileSync(abs, content, 'utf8')
+  }
+  writeRepoFile('backend/apps/richer/server/index.ts', 'export const ok = true\n')
+  writeRepoFile('trada/foundation/shared/src/app-manifest.json', JSON.stringify({
+    apps: [{ key: 'richer', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/richer' }, backend: { workspace: 'backend/apps/richer' } }],
+  }))
+  git('init', '--quiet')
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'init')
+  const baseCommit = git('rev-parse', 'HEAD')
+  writeRepoFile('backend/apps/richer/drizzle/0099_drop_legacy.sql', 'ALTER TABLE legacy DROP COLUMN obsolete;\n')
+  writeRepoFile('trada/foundation/shared/releaseVersionPolicy.json', JSON.stringify({
+    baselineCommit: baseCommit,
+    trada: { version: '1.0.0' },
+    apps: { richer: { version: '1.0.0', lastChangedCommit: baseCommit, lastChangedAt: '2026-12-01T00:00:00Z' } },
+  }))
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'drop column')
+
+  const report = buildReport({ repoRoot: tmpRepo, offline: true, baseline: baseCommit, command: 'plan' })
+  assert.equal(report.plan.destructiveDdlRequiresConfirmation, true)
+  assert.deepEqual(report.plan.destructiveDdlPaths, ['backend/apps/richer/drizzle/0099_drop_legacy.sql'])
+  assert.equal(report.plan.requiresConfirmation, true)
+  assert.match(report.suggestion.message, /高危破坏性 DDL/)
+})

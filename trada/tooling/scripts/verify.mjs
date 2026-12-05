@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -169,6 +169,7 @@ function buildPlan({ root = DEFAULT_ROOT, args = process.argv.slice(2) } = {}) {
       const groupCommands = []
       if (dir === 'frontend/integrations/themePreference') groupCommands.push(npm('run', 'test:theme-integration'))
       if (dir === 'frontend/integrations/tableViewPreference') groupCommands.push(npm('run', 'test:table-view-integration'))
+      if (dir.startsWith('frontend/integrations/')) groupCommands.push(npm('run', 'lint:integrations'))
       // Prerequisites are already built in prereqCommands; prefer *:prepared scripts
       // when declared so parallel workspaces never rewrite shared package dist/ concurrently.
       const lintScript = scripts['lint:prepared'] ? 'lint:prepared' : scripts.lint ? 'lint' : null
@@ -233,21 +234,105 @@ function buildPlan({ root = DEFAULT_ROOT, args = process.argv.slice(2) } = {}) {
   return { json, plan, stages }
 }
 
-function runCommandSync([command, ...argv], { cwd, env, label = '' }) {
+export function summarizeRealPostgresSuiteResults(outputText, workspace = '') {
+  const plain = String(outputText || '').replace(/\x1b\[[0-9;]*m/g, '')
+  const byFile = new Map()
+  // Matches Vitest summary lines for real PostgreSQL suites (e.g. arApPostgres.test.ts):
+  //   ✓ server/arApPostgres.test.ts (12 tests) 3.4s
+  //   ↓ server/arApPostgres.test.ts (12 tests | 12 skipped)
+  //   ❯ server/arApPostgres.test.ts (12 tests | 1 failed | 2 skipped) 1.2s
+  const linePattern = /^\s*[✓×❯↓]\s+([^\s()]*Postgres\.test\.[cm]?[jt]sx?)\s+\(([^)]+)\)/gim
+  for (const match of plain.matchAll(linePattern)) {
+    const file = match[1]
+    const details = match[2]
+    const totalMatch = /(\d+)\s+tests?/i.exec(details)
+    if (!totalMatch) continue
+    const total = Number.parseInt(totalMatch[1], 10)
+    const failedMatch = /(\d+)\s+failed/i.exec(details)
+    const skippedMatch = /(\d+)\s+skipped/i.exec(details)
+    const failed = failedMatch ? Number.parseInt(failedMatch[1], 10) : 0
+    const skipped = skippedMatch ? Number.parseInt(skippedMatch[1], 10) : 0
+    const executed = Math.max(0, total - skipped)
+    const passed = Math.max(0, executed - failed)
+    byFile.set(`${workspace}::${file}`, { workspace, file, total, executed, passed, failed, skipped })
+  }
+  const suites = [...byFile.values()]
+  return {
+    suites,
+    totalExecuted: suites.reduce((acc, s) => acc + s.executed, 0),
+    totalPassed: suites.reduce((acc, s) => acc + s.passed, 0),
+    totalFailed: suites.reduce((acc, s) => acc + s.failed, 0),
+    totalSkipped: suites.reduce((acc, s) => acc + s.skipped, 0),
+  }
+}
+
+function mergeRealPostgresSummaries(summaries) {
+  const byKey = new Map()
+  for (const summary of summaries) {
+    for (const suite of summary.suites ?? []) {
+      byKey.set(`${suite.workspace}::${suite.file}`, suite)
+    }
+  }
+  const suites = [...byKey.values()]
+  return {
+    suites,
+    totalExecuted: suites.reduce((acc, s) => acc + s.executed, 0),
+    totalPassed: suites.reduce((acc, s) => acc + s.passed, 0),
+    totalFailed: suites.reduce((acc, s) => acc + s.failed, 0),
+    totalSkipped: suites.reduce((acc, s) => acc + s.skipped, 0),
+  }
+}
+
+function printRealPostgresSummary(merged) {
+  if (!merged.suites.length) return
+  console.log(
+    `\n[Real PostgreSQL Suites] executed=${merged.totalExecuted}, passed=${merged.totalPassed}, failed=${merged.totalFailed}, skipped=${merged.totalSkipped}`,
+  )
+  for (const suite of merged.suites) {
+    const prefix = suite.workspace ? `${suite.workspace} :: ` : ''
+    console.log(
+      `  - ${prefix}${suite.file}: executed=${suite.executed}, passed=${suite.passed}, failed=${suite.failed}, skipped=${suite.skipped}`,
+    )
+  }
+  if (merged.totalSkipped > 0) {
+    console.log(
+      `[Real PostgreSQL Suites] WARNING: ${merged.totalSkipped} real PostgreSQL test(s) were SKIPPED (ensure RICHER_TEST_DATABASE_URL points to a dedicated *richer_test* database before treating PG concurrency/lock suites as verified).`,
+    )
+  }
+}
+
+function runCommandStreaming([command, ...argv], { cwd, env, label = '' }) {
   const prefix = label ? `[${label}] ` : ''
   const cmdLine = [command, ...argv].join(' ')
   console.log(`\n${prefix}$ ${cmdLine}`)
   const startedAt = Date.now()
-  const result = spawnSync(command, argv, { cwd, stdio: 'inherit', env })
-  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
-  if (result.error) throw result.error
-  if (result.status !== 0) {
-    const exitCode = result.status ?? 1
-    console.error(`\n${prefix}Failed after ${seconds}s (exit ${exitCode}): ${cmdLine}`)
-    return { ok: false, exitCode, cmdLine, seconds, label }
-  }
-  console.log(`${prefix}Completed in ${seconds}s`)
-  return { ok: true, exitCode: 0, cmdLine, seconds, label }
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(command, argv, { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', chunk => {
+      const text = chunk.toString()
+      stdout += text
+      process.stdout.write(text)
+    })
+    child.stderr.on('data', chunk => {
+      const text = chunk.toString()
+      stderr += text
+      process.stderr.write(text)
+    })
+    child.on('error', rejectPromise)
+    child.on('close', code => {
+      const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
+      if (code !== 0) {
+        const exitCode = code ?? 1
+        console.error(`\n${prefix}Failed after ${seconds}s (exit ${exitCode}): ${cmdLine}`)
+        resolvePromise({ ok: false, exitCode, cmdLine, seconds, label, stdout, stderr })
+        return
+      }
+      console.log(`${prefix}Completed in ${seconds}s`)
+      resolvePromise({ ok: true, exitCode: 0, cmdLine, seconds, label, stdout, stderr })
+    })
+  })
 }
 
 function runCommandBuffered([command, ...argv], { cwd, env }) {
@@ -275,17 +360,31 @@ function runCommandBuffered([command, ...argv], { cwd, env }) {
 }
 
 async function runStages({ root, stages, env, concurrency }) {
+  const pgSummaries = []
+  const recordOutput = (output, workspace = '') => {
+    const parsed = summarizeRealPostgresSuiteResults(output, workspace)
+    if (parsed.suites.length > 0) pgSummaries.push(parsed)
+  }
+
   for (const command of stages.prereqCommands) {
-    const res = runCommandSync(command, { cwd: root, env })
-    if (!res.ok) return res.exitCode
+    const res = await runCommandStreaming(command, { cwd: root, env })
+    recordOutput(`${res.stdout}\n${res.stderr}`)
+    if (!res.ok) {
+      printRealPostgresSummary(mergeRealPostgresSummaries(pgSummaries))
+      return res.exitCode
+    }
   }
 
   const { workspaceGroups } = stages
   if (workspaceGroups.length === 1 || concurrency <= 1) {
     for (const group of workspaceGroups) {
       for (const command of group.commands) {
-        const res = runCommandSync(command, { cwd: root, env, label: group.workspace })
-        if (!res.ok) return res.exitCode
+        const res = await runCommandStreaming(command, { cwd: root, env, label: group.workspace })
+        recordOutput(`${res.stdout}\n${res.stderr}`, group.workspace)
+        if (!res.ok) {
+          printRealPostgresSummary(mergeRealPostgresSummaries(pgSummaries))
+          return res.exitCode
+        }
       }
     }
   } else if (workspaceGroups.length > 1) {
@@ -298,6 +397,7 @@ async function runStages({ root, stages, env, concurrency }) {
       async group => {
         for (const command of group.commands) {
           const res = await runCommandBuffered(command, { cwd: root, env })
+          recordOutput(`${res.stdout}\n${res.stderr}`, group.workspace)
           if (res.ok) {
             console.log(`\n[${group.workspace}] $ ${res.cmdLine}`)
             if (res.stdout) process.stdout.write(res.stdout.endsWith('\n') ? res.stdout : `${res.stdout}\n`)
@@ -315,6 +415,7 @@ async function runStages({ root, stages, env, concurrency }) {
       { shouldStop: () => failures.length > 0 },
     )
     if (failures.length > 0) {
+      printRealPostgresSummary(mergeRealPostgresSummaries(pgSummaries))
       console.error('\nWorkspace verification failed:')
       for (const failure of failures) {
         console.error(`  - [${failure.workspace}] exit ${failure.exitCode} after ${failure.seconds}s: ${failure.cmdLine}`)
@@ -324,9 +425,14 @@ async function runStages({ root, stages, env, concurrency }) {
   }
 
   for (const command of stages.tailCommands) {
-    const res = runCommandSync(command, { cwd: root, env })
-    if (!res.ok) return res.exitCode
+    const res = await runCommandStreaming(command, { cwd: root, env })
+    recordOutput(`${res.stdout}\n${res.stderr}`)
+    if (!res.ok) {
+      printRealPostgresSummary(mergeRealPostgresSummaries(pgSummaries))
+      return res.exitCode
+    }
   }
+  printRealPostgresSummary(mergeRealPostgresSummaries(pgSummaries))
   return 0
 }
 

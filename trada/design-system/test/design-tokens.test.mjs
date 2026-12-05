@@ -1,4 +1,5 @@
 import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+import { collectAllFrontendProductFiles, repoPath } from './ui-unification-guard-helpers.mjs'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -113,4 +114,58 @@ test('shared text buttons preserve complete action labels in flex toolbars', asy
   const surfaces = await rulesFor('components/surfaces.css')
   assert.equal(find(surfaces, '.panel-heading')['flex-wrap'], 'wrap')
   assert.equal(find(surfaces, '.panel-tools')['max-width'], '100%')
+})
+
+test('frontend product CSS and JSX enforce shrink-only hardcoded color baseline and forbid local --accent overrides (M9)', async () => {
+  const baseline = JSON.parse(
+    await readFile(new URL('./fixtures/hardcoded-color-baseline.json', import.meta.url), 'utf8'),
+  )
+  const allowedCounts = baseline.files ?? {}
+  const isPrintRule = (rule) => (rule.atRules ?? []).some((at) => /\bprint\b/i.test(at))
+  const isPrintOnlyFile = (filePath) => /(?:print|paper|pdf-sheet)/i.test(filePath)
+
+  const cssFiles = await collectAllFrontendProductFiles((name) => name.endsWith('.css'))
+  const violations = []
+  for (const fileUrl of cssFiles) {
+    const filePath = repoPath(fileUrl)
+    if (isPrintOnlyFile(filePath)) continue
+    let count = 0
+    for (const rule of collectCssRules(await readFile(fileUrl, 'utf8'))) {
+      if (isPrintRule(rule)) continue
+      for (const [property, value] of Object.entries(declarations(rule))) {
+        if (property === '--accent') {
+          violations.push(`${filePath}:${rule.line} defines forbidden local --accent override`)
+          continue
+        }
+        if (!property.startsWith('--') && /#[0-9a-f]{3,8}\b|rgba?\(/i.test(value)) {
+          count += 1
+        }
+      }
+    }
+    const maxAllowed = allowedCounts[filePath] ?? 0
+    if (count > maxAllowed) {
+      violations.push(
+        `${filePath} has ${count} hardcoded color declaration(s), exceeding shrink-only baseline ${maxAllowed}`,
+      )
+    }
+  }
+
+  const tsxFiles = await collectAllFrontendProductFiles(
+    (name) => /\.(?:tsx|jsx)$/.test(name) && !/\.(?:test|spec)\./.test(name),
+  )
+  for (const fileUrl of tsxFiles) {
+    const filePath = repoPath(fileUrl)
+    const lines = (await readFile(fileUrl, 'utf8')).split('\n')
+    lines.forEach((lineText, idx) => {
+      if (/(?:color|background|backgroundColor|borderColor)\s*:\s*['"`](?:#[0-9a-f]{3,8}\b|rgba?\()/i.test(lineText)) {
+        violations.push(`${filePath}:${idx + 1} uses hardcoded color in JSX inline style`)
+      }
+    })
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Use @trada/ui semantic CSS tokens instead of new hardcoded colors or local --accent overrides:\n${violations.join('\n')}`,
+  )
 })

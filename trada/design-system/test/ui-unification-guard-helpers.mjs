@@ -65,16 +65,29 @@ async function collectFiles(dirUrl, predicate) {
   return files.flat()
 }
 
-async function collectAppSrcFiles(predicate) {
-  const appDirs = await readdir(appSourceRoot, { withFileTypes: true })
+async function loadRuntimeFrontendApps() {
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
+  return manifest.apps.filter((app) => app.runtimeEnabled && app.frontend)
+}
+
+async function collectAllFrontendProductFiles(predicate) {
+  const runtimeFrontendApps = await loadRuntimeFrontendApps()
+  const sourceRoots = runtimeFrontendApps
+    .flatMap((app) =>
+      app.frontend.sourceRoots
+        .filter((sourceRoot) => sourceRoot !== 'static')
+        .map((sourceRoot) => new URL(`${app.frontend.workspace}/${sourceRoot}/`, repoRoot)),
+    )
   const files = await Promise.all([
-    ...appDirs
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => collectFiles(new URL(`${entry.name}/src/`, appSourceRoot), predicate)),
+    ...sourceRoots.map((sourceRoot) => collectFiles(sourceRoot, predicate)),
     collectFiles(integrationsSourceRoot, predicate),
   ])
 
   return files.flat()
+}
+
+async function collectAppSrcFiles(predicate) {
+  return collectAllFrontendProductFiles(predicate)
 }
 
 async function collectRuntimeEnabledFrontendFiles(predicate) {
@@ -295,4 +308,4 @@ function hasJsxProp(openingTag, propName) {
   return new RegExp(`(^|[\\s<])${escapeRegExp(propName)}(?=\\s*(?:=|[\\s/>]))`).test(topLevelProps)
 }
 
-export { repoRoot, appSourceRoot, integrationsSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp }
+export { repoRoot, appSourceRoot, integrationsSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, loadRuntimeFrontendApps, collectFiles, collectAllFrontendProductFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp }

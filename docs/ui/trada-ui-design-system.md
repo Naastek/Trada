@@ -18,44 +18,18 @@
   4. **L3 列表筛选下沉**：状态/分类/日期筛选必须下沉至 `TableToolbar` 的 `ChoiceSelectControl` / `SegmentedControl` 或表头列漏斗筛选，**严禁占顶层 `WorkspaceTabsPage`**。
 - **切页动效与骨架**：同软件切页与横向标签切换统一使用总时长 `1000ms` 的自上而下错峰滑入动效（桌面 `-5px -> 0`、窄屏 `-4px -> 0`，曲线 `cubic-bezier(0.25, 1, 0.5, 1)`，容器 `overflow-x: clip`，常态零残留 `transform`）；冷缓存或慢接口页面点击后 0ms 立即切入新页框架与轻量骨架（`LoadingState variant="page"`），骨架入场与数据加载并行不阻塞。所有动效服从 `prefers-reduced-motion: reduce` 静态清晰降级。
 
-## 视觉基础
+## 视觉基础与共享原语边界
 
-- **主题与色彩**：消费 `@trada/ui/styles/tokens.css` 语义令牌与四套受控品牌预设（`turquoise` 默认 / `indigo` / `terracotta` / `graphite`）。`ThemeProvider scheme` 提供受控明暗语义角色（账号偏好仅保存四品牌预设，未开放暗色偏好持久化）。禁止各 App 私建主题、新增本地 `--accent` 或硬编码色值（仅实体打印纸面 CSS 显式豁免）。
-- **自托管字体与图标**：`@trada/ui/styles/typography.css` 统一使用自托管字体栈（正文 Hanken Grotesk + Noto Sans SC、衬线 Newsreader + Noto Serif SC、等宽 Spline Sans Mono + Noto Sans SC、数字 Space Grotesk），字体切片统一由共享不可变路径 `/trada/fonts/` 提供，不打入各 App 私有构建包；图标统一使用 `lucide-react`。
-- **尺寸、圆角与轨道**：正文 `13px / 1.5`，辅助文字 `>= 12px`；控件高度 `--trada-control-height`（桌面 `32px`，窄屏/粗指针 `42px`，移动 Tab/菜单 `>= 44px`）；面板圆角 `8px`、控件圆角 `6px`；单行横栏居中对齐 `--trada-rail-height`，横栏内禁放带上方可见标签的双层表单字段（含 `NumericField`、`FileInput`），禁止挤压按钮或拆字换行。
-- **数字、金额与日期时间展示**：统一经 `@trada/ui/format` 渲染（精度、单位、ISO 币种与 `Asia/Shanghai` 时区由 App 契约传入）。数值列右对齐并启用 `tabular-nums`；缺失/未知值统一显示 `—`（**严禁将 `null` 静默显示为 `0` 或 `0.00`**）；金额必须显式带 ISO 币种，**严禁默认回退 `CNY`、使用歧义 `$` 或跨币种直接相加**；仅明确业务风险负值着危险色并配语义文字。
+- **主题、色值与字体**：消费 `@trada/ui/styles/tokens.css` 与四品牌预设（`turquoise` 默认 / `indigo` / `terracotta` / `graphite`），字体经共享 `/trada/fonts/` 加载，图标用 `lucide-react`（硬编码色值、本地 `--accent`、原生表单控件、`<Page showTitle>`、`indicator="dot"`、Toast 缺 `tone`、单区多 `primary`、横栏双层字段、直接嵌套 `<Panel>`、`navigator.clipboard.writeText` 与裸 `.toLocale*`/JSX `.toFixed` 均由 ESLint 与 `trada/design-system` 自动化守卫强制拦截）。
+- **数字、金额与日期时间**：统一经 `@trada/ui/format` 渲染与 `sumSameCurrency` 同币种汇总；数值列右对齐启用 `tabular-nums`；缺失/未知统一显示 `—`（**严禁将 `null` 静默显示为 `0` 或 `0.00`**）；金额显式带 ISO 币种，**严禁默认回退 `CNY` 或跨币种相加**；仅明确业务风险负值着危险色并配语义文字。
+- **提交、浮层与原件关联**：弹窗底部按钮位于表单外时通过 `form={formId}` 绑定 `FormGrid` 唯一 `onSubmit`；提交失败调用 `focusFirstInvalidField` 一次聚焦；表格多行菜单共享单一 `useOverlayHandle`（不每行挂载浮层，不引入悬停展开多级子菜单）；中高危批量/不可逆动作优先复用 `HoldConfirmButton` / `ConfirmDialog confirmMode="hold"`；`@trada/ui/evidence` 仅操作预览容器内部滚动与聚焦，严禁编造置信度或自动改写业务值。
 
-## 共享组件使用规则
+## 表格与页面布局判断
 
-业务侧禁止手写原生 `<select>`、`<input type="checkbox">`、`<input type="file">` 或复制壳层/弹窗/浮层/滚动条 CSS，完整入口见 `trada/design-system/llms.txt`：
-
-- **五级按钮分工**：① `Button variant="primary"` 实心主按钮（同一操作区/分支最多 **1 个**）；② `Button variant="secondary"` 等高细边次按钮；③ 危险按钮分常态无框浅红字 `danger-subtle`（与新建/编辑空间分区）与确认框内实心红 `danger`；④ `TextAction` 行内无框纯文字动作（密集表格/树视图细指针默认隐藏、行 `:hover`/`:focus-within` 显现且占位，触屏常驻；表格单元格禁带「查看」文案按钮）；⑤ `IconButton` 无框图标钮与 `SegmentedControl` 无外框分段条。
-- **提交与长按防误触**：`Button loading` 保留原按钮与焦点、设 `aria-busy` 防重复提交（忽略同时传入的原生 `disabled`）；弹窗底部按钮位于表单外时通过 `form={formId}` 绑定 `FormGrid id={formId}` 唯一 `onSubmit`，不双绑 `onClick + onSubmit`。中高危批量或不可逆动作优先复用 `HoldConfirmButton` 或 `ConfirmDialog confirmMode="hold"`（保持等高控件几何）。
-- **表单、浮层与滚动条**：表单与筛选用 `@trada/ui/form`、`@trada/ui/choiceSelect`（>7 项自动开启拼音首字母/全拼检索，少量选项直接展开无滚动条）、`@trada/ui/checkbox`、`@trada/ui/radio`；错误使用程序化 `error` 属性，提交失败调用 `focusFirstInvalidField` 一次聚焦（不每次输入抢焦点）；下拉与行菜单统一点击/键盘触发 `@trada/ui/floating`（表格多行共享单一 `useOverlayHandle`，不每行挂载浮层，不引入悬停展开多级子菜单）；全站滚动区域与浮层统一用 `@trada/ui/scrollArea`（常态 `4px`、悬停/拖拽 `8px` 贴边零压盖）。
-- **原件关联（`@trada/ui/evidence`）**：`EvidenceMarker`、`FieldProvenance`（严禁编造百分比置信度）、`DocumentViewportToolbar` 与 `useEvidenceSync` 仅操作预览容器内部滚动与焦点跳转，不调用整页 `scrollIntoView`，绝不自动改写或保存业务字段值。
-- **微交互原语**：一键复制用 `CopyButton`（原位翻转反馈，不弹全局 Toast，业务侧禁手写 `navigator.clipboard.writeText`）；原位高频保存状态用 `InlineStatus`（显式 `status`，禁正则猜文案）。
-
-## 表格系统
-
-- 全站交互数据表统一消费 `@trada/ui/table`（`DataTable`、`DataTableColumnGroup`、`TableToolbar`、`TableSortHeader`、`TableColumnFilter`、`TableEmptyState`、`TruncatedCell`）。
-- **窄屏策略**：保持可读列宽（`--trada-data-table-auto-min-width`）+ 冻结首列横滑（`stickyFirstColumn`）+ `ScrollArea` 横滑阴影，不把表格打碎成低密度卡片。
-- **工具条契约**：`TableToolbar` 单轨排列搜索、无标签筛选控件、已选筛选胶囊（超宽折叠 `+N` 不换行撑高）与同轨覆盖式批量操作栏（`batchSelection`，`Esc` 清空零位移）。多查询参数清除须在单一 reset 回调内原子更新，避免读旧闭包覆盖。
-
-## 页面与布局模式
-
-- **页头单一来源**：`Page` 默认标题 `sr-only`、无可见页头描述；主工作区页面、面板与表单不加自解释副标题（如“在这里管理…”），也不默认在标签旁堆放问号气泡。仅存在无法从标签自明的计算公式或口径时，每语义分组至多挂载一个共享 `Panel.titleHint` / `HelpTip`。
-- **窄屏弹层**：`Drawer` 在 `<= 767px` 默认转底部抽屉；复杂表单 `Modal` 配 `mobilePresentation="sheet"`、列筛选 `FloatingPopover` 配 `mobileSheet` 转为带安全区留白的底部弹层；所有弹层高度自适应视口不裁切，并纳入统一 Overlay 栈按 `Escape` 逐层关闭。
-- **粘性交付坞与摘要**：高密度表格/矩阵/制单台可将低干扰状态（`SyncStatusBar`）与高频交付动作沉入底部粘性交付坞（浮层 `placement="top-end"` 向上展开）；无跨记录经营指标的应用不接入 `DynamicSummary`，改用侧栏 `PendingCountBadge` 与行内微状态。
-
-## 文案与信息分层
-
-- 唯一业务定名与禁用旧词见 [CONTEXT.md](../../CONTEXT.md)（左侧「所有应用」「设置与管理」「偏好设置」「`<软件名> 设置`」「退出登录」「清除筛选」「选择、拖拽或粘贴文件」）。
-- 原始 HTTP 状态码、数据库异常、内部 UUID、`authUserId` 与权限 key 不暴露给普通业务用户。
-
-## 反馈与状态
-
-- **无外框零圆点微状态**：业务状态统一用 `StatusBadge` / `MicroStatus`（默认 `indicator="icon"` 纤细线性微图标 + 语义文字，严禁业务传 `indicator="dot"` 或私造带点彩色胶囊；仅严重阻断态允许 `blocker` 衬无边极淡底色）。全站仅保留侧栏底栏「N 人在线」与多单据标签「未保存草稿」两处圆点。
-- **状态与通知**：加载/空/错/无权限分别使用 `LoadingState`、`EmptyState`、`ErrorState`、`PermissionGate`（根级启动/阻断用 `FullscreenState`）；每运行应用入口挂载唯一 `ToastProvider`，调用 `useToast` 必须显式传 `tone`。
+- **窄屏表格与弹层**：`DataTable` 保持可读列宽 + 冻结首列横滑（`stickyFirstColumn`），不打碎为卡片列表；`TableToolbar` 多参数清除须在单一 reset 回调内原子更新，避免旧闭包覆盖。`Drawer` 窄屏默认底部抽屉，复杂 `Modal` 用 `mobilePresentation="sheet"`，列筛选用 `mobileSheet`。
+- **页头、交付坞与摘要**：`Page` 默认标题 `sr-only`，不写自解释副标题或堆放问号气泡（仅不可自明的公式/口径每分组至多一个 `Panel.titleHint` / `HelpTip`）。高密度工作台可将低干扰状态（`SyncStatusBar`）与高频交付动作沉入底部粘性交付坞（浮层 `placement="top-end"`）；无跨记录经营指标的应用改用 `PendingCountBadge` 与行内微状态。
+- **文案与错误脱敏**：唯一业务定名见 [CONTEXT.md](../../CONTEXT.md)；原始 HTTP 状态码、数据库异常、内部 UUID、`authUserId` 与权限 key 不暴露给普通业务用户。
+- **状态与通知**：加载/空/错/无权限统一用 `LoadingState`、`EmptyState`、`ErrorState`、`PermissionGate`、`FullscreenState`；仅严重阻断态允许 `blocker` 衬极淡底色；全站圆点仅保留「N 人在线」与多单据「未保存草稿」两处。
 
 ## 信息可信、刷新与编辑契约
 

@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
   folioTradeTermToPriceBasis,
-  resolveLocalSourceId,
-  toDateOnly,
   type FolioCommercialTermsScope,
   type FolioContractKind,
   type FolioDocumentNature,
@@ -11,7 +9,8 @@ import {
   type FolioPricingMode,
   type FolioTaxBasis,
   type FolioTradeTerm,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
+import { resolveLocalSourceId, toDateOnly } from '@trada/core-db/folio-read'
 import type { Currency, LegalContract } from './domain.js'
 import { ensureLocalProduct, mappedPartyRoles } from './folioMasterDataSync.js'
 import { withTransaction } from './postgresRepositoryHelpers.js'

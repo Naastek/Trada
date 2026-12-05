@@ -1,6 +1,7 @@
 import { DataType, newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
-import { createFolioContract, ensureCoreSchema, resolveLocalSourceId } from '@trada/core-db'
+import { createFolioContract } from '@trada/core-db/folio-master'
+import { ensureCoreSchema, resolveLocalSourceId } from '@trada/core-db/folio-read'
 import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'

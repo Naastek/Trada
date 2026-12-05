@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, resolve, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ESLint } from 'eslint'
@@ -11,109 +10,106 @@ import * as ts from 'typescript'
 const toolingDirectory = dirname(fileURLToPath(import.meta.url))
 const repositoryRoot = resolve(toolingDirectory, '../../..')
 
+interface AppManifestEntry {
+  key: string
+  technicalKey: string
+  runtimeEnabled: boolean
+  publicBasePath: string
+  apiBasePath: string
+  frontend: {
+    workspace: string
+    packageName: string
+    sourceRoots: string[]
+  }
+  backend: {
+    workspace: string
+    packageName: string
+    sourceRoots: string[]
+    devPort: number
+    envUrlKey?: string
+  }
+}
+
 async function importConfig(relativePath: string) {
   return import(pathToFileURL(resolve(repositoryRoot, relativePath)).href)
 }
 
-test('active React apps load the shared Vite proxy preset without changing their routes', async () => {
-  const preset = await importConfig('trada/tooling/config-presets/vite.ts')
+async function loadRuntimeApps(): Promise<AppManifestEntry[]> {
+  const manifest = JSON.parse(
+    await readFile(resolve(repositoryRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'),
+  ) as { apps: AppManifestEntry[] }
+  const runtimeApps = manifest.apps.filter((app) => app.runtimeEnabled)
+  assert.ok(runtimeApps.length >= 10, `expected at least 10 runtimeEnabled apps in manifest, got ${runtimeApps.length}`)
+  return runtimeApps
+}
 
-  for (const {
-    app,
-    configPath,
-    expectedRoutes,
-    appTarget,
-    passAuthTarget,
-    rewrites,
-  } of [
-    {
-      app: 'platform',
-      configPath: 'frontend/apps/platform/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/passauth/api', '/api'],
-      appTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      passAuthTarget: null,
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/passauth/api', '/passauth/api/session', '/api/session']],
-    },
-    {
-      app: 'formdesk',
-      configPath: 'frontend/apps/formdesk/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/formdesk/api', '/formdesk/api', '/api', '/trada/folio/api'],
-      appTarget: process.env.FORMDESK_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8791',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/formdesk/api', '/trada/formdesk/api/documents', '/api/documents'], ['/formdesk/api', '/formdesk/api/documents', '/api/documents']],
-    },
-    {
-      app: 'stoka',
-      configPath: 'frontend/apps/stoka/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/stoka/api', '/stoka/api', '/api', '/trada/folio/api'],
-      appTarget: process.env.STOKA_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:3000',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/stoka/api', '/trada/stoka/api/inventory', '/api/inventory'], ['/stoka/api', '/stoka/api/inventory', '/api/inventory']],
-    },
-    {
-      app: 'seal',
-      configPath: 'frontend/apps/seal/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/seal/api', '/seal/api', '/api'],
-      appTarget: process.env.SEAL_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8792',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/seal/api', '/trada/seal/api/cases', '/api/cases'], ['/seal/api', '/seal/api/cases', '/api/cases']],
-    },
-    {
-      app: 'expenses',
-      configPath: 'frontend/apps/expenses/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/expenses/api', '/api'],
-      appTarget: process.env.EXPENSES_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8794',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/expenses/api', '/trada/expenses/api/rules', '/api/rules']],
-    },
-    {
-      app: 'richer',
-      configPath: 'frontend/apps/richer/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/richer/api', '/api', '/trada/folio/api'],
-      appTarget: process.env.RICHER_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8795',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/richer/api', '/trada/richer/api/health', '/api/health']],
-    },
-    {
-      app: 'calculator',
-      configPath: 'frontend/apps/calculator/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/calculator/api', '/api'],
-      appTarget: process.env.CALCULATOR_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8796',
-      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
-      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/calculator/api', '/trada/calculator/api/bootstrap', '/api/bootstrap']],
-    },
-  ] as const) {
+test('all runtimeEnabled React apps load the shared Vite proxy preset dynamically from app-manifest.json', async () => {
+  const preset = await importConfig('trada/tooling/config-presets/vite.ts')
+  const runtimeTopology = await importConfig('trada/foundation/shared/src/runtimeTopology.ts')
+  const runtimeApps = await loadRuntimeApps()
+
+  const passAuthTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || runtimeTopology.defaultViteApiProxyTarget('passauth')
+  const folioTarget = process.env.FOLIO_DEV_SERVER_URL?.trim() || runtimeTopology.defaultViteApiProxyTarget('folio')
+  const appsWithFolioProxy = new Set(['formdesk', 'stoka', 'richer', 'label'])
+  const legacyShortApiRoutes: Record<string, string> = {
+    passauth: '/passauth/api',
+    formdesk: '/formdesk/api',
+    stoka: '/stoka/api',
+    seal: '/seal/api',
+  }
+
+  for (const app of runtimeApps) {
+    const configPath = `${app.frontend.workspace}/vite.config.ts`
     const configModule = await importConfig(configPath)
     const config = configModule.default
     const routes = Object.keys(config.server.proxy)
 
-    assert.deepEqual(routes, expectedRoutes, `${app} proxy routes changed`)
-    assert.ok(config.server.proxy['/api'])
-    if (app === 'richer') {
+    const envKey = `${app.key.toUpperCase()}_DEV_SERVER_URL`
+    const appTarget = process.env[envKey]?.trim() || runtimeTopology.defaultViteApiProxyTarget(app.key)
+
+    const expectedRoutes: string[] = ['/trada/passauth/api']
+    if (app.key === 'passauth') {
+      expectedRoutes.push('/passauth/api', '/api')
+    } else {
+      expectedRoutes.push(app.apiBasePath)
+      if (legacyShortApiRoutes[app.key]) expectedRoutes.push(legacyShortApiRoutes[app.key])
+      expectedRoutes.push('/api')
+      if (appsWithFolioProxy.has(app.key)) expectedRoutes.push('/trada/folio/api')
+    }
+
+    assert.deepEqual(routes, expectedRoutes, `${app.key} proxy routes changed`)
+    assert.ok(config.server.proxy['/api'], `${app.key} must expose /api proxy`)
+    if (app.key === 'richer') {
       assert.equal(config.server.port, 5180, 'Richer must not collide with the PassAuth dev server')
     }
 
-    for (const [proxyRoute, requestPath, expectedPath] of rewrites) {
-      const proxy = config.server.proxy[proxyRoute]
-      assert.equal(typeof proxy, 'object', `${app} ${proxyRoute} must retain a proxy object`)
-      assert.equal(proxy.target, proxyRoute === '/trada/passauth/api' && passAuthTarget ? passAuthTarget : appTarget)
-      assert.equal(proxy.changeOrigin, true, `${app} ${proxyRoute} must retain changeOrigin`)
-      assert.equal(proxy.rewrite(requestPath), expectedPath, `${app} ${proxyRoute} rewrite changed`)
+    // Verify canonical passauth proxy rewrite
+    const passAuthProxy = config.server.proxy['/trada/passauth/api']
+    assert.equal(passAuthProxy.target, passAuthTarget, `${app.key} /trada/passauth/api target mismatch`)
+    assert.equal(passAuthProxy.changeOrigin, true)
+    assert.equal(passAuthProxy.rewrite('/trada/passauth/api/session'), '/api/session')
+
+    // Verify canonical app API proxy rewrite
+    if (app.key !== 'passauth') {
+      const appProxy = config.server.proxy[app.apiBasePath]
+      assert.equal(appProxy.target, appTarget, `${app.key} ${app.apiBasePath} target mismatch`)
+      assert.equal(appProxy.changeOrigin, true)
+      assert.equal(appProxy.rewrite(`${app.apiBasePath}/health`), '/api/health')
     }
 
-    if (app === 'formdesk' || app === 'stoka' || app === 'richer') {
+    if (appsWithFolioProxy.has(app.key)) {
       const folioProxy = config.server.proxy['/trada/folio/api']
-      assert.equal(folioProxy.target, process.env.FOLIO_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8797')
+      assert.equal(folioProxy.target, folioTarget)
       assert.equal(folioProxy.changeOrigin, true)
       assert.equal(folioProxy.rewrite('/trada/folio/api/source?app=formdesk'), '/api/source?app=formdesk')
     }
 
     const rootApiProxy = config.server.proxy['/api']
-    if (app === 'stoka') {
+    if (app.key === 'stoka') {
       assert.equal(rootApiProxy, appTarget, 'Stoka must retain its string /api proxy variant')
     } else {
       assert.equal(rootApiProxy.target, appTarget)
-      assert.equal(rootApiProxy.changeOrigin, true, `${app} /api must retain changeOrigin`)
+      assert.equal(rootApiProxy.changeOrigin, true, `${app.key} /api must retain changeOrigin`)
     }
   }
 
@@ -171,8 +167,9 @@ test('Vite proxy type contract accepts future apps while rejecting invalid targe
   )
 })
 
-test('active frontend ESLint configs enforce browser and React policy with shared ignores', async () => {
+test('all runtimeEnabled frontend apps and frontend/integrations enforce security, React, and formatting ESLint policy', async () => {
   const preset = await importConfig('trada/tooling/config-presets/eslint.js')
+  const runtimeApps = await loadRuntimeApps()
 
   assert.equal(typeof preset.tradaReactEslintConfig, 'function')
 
@@ -185,6 +182,19 @@ test('active frontend ESLint configs enforce browser and React policy with share
     'const unusedPresetValue = 1\nexport {}',
     { filePath: 'src/preset-probe.ts' },
   )
+  const [securityProbe] = await mutationProbe.lintText(
+    [
+      'export function bad(x: number, d: Date) {',
+      "  eval('1')",
+      "  new Function('return 1')()",
+      "  localStorage.setItem('passauth_session', 'abc')",
+      "  navigator.clipboard.writeText('x')",
+      '  const s = d.toLocaleDateString()',
+      '  return <div>{x.toFixed(2)}{s}</div>',
+      '}',
+    ].join('\n'),
+    { filePath: 'src/NewProbeComponent.tsx' },
+  )
   assert.deepEqual(
     javascriptProbe.messages.map((message) => [message.ruleId, message.severity]),
     [['no-undef', 2]],
@@ -195,15 +205,20 @@ test('active frontend ESLint configs enforce browser and React policy with share
     [['@typescript-eslint/no-unused-vars', 2]],
     'typescript-eslint recommended must reject an unused variable',
   )
+  const securityRuleIds = securityProbe.messages.filter((m) => m.severity === 2).map((m) => m.ruleId)
+  assert.ok(securityRuleIds.includes('no-eval'), 'must reject eval()')
+  assert.ok(securityRuleIds.includes('no-new-func'), 'must reject new Function()')
+  assert.equal(
+    securityRuleIds.filter((id) => id === 'no-restricted-syntax').length,
+    4,
+    `expected 4 restricted-syntax errors (storage token, clipboard, toLocaleDateString, JSX toFixed), got ${JSON.stringify(securityProbe.messages)}`,
+  )
 
-  for (const workspace of [
-    'frontend/apps/platform',
-    'frontend/apps/formdesk',
-    'frontend/apps/seal',
-    'frontend/apps/expenses',
-    'frontend/apps/richer',
-    'frontend/apps/calculator',
-  ]) {
+  const workspacesToCheck = [
+    ...runtimeApps.map((app) => app.frontend.workspace),
+    'frontend/integrations',
+  ]
+  for (const workspace of workspacesToCheck) {
     const eslint = new ESLint({ cwd: resolve(repositoryRoot, workspace), overrideConfigFile: 'eslint.config.js' })
     const config = await eslint.calculateConfigForFile('src/App.tsx')
 
@@ -213,6 +228,9 @@ test('active frontend ESLint configs enforce browser and React policy with share
     assert.equal(config.languageOptions.globals?.process, false, `${workspace} is missing Node globals used by tooling`)
     assert.ok(config.plugins['react-hooks'], `${workspace} is missing react-hooks`)
     assert.ok(config.plugins['react-refresh'], `${workspace} is missing react-refresh`)
+    assert.equal(config.rules['no-eval'][0], 2, `${workspace} must enforce no-eval`)
+    assert.equal(config.rules['no-new-func'][0], 2, `${workspace} must enforce no-new-func`)
+    assert.equal(config.rules['no-implied-eval'][0], 2, `${workspace} must enforce no-implied-eval`)
     assert.equal(config.rules['react-hooks/set-state-in-effect'][0], 0)
     assert.equal(config.rules['react-refresh/only-export-components'][0], 1)
     assert.equal(config.rules['@typescript-eslint/no-unused-vars'][0], 2)
@@ -227,19 +245,14 @@ test('active frontend ESLint configs enforce browser and React policy with share
   }
 })
 
-test('active backend ESLint configs enforce server globals without React plugins and with ignore parity', async () => {
+test('all runtimeEnabled backend apps enforce server ESLint policy and security rules', async () => {
   const preset = await importConfig('trada/tooling/config-presets/eslint.js')
+  const runtimeApps = await loadRuntimeApps()
 
   assert.equal(typeof preset.tradaNodeEslintConfig, 'function')
 
-  for (const workspace of [
-    'backend/apps/platform',
-    'backend/apps/formdesk',
-    'backend/apps/seal',
-    'backend/apps/expenses',
-    'backend/apps/richer',
-    'backend/apps/calculator',
-  ]) {
+  for (const app of runtimeApps) {
+    const workspace = app.backend.workspace
     const eslint = new ESLint({ cwd: resolve(repositoryRoot, workspace), overrideConfigFile: 'eslint.config.js' })
     const config = await eslint.calculateConfigForFile('server/index.ts')
 
@@ -249,6 +262,9 @@ test('active backend ESLint configs enforce server globals without React plugins
     assert.equal(config.languageOptions.globals?.window, undefined, `${workspace} must not enable browser globals`)
     assert.equal(config.plugins['react-hooks'], undefined, `${workspace} must not load react-hooks`)
     assert.equal(config.plugins['react-refresh'], undefined, `${workspace} must not load react-refresh`)
+    assert.equal(config.rules['no-eval'][0], 2, `${workspace} must enforce no-eval`)
+    assert.equal(config.rules['no-new-func'][0], 2, `${workspace} must enforce no-new-func`)
+    assert.equal(config.rules['no-implied-eval'][0], 2, `${workspace} must enforce no-implied-eval`)
     assert.equal(config.rules['@typescript-eslint/no-unused-vars'][0], 2)
 
     const javascriptConfig = await eslint.calculateConfigForFile('eslint.config.js')
@@ -261,7 +277,8 @@ test('active backend ESLint configs enforce server globals without React plugins
   }
 })
 
-test('active frontend TypeScript configs retain effective strict browser semantics and app variants', async () => {
+test('all runtimeEnabled frontend TypeScript configs retain effective strict browser semantics', async () => {
+  const runtimeApps = await loadRuntimeApps()
   for (const relativePath of [
     'trada/tooling/config-presets/tsconfig/react-app.json',
     'trada/tooling/config-presets/tsconfig/node-app.json',
@@ -269,15 +286,8 @@ test('active frontend TypeScript configs retain effective strict browser semanti
     assert.equal(existsSync(resolve(repositoryRoot, relativePath)), true, `${relativePath} is missing`)
   }
 
-  for (const relativePath of [
-    'frontend/apps/platform/tsconfig.app.json',
-    'frontend/apps/formdesk/tsconfig.app.json',
-    'frontend/apps/stoka/tsconfig.app.json',
-    'frontend/apps/seal/tsconfig.app.json',
-    'frontend/apps/expenses/tsconfig.app.json',
-    'frontend/apps/richer/tsconfig.app.json',
-    'frontend/apps/calculator/tsconfig.app.json',
-  ]) {
+  for (const app of runtimeApps) {
+    const relativePath = `${app.frontend.workspace}/tsconfig.app.json`
     const configPath = resolve(repositoryRoot, relativePath)
     const rawConfig = ts.readConfigFile(configPath, ts.sys.readFile)
     assert.equal(rawConfig.error, undefined, `${relativePath} failed to read`)
@@ -302,16 +312,10 @@ test('active frontend TypeScript configs retain effective strict browser semanti
   assert.equal(stokaConfig.compilerOptions.noUnusedParameters, false)
 })
 
-test('active backend TypeScript configs retain effective strict Node emit semantics', () => {
-  for (const relativePath of [
-    'backend/apps/platform/tsconfig.json',
-    'backend/apps/formdesk/tsconfig.json',
-    'backend/apps/stoka/tsconfig.json',
-    'backend/apps/seal/tsconfig.json',
-    'backend/apps/expenses/tsconfig.json',
-    'backend/apps/richer/tsconfig.json',
-    'backend/apps/calculator/tsconfig.json',
-  ]) {
+test('all runtimeEnabled backend TypeScript configs retain effective strict Node emit semantics', async () => {
+  const runtimeApps = await loadRuntimeApps()
+  for (const app of runtimeApps) {
+    const relativePath = `${app.backend.workspace}/tsconfig.json`
     const configPath = resolve(repositoryRoot, relativePath)
     const rawConfig = ts.readConfigFile(configPath, ts.sys.readFile)
     assert.equal(rawConfig.error, undefined, `${relativePath} failed to read`)

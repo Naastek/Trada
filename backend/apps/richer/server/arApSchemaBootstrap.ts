@@ -1,5 +1,7 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
-import { acquireAdvisoryXactLock, ensureCoreSchema, ensureUnifiedBusinessCostSchema } from '@trada/core-db'
+import { acquireAdvisoryXactLock } from '@trada/core-db/richer-finance'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
+import { ensureUnifiedBusinessCostSchema } from '@trada/core-db/folio-master'
 
 export type ArApQueryable = Pick<Pool | PoolClient, 'query'>
 

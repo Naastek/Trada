@@ -102,9 +102,11 @@ export function ContractEntryPage({
   const [archivingId, setArchivingId] = useState<string | null>(null)
 
   const tabsRef = useRef(tabs)
-  tabsRef.current = tabs
   const bootstrapRef = useRef(bootstrap)
-  bootstrapRef.current = bootstrap
+  useEffect(() => {
+    tabsRef.current = tabs
+    bootstrapRef.current = bootstrap
+  }, [tabs, bootstrap])
 
   const autosaveTimersRef = useRef<Map<string, number>>(new Map())
   const autosavePendingSnapshotRef = useRef<Map<string, string>>(new Map())

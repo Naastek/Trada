@@ -16,13 +16,13 @@ import {
   getContractHierarchyPreview,
   inspectCoreHierarchyRollbackConflicts,
   inspectParentOverrideImpact,
-  listActiveOverrideRetroactiveGrants,
   loadStokaLiveStockMap,
   rebalanceOverflowQuantities,
   recordPactaReceipt,
   rollbackContractHierarchyAndM2mSchema,
   updateFolioContract,
 } from './index.js'
+import { listActiveOverrideRetroactiveGrants } from './richerFinance.js'
 
 function createTestPool() {
   const db = newDb()

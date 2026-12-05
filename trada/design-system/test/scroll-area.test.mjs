@@ -137,12 +137,18 @@ test('ScrollArea owns visible scrollbar chrome and hides it after idle scrolling
   assert.ok(JSON.parse(packageJson).exports['./scrollArea'])
 })
 
-test('ScrollArea geometry keeps bounded content inside its visible surface', async () => {
+test('ScrollArea geometry keeps bounded content inside its visible surface across all apps and frontend/integrations (M8)', async () => {
   const appDirs = await readdir(new URL('frontend/apps/', repoRoot), { withFileTypes: true })
+  const scanRoots = [
+    ...appDirs.filter(entry => entry.isDirectory()).map(entry => ({
+      label: entry.name,
+      root: new URL(`frontend/apps/${entry.name}/src/`, repoRoot),
+    })),
+    { label: 'frontend/integrations', root: new URL('frontend/integrations/', repoRoot) },
+  ]
   const violations = []
 
-  for (const appDir of appDirs.filter(entry => entry.isDirectory())) {
-    const srcRoot = new URL(`frontend/apps/${appDir.name}/src/`, repoRoot)
+  for (const { label, root: srcRoot } of scanRoots) {
     const [tsxFiles, cssFiles] = await Promise.all([
       collectFiles(srcRoot, '.tsx'),
       collectFiles(srcRoot, '.css'),
@@ -164,7 +170,7 @@ test('ScrollArea geometry keeps bounded content inside its visible surface', asy
           const rootRules = cssRules.filter(rule => selectorTargetsClass(rule.selector, `.${className}`))
           const properties = new Set(rootRules.flatMap(rule => Array.from(declarations(rule.body))))
           if (properties.has('max-height') && !properties.has('height')) {
-            violations.push(`${appDir.name}: .${className} sets max-height without a definite height; bound the ScrollArea viewport instead`)
+            violations.push(`${label}: .${className} sets max-height without a definite height; bound the ScrollArea viewport instead`)
           }
         }
       }

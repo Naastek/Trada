@@ -3,7 +3,7 @@ import test from 'node:test'
 import { tsImport } from 'tsx/esm/api'
 
 const {
-  MISSING_VALUE, formatDecimal, formatMoney, formatQuantity, formatPercent, isNegativeDecimal, toMinorUnits, formatDate, formatDateTime,
+  MISSING_VALUE, formatDecimal, formatMoney, formatQuantity, formatPercent, isNegativeDecimal, toMinorUnits, sumSameCurrency, formatDate, formatDateTime,
 } = await tsImport('../src/format.ts', import.meta.url)
 
 const tz = 'Asia/Shanghai'
@@ -101,4 +101,40 @@ test('date times use 24h YYYY-MM-DD HH:mm, converting only instants with an expl
   assert.equal(formatDateTime('2026-11-29 09:05:00', { timeZone: 'UTC' }), '2026-11-29 09:05', 'naive wall-clock text is not shifted')
   assert.equal(formatDateTime('2026-11-29', { timeZone: tz }), '—')
   assert.equal(formatDateTime('', { timeZone: tz, empty: '未同步' }), '未同步')
+})
+
+test('sumSameCurrency sums exact minor units for one currency, returns null on missing amounts, and rejects mixed currencies', () => {
+  assert.equal(
+    sumSameCurrency(
+      [
+        { currency: 'CNY', amount: '100.25' },
+        { currency: 'cny', amount: '0.00' },
+        { currency: 'CNY', amount: '-10.25' },
+      ],
+      'CNY',
+    ),
+    9000n,
+  )
+  assert.equal(
+    sumSameCurrency(
+      [
+        { currency: 'CNY', amount: '100.00' },
+        { currency: 'CNY', amount: null },
+      ],
+      'CNY',
+    ),
+    null,
+  )
+  assert.throws(
+    () =>
+      sumSameCurrency(
+        [
+          { currency: 'CNY', amount: '100.00' },
+          { currency: 'USD', amount: '10.00' },
+        ],
+        'CNY',
+      ),
+    /mixed currencies/i,
+  )
+  assert.throws(() => sumSameCurrency([], ''), /3-letter ISO currency/i)
 })

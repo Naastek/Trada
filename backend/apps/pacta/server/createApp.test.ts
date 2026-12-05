@@ -4,12 +4,9 @@ import path from 'node:path'
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import {
-  createFolioContract,
-  getContractFulfillmentProgress,
-  listStokaCustomerOrdersProjection,
-  syncFormDeskExportToPacta,
-} from '@trada/core-db'
+import { createFolioContract } from '@trada/core-db/folio-master'
+import { getContractFulfillmentProgress, syncFormDeskExportToPacta } from '@trada/core-db/pacta-fulfillment'
+import { listStokaCustomerOrdersProjection } from '@trada/core-db/stoka-projection'
 import type { Pool } from 'pg'
 import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'

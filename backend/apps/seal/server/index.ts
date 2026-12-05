@@ -1,6 +1,6 @@
 import { createIdentityBridge } from '@trada/feishu-identity/client'
 import pg from 'pg'
-import { ensureCoreSchema } from '@trada/core-db'
+import { ensureCoreSchema } from '@trada/core-db/signing-assets'
 import { createApp } from './createApp.js'
 import { ensureDefaultSealAssets } from './defaultAssets.js'
 import { createPdfConverter } from './documentConverter.js'

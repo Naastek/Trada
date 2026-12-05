@@ -17,6 +17,30 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./folio-read": {
+      "types": "./dist/folioRead.d.ts",
+      "default": "./dist/folioRead.js"
+    },
+    "./signing-assets": {
+      "types": "./dist/signingAssetsEntry.d.ts",
+      "default": "./dist/signingAssetsEntry.js"
+    },
+    "./stoka-projection": {
+      "types": "./dist/stokaProjection.d.ts",
+      "default": "./dist/stokaProjection.js"
+    },
+    "./folio-master": {
+      "types": "./dist/folioMaster.d.ts",
+      "default": "./dist/folioMaster.js"
+    },
+    "./pacta-fulfillment": {
+      "types": "./dist/pactaFulfillment.d.ts",
+      "default": "./dist/pactaFulfillment.js"
+    },
+    "./richer-finance": {
+      "types": "./dist/richerFinance.d.ts",
+      "default": "./dist/richerFinance.js"
+    },
     "./schema": {
       "types": "./dist/schema.d.ts",
       "default": "./dist/schema.js"

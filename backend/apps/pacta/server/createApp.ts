@@ -14,11 +14,8 @@ import type {
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
 import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
-import {
-  RatioAllocationError,
-  type ContractRecognitionClient,
-  type PactaInvoicePreviewRecognitionClient,
-} from '@trada/core-db'
+import { RatioAllocationError, type PactaInvoicePreviewRecognitionClient } from '@trada/core-db/pacta-fulfillment'
+import { type ContractRecognitionClient } from '@trada/core-db/folio-master'
 import {
   requireActor,
   requirePermission,

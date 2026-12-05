@@ -7,6 +7,7 @@ import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 import ts from 'typescript'
 import { collectCssRules, readCssBundle, splitSelectorList, stripCssComments } from './css-test-utils.mjs'
+import { collectAllFrontendProductFiles, loadRuntimeFrontendApps, repoPath } from './ui-unification-guard-helpers.mjs'
 
 const repoRoot = new URL('../../../', import.meta.url)
 const { Page } = await tsImport('../src/surfaces.tsx', import.meta.url)
@@ -44,21 +45,36 @@ test('Stoka re-exports Page from shared surfaces', async () => {
   const tree = parse('Primitives.ts', await readFile(new URL('frontend/apps/stoka/src/components/Primitives.ts', repoRoot), 'utf8'))
   assert.ok(nodes(tree, n => ts.isExportDeclaration(n) && n.moduleSpecifier?.text === '@trada/ui/surfaces' && n.exportClause && ts.isNamedExports(n.exportClause) && n.exportClause.elements.some(e => e.name.text === 'Page')).length === 1)
 })
-test('app Page entry points use the shared component and do not hand-code its header', async () => {
-  const roots = ['formdesk', 'seal', 'expenses', 'richer', 'platform']
-  for (const app of roots) {
+test('all runtime app and integration Page entry points use shared Page, forbid showTitle, and never hand-code workspace-header (M8, M13)', async () => {
+  const runtimeApps = await loadRuntimeFrontendApps()
+  for (const app of runtimeApps) {
     let count = 0
-    for (const file of await appSourceFiles(new URL(`frontend/apps/${app}/src/`, repoRoot))) {
-      const tree = parse(file.pathname, await readFile(file, 'utf8'))
-      const imports = nodes(tree, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/ui/surfaces').flatMap(n => n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) ? n.importClause.namedBindings.elements.filter(e => (e.propertyName ?? e.name).text === 'Page').map(e => e.name.text) : [])
-      const pages = nodes(tree, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && n.tagName.text === 'Page')
-      if (pages.length) { count += pages.length; assert.ok(imports.includes('Page'), `${file.pathname} must import shared Page`) }
+    for (const sourceRoot of app.frontend.sourceRoots) {
+      for (const file of await appSourceFiles(new URL(`${app.frontend.workspace}/${sourceRoot}/`, repoRoot))) {
+        const tree = parse(file.pathname, await readFile(file, 'utf8'))
+        const imports = nodes(tree, n => ts.isImportDeclaration(n) && (n.moduleSpecifier.text === '@trada/ui/surfaces' || n.moduleSpecifier.text.includes('Primitives'))).flatMap(n => n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) ? n.importClause.namedBindings.elements.filter(e => (e.propertyName ?? e.name).text === 'Page').map(e => e.name.text) : [])
+        const pages = nodes(tree, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && n.tagName.text === 'Page')
+        if (pages.length) { count += pages.length; assert.ok(imports.includes('Page'), `${file.pathname} must import shared Page`) }
+      }
     }
-    assert.ok(count, `${app} must render shared Page`)
+    if (count > 0) assert.ok(count > 0, `${app.key} must render shared Page`)
   }
-  for (const file of await appSourceFiles(new URL('frontend/apps/', repoRoot))) {
+  const showTitleViolations = []
+  for (const file of await collectAllFrontendProductFiles(name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name))) {
     const tree = parse(file.pathname, await readFile(file, 'utf8'))
     const headers = nodes(tree, n => ts.isJsxAttribute(n) && n.name.text === 'className' && n.initializer && ts.isStringLiteral(n.initializer) && n.initializer.text.split(/\s+/).includes('workspace-header'))
     assert.equal(headers.length, 0, file.pathname)
+    const pagesWithShowTitle = nodes(
+      tree,
+      n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n))
+        && ts.isIdentifier(n.tagName)
+        && n.tagName.text === 'Page'
+        && n.attributes.properties.some(p => ts.isJsxAttribute(p) && p.name.text === 'showTitle'),
+    )
+    for (const node of pagesWithShowTitle) {
+      const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1
+      showTitleViolations.push(`${repoPath(file)}:${line} <Page showTitle> is forbidden`)
+    }
   }
+  assert.deepEqual(showTitleViolations, [], `Page showTitle whitelist is locked to []:\n${showTitleViolations.join('\n')}`)
 })

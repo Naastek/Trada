@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "policy": "shrink-only",
+  "files": {
+    "frontend/apps/expenses/src/App.css": 39,
+    "frontend/apps/folio/src/FolioTasksPage.css": 7,
+    "frontend/apps/formdesk/src/App.css": 1,
+    "frontend/apps/formdesk/src/App.document-settings.css": 2,
+    "frontend/apps/formdesk/src/App.mobile-folio.css": 2,
+    "frontend/apps/formdesk/src/App.pickup-preview.css": 37,
+    "frontend/apps/pacta/src/styles.css": 11,
+    "frontend/apps/platform/src/styles.css": 1,
+    "frontend/apps/platform/src/styles.guide.css": 3,
+    "frontend/apps/platform/src/styles.org-roles.css": 14,
+    "frontend/apps/richer/src/contributionComparison.css": 2,
+    "frontend/apps/richer/src/styles.css": 3,
+    "frontend/apps/seal/src/App.archive.css": 6,
+    "frontend/apps/seal/src/App.assets.css": 5,
+    "frontend/apps/seal/src/App.pdf.css": 26,
+    "frontend/apps/stoka/src/components/feishuWorkspace.css": 5,
+    "frontend/apps/stoka/src/components/planScenario.css": 1,
+    "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.css": 7,
+    "frontend/apps/stoka/src/pages/entry/customerOrders.css": 4,
+    "frontend/apps/stoka/src/pages/entry/customerPlanMatrix.css": 5,
+    "frontend/apps/stoka/src/pages/entry/inventoryMatrix.css": 11,
+    "frontend/apps/stoka/src/pages/system/planningScopeSettings.css": 4,
+    "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.css": 13,
+    "frontend/integrations/contractEntry/styles.css": 1,
+    "frontend/integrations/folioCatalog/signingAssets.css": 9,
+    "frontend/integrations/folioCatalog/styles.css": 10,
+    "frontend/integrations/logisticsDraftWorkbench/draftWorkbench.css": 9
+  }
+}

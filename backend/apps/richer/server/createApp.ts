@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto'
 import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
-import { folioEntityRoles, folioEntitySupplierSubtypes, listFolioContracts, resolveFolioRecordId, resolveLocalSourceId, type FolioContractKind } from '@trada/core-db'
+import {
+  folioEntityRoles,
+  folioEntitySupplierSubtypes,
+  resolveFolioRecordId,
+  resolveLocalSourceId,
+} from '@trada/core-db/folio-read'
+import { listFolioContracts, type FolioContractKind } from '@trada/core-db/folio-master'
 import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
 import { HttpError } from './httpError.js'

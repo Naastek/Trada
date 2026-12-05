@@ -1,4 +1,4 @@
-import { extractFolioProductSpecification } from '@trada/core-db'
+import { extractFolioProductSpecification } from '@trada/core-db/folio-read'
 import { HttpError } from '../../shared/errors.js'
 import { positiveNumeric12Scale3 } from '../shared/inputValidation.js'
 import { normalizeProductMeasureUnit, normalizeProductPackageUnit, productWeightFromMeasure } from '../shared/productPackaging.js'

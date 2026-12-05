@@ -14,7 +14,7 @@ import {
   type SigningDefaultLayers,
   type SigningDocumentSide,
   type SigningStampType,
-} from '@trada/core-db'
+} from '@trada/core-db/signing-assets'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
 import { sendConditionalJson } from './conditionalJson.js'
 import type { FolioAccountDirectoryEntry } from './createCoreApp.js'

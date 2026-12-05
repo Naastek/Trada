@@ -8,15 +8,17 @@ import {
   ensurePactaReceiptAdjustmentSchema,
   getContractFulfillmentProgress,
   listPriceFreeFolioContracts,
-  listRicherFulfillmentFeed,
   listStokaCustomerOrdersProjection,
   nextPactaCode,
   previewCrossContractSplit,
   recordPactaReceipt,
   syncFormDeskExportToPacta,
   syncPactaSequencesToMax,
-  upsertFolioContractFromRicher,
 } from './index.js'
+import {
+  listRicherFulfillmentFeed,
+  upsertFolioContractFromRicher,
+} from './richerFinance.js'
 
 function createTestPool() {
   const db = newDb()

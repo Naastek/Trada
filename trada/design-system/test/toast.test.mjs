@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 import ts from 'typescript'
 import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+import { collectAllFrontendProductFiles, repoPath } from './ui-unification-guard-helpers.mjs'
 
 const repoRoot = new URL('../../../', import.meta.url)
 const initial = new JSDOM('<!doctype html>')
@@ -174,4 +175,30 @@ test('runtime apps each mount one shared provider with isolated event names', as
     }
   }
   assert.equal(new Set(names).size, names.length, 'event names must be isolated')
+})
+
+test('all runtime apps and frontend/integrations pass an explicit tone on object-literal toast calls (M13)', async () => {
+  const files = await collectAllFrontendProductFiles(
+    (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name),
+  )
+  const violations = []
+  for (const fileUrl of files) {
+    const filePath = repoPath(fileUrl)
+    const tree = parse(filePath, await readFile(fileUrl, 'utf8'))
+    for (const call of nodes(tree, (n) => ts.isCallExpression(n))) {
+      const callee = ts.isIdentifier(call.expression) ? call.expression.text : ''
+      if (!/^(?:showToast|dispatchToast|pushToast)$/.test(callee)) continue
+      const firstArg = call.arguments[0]
+      if (!firstArg || !ts.isObjectLiteralExpression(firstArg)) continue
+      const hasTone = firstArg.properties.some(
+        (prop) => (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) && prop.name.getText(tree) === 'tone',
+      )
+      const hasSpread = firstArg.properties.some((prop) => ts.isSpreadAssignment(prop))
+      if (!hasTone && !hasSpread) {
+        const line = tree.getLineAndCharacterOfPosition(call.getStart(tree)).line + 1
+        violations.push(`${filePath}:${line} ${callee}({...}) must pass an explicit tone`)
+      }
+    }
+  }
+  assert.deepEqual(violations, [])
 })

@@ -6,7 +6,7 @@ import {
   folioEntityRoles,
   folioEntitySupplierSubtypes,
   folioGroupRoles,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-read'
 import { HttpError } from './httpError.js'
 import { CONTENT_UNITS, NET_WEIGHT_UNITS, normalizeContentUnit, normalizeNetWeightUnit, normalizeSkuPackaging } from './domain/skuPackaging.js'
 

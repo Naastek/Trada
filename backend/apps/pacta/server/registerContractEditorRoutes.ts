@@ -27,7 +27,7 @@ import {
   upsertFolioFile,
   type ContractRecognitionClient,
   type FolioContractKind,
-} from '@trada/core-db'
+} from '@trada/core-db/folio-master'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
 import { createPactaFileStorage, type PactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'

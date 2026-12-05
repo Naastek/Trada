@@ -2,11 +2,8 @@ import { DataType, newDb } from 'pg-mem'
 import type { Pool } from 'pg'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import {
-  createFolioContract,
-  createPactaOrderBatch,
-  ensureUnifiedBusinessCostSchema,
-} from '@trada/core-db'
+import { createFolioContract, ensureUnifiedBusinessCostSchema } from '@trada/core-db/folio-master'
+import { createPactaOrderBatch } from '@trada/core-db/pacta-fulfillment'
 import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'
 

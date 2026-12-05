@@ -5,24 +5,26 @@ import { describe, expect, it } from 'vitest'
 import { DataType, newDb } from 'pg-mem'
 import type { Pool } from 'pg'
 import {
-  capturePreMigrationBaseline,
   computeBusinessCostOrderAllocations,
   ensureUnifiedBusinessCostSchema,
   inspectDispatchBatchFinanceLock,
   inspectFolioContractReferences,
-  migrateLegacyFreightToBusinessCosts,
   purgeDeletedContractById,
   purgeDeletedDispatchBatchById,
   purgeExpiredDeletedContracts,
   purgeExpiredPactaDispatchBatches,
   recordBusinessCostAllocationLedgerDiffs,
   restorePactaDispatchBatch,
-  rollbackMigratedFreightInQuiescentWindow,
   softDeleteFolioContract,
   softDeletePactaDispatchBatch,
   summarizeBusinessCostEntries,
-  verifyBusinessCostMigrationConservation,
 } from './index.js'
+import {
+  capturePreMigrationBaseline,
+  migrateLegacyFreightToBusinessCosts,
+  rollbackMigratedFreightInQuiescentWindow,
+  verifyBusinessCostMigrationConservation,
+} from './richerFinance.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const MIGRATION_0046_PATH = path.resolve(

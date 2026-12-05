@@ -16,9 +16,9 @@ import {
   saveFolioContractDraft,
   syncSequencesToMax,
   toDateOnly,
-  upsertFolioContractFromRicher,
   upsertFolioFile,
 } from './index.js'
+import { upsertFolioContractFromRicher } from './richerFinance.js'
 
 function createTestPool() {
   const db = newDb()

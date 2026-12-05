@@ -618,8 +618,11 @@ test('application-owned support packages keep their real consumers after the pub
       await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/identity.ts`, "import type { SharedIdentity } from '@trada/feishu-identity'\n")
     }
     for (const app of ['folio', 'richer', 'stoka', 'formdesk']) {
-      await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/coreDb.ts`, "import { ensureCoreSchema } from '@trada/core-db'\nexport { ensureCoreSchema }\n")
+      await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/coreDb.ts`, "import { ensureCoreSchema } from '@trada/core-db/folio-read'\nexport { ensureCoreSchema }\n")
     }
+    await writeFixtureFile(fixtureRoot, 'backend/apps/seal/server/signing.ts', "import { ensureCoreSchema } from '@trada/core-db/signing-assets'\nexport { ensureCoreSchema }\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/pacta/server/fulfillment.ts', "import { createPactaOrderBatch } from '@trada/core-db/pacta-fulfillment'\nexport { createPactaOrderBatch }\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/richer/server/finance.ts', "import { listRicherFulfillmentFeed } from '@trada/core-db/richer-finance'\nexport { listRicherFulfillmentFeed }\n")
     await writeFixtureFile(fixtureRoot, 'packages/trada-core-db/package.json', JSON.stringify({ name: '@trada/core-db', dependencies: { 'drizzle-orm': '^0.45.2', pg: '^8.16.3' } }))
     await writeFixtureFile(fixtureRoot, 'packages/trada-core-db/src/index.ts', "export const ensureCoreSchema = async () => undefined\n")
     await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/package.json', JSON.stringify({ name: '@trada/feishu-identity' }))
@@ -650,6 +653,17 @@ test('application-owned support packages keep their real consumers after the pub
     assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/formdesk-domain/src/bad.ts' && rule === 'app-domain-no-framework-or-io-imports'))
     assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/feishu-identity/src/bad.ts' && rule === 'backend-shared-no-app-source-imports'))
     assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/feishu-identity/package.json' && rule === 'backend-shared-manifest-no-frontend-runtime-deps'))
+
+    // M1: enforce @trada/core-db domain subpath isolation
+    await writeFixtureFile(fixtureRoot, 'backend/apps/pacta/server/badBarrel.ts', "import { ensureCoreSchema } from '@trada/core-db'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/pacta/server/badFinance.ts', "import { listRicherFulfillmentFeed } from '@trada/core-db/richer-finance'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/seal/server/badFolioRead.ts', "import { isFolioRecordActive } from '@trada/core-db/folio-read'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/stoka/server/badFulfillmentWrite.ts', "import { createPactaOrderBatch } from '@trada/core-db/pacta-fulfillment'\n")
+    const subpathRejected = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+    assert.ok(subpathRejected.violations.some(({ file, rule }) => file === 'backend/apps/pacta/server/badBarrel.ts' && rule === 'core-db-subpath-required'))
+    assert.ok(subpathRejected.violations.some(({ file, rule }) => file === 'backend/apps/pacta/server/badFinance.ts' && rule === 'core-db-subpath-consumer'))
+    assert.ok(subpathRejected.violations.some(({ file, rule }) => file === 'backend/apps/seal/server/badFolioRead.ts' && rule === 'core-db-subpath-consumer'))
+    assert.ok(subpathRejected.violations.some(({ file, rule }) => file === 'backend/apps/stoka/server/badFulfillmentWrite.ts' && rule === 'core-db-subpath-consumer'))
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true })
   }

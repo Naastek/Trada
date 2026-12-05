@@ -26,30 +26,22 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 ## 硬约束（违反会损坏数据或生产）
 
 **数据与权限隔离**
-- 各 App 的数据（独立 SQLite 或 Core PG 独立 schema）、上传、备份、日志和业务权限严格隔离；跨 App 交互除 Core PG 经由 `@trada/core-db` 的显式只读/同库事务契约外，均走明确 HTTP 契约。
-- PassAuth 只存共享账号、密码哈希、状态、两档系统身份（系统管理员/普通用户）、模块 grant、岗位模板/汇报树和会话；细分业务权限持久化与服务端校验归各 App（已去子软件内固定角色）。`authUserId` 是跨 App 身份桥。
+- 各 App 的数据、上传、备份、日志和细分业务权限严格隔离；跨 App 除 Core PG 经 `@trada/core-db/*` 受控子路径（由 `check:boundaries` 锁死消费方）外，均走明确 HTTP 契约。
+- PassAuth 仅存共享账号、会话、两档系统身份、模块 grant、岗位模板与汇报树（表/列由 `schemaWhitelist.test.ts` 锁死）；细分业务权限持久化与服务端校验归各 App。`authUserId` 是跨 App 身份桥。
 - 共享层（`trada/foundation/*`、`trada/design-system/`、`packages/*`）不放业务数据、业务权限、凭据或生产配置。
 
 **迁移、seed、备份**
-- 迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据、不可逆迁移与权限变更前先说明影响并取得一次确认。不改已应用的迁移文件。
+- 迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据、不可逆迁移与权限变更前先说明影响并取得一次确认（历史 `drizzle/0*.sql` 防篡改与破坏性 DDL 标红由 `check:architecture` 与 `deploy:plan` 强制）。
 - seed 只补缺失数据，已有数据跳过，不覆盖用户维护的值（Stoka 每次启动都会重跑 seed）。
 - SQLite 在线备份只用 `.backup` / `db.backup()`，不裸复制主文件；Postgres 备份在单个快照事务内读取。恢复前先做 pre-restore 备份。
 
-**后端**
-- 鉴权、RBAC、IDOR 校验在服务端强制；前端隐藏按钮不算鉴权。
-- 财务、库存、计划、月结类写入在后端校验输入，多表写入用事务；锁账期间拒绝历史写入。
-- 金额、状态、权限的口径在数据库、API 与界面三层保持一致；改其中一层时同步核对另两层。
-- 成本、价格、利润、提成、密码、token 不进入普通响应、导出或审计明文。
-- 生产拒绝默认/占位/弱密钥；生产 cookie 必须 `Secure`。
-
-**前端**
-- 会话令牌只走 httpOnly cookie，不写 `localStorage` / `sessionStorage`。
-- API 错误如实展示，不做假成功；不用 `eval` / `new Function`。
+**后端与前端**
+- 鉴权、RBAC、IDOR 校验在服务端强制；财务、库存、计划、月结类多表写入用事务，锁账期间拒绝历史写入。
+- 金额、状态、权限的口径在数据库、API 与界面三层保持一致；成本、价格、利润、提成、密码、token 不进入普通响应、导出或审计明文。
+- 生产拒绝默认/占位/弱密钥；生产 cookie 必须 `Secure`；API 错误如实展示，不做假成功（`eval`/`new Function`、本地存储令牌、前端 `.env`、敏感追踪文件、公网 IP 与计划报告入库由 ESLint 与 `check:architecture` 强制拦截）。
 
 **仓库与生产**
-- 不提交密码、token、密钥、真实 `.env`、证书、数据库、备份、日志或上传文件。
-- 不手改 `dist/`、`dist-server/`。
-- 不手动删除生产上的维护门或部署锁；发布失败保留现场并如实报告。
+- 不手改 `dist/`、`dist-server/`；不手动删除生产上的维护门或部署锁；发布失败保留现场并如实报告。
 
 ### Git / 提交约定
 - 提交信息用英文祈使句。

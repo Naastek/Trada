@@ -1,12 +1,9 @@
 import { DataType, newDb } from 'pg-mem'
 import type { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import {
-  computeSameCurrencyOrderCostsForExecution,
-  ensureCoreSchema,
-  ensureUnifiedBusinessCostSchema,
-  migrateLegacyFreightToBusinessCosts,
-} from '@trada/core-db'
+import { computeSameCurrencyOrderCostsForExecution, migrateLegacyFreightToBusinessCosts } from '@trada/core-db/richer-finance'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
+import { ensureUnifiedBusinessCostSchema } from '@trada/core-db/folio-master'
 import { ArApRepository } from './arApRepository.js'
 import { ensureArApSchema } from './arApSchemaBootstrap.js'
 import type { Execution, FreightOrder, OtherCostItem, RicherActor, SettlementPeriod, TradeDeal, VerifiedProfitDeclaration } from './domain.js'

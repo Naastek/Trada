@@ -1,7 +1,6 @@
 import {
   createFolioSigningAsset,
   deleteFolioSigningAsset,
-  folioEntityName,
   getFolioSigningAssetById,
   inferSigningStampType,
   listFolioSigningAssets,
@@ -11,7 +10,8 @@ import {
   type SigningDefaultLayers,
   type SigningDocumentSide,
   type SigningStampType,
-} from '@trada/core-db'
+} from '@trada/core-db/signing-assets'
+import { folioEntityName } from '@trada/core-db/folio-read'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { SigningPresetInput, SigningPresetRecord, UserRecord } from '../shared/types.js'
 import type { CoreFolioRecord, CoreQueryable } from './coreFolioReader.js'

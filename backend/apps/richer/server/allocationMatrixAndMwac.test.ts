@@ -2,13 +2,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
-import {
-  assignPactaDispatchAndPickup,
-  createFolioContract,
-  createFolioContractSupplyLink,
-  createPactaOrderBatch,
-  ensureCoreSchema,
-} from '@trada/core-db'
+import { assignPactaDispatchAndPickup, createPactaOrderBatch } from '@trada/core-db/pacta-fulfillment'
+import { createFolioContract, createFolioContractSupplyLink } from '@trada/core-db/folio-master'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { buildRicherAllocationMatrix } from './allocationMatrix.js'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import type { Execution, LegalContract, OtherCostItem, RicherActor } from './domain.js'

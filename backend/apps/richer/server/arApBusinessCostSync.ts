@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { allocateFenByWeights, resolveCanonicalBusinessCostSource } from '@trada/core-db/richer-finance'
 import {
-  allocateFenByWeights,
   computeBusinessCostOrderAllocations,
   findExecutionIdsForBusinessCost,
   formatFenToMoney,
@@ -9,13 +9,11 @@ import {
   parseMoneyToFen,
   recordBusinessCostAllocationLedgerDiffs,
   refreshUnsealedSnapshotsForExecutions,
-  resolveCanonicalBusinessCostSource,
-  safeCoreTableColumns,
-  safeCoreTableExists,
   summarizeBusinessCostEntries,
   type BusinessCostAllocationBasis,
   type BusinessCostCurrency,
-} from '@trada/core-db'
+} from '@trada/core-db/pacta-fulfillment'
+import { safeCoreTableColumns, safeCoreTableExists } from '@trada/core-db/folio-read'
 import { HttpError } from './httpError.js'
 
 type Queryable = Pick<Pool | PoolClient, 'query'>

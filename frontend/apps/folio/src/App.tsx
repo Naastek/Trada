@@ -1050,7 +1050,7 @@ export default function App() {
           </SidebarUserMenu>
         }
         mobile={{ menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-        nav={<nav aria-label="资料类别" className="folio-nav" />}
+        nav={<nav aria-label="资料类别" className="folio-nav nav-list" />}
         onToggleCollapsed={() => setCollapsed((value) => !value)}
         version={getAppReleaseVersion('folio')}
       >
@@ -1061,7 +1061,7 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
   if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading="尚未开通 Folio 访问权限" message="请联系系统管理员在 PassAuth（账号）开通 Folio（资料）访问权限。" />
   if (!boot) return <FullscreenState><ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /></FullscreenState>
-  const navigation = (mobile: boolean) => <nav aria-label="资料类别" className="folio-nav">{displayCatalogs.map((item) => {
+  const navigation = (mobile: boolean) => <nav aria-label="资料类别" className="folio-nav nav-list">{displayCatalogs.map((item) => {
     const Icon = CATALOG_ICONS[item.key as keyof typeof CATALOG_ICONS] ?? Files
     const active = view === item.key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`

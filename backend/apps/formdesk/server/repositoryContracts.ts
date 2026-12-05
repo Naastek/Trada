@@ -1,5 +1,5 @@
 import type { DraftFormValues, ExportDocumentSide, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
-import type { PactaAttributionStatus } from '@trada/core-db'
+import type { PactaAttributionStatus } from '@trada/core-db/pacta-fulfillment'
 import type { FolioBindingMetadata } from './folioSourceBindingStorage.js'
 
 export interface CustomerPermissionAuditActor {

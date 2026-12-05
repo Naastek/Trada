@@ -4,7 +4,13 @@ import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { createFolioContract, ensureCoreSchema, getFolioContract, listFolioContracts, updateFolioContract } from '@trada/core-db'
+import {
+  createFolioContract,
+  getFolioContract,
+  listFolioContracts,
+  updateFolioContract,
+} from '@trada/core-db/folio-master'
+import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { createApp } from './createApp.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
