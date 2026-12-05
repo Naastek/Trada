@@ -1,9 +1,13 @@
 export * from './businessCostsMigration.js'
 export {
   allocateFenByWeights,
+  COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER,
+  isCompanyContractOnlyBusinessCost,
   isExecutionMonthLocked,
   loadLegacyFreightAliasMap,
   resolveCanonicalBusinessCostSource,
+  sumCompanyContractOnlyBusinessCostFenByCurrency,
+  type SummaryBusinessCostRow,
 } from './businessCosts.js'
 export {
   upsertFolioContractFromRicher,

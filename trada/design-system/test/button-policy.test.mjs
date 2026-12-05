@@ -103,12 +103,22 @@ function violations(source, file = 'fixture.tsx') {
         const attributes = new Map(opening.attributes.properties.filter(ts.isJsxAttribute).map((attr) => [attr.name.getText(ast), attr]))
         const label = (ts.isJsxElement(node) ? node.children.map(text).join('') : '') + ['label', 'aria-label', 'title'].map((name) => text(attributes.get(name)?.initializer)).join('')
         const neutralFilterRemoval = /^(?:移除|解除)(?:当前|全部|该)?(?:筛选|过滤)/.test(label.trim())
-        const destructive = (!neutralFilterRemoval && /^(?:确认)?(?:永久|彻底)?(?:删除|移除|解除)/.test(label.trim())) || /重置.*密码/.test(label) || /<Trash2(?:\s|\/|>)/.test(attributes.get('icon')?.getText(ast) ?? '')
+        const destructive = (!neutralFilterRemoval && /^(?:确认)?(?:永久|彻底|批量)?(?:删除|移除|解除|归档停用)/.test(label.trim())) || /清空回收站|重置.*密码/.test(label) || /<Trash2(?:\s|\/|>)/.test(attributes.get('icon')?.getText(ast) ?? '')
         const danger = attributes.get('danger')
         const explicitDanger = control === 'Button'
           ? ['danger', 'danger-subtle'].includes(text(attributes.get('variant')?.initializer))
           : ['TextAction', 'IconButton'].includes(control) && danger && (!danger.initializer || (ts.isJsxExpression(danger.initializer) && danger.initializer.expression?.kind === ts.SyntaxKind.TrueKeyword))
         if (destructive && !explicitDanger) issues.push(`${file}:${ast.getLineAndCharacterOfPosition(opening.getStart(ast)).line + 1} ${control} must explicitly use its shared danger variant`)
+      }
+    }
+    // High-risk irreversible/batch destruction confirmations must require confirmMode: 'hold'
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'confirm' && node.arguments.length >= 1 && ts.isObjectLiteralExpression(node.arguments[0])) {
+      const props = new Map(node.arguments[0].properties.filter(ts.isPropertyAssignment).map((p) => [p.name.getText(ast).replace(/^['"]|['"]$/g, ''), p.initializer]))
+      const confirmCopy = ['title', 'message', 'confirmLabel'].map((k) => text(props.get(k))).join(' ')
+      const requiresHold = /清空回收站|立即彻底删除|永久彻底删除|批量归档停用|批量永久删除/.test(confirmCopy)
+      const holdMode = text(props.get('confirmMode')) === 'hold'
+      if (requiresHold && !holdMode) {
+        issues.push(`${file}:${ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1} high-risk batch/permanent confirmation must set confirmMode: 'hold'`)
       }
     }
     ts.forEachChild(node, visit)
@@ -143,6 +153,20 @@ test('action groups reject multiple primary buttons in the same branch while all
   )
   assert.deepEqual(
     violations(`${imports}<PageActions>{isEdit ? <Button variant="primary">保存</Button> : <Button variant="primary">创建</Button>}<Button variant="secondary">取消</Button></PageActions>`),
+    [],
+  )
+})
+
+test('high-risk batch/permanent confirmations require confirmMode hold and batch archive/purge buttons require danger variant (Ablation Guard)', () => {
+  const imports = `import { Button } from '@trada/ui/controls';`
+  assert.equal(violations(`${imports}<><Button>批量归档停用</Button><Button>清空回收站</Button></>`).length, 2)
+  assert.deepEqual(violations(`${imports}<><Button variant="danger">批量归档停用</Button><Button variant="danger">清空回收站</Button></>`), [])
+  assert.equal(
+    violations(`async function run(confirm) { await confirm({ title: '确认批量归档停用', confirmLabel: '确认归档' }) }`).length,
+    1,
+  )
+  assert.deepEqual(
+    violations(`async function run(confirm) { await confirm({ title: '确认批量归档停用', confirmLabel: '长按确认归档', confirmMode: 'hold' }) }`),
     [],
   )
 })

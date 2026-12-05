@@ -3,13 +3,17 @@ import test from 'node:test'
 import { tsImport } from 'tsx/esm/api'
 
 const {
-  MISSING_VALUE, formatDecimal, formatMoney, formatQuantity, formatPercent, isNegativeDecimal, toMinorUnits, sumSameCurrency, formatDate, formatDateTime,
+  MISSING_VALUE, formatOptionalText, formatDecimal, formatMoney, formatQuantity, formatPercent, isNegativeDecimal, toMinorUnits, sumSameCurrency, formatDate, formatDateTime,
 } = await tsImport('../src/format.ts', import.meta.url)
 
 const tz = 'Asia/Shanghai'
 
 test('missing or unparsable values render as an em dash, never zero', () => {
   assert.equal(MISSING_VALUE, '—')
+  assert.equal(formatOptionalText(null), '—')
+  assert.equal(formatOptionalText(undefined), '—')
+  assert.equal(formatOptionalText('   '), '—')
+  assert.equal(formatOptionalText('JY131011500001'), 'JY131011500001')
   for (const value of [null, undefined, '', '  ', 'abc', '1,234', Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(formatDecimal(value, { scale: 2 }), '—')
     assert.equal(formatQuantity(value, { scale: 3, unit: '吨' }), '—')

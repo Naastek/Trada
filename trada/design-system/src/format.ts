@@ -5,6 +5,13 @@
 
 export const MISSING_VALUE = '—'
 
+/** 可选文本字段统一展示：null / undefined / 空白一律渲染为 `—`，绝不私造「未填写」或静默输出 `0`。 */
+export function formatOptionalText(value: string | null | undefined, empty = MISSING_VALUE): string {
+  if (value === null || value === undefined) return empty
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : empty
+}
+
 /** 字符串按十进制原样处理；bigint 视为已按 scale 放大的最小单位（如分）。 */
 export type DecimalInput = string | number | bigint | null | undefined
 

@@ -27,9 +27,11 @@ import {
   allocateSignedMoneyByWeights,
   computeMaxAdditionalInvoiceSettlement,
   computeSourceLedgerState,
+  formatMicroUnitsToMoney,
   maxDecimal,
   minDecimal,
   parseMoney,
+  roundMicroUnitsToMoney,
   roundToMoney,
   ZERO_DEC,
   type ArApCurrency,
@@ -1262,7 +1264,7 @@ export class ArApRepository {
     // Track per-source unsettled claim already accounted for in Level 1 (invoices) & Level 2 (confirmed statements),
     // so partially invoiced orders cleanly split into in-invoice + out-of-invoice balances without double-counting or dropping!
     const coveredUnsettledBySource = new Map<string, bigint>()
-    const fmtUnits = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2))).toString(2)
+    const fmtUnits = (units: bigint) => formatMicroUnitsToMoney(units)
 
     // Level 1 (highest authority): Unsettled live normal invoices
     for (const inv of invoices) {
@@ -1442,7 +1444,7 @@ export class ArApRepository {
       else b.advPay += unalloc.units
     }
 
-    const fmt = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2))).toString(2)
+    const fmt = (units: bigint) => formatMicroUnitsToMoney(units)
     const summaryByCurrency: CurrencyBucket[] = [...bucketUnits.entries()].map(([currency, b]) => ({
       currency,
       overdueReceivable: fmt(b.overdueRec),
@@ -4406,7 +4408,7 @@ export class ArApRepository {
     const localInvoiceConsumed = new Map<string, bigint>()
     const localSourceConsumed = new Map<string, bigint>()
     const localInvSourceExplicitConsumed = new Map<string, bigint>()
-    const unitsToDec = (units: bigint) => roundToMoney(parseMoney((Number(units) / 1_000_000).toFixed(2)))
+    const unitsToDec = (units: bigint) => roundMicroUnitsToMoney(units)
 
     for (const item of allocations) {
       const amtDec = roundToMoney(parseMoney(item.allocatedAmount, '核销金额'))

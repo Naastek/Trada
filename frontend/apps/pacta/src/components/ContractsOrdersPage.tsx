@@ -480,6 +480,7 @@ export function ContractsOrdersPage({
       impact: ['删除后将立即从数据库与附件中物理移除，无法通过回收站恢复。'],
       confirmLabel: '确认彻底删除',
       confirmVariant: 'danger',
+      confirmMode: 'hold',
     })
     if (!ok) return
     setContractDeleteBusy(true)

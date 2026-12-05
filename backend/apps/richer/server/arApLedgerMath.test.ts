@@ -5,6 +5,8 @@ import {
   computeMaxAdditionalInvoiceSettlement,
   computeSourceLedgerState,
   computeTaxInclusiveBillableAmount,
+  formatMicroUnitsToMoney,
+  roundMicroUnitsToMoney,
 } from './arApLedgerMath.js'
 import {
   normalizeInvoiceRecognitionPayload,
@@ -156,5 +158,14 @@ describe('arApLedgerMath & invoiceRecognition redlines', () => {
     expect(serialized).not.toContain('0.10')
     expect(pactaPreview.warnings).toEqual([])
     expect(pactaPreview.invoiceNumber.sourceText).toBeNull()
+  })
+
+  it('[Ablation Guard] formats large micro-unit BigInts to exact fen without JS Number precision loss', () => {
+    // 90,071,992,547.41 CNY -> 90,071,992,547,410,000n micro-units (> Number.MAX_SAFE_INTEGER = 9,007,199,254,740,991)
+    const hugeUnits = 90_071_992_547_410_000n
+    expect(formatMicroUnitsToMoney(hugeUnits)).toBe('90071992547.41')
+    expect(roundMicroUnitsToMoney(hugeUnits).units).toBe(hugeUnits)
+    expect(formatMicroUnitsToMoney(-12_345_675_000n)).toBe('-12345.68')
+    expect(formatMicroUnitsToMoney(0n)).toBe('0.00')
   })
 })

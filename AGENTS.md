@@ -1,82 +1,32 @@
 # Agent 工作指南
 
-Trada 的 agent 约定唯一来源。这里只放**保护数据和生产**的硬约束与入口；UI、业务、发布细节在对应专题文档里，不在这里复制。
+Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Label、Pacta）；端口、路径与运行状态以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源。技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta 共用 Core PostgreSQL（按 schema 隔离），其余各自独立 SQLite。
 
-## 项目概览
+## 文档入口（按需读取）
 
-Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Label、Pacta。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。
-
-App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（`runtimeEnabled` 表示在运行）。
-
-技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta（及 FormDesk / Seal 主档与签章只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite。
-
-## 文档入口
-
-| 任务 | 文档 |
-|---|---|
-| 业务词典、应用定名与禁用旧词 | [CONTEXT.md](CONTEXT.md) |
-| 日常开发、验证、完成标准 | [docs/development.md](docs/development.md) |
-| 目录与运行时地图 | [docs/architecture/current-repo-map.md](docs/architecture/current-repo-map.md) |
-| 认证、账号、跨 App 身份 | [docs/architecture/auth-boundaries.md](docs/architecture/auth-boundaries.md) |
-| UI 与壳层规范 | [DESIGN.md](DESIGN.md)（硬约束速查）、[docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md)（完整规范） |
-| 核心业务规则（Stoka / Pacta / Richer） | [stoka-rules](docs/domain/stoka-rules.md)、[pacta-rules](docs/domain/pacta-rules.md)、[richer-rules](docs/domain/richer-rules.md)（其余应用见 [docs/README.md](docs/README.md#产品与业务)） |
-| 发布、回滚、备份 | [docs/runbooks/release-quickstart.md](docs/runbooks/release-quickstart.md) |
-| 全部文档索引 | [docs/README.md](docs/README.md) |
+- 业务词典、定名与三层边界：[CONTEXT.md](CONTEXT.md)
+- UI 判断核与例外登记：[DESIGN.md](DESIGN.md)、[docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md)、[trada/design-system/llms.txt](trada/design-system/llms.txt)
+- 认证与权限边界：[docs/architecture/auth-boundaries.md](docs/architecture/auth-boundaries.md)
+- 单应用业务规则：`docs/domain/<app>-rules.md`（按所改应用读取）
+- 发布、回滚与运维手册：[docs/runbooks/release-quickstart.md](docs/runbooks/release-quickstart.md)、[docs/README.md](docs/README.md)
 
 ## 硬约束（违反会损坏数据或生产）
 
-**数据与权限隔离**
-- 各 App 的数据、上传、备份、日志和细分业务权限严格隔离；跨 App 除 Core PG 经 `@trada/core-db/*` 受控子路径（由 `check:boundaries` 锁死消费方）外，均走明确 HTTP 契约。
-- PassAuth 仅存共享账号、会话、两档系统身份、模块 grant、岗位模板与汇报树（表/列由 `schemaWhitelist.test.ts` 锁死）；细分业务权限持久化与服务端校验归各 App。`authUserId` 是跨 App 身份桥。
-- 共享层（`trada/foundation/*`、`trada/design-system/`、`packages/*`）不放业务数据、业务权限、凭据或生产配置。
+- **数据与权限隔离**：各 App 的数据、上传、备份、日志与细分业务权限严格隔离；跨 App 除 Core PG 经 `@trada/core-db/*` 受控子路径（由 `check:boundaries` 锁死消费方）外均走明确 HTTP 契约。PassAuth 仅存共享账号、会话、两档系统身份（系统管理员/普通用户）、模块 grant、岗位模板与汇报树（`subordinateAccountIds`，表/列由 `schemaWhitelist.test.ts` 锁死）；`authUserId` 为跨 App 身份桥。共享层不放业务数据、业务权限、凭据或生产配置。
+- **鉴权、IDOR、锁账与脱敏**：服务端强制校验细分 capability 权限（禁硬编码退役固定角色）与本人 + `subordinateAccountIds` 汇报树防 IDOR，遵守 PassAuth 只读模拟拒写；财务/库存/计划/月结多表写入用事务，锁账期间拒绝改写历史事实。金额强带 ISO 币种且严禁跨币种直接相加；缺失/未知值（`null`）严禁静默当作 `0` 显示、存储或纳入汇总；数据库/API/界面与导出同口径；成本、单价、总额、税额、毛利、提成、密码与 token 严禁进入 Pacta 履约响应、普通导出或审计明文。
+- **迁移、seed、备份与生产护城河**：迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据、不可逆迁移与权限变更前须先说明影响并取得一次确认（历史 `drizzle/0*.sql` 防篡改与破坏性 DDL 标红由 `check:architecture` 与 `deploy:plan` 强制）。seed 只补缺不覆写；SQLite 在线备份走 `.backup`/`db.backup()`，PG 备份走单快照事务，恢复前先做 pre-restore 备份。生产拒绝弱密钥与非 `Secure` cookie；不手改 `dist/`、`dist-server/`、维护门或部署锁；发布失败保留现场并如实报告。
+- **Git 与发布授权**：提交信息用英文祈使句；本机主线位于 `/Users/junyu/DevProjects/Trada`。本地提交、合入、远端推送与生产发布分别按本单授权执行；获授权发布先跑 `npm run deploy:status` 与 `npm run deploy:plan` 并严格按 plan 执行。不自行 pull、强推或删分支；改 Nginx 或共享服务器资源前先确认（服务器资料位于仓库外 `/Users/junyu/DevProjects/SC Server Info/`）。
 
-**迁移、seed、备份**
-- 迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据、不可逆迁移与权限变更前先说明影响并取得一次确认（历史 `drizzle/0*.sql` 防篡改与破坏性 DDL 标红由 `check:architecture` 与 `deploy:plan` 强制）。
-- seed 只补缺失数据，已有数据跳过，不覆盖用户维护的值（Stoka 每次启动都会重跑 seed）。
-- SQLite 在线备份只用 `.backup` / `db.backup()`，不裸复制主文件；Postgres 备份在单个快照事务内读取。恢复前先做 pre-restore 备份。
+## 工作方式与规则治理
 
-**后端与前端**
-- 鉴权、RBAC、IDOR 校验在服务端强制；财务、库存、计划、月结类多表写入用事务，锁账期间拒绝历史写入。
-- 金额、状态、权限的口径在数据库、API 与界面三层保持一致；成本、价格、利润、提成、密码、token 不进入普通响应、导出或审计明文。
-- 生产拒绝默认/占位/弱密钥；生产 cookie 必须 `Secure`；API 错误如实展示，不做假成功（`eval`/`new Function`、本地存储令牌、前端 `.env`、敏感追踪文件、公网 IP 与计划报告入库由 ESLint 与 `check:architecture` 强制拦截）。
-
-**仓库与生产**
-- 不手改 `dist/`、`dist-server/`；不手动删除生产上的维护门或部署锁；发布失败保留现场并如实报告。
-
-### Git / 提交约定
-- 提交信息用英文祈使句。
-- 本机主线仓库位于 `/Users/junyu/DevProjects/Trada`。本地提交、合入、远端推送和生产发布分别按本单授权执行；用户说“合并”即包含提交和合入本机主线；获授权的发布先跑 `npm run deploy:status` 和 `npm run deploy:plan`（只读输出不代表同意上线），严格按 plan 执行，plan 报 blocked 时先处理原因。
-- 不自行 pull、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
-
-## 工作方式
-
-- 改动小而聚焦，不顺手重构无关代码，不覆盖他人未提交的改动。
-- 修 bug 先复现；涉及数据、金额、权限、认证的修复补最小回归测试；其余修复按实际风险决定，不为纯文档、样式或工具清理新增测试。
-- 同类 UI 用共享 `@trada/ui` 组件，不在各 App 重造；细则见 UI 规范。
-- 验证按风险分级：开发中跑受影响 App 的相关测试；共享包、认证、根依赖改动跑 `npm run verify:affected -- --base <sha>`（`verify:release` 为同一入口）。已通过受影响验证的主线提交上线时不再重复跑全套本地测试；纯文档、样式微调只核对改动结果。
-- 文档写当前真实状态；计划、执行报告、审计不进仓库，完成后靠 git 历史追溯。
-
-## 本地可验收交付
-
-- 改动影响用户可见流程或后端行为时，本地启动受影响 App，用隔离的本地数据源和幂等示例数据走通关键流程，交付时给出访问地址和示例账号/数据。纯文档、样式微调、测试与工具改动不需要。
-- 验收后停止本任务启动的服务（用户要求继续预览除外），保留数据与备份；不停止其他任务的服务。
-
-## 规则治理（防止规则自我膨胀）
-
-- **加一条就要减一条或写明退役条件。** 新增规则、门禁、守卫测试、发布前检查时，必须同时删除被它取代的旧机制，或在规则旁写明退役条件。
-- **测试只测代码行为，不测文档措辞。** 不写读取 md 并断言文字的测试。
-- **一次性工具用完即删。** 迁移、切换、回填脚本在生产完成后删除，连同其测试和门禁；需要时从 git 历史恢复。
-- **事故的修复是修代码，不是加流程。** 只有当同类问题重复出现且无法用代码/类型/测试防住时，才新增流程类规则。
-- 本文件保持在约 100 行以内；超出时先删再加。
+- 改动小而聚焦；修 bug 先复现，涉数据/金额/权限/认证补最小回归测试；同类 UI 复用 `@trada/ui`；改动影响可见流程或后端行为时做本地隔离验收并停掉本任务所启服务。计划、执行报告、审计不进仓库，仅留工单或 Multica Docs。
+- **规则治理**：加一条就要减一条或写明退役条件；测试只测代码行为不测文档措辞；一次性迁移工具用完即删；事故优先修代码/补门禁而非堆散文。
 
 ## 常用命令
 
 ```bash
-npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / label / pacta
-npm run test / lint / build
-npm run verify:affected -- --base <sha>  # 按改动范围验证
-npm run verify:release                   # 发布前：受影响验证，传 -- --base <sha>
-npm run check:boundaries
-npm run deploy:status      # 只读：生产状态
-npm run deploy:plan        # 只读：发布范围与建议命令
+npm run dev:<app>                        # platform/formdesk/stoka/seal/expenses/richer/calculator/folio/label/pacta
+npm run verify:affected -- --base <sha>  # 按改动范围验证（verify:release 同一入口）
+npm run check:boundaries && npm run check:architecture && npm run lint
+npm run deploy:status && npm run deploy:plan  # 只读：生产状态与发布建议
 ```

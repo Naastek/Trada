@@ -48,6 +48,22 @@ export function roundToMoney(value: DecimalValue): DecimalValue {
   return fenToMoney(moneyToFen(value))
 }
 
+/**
+ * Pure BigInt conversion from 6-decimal micro-units (`DecimalValue.units`) to
+ * exact 2-decimal money `DecimalValue` without ever passing through JS float `Number`.
+ */
+export function roundMicroUnitsToMoney(units: bigint): DecimalValue {
+  return roundToMoney(DecimalValue.fromUnits(units))
+}
+
+/**
+ * Pure BigInt formatting of 6-decimal micro-units (`DecimalValue.units`) to
+ * exact 2-decimal money string (e.g. `1234560000n` -> `'1234.56'`), safe above `Number.MAX_SAFE_INTEGER`.
+ */
+export function formatMicroUnitsToMoney(units: bigint): string {
+  return roundMicroUnitsToMoney(units).toString(2)
+}
+
 export function absDecimal(value: DecimalValue): DecimalValue {
   return value.units < 0n ? DecimalValue.fromUnits(-value.units) : value
 }

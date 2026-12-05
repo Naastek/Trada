@@ -26,13 +26,12 @@ Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 9 个业务 A
 | 要做的事 | 入口 |
 | --- | --- |
 | 业务词典、应用定名与禁用旧词 | [CONTEXT.md](CONTEXT.md) |
-| 开发、验证、完成交付 | [开发规范](docs/development.md)、[Agent 硬约束](AGENTS.md) |
+| Agent 硬约束与常用验证命令 | [AGENTS.md](AGENTS.md) |
 | 查找全部当前规范 | [文档索引](docs/README.md) |
-| 理解目录、依赖和运行边界 | [仓库地图](docs/architecture/current-repo-map.md)、[公共层](trada/README.md) |
 | 认证、账号、跨 App 身份 | [认证边界](docs/architecture/auth-boundaries.md) |
-| UI、表单、表格、状态与新 App 接入 | [UI 硬约束速查](DESIGN.md)、[UI 唯一规范](docs/ui/trada-ui-design-system.md)、[UI 包契约](trada/design-system/README.md) |
-| 核心业务规则 | [Stoka](docs/domain/stoka-rules.md)、[Pacta](docs/domain/pacta-rules.md)、[Richer](docs/domain/richer-rules.md)（其余见 [文档索引](docs/README.md#产品与业务)） |
-| 飞书身份与事件入口 | [身份包](packages/feishu-identity/README.md)、[事件入口](backend/integrations/feishu-ingress/README.md) |
+| UI 判断核、例外登记与组件速查 | [UI 硬约束速查](DESIGN.md)、[UI 契约与例外](docs/ui/trada-ui-design-system.md)、[llms.txt](trada/design-system/llms.txt) |
+| 核心业务规则 | [Stoka](docs/domain/stoka-rules.md)、[Pacta](docs/domain/pacta-rules.md)、[Richer](docs/domain/richer-rules.md)（其余见 [文档索引](docs/README.md)） |
+| 飞书共享身份与报销配置 | [共享身份启用](docs/runbooks/feishu-identity-enablement.md)、[广荟飞书报销配置](docs/integrations/expenses-feishu-setup.md) |
 | 提交、推送与生产发布 | [发布 Quickstart](docs/runbooks/release-quickstart.md)、[备份维护](docs/runbooks/backup-maintenance.md) |
 
 ## 本地开发
@@ -62,7 +61,7 @@ npm run verify
 ## 架构与安全边界
 
 - `frontend/apps/<app>/` 与 `backend/apps/<app>/` 拥有各自业务、数据、文件、权限、审计和备份；跨 App 交互除 Core PG 经由 `@trada/core-db` 的显式只读/同库事务契约外，均走明确 HTTP 契约。
-- [公共层](trada/README.md) 集中 `trada/foundation/`、`trada/design-system/`、`trada/tooling/`；`packages/trada-core-db` 承接 Core PG 跨应用契约，`packages/formdesk-domain` 与 `packages/logistics-pdf-renderer` 为 FormDesk 与 Pacta 同源物流单据共享包，`packages/document-text` 由 Expenses 消费，`packages/feishu-identity` 由 PassAuth 托管。
+- 共享层集中于 `trada/foundation/`、`trada/design-system/`、`trada/tooling/`；`packages/trada-core-db` 承接 Core PG 受控子路径跨应用契约，`packages/formdesk-domain` 与 `packages/logistics-pdf-renderer` 为 FormDesk 与 Pacta 同源物流单据共享包，`packages/document-text` 由 Expenses 消费，`packages/feishu-identity` 由 PassAuth 托管。
 - 真实密码、token、密钥、证书、生产连接串、真实 `.env`、数据库、备份、上传与日志不进入 Git；服务器敏感资料仅存仓库外目录，见 [AGENTS.md](AGENTS.md#硬约束违反会损坏数据或生产)。
 
 使用 coding agent 前请阅读 [AGENTS.md](AGENTS.md)、[CONTEXT.md](CONTEXT.md) 与 [DESIGN.md](DESIGN.md)。

@@ -21,8 +21,11 @@ import {
 } from './index.js'
 import {
   capturePreMigrationBaseline,
+  COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER,
+  isCompanyContractOnlyBusinessCost,
   migrateLegacyFreightToBusinessCosts,
   rollbackMigratedFreightInQuiescentWindow,
+  sumCompanyContractOnlyBusinessCostFenByCurrency,
   verifyBusinessCostMigrationConservation,
 } from './richerFinance.js'
 
@@ -846,5 +849,31 @@ describe('Unified Business Costs — Core DB Hard Constraints (#4 & #5) and Migr
     ).rows
     expect(survivingALedger).toHaveLength(2)
     expect(survivingALedger.map((r) => Number(r.delta_amount))).toEqual([50, -50])
+  })
+
+  it('[Ablation Guard] excludes order_allocated and non-company costs from summary rollups and keeps currencies strictly isolated', () => {
+    expect(COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER).toContain("borne_by = 'company'")
+    expect(COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER).toContain("allocation_scope = 'contract_only'")
+
+    expect(isCompanyContractOnlyBusinessCost({ borneBy: 'company', allocationScope: 'contract_only' })).toBe(true)
+    expect(isCompanyContractOnlyBusinessCost({ borneBy: 'company', allocationScope: 'order_allocated' })).toBe(false)
+    expect(isCompanyContractOnlyBusinessCost({ borneBy: 'customer', allocationScope: 'contract_only' })).toBe(false)
+    expect(isCompanyContractOnlyBusinessCost({ borneBy: 'company', allocationScope: 'contract_only', deletedAt: new Date() })).toBe(false)
+
+    const totals = sumCompanyContractOnlyBusinessCostFenByCurrency([
+      { borneBy: 'company', allocationScope: 'order_allocated', currency: 'CNY', netAmount: '518.40' },
+      { borneBy: 'company', allocationScope: 'contract_only', currency: 'CNY', netAmount: '327.60' },
+      { borneBy: 'customer', allocationScope: 'contract_only', currency: 'CNY', netAmount: '190.00' },
+      { borneBy: 'company', allocationScope: 'contract_only', currency: 'USD', netAmount: '88.15' },
+    ])
+    expect(totals.get('CNY')).toBe(32760n)
+    expect(totals.get('USD')).toBe(8815n)
+    expect(totals.size).toBe(2)
+
+    expect(() =>
+      sumCompanyContractOnlyBusinessCostFenByCurrency([
+        { borneBy: 'company', allocationScope: 'contract_only', currency: null, netAmount: '100.00' },
+      ]),
+    ).toThrow(RangeError)
   })
 })

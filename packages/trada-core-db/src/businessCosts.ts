@@ -225,6 +225,50 @@ export function formatFenToMoney(fen: bigint): string {
   return `${negative ? '-' : ''}${whole.toString()}.${cents}`
 }
 
+/**
+ * Canonical anti-double-counting filter for summary/risk aggregations that already
+ * include order-level cost snapshots: only company-borne, contract-level costs
+ * (`borne_by = 'company'` AND `allocation_scope = 'contract_only'`) may be added.
+ */
+export const COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER =
+  `borne_by = 'company' AND allocation_scope = 'contract_only' AND deleted_at IS NULL`
+
+export interface SummaryBusinessCostRow {
+  borneBy: string | null | undefined
+  allocationScope: string | null | undefined
+  deletedAt?: unknown
+  currency: string | null | undefined
+  netAmount: string | number | bigint
+}
+
+export function isCompanyContractOnlyBusinessCost(
+  row: Pick<SummaryBusinessCostRow, 'borneBy' | 'allocationScope' | 'deletedAt'>,
+): boolean {
+  if (row.deletedAt !== null && row.deletedAt !== undefined) return false
+  return row.borneBy === 'company' && row.allocationScope === 'contract_only'
+}
+
+/**
+ * Aggregates eligible company-borne `contract_only` business costs strictly per ISO currency
+ * in exact integer fen. Excludes `order_allocated` (already inside order snapshots) and
+ * customer/supplier-borne items, and never sums across currencies or falls back to CNY.
+ */
+export function sumCompanyContractOnlyBusinessCostFenByCurrency(
+  rows: ReadonlyArray<SummaryBusinessCostRow>,
+): Map<string, bigint> {
+  const totals = new Map<string, bigint>()
+  for (const row of rows) {
+    if (!isCompanyContractOnlyBusinessCost(row)) continue
+    const currency = typeof row.currency === 'string' ? row.currency.trim().toUpperCase() : ''
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new RangeError(`业务费用缺少合法 ISO 币种，禁止静默回退默认币种: ${String(row.currency)}`)
+    }
+    const fen = parseMoneyToFen(row.netAmount)
+    totals.set(currency, (totals.get(currency) ?? 0n) + fen)
+  }
+  return totals
+}
+
 export function parseWeightToTenThousandths(value: string | number): bigint {
   const raw = typeof value === 'number' ? value.toFixed(6) : String(value).trim()
   if (!raw || !/^-?\d+(?:\.\d+)?$/.test(raw)) {

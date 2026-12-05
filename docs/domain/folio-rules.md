@@ -1,25 +1,14 @@
 # Folio 业务规则
 
-本文规定 Folio（资料）的业务口径与 UI 规范适配；全站通用 UI 规则以 [Trada UI 设计规范](../ui/trada-ui-design-system.md) 为唯一来源。
+定义 Folio（资料）的共同主数据口径、合同删除红线与 UI 适配；通用 UI 规范见 [DESIGN.md](../../DESIGN.md)。
 
 ## 业务口径与边界
 
-- **核心定位与存储**：Folio（资料）是全站共同主数据维护入口，底层持久化于 Core PostgreSQL `folio.*` schema，供 Pacta、Richer、Stoka、FormDesk、Seal、Label 通过 `@trada/core-db` 或受控服务契约消费。管理对象包括：集团（`FG-xxxxxx`，多选「角色」：`我方 / 客户 / 供应商`）、法律主体（`FE-xxxxxx`，两层结构：第一层多选「角色」`我方 / 客户 / 供应商`，勾选「供应商」后必选第二层「供应商细分」——核心项 `货品 / 物流 / 仓储`，具备录入权限的业务员可新增其他细分）、产品与规格、严格隔离的「库存仓」与「客户地点」、联系人、「印章与签名」（企业印章 / 个人签名）以及底层合同主档（`FC-xxxxxx`）。
-- **细分权限边界**：开通 Folio 模块不等于拥有编辑权；服务端按 `capabilityPolicy.ts` 严格校验 `records.view`、`records.create`、`records.edit`、`attachments.upload`、`contacts.*`、`history.view`、`tasks.*`、`sync.run`、`projection.manage`、`system.manage` 等细分能力，并叠加账号数据范围与只读模拟拦截。
-- **字段、版本快照与主体选用口径**：
-  - 主体通过「所属集团」维护当前归属；集团不是法律签约方、无税号。FormDesk / Pacta 新制单与签约仅选用具体法律主体（`FE-xxxxxx`），历史 `FG-xxxxxx` 仅保留只读兼容不进入新候选。
-  - 普通资料编辑直接保存（无审批流），变更审计与资料保存在同一事务内落库；业务首次保存时固定所引用 Folio 记录的身份与版本快照，后台同步或常规编辑不静默替换历史引用，仅用户显式重新选用时切换并留痕。
-  - **原合同号收口**：合同主档统一以 `title`（合同名称）承载用户录入的合同名称与纸面合同号，界面不再拼接或展示独立的「合同原编号」字段。> 备注：当前已完成两步平滑演进的第 1 步（`ensureOriginalContractNumberMerged` 幂等合入 `title` 并置原列 `NULL`，全栈停读停写）；第 2 步物理 `DROP COLUMN original_contract_number` 及清理一次性迁移函数待生产确认稳态后单独收尾。
-- **合同删除、30 天回收站与物理清理**（与 Pacta / Richer 共用 `acquireLifecycleFinanceLocks` 双向互斥锁防并发写偏斜）：
-  - **有效引用与硬性财务红线阻断**：仍被未删前序子合同引用、仍关联未删且未作废的活跃 Pacta 订单，或已触及 5 类财务红线（F-1 对账结算期间、F-2 收付款提醒核销、F-3 月度已核实利润申报、F-4 已财务确认特殊单/附加金额、F-5 已登记对账单实绩的其他费用）的合同，服务端一律返回 `409` 阻断删除；`blockers` 响应对 Pacta / Folio 按下游权限 Fail-Closed 裁剪，严禁包含任何单价、金额或毛利，引导不再执行的合同使用「归档」。
-  - **回收站/取消释放**：已移入回收站或已作废且无财务锁定的订单、已移入回收站的子合同，以及仅改过商业条款、划入归组、建过采销配对或仅登记预估态杂费的合同，均不再阻断合同软删除（不得由此推论所有历史财务费用均可删）。
-  - **30 天恢复、手动彻底删除与到期截止**：具备 `records.edit` 权限且在集团范围内的账号可将合同移入 30 天回收站，软删期间在各应用常规列表完全隐藏；30 天内可于「已删除」筛选视图恢复至原状态（正常/归档），或经长按危险确认（`confirmMode: 'hold'`）执行单条「立即彻底删除」或范围受限的「清空回收站」；满 30 天（`now() >= deleted_at + 30d`）即刻逻辑不可恢复并退出回收站展示。
-  - **数据库提交、文件队列与序号单调**：物理清理在单数据库事务内复检零财务阻断、解绑回收站订单快照外键并物理删行，同时将零引用附件入队 `folio.file_cleanup_jobs`（区分 `folio_shared` 与 `pacta_export_pdf`）由各应用 worker 异步安全 `unlink` 磁盘文件（数据库提交与磁盘文件清理严格解耦，具重传保护）；`FC-xxxxxx` 编号经 `advanceSequenceMonotonically` 单调递增永不回退复用。清理后仅可通过历史数据库备份快照追溯。
+- **共同主数据（Core PG `folio.*`）**：维护集团（`FG-xxxxxx`，管理归总层、非签约方、无税号）、法律主体（`FE-xxxxxx`，两层：多选角色 `我方/客户/供应商` + 选供应商必选供应商细分 `货品/物流/仓储` 及允许新增）、产品与规格、严格隔离的「库存仓」与「客户地点」、联系人、「企业印章 / 个人签名」及底层合同主档（`FC-xxxxxx`）。新制单与签约仅选 `FE-xxxxxx`，`FG-xxxxxx` 仅历史只读兼容。
+- **细分权限与版本快照**：开通 Folio 不等于拥有编辑权，服务端按 `capabilityPolicy.ts` 校验细分能力与只读模拟拦截；资料修改与审计同事务落库，业务首次保存固定版本快照不静默替换历史引用。原合同号已合入 `title`，界面不再展示独立原编号字段。
+- **合同删除、30 天回收站与物理清理**：与 Pacta/Richer 共用 `acquireLifecycleFinanceLocks`；存在未删子合同、活跃 Pacta 订单或 5 类 Richer 财务红线时一律返 `409` 且 `blockers` 零金额脱敏；30 天内可恢复，满 30 天逻辑不可恢复；手动「立即彻底删除」与「清空回收站」走 `confirmMode: 'hold'`；附件经 `folio.file_cleanup_jobs` 异步安全解耦删除，`FC-xxxxxx` 单调递增永不复用。
 
-## UI 规范适配
+## UI 适配
 
-| 主规范来源 | 本软件做法 | 原因 |
-|---|---|---|
-| [表格系统](../ui/trada-ui-design-system.md#表格系统) | 往来集团、主体、产品、产品规格、仓库资料等资料表必须同时具备搜索（`SearchField`）、排序与正常/归档/全部状态筛选（无可见标签 `ChoiceSelectControl`），并共用同一套 `FolioCatalogTable` 与 `@trada/ui/table` `DataTable` | 保证全站共同主数据表检索、排序、筛选口径一致，不各页各写一套筛选条 |
-| [页面与布局模式](../ui/trada-ui-design-system.md#页面与布局模式) | 各资料页顶部保持单轨 `TableToolbar`（搜索、角色/状态筛选、批量修改、新增主按钮），将双路 `SyncStatusBar`、删除通知与手动同步动作统一沉入页面底部粘性交付坞（`.folio-delivery-dock`，详情浮层向上弹出） | 首屏直接聚焦资料表格，减少顶部状态栏对清单可视高度的挤压 |
-| [表格系统](../ui/trada-ui-design-system.md#表格系统) | 产品规格表的「每包装净含量」「每包装净重」单元格渲染为「数值 + 空格 + 单位」（单位取同行「计量单位 / 净重单位」），列标题不写单位，按规格属性左对齐、原样显示存储值（不强补尾零），空值显示 `—` | 不同规格计量单位各异（如 kg / L / 件），无法合并到列标题 |
+- 资料表统一走 `FolioCatalogTable` / `DataTable` + 单轨 `TableToolbar`（`SearchField` + 无标签 `ChoiceSelectControl`，筛选绝不升格顶层 Tab）；双路 `SyncStatusBar` 与删除通知沉入底部粘性交付坞（`.folio-delivery-dock`）。
+- 规格净含量/净重按「数值 + 空格 + 同行单位」原样展示（不强补尾零）；缺失值统一 `—`；编辑抽屉含 dirty 未保存保护与 401 会话硬门禁。

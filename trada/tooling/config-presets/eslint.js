@@ -23,6 +23,10 @@ const browserSecuritySyntaxRules = [
     selector: `CallExpression[callee.type='MemberExpression'][callee.object.type='MemberExpression'][callee.object.object.name='navigator'][callee.object.property.name='clipboard'][callee.property.name='writeText']`,
     message: 'Use the shared @trada/ui CopyButton primitive instead of calling navigator.clipboard.writeText directly.',
   },
+  {
+    selector: `CallExpression[callee.type='MemberExpression'][callee.object.name=/^(window|globalThis)$/][callee.property.name=/^(alert|confirm|prompt)$/]`,
+    message: 'Use shared @trada/ui ConfirmDialog / useConfirmDialog / Toast instead of native window.alert/confirm/prompt.',
+  },
 ]
 
 const frontendFormattingSyntaxRules = [
