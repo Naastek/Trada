@@ -626,6 +626,9 @@ export async function verifyPublicEndpoints({
           if (body?.source?.commit !== expectedCommit) {
             throw new Error(`${appKey} release-metadata.json commit mismatch: got ${body?.source?.commit}, expected ${expectedCommit}`)
           }
+          if (body?.source?.dirty === true) {
+            throw new Error(`${appKey} release-metadata.json must not report a dirty working tree in production`)
+          }
         }),
       )
     }

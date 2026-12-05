@@ -104,6 +104,13 @@ function stableValue(value) {
 function stableStringify(value) { return JSON.stringify(stableValue(value)) }
 function withIntegrity(payload) { return { ...payload, integrity: `sha256:${sha256(stableStringify(payload))}` } }
 
+function isIgnoredWorkingTreePath(path) {
+  const normalized = normalizeRepoPath(path).replace(/\/+$/, '')
+  return normalized === RELEASE_METADATA_FILENAME
+    || normalized === '.ai-memory'
+    || normalized.startsWith('.ai-memory/')
+}
+
 function workingTreeState(repoRoot) {
   const status = git(repoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { encoding: 'buffer' }).stdout
   if (!status || status.length === 0) return { dirty: false, paths: [], workingTreeHash: null }
@@ -111,10 +118,10 @@ function workingTreeState(repoRoot) {
   const untrackedText = gitText(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'])
   const tracked = trackedText ? trackedText.split('\0').filter(Boolean) : []
   const untracked = untrackedText ? untrackedText.split('\0').filter(Boolean) : []
-  const paths = [...new Set([...tracked, ...untracked])].filter((path) => normalizeRepoPath(path) !== RELEASE_METADATA_FILENAME).sort()
+  const paths = [...new Set([...tracked, ...untracked])].filter((path) => !isIgnoredWorkingTreePath(path)).sort()
   if (paths.length === 0) return { dirty: false, paths: [], workingTreeHash: null }
   const hash = createHash('sha256')
-  hash.update(git(repoRoot, ['diff', '--binary', 'HEAD', '--', '.', `:(exclude)${RELEASE_METADATA_FILENAME}`], { encoding: 'buffer' }).stdout ?? Buffer.alloc(0))
+  hash.update(git(repoRoot, ['diff', '--binary', 'HEAD', '--', '.', `:(top,exclude)${RELEASE_METADATA_FILENAME}`, ':(top,exclude).ai-memory'], { encoding: 'buffer' }).stdout ?? Buffer.alloc(0))
   for (const path of untracked.filter((entry) => paths.includes(entry)).sort()) {
     const absolutePath = join(repoRoot, path)
     const stat = lstatSync(absolutePath)

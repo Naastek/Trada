@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { stageRuntimeRelease } from './deploy.mjs'
+import { parseCliArgs, stageRuntimeRelease } from './deploy.mjs'
 
 function createRepoFixture(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'trada-deploy-stage-'))
@@ -65,4 +65,14 @@ test('stageRuntimeRelease fails fast when built dist-server/server/assets is mis
     }),
     /Missing built backend server\/assets for expenses/,
   )
+})
+
+test('parseCliArgs supports --frontend-only with --app and rejects invalid combinations', () => {
+  const parsed = parseCliArgs(['--frontend-only', '--app', 'pacta,richer', '--dry-run'])
+  assert.equal(parsed.frontendOnly, true)
+  assert.deepEqual(parsed.apps, ['pacta', 'richer'])
+  assert.equal(parsed.dryRun, true)
+
+  assert.throws(() => parseCliArgs(['--frontend-only']), /--frontend-only requires at least one --app/)
+  assert.throws(() => parseCliArgs(['--frontend-only', '--full', '--app', 'pacta']), /cannot be combined with --full/)
 })

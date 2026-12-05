@@ -96,6 +96,68 @@ test('build refuses a release identity from a different confirmed production com
   }
 })
 
+test('createTradaReleasePlugin emits clean release-metadata.json when only .ai-memory/ is modified', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { build } = await import('vite')
+  const temporary = await realpath(await mkdtemp(join(tmpdir(), 'trada-release-clean-memory-')))
+  const previous = process.env.TRADA_RELEASE_COMMIT
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['-C', temporary, ...args], { encoding: 'utf8' }).trim()
+    git('init', '-q')
+    git('config', 'user.name', 'Test')
+    git('config', 'user.email', 'test@example.invalid')
+    await mkdir(join(temporary, 'trada/foundation/shared/src'), { recursive: true })
+    await cp(join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), join(temporary, 'trada/foundation/shared/src/app-manifest.json'))
+    await mkdir(join(temporary, '.ai-memory/roles'), { recursive: true })
+    await writeFile(join(temporary, '.ai-memory/roles/Builder-Neon.md'), '# init\n')
+    git('add', '.')
+    git('commit', '-qm', 'chore: init fixture')
+    const baseline = git('rev-parse', 'HEAD')
+    const manifest = JSON.parse(await readFile(join(temporary, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
+    const runtimeApps = manifest.apps.filter((app: { runtimeEnabled: boolean }) => app.runtimeEnabled)
+    await writeFile(
+      join(temporary, 'trada/foundation/shared/releaseVersionPolicy.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        baselineCommit: baseline,
+        trada: { version: '1.0.0' },
+        apps: Object.fromEntries(runtimeApps.map((app: { key: string }) => [app.key, { version: '1.0.0', lastChangedCommit: baseline, lastChangedAt: '2026-01-01T00:00:00Z' }])),
+        allAppsPaths: [],
+        ignoredPaths: ['trada/foundation/shared/releaseVersionPolicy.json'],
+        sharedPaths: {},
+        appPaths: {},
+      }),
+    )
+    const appRoot = join(temporary, 'app')
+    await mkdir(appRoot, { recursive: true })
+    await writeFile(join(appRoot, 'index.html'), '<html><body>Clean release fixture</body></html>')
+    await writeFile(join(temporary, '.gitignore'), 'app/dist/\n')
+    git('add', '.')
+    git('commit', '-qm', 'chore: pin policy')
+    const head = git('rev-parse', 'HEAD')
+
+    // Dirty only .ai-memory/
+    await writeFile(join(temporary, '.ai-memory/roles/Builder-Neon.md'), '# modified memory\n')
+    process.env.TRADA_RELEASE_COMMIT = head
+
+    await build({
+      configFile: false,
+      root: appRoot,
+      logLevel: 'silent',
+      build: { outDir: 'dist' },
+      plugins: [createTradaReleasePlugin({ appKey: 'pacta', repoRoot: temporary })],
+    })
+    const emitted = JSON.parse(await readFile(join(appRoot, 'dist/release-metadata.json'), 'utf8'))
+    assert.equal(emitted.source.dirty, false)
+    assert.equal(emitted.source.kind, 'git')
+    assert.equal(emitted.source.commit, head)
+  } finally {
+    if (previous === undefined) delete process.env.TRADA_RELEASE_COMMIT
+    else process.env.TRADA_RELEASE_COMMIT = previous
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
 
 test('real Vite build makes restrictive copied public assets readable and excludes selector test sources', async () => {
   const { build } = await import('vite')

@@ -122,7 +122,7 @@ async function runParallelPool(tasks, concurrency) {
   await Promise.all(workers)
 }
 
-async function prebuildLocal({ repoRoot, appsByKey, mode, frontendApps, backendApps, planReasons }) {
+async function prebuildLocal({ repoRoot, appsByKey, mode, frontendApps, backendApps, planReasons, releaseCommit }) {
   const concurrency = Math.max(2, Math.min(8, os.cpus().length))
   const needsSharedPackages = mode !== 'frontend'
     || backendApps.length > 0
@@ -145,11 +145,15 @@ async function prebuildLocal({ repoRoot, appsByKey, mode, frontendApps, backendA
     })
   }
 
+  const frontendBuildEnv = releaseCommit
+    ? { ...process.env, TRADA_RELEASE_COMMIT: releaseCommit }
+    : process.env
   const buildTasks = []
   for (const appKey of frontendApps) {
     const ws = appsByKey[appKey].frontend.workspace
     buildTasks.push(() => runCommandAsync('npm', ['--workspace', `./${ws}`, 'run', 'build:workspace'], {
       cwd: repoRoot,
+      env: frontendBuildEnv,
       label: `build:web:${appKey}`,
     }))
   }
@@ -305,6 +309,7 @@ export function parseCliArgs(argv) {
   const opts = {
     confirmHead: null,
     full: false,
+    frontendOnly: false,
     apps: [],
     confirmRiskyChange: false,
     dryRun: false,
@@ -314,12 +319,19 @@ export function parseCliArgs(argv) {
     const arg = argv[i]
     if (arg === '--confirm-production-head' && argv[i + 1]) opts.confirmHead = argv[++i]
     else if (arg === '--full') opts.full = true
+    else if (arg === '--frontend-only') opts.frontendOnly = true
     else if (arg === '--app' && argv[i + 1]) {
       opts.apps.push(...argv[++i].split(',').map(s => s.trim()).filter(Boolean))
     } else if (arg === '--confirm-risky-change') opts.confirmRiskyChange = true
     else if (arg === '--dry-run') opts.dryRun = true
     else if (arg === '--env-file' && argv[i + 1]) opts.envFile = argv[++i]
     else throw new Error(`Unknown argument: ${arg}`)
+  }
+  if (opts.frontendOnly && opts.full) {
+    throw new Error('--frontend-only cannot be combined with --full')
+  }
+  if (opts.frontendOnly && opts.apps.length === 0) {
+    throw new Error('--frontend-only requires at least one --app <key>')
   }
   return opts
 }
@@ -359,7 +371,14 @@ export async function runDeploy(opts) {
   let frontendApps = mode === 'full' ? allAppKeys : [...plan.frontendApps]
   let backendApps = mode === 'full' ? allAppKeys : [...plan.backendApps]
 
-  if (opts.apps.length > 0 && mode !== 'full') {
+  if (opts.frontendOnly) {
+    for (const k of opts.apps) {
+      if (!appsByKey[k]) throw new Error(`Unknown app key: ${k}`)
+    }
+    mode = 'frontend'
+    frontendApps = [...new Set(opts.apps)]
+    backendApps = []
+  } else if (opts.apps.length > 0 && mode !== 'full') {
     for (const k of opts.apps) {
       if (!appsByKey[k]) throw new Error(`Unknown app key: ${k}`)
     }
@@ -423,6 +442,7 @@ export async function runDeploy(opts) {
     frontendApps,
     backendApps,
     planReasons: plan.reasons || [],
+    releaseCommit: report.head,
   })
   timings.buildMs = Date.now() - tBuild
 

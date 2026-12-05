@@ -592,6 +592,27 @@ test('verifyPublicEndpoints retries transient 503 during async nginx reload and 
     }),
     /folio release-metadata\.json returned HTTP 503/,
   )
+
+  await assert.rejects(
+    () => verifyPublicEndpoints({
+      publicOrigin: 'https://example.test',
+      frontendApps: ['folio'],
+      backendApps: [],
+      expectedCommit: COMMIT_B,
+      retryTimeoutMs: 60,
+      retryIntervalMs: 10,
+      fetchImpl: async (url) => {
+        if (url.endsWith('/release-metadata.json')) {
+          return {
+            status: 200,
+            json: async () => ({ source: { commit: COMMIT_B, dirty: true } }),
+          }
+        }
+        return { status: 401, json: async () => ({}) }
+      },
+    }),
+    /must not report a dirty working tree in production/,
+  )
 })
 
 function setupRealNginxHarness(tmp) {

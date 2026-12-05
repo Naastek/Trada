@@ -139,6 +139,43 @@ it('keeps committed versions while fingerprinting local modifications', () => {
   expect(dirty.apps).toEqual(before.apps)
 })
 
+it('ignores .ai-memory/ changes in working tree dirty checks while still catching real and lookalike paths', () => {
+  const { root, git, write } = fixture()
+  write('.ai-memory/roles/Builder-Neon.md', '# initial\n')
+  git('add', '.ai-memory/roles/Builder-Neon.md')
+  git('commit', '-qm', 'chore: add tracked memory fixture')
+
+  // Modifying tracked .ai-memory/ or adding untracked .ai-memory/ files must stay clean
+  write('.ai-memory/roles/Builder-Neon.md', '# updated\n')
+  write('.ai-memory/roles/NewAgent.md', '# untracked\n')
+  const withMemoryOnly = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+  expect(withMemoryOnly.source.dirty).toBe(false)
+  expect(withMemoryOnly.source.kind).toBe('git')
+  expect(withMemoryOnly.source.workingTreeHash).toBeNull()
+
+  // Lookalike prefix outside .ai-memory/ must still mark dirty
+  write('.ai-memory-extra/config.json', '{"x":1}\n')
+  const withLookalike = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+  expect(withLookalike.source.dirty).toBe(true)
+  expect(withLookalike.source.kind).toBe('development')
+  rmSync(join(root, '.ai-memory-extra'), { recursive: true, force: true })
+
+  // Nested .ai-memory/ under an app workspace must still mark dirty
+  write('frontend/apps/stoka/.ai-memory/note.md', '# nested\n')
+  const withNested = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+  expect(withNested.source.dirty).toBe(true)
+  rmSync(join(root, 'frontend/apps/stoka/.ai-memory'), { recursive: true, force: true })
+
+  // Real code change alongside .ai-memory/ must mark dirty with a hash independent of .ai-memory/ edits
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 99\n')
+  const dirtyA = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+  expect(dirtyA.source.dirty).toBe(true)
+  write('.ai-memory/roles/Builder-Neon.md', '# changed again\n')
+  const dirtyB = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+  expect(dirtyB.source.dirty).toBe(true)
+  expect(dirtyB.source.workingTreeHash).toBe(dirtyA.source.workingTreeHash)
+})
+
 it('verifies archived identity and rejects wrong commits and corruption', () => {
   const { root, write } = fixture()
   const identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })

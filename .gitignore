@@ -49,6 +49,7 @@ backend/apps/*/uploads/
 *.crt
 *密钥*/
 
+.ai-memory/
 .codex-local/
 .private/
 .superpowers/
