@@ -624,4 +624,100 @@ describe('Expenses submission history, 6-archive FIFO pruning, IDOR isolation, a
     expect(text).toContain('李主管')
     expect(text).toContain('飞书用户 (u-fin-2)')
   })
+
+  it('auto-rebuilds legacy non-A4 archived merged_pdf to full-bleed standard A4 on print and preserves readonlyPreview immutability', async () => {
+    const ctx = await setupFixture()
+    const sub = await createAndSubmitBatch(ctx, ctx.user1, '旧版历史归档重建测试')
+
+    // Overwrite archived merged_pdf on disk with a legacy 595x420pt PDF and legacy filename (without v2-a4 prefix)
+    const legacyDoc = await PDFDocument.create()
+    const legacyPage = legacyDoc.addPage([595, 420])
+    legacyPage.drawText('Legacy 595x420 invoice', { x: 24, y: 220, size: 14 })
+    const legacyBytes = Buffer.from(await legacyDoc.save())
+    const legacyPath = join(ctx.storageDir, sub.batchId, 'archived-legacy-报销附件.pdf')
+    await writeFile(legacyPath, legacyBytes)
+
+    const db = new DatabaseSync(ctx.sqlitePath)
+    const prevRow = db.prepare("select stored_path from expenses_submission_files where batch_id = ? and role = 'merged_pdf'").get(sub.batchId) as { stored_path: string }
+    db.prepare("update expenses_submission_files set stored_path = ?, stored_size_bytes = ?, content_sha256 = 'legacy-sha' where batch_id = ? and role = 'merged_pdf'")
+      .run(legacyPath, legacyBytes.byteLength, sub.batchId)
+    db.close()
+    await rm(prevRow.stored_path, { force: true })
+
+    // 1. readonlyPreview must rebuild into standard A4 purely in-memory without touching DB or disk
+    const readonlyRes = await request(ctx.app)
+      .get(`/api/history/submissions/${sub.submissionId}/print.pdf?includeApprovalForm=0`)
+      .set('Cookie', ctx.asUser('user1', true))
+      .set('x-trada-preview-id', 'preview-1')
+      .expect(200)
+    const readonlyDoc = await PDFDocument.load(readonlyRes.body)
+    expect(readonlyDoc.getPageCount()).toBeGreaterThanOrEqual(2)
+    for (const page of readonlyDoc.getPages()) {
+      const { width, height } = page.getSize()
+      const isA4Portrait = Math.abs(width - 595.28) <= 2 && Math.abs(height - 841.89) <= 2
+      const isA4Landscape = Math.abs(width - 841.89) <= 2 && Math.abs(height - 595.28) <= 2
+      expect(isA4Portrait || isA4Landscape).toBe(true)
+    }
+    const dbAfterReadonly = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
+    const rowAfterReadonly = dbAfterReadonly.prepare("select stored_path, content_sha256 from expenses_submission_files where batch_id = ? and role = 'merged_pdf'").get(sub.batchId) as { stored_path: string; content_sha256: string }
+    dbAfterReadonly.close()
+    expect(rowAfterReadonly.stored_path).toBe(legacyPath)
+    expect(rowAfterReadonly.content_sha256).toBe('legacy-sha')
+
+    // 2. Normal print must rebuild to standard A4, stamp ViewerPreferences, and upgrade the persisted archive
+    const printRes = await request(ctx.app)
+      .get(`/api/history/submissions/${sub.submissionId}/print.pdf?includeApprovalForm=0`)
+      .set('Cookie', ctx.asUser('user1'))
+      .expect(200)
+    const printDoc = await PDFDocument.load(printRes.body)
+    expect(printDoc.getPageCount()).toBeGreaterThanOrEqual(2)
+    for (const page of printDoc.getPages()) {
+      const { width, height } = page.getSize()
+      const isA4Portrait = Math.abs(width - 595.28) <= 2 && Math.abs(height - 841.89) <= 2
+      const isA4Landscape = Math.abs(width - 841.89) <= 2 && Math.abs(height - 595.28) <= 2
+      expect(isA4Portrait || isA4Landscape).toBe(true)
+    }
+    const { PDFName, PDFDict } = await import('pdf-lib')
+    const viewerPrefs = printDoc.catalog.lookupMaybe(PDFName.of('ViewerPreferences'), PDFDict)
+    expect(viewerPrefs?.get(PDFName.of('PrintScaling'))?.toString()).toBe('/AppDefault')
+    expect(viewerPrefs?.get(PDFName.of('PickTrayByPDFSize'))?.toString()).toBe('true')
+
+    const dbAfterUpgrade = new DatabaseSync(ctx.sqlitePath, { readOnly: true })
+    const rowAfterUpgrade = dbAfterUpgrade.prepare("select stored_path, content_sha256 from expenses_submission_files where batch_id = ? and role = 'merged_pdf'").get(sub.batchId) as { stored_path: string; content_sha256: string }
+    dbAfterUpgrade.close()
+    expect(rowAfterUpgrade.stored_path).toContain('archived-v2-a4-')
+    expect(rowAfterUpgrade.content_sha256).not.toBe('legacy-sha')
+    await expect(stat(legacyPath)).rejects.toThrow()
+  })
+
+  it('falls back to lossless A4 centering when legacy merged_pdf cannot be rebuilt because original invoices are missing', async () => {
+    const ctx = await setupFixture()
+    const sub = await createAndSubmitBatch(ctx, ctx.user1, '散票缺失降级铺满测试')
+
+    const legacyDoc = await PDFDocument.create()
+    const legacyPage = legacyDoc.addPage([595, 420])
+    legacyPage.drawText('Legacy orphan invoice', { x: 24, y: 200, size: 14 })
+    const legacyBytes = Buffer.from(await legacyDoc.save())
+    const legacyPath = join(ctx.storageDir, sub.batchId, 'archived-legacy-orphan-报销附件.pdf')
+    await writeFile(legacyPath, legacyBytes)
+
+    const db = new DatabaseSync(ctx.sqlitePath)
+    const prevRow = db.prepare("select stored_path from expenses_submission_files where batch_id = ? and role = 'merged_pdf'").get(sub.batchId) as { stored_path: string }
+    db.prepare("update expenses_submission_files set stored_path = ?, stored_size_bytes = ?, content_sha256 = 'orphan-legacy-sha' where batch_id = ? and role = 'merged_pdf'")
+      .run(legacyPath, legacyBytes.byteLength, sub.batchId)
+    db.close()
+    await rm(prevRow.stored_path, { force: true })
+    // Remove the original invoice file so rebuilding from source items fails and triggers fallback normalization
+    await rm(sub.itemPath, { force: true })
+
+    const artifactRes = await request(ctx.app)
+      .get(`/api/history/submissions/${sub.submissionId}/files/artifact/merged_pdf`)
+      .set('Cookie', ctx.asUser('user1'))
+      .expect(200)
+    const normalizedDoc = await PDFDocument.load(artifactRes.body)
+    expect(normalizedDoc.getPageCount()).toBe(1)
+    const pageSize = normalizedDoc.getPage(0).getSize()
+    expect(pageSize.width).toBeCloseTo(841.89, 1)
+    expect(pageSize.height).toBeCloseTo(595.28, 1)
+  })
 })

@@ -59,9 +59,12 @@ describe('Expenses workbench desktop layout', () => {
     expect(css).not.toMatch(/\.workbench-item--overlay \{[^}]*width: min\(330px/)
   })
 
-  it('gives task-specific pages a readable centered content measure', () => {
-    expect(css).toMatch(/\.expenses-view--history,[^}]*\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
+  it('lets table views expand full-width while keeping narrow configuration forms comfortably bounded', () => {
+    expect(css).toMatch(/\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
     expect(css).toMatch(/\.expenses-view--feishu \{ max-width: 1120px; margin-inline: auto; \}/)
+    expect(css).not.toMatch(/\.expenses-view--history[^{]*max-width:/)
+    expect(css).not.toMatch(/\.expenses-view--feishu-identities[^{]*max-width:/)
+    expect(css).not.toMatch(/\.expenses-view--audit[^{]*max-width:/)
   })
 
   it('switches workbench panes and unsticks submission review controls on narrow mobile screens', () => {

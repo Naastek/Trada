@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import subsetFont from 'subset-font'
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFName,
@@ -36,6 +37,53 @@ const QPDF_SUCCESS_EXIT_CODES = [0, 3]
 export const A4_PORTRAIT_PT = { width: 595.28, height: 841.89 } as const
 export const A4_LANDSCAPE_PT = { width: 841.89, height: 595.28 } as const
 export const A4_PRINT_MARGIN_PT = 12
+const A4_DIMENSION_TOLERANCE_PT = 2
+
+export function isStandardA4PageSize(
+  widthPt: number,
+  heightPt: number,
+  tolerancePt = A4_DIMENSION_TOLERANCE_PT,
+): boolean {
+  if (!Number.isFinite(widthPt) || !Number.isFinite(heightPt)) return false
+  const matchesPortrait =
+    Math.abs(widthPt - A4_PORTRAIT_PT.width) <= tolerancePt
+    && Math.abs(heightPt - A4_PORTRAIT_PT.height) <= tolerancePt
+  const matchesLandscape =
+    Math.abs(widthPt - A4_LANDSCAPE_PT.width) <= tolerancePt
+    && Math.abs(heightPt - A4_LANDSCAPE_PT.height) <= tolerancePt
+  return matchesPortrait || matchesLandscape
+}
+
+/**
+ * Verify in-memory that every page of a PDF buffer is already normalized to upright
+ * standard A4 (portrait or landscape) within tolerance. Legacy archived merged PDFs
+ * (e.g. ~595x460pt raw invoice + narrow footer) return false so callers can rebuild them.
+ */
+export async function isNormalizedA4PdfBuffer(data: Buffer): Promise<boolean> {
+  if (!data || data.byteLength === 0) return false
+  try {
+    const doc = await PDFDocument.load(adaptPdfLexicalBoundariesForPdfLib(data), { ignoreEncryption: true })
+    const pages = doc.getPages()
+    if (pages.length === 0) return false
+    for (const page of pages) {
+      if (normalizeRotation(page.getRotation().angle) !== 0) return false
+      const rawMedia = page.getMediaBox()
+      const mediaBox: PdfBox = [rawMedia.x, rawMedia.y, rawMedia.x + rawMedia.width, rawMedia.y + rawMedia.height]
+      const rawCrop = page.node.CropBox() ? page.getCropBox() : undefined
+      const cropBox: PdfBox | undefined = rawCrop
+        ? [rawCrop.x, rawCrop.y, rawCrop.x + rawCrop.width, rawCrop.y + rawCrop.height]
+        : undefined
+      const visibleBox = intersectBoxes(mediaBox, cropBox)
+      const userUnit = readPdfLibUserUnit(page)
+      const widthPt = (visibleBox[2] - visibleBox[0]) * userUnit
+      const heightPt = (visibleBox[3] - visibleBox[1]) * userUnit
+      if (!isStandardA4PageSize(widthPt, heightPt)) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
 
 export interface A4FitLayout {
   pageWidthPt: number
@@ -1104,4 +1152,235 @@ export async function assemblePdfSegmentsLossless(
     for (const page of copied) output.addPage(page)
   }
   return Buffer.from(await output.save({ updateFieldAppearances: false }))
+}
+
+/**
+ * Fallback normalizer for legacy archived merged PDFs when original source invoices are
+ * unavailable: proportionally maximizes and centers every page onto standard A4 without
+ * overlaying a duplicate footer band (preserving vectors and /Annots losslessly).
+ */
+export async function normalizeLegacyPdfBufferToA4(
+  data: Buffer,
+  options: PdfMergeEngineOptions = {},
+): Promise<Buffer> {
+  const zeroFooterLayout = () => ({ height: 0, lines: [] as string[] })
+  const bins = mergeBins(options.bins)
+  const disabled = new Set(options.disableTiers ?? [])
+
+  if (!options.inMemoryOnly && !disabled.has(1)) {
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-legacy-a4-'))
+    try {
+      const sourcePath = join(dir, 'source.pdf')
+      const unpackedPath = join(dir, 'unpacked.pdf')
+      const patchPath = join(dir, 'patch.json')
+      const outPath = join(dir, 'normalized.pdf')
+      await writeFile(sourcePath, data, { mode: 0o400 })
+      await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--decrypt', '--object-streams=disable', sourcePath, unpackedPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      const { stdout: jsonBuf } = await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--json', '--json-stream-data=none', unpackedPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      const qpdfJson = JSON.parse(jsonBuf.toString('utf8')) as QpdfJsonDocument
+      if (!Array.isArray(qpdfJson.pages) || qpdfJson.pages.length === 0) {
+        throw new Error('qpdf JSON returned 0 pages')
+      }
+
+      const objects = qpdfJson.qpdf[1]
+      let nextObjId = (qpdfJson.qpdf[0]?.maxobjectid ?? 0) + 1
+      const patchObjects: Record<string, unknown> = {}
+
+      for (const pageEntry of qpdfJson.pages) {
+        const pageKey = `obj:${pageEntry.object}`
+        const rawPageVal = objects[pageKey]?.value
+        if (!rawPageVal || typeof rawPageVal !== 'object' || Array.isArray(rawPageVal)) {
+          throw new Error(`Missing page dictionary for ${pageKey}`)
+        }
+        const pageVal = cloneJson(rawPageVal as Record<string, unknown>)
+        const mediaBox = parseQpdfBox(resolveInheritedQpdfPageKey(objects, pageVal, '/MediaBox')) ?? [0, 0, A4_PORTRAIT_PT.width, A4_PORTRAIT_PT.height]
+        const cropBox = parseQpdfBox(resolveInheritedQpdfPageKey(objects, pageVal, '/CropBox'))
+        const rawRotateVal = resolveInheritedQpdfPageKey(objects, pageVal, '/Rotate')
+        const rawRotate = typeof rawRotateVal === 'number' ? rawRotateVal : 0
+        const rawUserUnitVal = resolveQpdfValue(objects, pageVal['/UserUnit'])
+        const rawUserUnit = typeof rawUserUnitVal === 'number' ? rawUserUnitVal : 1
+
+        const { geometry } = computeNormalizedA4PageGeometry(mediaBox, cropBox, rawRotate, rawUserUnit, zeroFooterLayout)
+        pageVal['/MediaBox'] = geometry.targetBox
+        pageVal['/CropBox'] = geometry.targetBox
+        pageVal['/Rotate'] = 0
+        delete pageVal['/UserUnit']
+        for (const optBoxKey of ['/TrimBox', '/BleedBox', '/ArtBox']) {
+          if (optBoxKey in pageVal) pageVal[optBoxKey] = geometry.targetBox
+        }
+
+        const existingContents = Array.isArray(pageEntry.contents) ? pageEntry.contents : []
+        if (existingContents.length > 0) {
+          const preRef = `${nextObjId++} 0 R`
+          const postRef = `${nextObjId++} 0 R`
+          patchObjects[`obj:${preRef}`] = {
+            stream: { data: Buffer.from(buildContentTransformPrefix(geometry), 'ascii').toString('base64'), dict: {} },
+          }
+          patchObjects[`obj:${postRef}`] = {
+            stream: { data: Buffer.from('\nQ\n', 'ascii').toString('base64'), dict: {} },
+          }
+          pageVal['/Contents'] = [preRef, ...existingContents, postRef]
+        }
+
+        const resolvedAnnots = resolveQpdfValue(objects, pageVal['/Annots'])
+        if (Array.isArray(resolvedAnnots)) {
+          let mutatedInline = false
+          for (const item of resolvedAnnots) {
+            const updateAnnot = (annotDict: Record<string, unknown>): boolean => {
+              const flags = typeof annotDict['/F'] === 'number' ? annotDict['/F'] : 0
+              const visible = (flags & (1 | 2 | 32)) === 0
+              let changed = false
+              if (visible && (flags & 4) === 0) {
+                annotDict['/F'] = flags | 4
+                changed = true
+              }
+              const rectBox = parseQpdfBox(resolveQpdfValue(objects, annotDict['/Rect']))
+              if (rectBox) {
+                annotDict['/Rect'] = transformBoxByCtm(rectBox, geometry.contentCtm)
+                changed = true
+              }
+              return changed
+            }
+            if (isQpdfRef(item)) {
+              const annotKey = `obj:${item}`
+              const existingAnnot = (patchObjects[annotKey] as { value?: Record<string, unknown> } | undefined)?.value
+                ?? objects[annotKey]?.value
+              if (existingAnnot && typeof existingAnnot === 'object' && !Array.isArray(existingAnnot)) {
+                const annotDict = cloneJson(existingAnnot as Record<string, unknown>)
+                if (updateAnnot(annotDict)) patchObjects[annotKey] = { value: annotDict }
+              }
+            } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+              if (updateAnnot(item as Record<string, unknown>)) mutatedInline = true
+            }
+          }
+          if (mutatedInline) pageVal['/Annots'] = resolvedAnnots
+        }
+        patchObjects[pageKey] = { value: pageVal }
+      }
+
+      await writeFile(patchPath, JSON.stringify({ qpdf: [{ jsonversion: 2 }, patchObjects] }), { mode: 0o600 })
+      await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--decrypt', `--update-from-json=${patchPath}`, unpackedPath, outPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      return await readFile(outPath)
+    } catch {
+      // Fall back to pure in-memory pdf-lib normalization below.
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  const adapted = adaptPdfLexicalBoundariesForPdfLib(data)
+  const sourcePdf = await PDFDocument.load(adapted, { ignoreEncryption: true })
+  const output = await PDFDocument.create()
+  const copiedPages = await output.copyPages(sourcePdf, sourcePdf.getPageIndices())
+  for (const page of copiedPages) {
+    output.addPage(page)
+    const rawMedia = page.getMediaBox()
+    const mediaBox: PdfBox = [rawMedia.x, rawMedia.y, rawMedia.x + rawMedia.width, rawMedia.y + rawMedia.height]
+    const rawCrop = page.node.CropBox() ? page.getCropBox() : undefined
+    const cropBox: PdfBox | undefined = rawCrop
+      ? [rawCrop.x, rawCrop.y, rawCrop.x + rawCrop.width, rawCrop.y + rawCrop.height]
+      : undefined
+    const rawRotate = page.getRotation().angle
+    const rawUserUnit = readPdfLibUserUnit(page)
+    const { geometry } = computeNormalizedA4PageGeometry(mediaBox, cropBox, rawRotate, rawUserUnit, zeroFooterLayout)
+    transformPdfLibPageAnnotations(page, geometry)
+    wrapPdfLibPageContentsWithA4Transform(page, geometry)
+    setPdfLibBox(page, 'MediaBox', geometry.targetBox)
+    setPdfLibBox(page, 'CropBox', geometry.targetBox)
+    page.node.set(PDFName.of('Rotate'), PDFNumber.of(0))
+    page.node.delete(PDFName.of('UserUnit'))
+    for (const optBoxKey of ['TrimBox', 'BleedBox', 'ArtBox']) {
+      if (page.node.has(PDFName.of(optBoxKey))) setPdfLibBox(page, optBoxKey, geometry.targetBox)
+    }
+  }
+  calibratePdfLibAnnotationsPrintFlag(output, 'ensure-visible-print')
+  return Buffer.from(await output.save({ updateFieldAppearances: false }))
+}
+
+/**
+ * Stamp PDF ViewerPreferences (/PrintScaling /AppDefault + /PickTrayByPDFSize true)
+ * losslessly onto the root catalog so PDF viewers & print drivers default to fitting
+ * printable areas and selecting paper matching each page's standard A4 dimensions.
+ */
+export async function applyPrintViewerPreferences(
+  data: Buffer,
+  options: { inMemoryOnly?: boolean; bins?: Partial<PdfToolBins> } = {},
+): Promise<Buffer> {
+  if (!data || data.byteLength === 0) return data
+  const bins = mergeBins(options.bins)
+  if (!options.inMemoryOnly) {
+    const dir = await mkdtemp(join(tmpdir(), 'expenses-qpdf-vpref-'))
+    try {
+      const srcPath = join(dir, 'in.pdf')
+      const unpackedPath = join(dir, 'unpacked.pdf')
+      const patchPath = join(dir, 'patch.json')
+      const outPath = join(dir, 'out.pdf')
+      await writeFile(srcPath, data, { mode: 0o400 })
+      await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--decrypt', '--object-streams=disable', srcPath, unpackedPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      const { stdout: jsonBuf } = await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--json', '--json-stream-data=none', unpackedPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      const qpdfJson = JSON.parse(jsonBuf.toString('utf8')) as QpdfJsonDocument
+      const objects = qpdfJson.qpdf[1]
+      const trailer = objects['trailer']?.value as Record<string, unknown> | undefined
+      const rootRef = trailer?.['/Root']
+      if (!isQpdfRef(rootRef)) return data
+      const rootKey = `obj:${rootRef}`
+      const rawRoot = objects[rootKey]?.value
+      if (!rawRoot || typeof rawRoot !== 'object' || Array.isArray(rawRoot)) return data
+      const rootDict = cloneJson(rawRoot as Record<string, unknown>)
+      const existingPrefs = resolveQpdfValue(objects, rootDict['/ViewerPreferences'])
+      const prefsDict = existingPrefs && typeof existingPrefs === 'object' && !Array.isArray(existingPrefs)
+        ? cloneJson(existingPrefs as Record<string, unknown>)
+        : {}
+      prefsDict['/PrintScaling'] = '/AppDefault'
+      prefsDict['/PickTrayByPDFSize'] = true
+      rootDict['/ViewerPreferences'] = prefsDict
+      await writeFile(
+        patchPath,
+        JSON.stringify({ qpdf: [{ jsonversion: 2 }, { [rootKey]: { value: rootDict } }] }),
+        { mode: 0o600 },
+      )
+      await runPdfSubprocess(
+        bins.qpdfBin,
+        ['--password=', '--decrypt', `--update-from-json=${patchPath}`, unpackedPath, outPath],
+        { allowedExitCodes: QPDF_SUCCESS_EXIT_CODES },
+      )
+      return await readFile(outPath)
+    } catch {
+      return data
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  try {
+    const doc = await PDFDocument.load(adaptPdfLexicalBoundariesForPdfLib(data), { ignoreEncryption: true })
+    const existing = doc.catalog.lookupMaybe(PDFName.of('ViewerPreferences'), PDFDict)
+    const prefs = existing ?? doc.context.obj({})
+    prefs.set(PDFName.of('PrintScaling'), PDFName.of('AppDefault'))
+    prefs.set(PDFName.of('PickTrayByPDFSize'), PDFBool.True)
+    doc.catalog.set(PDFName.of('ViewerPreferences'), prefs)
+    return Buffer.from(await doc.save({ updateFieldAppearances: false }))
+  } catch {
+    return data
+  }
 }

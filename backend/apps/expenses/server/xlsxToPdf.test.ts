@@ -3,7 +3,12 @@ import { resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { PDFParse } from 'pdf-parse'
 import { describe, expect, it } from 'vitest'
-import { convertXlsxToPdf, XlsxConversionError } from './xlsxToPdf.js'
+import {
+  convertXlsxToPdf,
+  XLSX_LANDSCAPE_MARGIN_X_PT,
+  XLSX_PORTRAIT_MARGIN_X_PT,
+  XlsxConversionError,
+} from './xlsxToPdf.js'
 
 const fontPath = resolve(process.cwd(), 'server/assets/NotoSansSC-Regular.ttf')
 
@@ -154,5 +159,89 @@ describe('convertXlsxToPdf', () => {
     expect(text).toContain('DeepSeek_2633200000911-恒伟实创（上海）食品科技有限公司.pdf')
     expect(text).toContain('采购费')
     expect(text).toContain('办公费')
+  })
+
+  it('keeps 9-column landscape detail tables within generous symmetric A4 margins and safely inside US Letter width', async () => {
+    expect(XLSX_PORTRAIT_MARGIN_X_PT).toBeGreaterThanOrEqual(32)
+    expect(XLSX_LANDSCAPE_MARGIN_X_PT).toBeGreaterThanOrEqual(52)
+
+    const wb = new ExcelJS.Workbook()
+    const sheet = wb.addWorksheet('报销台账')
+    sheet.columns = [
+      { header: '序号', key: 'no', width: 10 },
+      { header: '开票日期', key: 'date', width: 14, style: { numFmt: 'yyyy-mm-dd' } },
+      { header: '发票名称', key: 'name', width: 42 },
+      { header: '归属的报销类目', key: 'category', width: 24 },
+      { header: '金额', key: 'amount', width: 16, style: { numFmt: '¥#,##0.00' } },
+      { header: '发票类型', key: 'type', width: 20 },
+      { header: '税额', key: 'tax', width: 16, style: { numFmt: '¥#,##0.00' } },
+      { header: '备注', key: 'note', width: 42 },
+      { header: '发票附件', key: 'att', width: 46 },
+    ]
+    for (let i = 1; i <= 12; i += 1) {
+      sheet.addRow({
+        no: i,
+        date: new Date('2026-10-15T00:00:00.000Z'),
+        name: `2644700000201704024${i}.pdf`,
+        category: '办公费',
+        amount: 248,
+        type: '增值税专用发票',
+        tax: 14.04,
+        note: 'Google AI Ultra',
+        att: `PDF第${i}页（电子回单_${i}.pdf）`,
+      })
+    }
+
+    const res = await convertXlsxToPdf({
+      buffer: Buffer.from(await wb.xlsx.writeBuffer()),
+      filename: '报销明细.xlsx',
+      pdfFontPath: fontPath,
+    })
+    expect(res.orientations).toEqual(['landscape'])
+    const doc = await PDFDocument.load(res.pdfBuffer)
+    const page = doc.getPage(0)
+    const { width, height } = page.getSize()
+    expect(width).toBeCloseTo(841.89, 1)
+    expect(height).toBeCloseTo(595.28, 1)
+
+    // Decompress content stream(s) and verify every drawn rectangle stays within [marginX, pageWidth - marginX] and < 792pt
+    const { inflateSync } = await import('node:zlib')
+    const { PDFArray, PDFRawStream } = await import('pdf-lib')
+    const contents = page.node.Contents()
+    expect(contents).toBeDefined()
+    const streamObj = doc.context.lookup(contents!)
+    const rawStreams: InstanceType<typeof PDFRawStream>[] = []
+    if (streamObj instanceof PDFRawStream) {
+      rawStreams.push(streamObj)
+    } else if (streamObj instanceof PDFArray) {
+      for (let i = 0; i < streamObj.size(); i += 1) {
+        const entry = doc.context.lookup(streamObj.get(i))
+        if (entry instanceof PDFRawStream) rawStreams.push(entry)
+      }
+    }
+    expect(rawStreams.length).toBeGreaterThan(0)
+    const decoded = rawStreams
+      .map((s) => {
+        try {
+          return inflateSync(s.contents).toString('latin1')
+        } catch {
+          return Buffer.from(s.contents).toString('latin1')
+        }
+      })
+      .join('\n')
+    const rectMatches = [...decoded.matchAll(/(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+re\b/gu)]
+    expect(rectMatches.length).toBeGreaterThan(5)
+    let minX = Number.POSITIVE_INFINITY
+    let maxRight = 0
+    for (const match of rectMatches) {
+      const x = Number(match[1])
+      const w = Number(match[3])
+      minX = Math.min(minX, x)
+      maxRight = Math.max(maxRight, x + w)
+    }
+    expect(minX).toBeGreaterThanOrEqual(XLSX_LANDSCAPE_MARGIN_X_PT - 0.1)
+    expect(maxRight).toBeLessThanOrEqual(width - XLSX_LANDSCAPE_MARGIN_X_PT + 0.1)
+    // Also safely fits inside US Letter landscape (792pt) even at 100% Chrome default scale
+    expect(maxRight).toBeLessThan(792)
   })
 })

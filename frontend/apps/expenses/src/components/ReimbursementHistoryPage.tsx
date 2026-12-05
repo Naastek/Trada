@@ -301,11 +301,17 @@ export function ReimbursementHistoryPage({
     }
   }
 
+  const hasRevisableSubmission = useMemo(
+    () => Boolean(onReviseApproval) && submissions.some((row) => row.status === 'returned' && Boolean(row.canRevise)),
+    [onReviseApproval, submissions],
+  )
+
   const columns = useMemo<DataTableColumn<HistorySubmissionSummary>[]>(() => [
     {
       key: 'batch',
       title: '报销批次',
       width: 'identity',
+      minWidth: 180,
       required: true,
       getValue: (row) => `${row.batchTitle} ${row.serialNumber ?? ''}`.trim(),
       render: (row) => (
@@ -319,6 +325,7 @@ export function ReimbursementHistoryPage({
       key: 'amount',
       title: '报销金额',
       width: 'amount',
+      minWidth: 120,
       numeric: true,
       getValue: (row) => (row.totalAmountCents === null ? -1 : row.totalAmountCents / 100),
       render: (row) => <strong>{formatAmount(row.totalAmountCents)}</strong>,
@@ -327,6 +334,7 @@ export function ReimbursementHistoryPage({
       key: 'status',
       title: '审批状态',
       width: 'status',
+      minWidth: 112,
       getValue: (row) => APPROVAL_STATUS[row.status].label,
       render: (row) => {
         const badge = APPROVAL_STATUS[row.status]
@@ -342,6 +350,7 @@ export function ReimbursementHistoryPage({
       key: 'archiveStatus',
       title: '附件留存',
       width: 'status',
+      minWidth: 112,
       getValue: (row) => ARCHIVE_STATUS[row.archiveStatus].label,
       render: (row) => {
         const badge = ARCHIVE_STATUS[row.archiveStatus]
@@ -352,19 +361,25 @@ export function ReimbursementHistoryPage({
       key: 'invoiceCount',
       title: '发票',
       width: 'quantity',
+      minWidth: 96,
       render: (row) => (row.invoiceCount === null || row.invoiceCount === undefined ? '待补充' : `${row.invoiceCount} 张`),
     },
     {
       key: 'submittedAt',
       title: '提交时间',
       width: 'date',
+      minWidth: 152,
       render: (row) => formatDisplayDateTime(row.submittedAt),
     },
     {
       key: 'actions',
       title: '操作',
       titleContent: <span className="sr-only">操作</span>,
-      width: 'actions',
+      width: 'wide-actions',
+      minWidth: hasRevisableSubmission ? 384 : 276,
+      sortable: false,
+      filterable: false,
+      groupable: false,
       render: (row) => (
         <TableActions>
           {row.archiveStatus === 'retained' ? (
@@ -397,7 +412,7 @@ export function ReimbursementHistoryPage({
         </TableActions>
       ),
     },
-  ], [onReviseApproval, openDetail, openPrintConfirm, openingId, printingId])
+  ], [hasRevisableSubmission, onReviseApproval, openDetail, openPrintConfirm, openingId, printingId])
 
   const allWarnings = useMemo(() => {
     const merged = [...(detail?.printWarnings ?? []), ...runtimeWarnings]
@@ -741,7 +756,7 @@ export function ReimbursementHistoryPage({
         </p>
         <ul className="history-print-confirm-list">
           <li>请重点检查预览页面中<strong>是否存在多余空白页</strong>；</li>
-          <li>请核对表格与凭证的<strong>纸张方向（横/纵向）及缩放比例是否正常</strong>；</li>
+          <li>请核对纸张尺寸为 <strong>A4</strong>（若浏览器默认 Letter 请切换 A4 或将缩放设为「适合可打印区域」），并确认横/纵向方向正常；</li>
           <li>请确认<strong>总页数与各类附件是否有漏页</strong>后再正式打印。</li>
         </ul>
         {printConfirmDetailLoading ? (

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { PDFDocument, rgb } from 'pdf-lib'
 import sharp from 'sharp'
@@ -13,7 +13,7 @@ import type { CredentialScope } from './feishuCredentialVersions.js'
 import { returnedTaskSnapshot } from './feishuFormHelpers.js'
 import type { FeishuConnection, InboxRow, SubmissionFileRow, SubmissionRow } from './feishuTypes.js'
 import { HttpError } from './httpError.js'
-import { assemblePdfSegmentsLossless, buildLosslessPdfSegment, computeA4FitLayout, countPdfPagesLossless, embedSubsettedAnnotationFont } from './pdfLosslessMerge.js'
+import { applyPrintViewerPreferences, assemblePdfSegmentsLossless, buildLosslessPdfSegment, computeA4FitLayout, countPdfPagesLossless, embedSubsettedAnnotationFont, isNormalizedA4PdfBuffer, normalizeLegacyPdfBufferToA4 } from './pdfLosslessMerge.js'
 import { capturePdfSourceBaseline, inMemoryPlaceholderBaselines } from './pdfMergeFinalGate.js'
 import { loadPdfFontBundle, sanitizePdfText } from './pdfTextUtils.js'
 import type { AuditActor, BatchAttachmentForExport, BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
@@ -22,6 +22,7 @@ import { convertXlsxToPdf, validateXlsxWorkbookForPdf, XlsxConversionError } fro
 export const MAX_ARCHIVED_SUBMISSION_COUNT = 6
 
 const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const MERGED_PDF_ARCHIVE_VERSION_PREFIX = 'archived-v2-a4-'
 
 export interface HistoryInvoiceSummary {
   id: string
@@ -353,7 +354,8 @@ export class SubmissionHistoryService {
     }
     await mkdir(batchDir, { recursive: true })
     const id = randomUUID()
-    const storedPath = resolve(batchDir, `archived-${id}-${input.originalFilename}`)
+    const filePrefix = input.role === 'merged_pdf' ? MERGED_PDF_ARCHIVE_VERSION_PREFIX : 'archived-'
+    const storedPath = resolve(batchDir, `${filePrefix}${id}-${input.originalFilename}`)
     if (!isPathInside(rootDir, storedPath)) {
       throw new HttpError(409, '归档文件路径超出安全目录')
     }
@@ -1182,40 +1184,77 @@ export class SubmissionHistoryService {
     ownerAuthUserId: string
     role: 'merged_pdf' | 'workbook_xlsx'
     readonlyPreview?: boolean
+    submittedAt?: string
   }): Promise<{ buffer: Buffer; filename: string; mediaType: string }> {
     const existing = this.host.db
       .prepare('select * from expenses_submission_files where batch_id = ? and role = ?')
       .get(input.batchId, input.role) as unknown as SubmissionFileRow | undefined
 
+    let legacyExistingBuffer: Buffer | null = null
     if (existing) {
       const rootDir = resolve(this.host.storageDir)
       if (!isPathInside(rootDir, resolve(existing.stored_path))) {
         throw new HttpError(409, '归档文件路径无效')
       }
       const buffer = await this.readFileImpl()(existing.stored_path)
-      return { buffer, filename: existing.original_filename, mediaType: existing.media_type }
+      if (input.role !== 'merged_pdf') {
+        return { buffer, filename: existing.original_filename, mediaType: existing.media_type }
+      }
+      const hasCurrentLayoutVersion = basename(existing.stored_path).startsWith(MERGED_PDF_ARCHIVE_VERSION_PREFIX)
+      if (hasCurrentLayoutVersion && await isNormalizedA4PdfBuffer(buffer)) {
+        return { buffer, filename: existing.original_filename, mediaType: existing.media_type }
+      }
+      legacyExistingBuffer = buffer
     }
 
     const detail = this.hasRepositoryHistorySupport()
       ? this.host.repository.getHistoryBatchExportDetail(input.batchId)
       : undefined
     if (!detail) {
+      if (legacyExistingBuffer && input.role === 'merged_pdf') {
+        const normalized = await normalizeLegacyPdfBufferToA4(legacyExistingBuffer, {
+          inMemoryOnly: Boolean(input.readonlyPreview),
+        })
+        return {
+          buffer: normalized,
+          filename: existing?.original_filename || '报销附件.pdf',
+          mediaType: 'application/pdf',
+        }
+      }
       throw new HttpError(404, '未找到该报销单的归档文件')
     }
 
     const readPdfFile = this.readFileImpl()
     const mergeEngine = { inMemoryOnly: Boolean(input.readonlyPreview) }
-    const pdfPlan = await planExpensePdfPagination(detail, readPdfFile, { inMemoryOnly: mergeEngine.inMemoryOnly })
-    const buffer = input.role === 'workbook_xlsx'
-      ? await buildExpenseWorkbook(detail, { pdfPlan })
-      : await buildFeishuExpensePdf(detail, {
-          exportDate: reimbursementDate(this.host.now()),
-          pdfExportSettings: this.host.repository.getPdfExportSettings(),
-          pdfFontPath: this.host.pdfFontPath,
-          readPdfFile,
-          mergeEngine,
+    const exportDate = input.submittedAt && !Number.isNaN(Date.parse(input.submittedAt))
+      ? reimbursementDate(new Date(input.submittedAt))
+      : reimbursementDate(this.host.now())
+    let buffer: Buffer
+    try {
+      const pdfPlan = await planExpensePdfPagination(detail, readPdfFile, { inMemoryOnly: mergeEngine.inMemoryOnly })
+      buffer = input.role === 'workbook_xlsx'
+        ? await buildExpenseWorkbook(detail, { pdfPlan })
+        : await buildFeishuExpensePdf(detail, {
+            exportDate,
+            pdfExportSettings: this.host.repository.getPdfExportSettings(),
+            pdfFontPath: this.host.pdfFontPath,
+            readPdfFile,
+            mergeEngine,
+          })
+    } catch (error) {
+      if (legacyExistingBuffer && input.role === 'merged_pdf') {
+        const normalized = await normalizeLegacyPdfBufferToA4(legacyExistingBuffer, {
+          inMemoryOnly: Boolean(input.readonlyPreview),
         })
-    const filename = input.role === 'workbook_xlsx' ? '报销明细.xlsx' : '报销附件.pdf'
+        return {
+          buffer: normalized,
+          filename: existing?.original_filename || '报销附件.pdf',
+          mediaType: 'application/pdf',
+        }
+      }
+      throw error
+    }
+    const filename = existing?.original_filename || (input.role === 'workbook_xlsx' ? '报销明细.xlsx' : '报销附件.pdf')
     const mediaType = input.role === 'workbook_xlsx' ? XLSX_MEDIA_TYPE : 'application/pdf'
 
     if (!input.readonlyPreview) {
@@ -1400,13 +1439,14 @@ export class SubmissionHistoryService {
             )
           }
 
-          // ③ 归档《报销附件.pdf》（已含全部原始发票与单张 PDF/图片发票附件）
+          // ③ 归档《报销附件.pdf》（已含全部原始发票与单张 PDF/图片发票附件；旧版非标准 A4 归档自动重建）
           const mergedArtifact = await this.ensureSubmissionArtifactBuffer({
             submissionId,
             batchId: row.batch_id,
             ownerAuthUserId: row.owner_auth_user_id,
             role: 'merged_pdf',
             readonlyPreview: options.readonlyPreview,
+            submittedAt: row.submitted_at,
           })
           segments.push(mergedArtifact.buffer)
 
@@ -1458,7 +1498,10 @@ export class SubmissionHistoryService {
         throw new HttpError(409, '该报销单当前没有可打印的 PDF 内容')
       }
 
-      const finalBuffer = await assemblePdfSegmentsLossless(segments, {
+      const assembledBuffer = await assemblePdfSegmentsLossless(segments, {
+        inMemoryOnly: Boolean(options.readonlyPreview),
+      })
+      const finalBuffer = await applyPrintViewerPreferences(assembledBuffer, {
         inMemoryOnly: Boolean(options.readonlyPreview),
       })
       const label = summary.serialNumber || summary.batchTitle || submissionId
@@ -1503,6 +1546,7 @@ export class SubmissionHistoryService {
           ownerAuthUserId: row.owner_auth_user_id,
           role: input.fileId,
           readonlyPreview: input.readonlyPreview,
+          submittedAt: row.submitted_at,
         })
         return {
           ...artifact,

@@ -8,7 +8,7 @@ button { cursor: pointer; }
 .mobile-menu__group-label { grid-column: 1 / -1; padding: 8px 10px 2px; color: var(--color-text-muted); font-size: 12px; font-weight: 750; letter-spacing: .06em; }
 
 .expenses-view { min-width: 0; width: 100%; }
-.expenses-view--history, .expenses-view--feishu-identities, .expenses-view--audit, .expenses-view--pdf-export-settings { max-width: 1040px; margin-inline: auto; }
+.expenses-view--pdf-export-settings { max-width: 1040px; margin-inline: auto; }
 .expenses-view--feishu { max-width: 1120px; margin-inline: auto; }
 
 .table-wrap { overflow-x: auto; }

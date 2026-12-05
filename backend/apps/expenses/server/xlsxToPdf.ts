@@ -35,6 +35,7 @@ interface SheetPlan {
   orientation: 'portrait' | 'landscape'
   pageWidth: number
   pageHeight: number
+  marginX: number
   colWidths: number[]
   headerRows: ParsedRow[]
   dataRows: ParsedRow[]
@@ -44,7 +45,11 @@ interface SheetPlan {
 
 const PORTRAIT_A4 = { width: 595.28, height: 841.89 } as const
 const LANDSCAPE_A4 = { width: 841.89, height: 595.28 } as const
-const MARGIN_X = 24
+// Portrait uses 36pt (~12.7mm) symmetric margins; landscape uses 56pt (~19.8mm) symmetric margins
+// so the table right edge sits at 785.89pt — comfortable on standard A4 (841.89pt) and still fully
+// inside US Letter landscape (792pt) even if Chrome prints at 100% default scale without shrinking.
+export const XLSX_PORTRAIT_MARGIN_X_PT = 36
+export const XLSX_LANDSCAPE_MARGIN_X_PT = 56
 const MARGIN_TOP = 30
 const MARGIN_BOTTOM = 28
 const TITLE_HEIGHT = 18
@@ -242,7 +247,15 @@ function allocateColumnWidths(naturalWidths: number[], availableWidth: number): 
   const remainingWidth = Math.max(0, availableWidth - minColWidth * colCount)
   const excess = naturalWidths.map((w) => Math.max(1, w - minColWidth * 0.5))
   const totalExcess = excess.reduce((sum, w) => sum + w, 0)
-  return base.map((width, index) => width + (remainingWidth * excess[index]!) / totalExcess)
+  const widths = base.map((width, index) => width + (remainingWidth * excess[index]!) / totalExcess)
+  const sum = widths.reduce((acc, w) => acc + w, 0)
+  if (sum > availableWidth && widths.length > 0) {
+    const scale = availableWidth / sum
+    for (let i = 0; i < widths.length; i += 1) {
+      widths[i] = widths[i]! * scale
+    }
+  }
+  return widths
 }
 
 function buildSheetPlan(
@@ -325,7 +338,7 @@ function buildSheetPlan(
 
   const totalNaturalWidth = naturalWidths.reduce((sum, w) => sum + w, 0)
   const explicitOrientation = sheet.pageSetup?.orientation
-  const portraitContentWidth = PORTRAIT_A4.width - MARGIN_X * 2
+  const portraitContentWidth = PORTRAIT_A4.width - XLSX_PORTRAIT_MARGIN_X_PT * 2
   const orientation: 'portrait' | 'landscape' =
     explicitOrientation === 'landscape'
       ? 'landscape'
@@ -336,7 +349,8 @@ function buildSheetPlan(
           : 'portrait'
 
   const dimensions = orientation === 'landscape' ? LANDSCAPE_A4 : PORTRAIT_A4
-  const contentWidth = dimensions.width - MARGIN_X * 2
+  const marginX = orientation === 'landscape' ? XLSX_LANDSCAPE_MARGIN_X_PT : XLSX_PORTRAIT_MARGIN_X_PT
+  const contentWidth = dimensions.width - marginX * 2
   const colWidths = allocateColumnWidths(naturalWidths, contentWidth)
 
   return {
@@ -344,6 +358,7 @@ function buildSheetPlan(
     orientation,
     pageWidth: dimensions.width,
     pageHeight: dimensions.height,
+    marginX,
     colWidths,
     headerRows: parsedRows.filter((row) => row.isHeader),
     dataRows: parsedRows.filter((row) => !row.isHeader),
@@ -571,16 +586,23 @@ export async function convertXlsxToPdf(input: {
       const page = doc.addPage([plan.pageWidth, plan.pageHeight])
       pageDescriptors.push({ page, width: plan.pageWidth })
       const titleText = `${safeFilename} · ${plan.name}`
+      page.pushOperators(
+        pushGraphicsState(),
+        rectangle(plan.marginX, plan.pageHeight - MARGIN_TOP - 4, tableWidth, TITLE_HEIGHT + 4),
+        clip(),
+        endPath(),
+      )
       page.drawText(titleText, {
-        x: MARGIN_X,
+        x: plan.marginX,
         y: plan.pageHeight - MARGIN_TOP,
         size: 9.5,
         font,
         color: rgb(0.18, 0.21, 0.25),
       })
+      page.pushOperators(popGraphicsState())
       let cursorY = bodyTopY
       for (const headerRow of headerLayoutRows) {
-        drawLayoutRow(page, font, headerRow, cursorY, MARGIN_X, tableWidth, plan.fontSize, plan.lineHeight)
+        drawLayoutRow(page, font, headerRow, cursorY, plan.marginX, tableWidth, plan.fontSize, plan.lineHeight)
         cursorY -= headerRow.height
       }
       return { page, cursorY }
@@ -591,7 +613,7 @@ export async function convertXlsxToPdf(input: {
       if (current.cursorY - row.height < bodyBottomY) {
         current = startPage()
       }
-      drawLayoutRow(current.page, font, row, current.cursorY, MARGIN_X, tableWidth, plan.fontSize, plan.lineHeight)
+      drawLayoutRow(current.page, font, row, current.cursorY, plan.marginX, tableWidth, plan.fontSize, plan.lineHeight)
       current.cursorY -= row.height
     }
   }

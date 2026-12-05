@@ -313,4 +313,26 @@ describe('ReimbursementHistoryPage', () => {
     expect(openSpy).not.toHaveBeenCalled()
     openSpy.mockRestore()
   })
+
+  it('allocates wide non-clipping action column width and horizontal scroll min-width for both standard and returned rows', async () => {
+    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
+    const { unmount } = render(<ReimbursementHistoryPage />)
+    await screen.findByText('2026年12月差旅报销')
+
+    const standardTable = document.querySelector('table.trada-data-table') as HTMLTableElement
+    expect(standardTable).toBeTruthy()
+    const standardCols = Array.from(standardTable.querySelectorAll('colgroup col')) as HTMLTableColElement[]
+    expect(standardCols.at(-1)?.style.width).toBe('276px')
+    expect(standardTable.style.getPropertyValue('--trada-data-table-auto-min-width')).toBe('1048px')
+    unmount()
+
+    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary, returnedSummary] })
+    render(<ReimbursementHistoryPage onReviseApproval={vi.fn()} />)
+    await screen.findByText('退回待修改差旅')
+
+    const returnedTable = document.querySelector('table.trada-data-table') as HTMLTableElement
+    const returnedCols = Array.from(returnedTable.querySelectorAll('colgroup col')) as HTMLTableColElement[]
+    expect(returnedCols.at(-1)?.style.width).toBe('384px')
+    expect(returnedTable.style.getPropertyValue('--trada-data-table-auto-min-width')).toBe('1156px')
+  })
 })
