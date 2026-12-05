@@ -2,11 +2,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as browserTransport from '@trada/shared/browserTransport'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { clearAllPactaCaches } from './dataCache'
+import { InvoiceSubmissionModal } from './components/InvoiceSubmissionModal'
 import { InvoiceSubmissionsPage } from './components/InvoiceSubmissionsPage'
 import type {
   PactaActor,
+  PactaBusinessExpenseView,
   PactaContractSummary,
   PactaDispatchBatch,
   PactaInvoiceSubmission,
@@ -52,6 +54,77 @@ const sampleContracts: PactaContractSummary[] = [
     productProgress: [],
     orders: [],
     summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
+  {
+    contractId: 'fc-2',
+    code: 'FC-000002',
+    title: '恒冷采购合同',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-b',
+    customerGroupName: '恒冷集团',
+    parentContractId: null,
+    effectiveDate: '2026-09-01',
+    expiryDate: '2026-12-31',
+    ownEntityIds: ['own-1'],
+    ownEntityNames: ['广荟食品有限公司'],
+    counterpartyEntityIds: ['sup-2'],
+    counterpartyEntityNames: ['恒冷供应链科技有限公司'],
+    dealId: null,
+    dealCode: null,
+    dealName: null,
+    productProgress: [],
+    orders: [
+      {
+        allocationId: 'alloc-2',
+        fulfillmentLineId: 'line-2',
+        dispatchBatchId: 'batch-2',
+        batchCode: 'PD-000201',
+        sourceKind: 'pacta_native',
+        businessType: 'normal_trade',
+        fulfillmentStatus: 'received',
+        attributionStatus: 'matched',
+        pickupStatus: 'picked_up',
+        receiptStatus: 'received',
+        contractDirection: 'purchase',
+        allocationMode: 'single',
+        splitSequence: 0,
+        allocationStatus: 'confirmed',
+        productId: 'prod-2',
+        productCode: 'SP00008',
+        productName: '淡奶油',
+        productSpec: '10kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 10,
+        customerGroupName: '恒冷集团',
+        counterpartyName: '恒冷供应链科技有限公司',
+        receivingCompanyName: '广荟上海仓',
+        shipFromWarehouseName: '天津港仓',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        shipToLocationName: '上海仓',
+        destinationCity: '上海',
+        vehicleGroupCode: null,
+        vehicleNumber: null,
+        orderDate: '2026-10-02',
+        pickupDate: '2026-10-02',
+        shippingDate: '2026-10-02',
+        arrivalDate: '2026-10-03',
+        actualReceivedDate: '2026-10-03',
+        allocatedOrderedBoxQty: 150,
+        allocatedOrderedQtyTon: 1.5,
+        allocatedPickupBoxQty: 150,
+        allocatedPickupQtyTon: 1.5,
+        allocatedReceivedBoxQty: 150,
+        allocatedReceivedQtyTon: 1.5,
+        varianceBoxQty: 0,
+        varianceReason: null,
+        varianceDisposition: 'keep_open',
+        documentCount: 0,
+        notes: null,
+      },
+    ],
+    summary: { totalOrderLines: 1, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 1 },
   },
 ]
 
@@ -143,6 +216,74 @@ const sampleBatches: PactaDispatchBatch[] = [
   },
 ]
 
+const sampleExpenses: PactaBusinessExpenseView[] = [
+  {
+    id: 'exp-1',
+    code: 'BC-000001',
+    referenceNo: 'HY-01',
+    costType: 'freight',
+    label: '华东干线冷链运费',
+    allocationScope: 'order_allocated',
+    allocationBasis: 'auto_tonnage',
+    borneBy: 'company',
+    currency: 'CNY',
+    dealId: 'deal-1',
+    dealName: '顺新晖贸易归组',
+    ownEntityId: 'own-1',
+    ownEntityName: '广荟食品有限公司',
+    payeePartyId: 'carrier-1',
+    payeePartyName: '顺丰冷运有限公司',
+    periodStart: null,
+    periodEnd: null,
+    expectedPaymentDate: null,
+    externalTonnageNote: null,
+    notes: '',
+    status: 'actual',
+    grossAmount: '3200.00',
+    externalSharedTonnage: null,
+    externalSharedAmount: null,
+    estimatedAmount: '3000.00',
+    actualAmount: '3200.00',
+    offsetAmount: '0.00',
+    effectiveAmount: '3200.00',
+    scopedAllocatedTotal: '3200.00',
+    orderAllocations: [
+      {
+        id: 'oa-1',
+        dispatchBatchId: 'batch-1',
+        batchCode: 'PD-000126',
+        fulfillmentLineId: 'line-1',
+        productName: '牛油',
+        customerGroupId: 'grp-a',
+        weightTon: '5.0000',
+        weightSource: 'received',
+        allocatedAmount: '3200.00',
+        isManualOverride: false,
+      },
+    ],
+    contracts: [
+      {
+        legalContractId: 'lc-1',
+        folioContractId: 'fc-1',
+        contractNumber: 'FC-000001',
+        title: '顺新晖销售合同',
+        customerGroupId: 'grp-a',
+      },
+    ],
+    financeStatus: {
+      reconciliationStatus: 'unreconciled',
+      invoiceStatus: 'uninvoiced',
+      settlementStatus: 'unsettled',
+      isLocked: false,
+    },
+    isScopeTruncated: false,
+    canEdit: true,
+    editBlockedReason: null,
+    createdAt: '2026-10-03T00:00:00Z',
+    updatedAt: '2026-10-03T00:00:00Z',
+  },
+]
+
 const sampleSubmissions: PactaInvoiceSubmission[] = [
   {
     id: 'sub-pending',
@@ -202,12 +343,13 @@ const sampleSubmissions: PactaInvoiceSubmission[] = [
   },
 ]
 
-describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly preview)', () => {
+describe('InvoiceSubmissionsPage (per-invoice cards, batch upload, contract-order auto-linking, zero-amount)', () => {
   beforeEach(() => {
     clearAllPactaCaches()
     vi.restoreAllMocks()
     vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: sampleContracts })
     vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: sampleBatches })
+    vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({ items: sampleExpenses })
   })
 
   afterEach(() => {
@@ -216,7 +358,7 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
     vi.restoreAllMocks()
   })
 
-  it('1B: uploads invoice, triggers AI recognition preview strictly stripped of amounts, selects order link, and submits', async () => {
+  it('1B: uploads invoice into a card, prioritizes AI-matched counterparty, selects order link, and submits without amounts', async () => {
     const user = userEvent.setup()
     vi.spyOn(api, 'listInvoiceSubmissions').mockResolvedValue({ submissions: [] })
     const previewSpy = vi.spyOn(api, 'previewRecognizeInvoice').mockResolvedValue({
@@ -252,6 +394,8 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
 
     const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
     expect(uploadInput).toBeTruthy()
+    expect(uploadInput.multiple).toBe(true)
+
     const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'invoice.pdf', {
       type: 'application/pdf',
     })
@@ -261,7 +405,8 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
       expect(previewSpy).toHaveBeenCalledTimes(1)
     })
 
-    const previewCard = await screen.findByLabelText('1B 无金额识票核对结果')
+    const card = await screen.findByRole('article', { name: '发票卡片 invoice.pdf' })
+    const previewCard = await within(card).findByLabelText('1B 无金额识票核对结果')
     expect(within(previewCard).getByText('26312000006285410176')).toBeInTheDocument()
     expect(within(previewCard).getByText('2026-10-01')).toBeInTheDocument()
     expect(within(previewCard).getByText('广荟食品有限公司')).toBeInTheDocument()
@@ -270,11 +415,22 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
     // Strict zero-amount assertion in DOM
     expect(previewCard.textContent).not.toMatch(/829068|95380|192\.00|totalAmount|taxAmount|单价|税额|价税合计|[¥￥$]/i)
 
-    // Select an order line
-    const orderCheckbox = await screen.findByRole('checkbox', { name: /关联 PD-000126 牛油/ })
+    // AI quick-picks should recommend counterparty-matched FC-000001 and PD-000126
+    const aiPicks = within(card).getByLabelText('AI 往来方匹配推荐')
+    expect(within(aiPicks).getByText(/\+ 合同 FC-000001/)).toBeInTheDocument()
+    expect(within(aiPicks).getByText(/\+ 订单 PD-000126/)).toBeInTheDocument()
+
+    // No segmented category tabs should exist
+    expect(within(card).queryByText('订单与批次')).not.toBeInTheDocument()
+    expect(within(card).queryByText('运输车次')).not.toBeInTheDocument()
+
+    // Open associative search inside card and select standalone order PD-000126
+    const searchInput = within(card).getByRole('searchbox', { name: '搜索关联合同或订单' })
+    await user.click(searchInput)
+    const orderCheckbox = await within(card).findByRole('checkbox', { name: /关联 PD-000126 牛油/ })
     await user.click(orderCheckbox)
 
-    const submitBtn = screen.getByRole('button', { name: '提交财务核验' })
+    const submitBtn = within(card).getByRole('button', { name: '提交财务核验' })
     expect(submitBtn).toBeEnabled()
     await user.click(submitBtn)
 
@@ -286,6 +442,154 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
     expect(sentPayload.links).toEqual([{ linkKind: 'fulfillment_line', targetId: 'line-1' }])
     const payloadStr = JSON.stringify(sentPayload)
     expect(payloadStr).not.toMatch(/totalAmount|taxAmount|unitPrice|829068|95380|margin|currency/i)
+
+    expect(await within(card).findByText('已提交 · PI-000003')).toBeInTheDocument()
+  })
+
+  it('auto-associates parent contract when selecting an order, and supports expanding orders under a selected contract', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listInvoiceSubmissions').mockResolvedValue({ submissions: [] })
+    vi.spyOn(api, 'previewRecognizeInvoice').mockResolvedValue({
+      preview: null,
+      fileSha256: 'sha-order-contract',
+      duplicateWarning: null,
+      fallbackToManual: false,
+      warning: null,
+    })
+    const createSpy = vi.spyOn(api, 'createInvoiceSubmission').mockResolvedValue({
+      submission: { ...sampleSubmissions[0]!, id: 'sub-linked', code: 'PI-000010' },
+    })
+
+    const { container } = render(<InvoiceSubmissionsPage actor={salesActor} />)
+    const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'purchase.pdf', { type: 'application/pdf' })
+    await user.upload(uploadInput, file)
+
+    const card = await screen.findByRole('article', { name: '发票卡片 purchase.pdf' })
+    await user.click(within(card).getByText('采购收票'))
+
+    // Search for order PD-000201 (which belongs to FC-000002)
+    const searchInput = within(card).getByRole('searchbox', { name: '搜索关联合同或订单' })
+    await user.type(searchInput, 'PD-000201')
+    await user.click(await within(card).findByRole('checkbox', { name: /关联 PD-000201 淡奶油/ }))
+
+    // Selected hierarchy automatically renders FC-000002 -> PD-000201
+    const selectedTree = within(card).getByLabelText('已选关联对象')
+    expect(within(selectedTree).getByText(/FC-000002 · 恒冷采购合同/)).toBeInTheDocument()
+    const childGroup = within(selectedTree).getByLabelText('合同 FC-000002 旗下已选订单')
+    expect(within(childGroup).getByText(/PD-000201 · 淡奶油/)).toBeInTheDocument()
+
+    // Unchecking PD-000201 also clears the auto-associated FC-000002
+    await user.click(within(selectedTree).getByRole('button', { name: '移除关联订单 PD-000201 淡奶油' }))
+    expect(within(card).queryByLabelText('已选关联对象')).not.toBeInTheDocument()
+
+    // Now select contract FC-000002 first, expand its orders inline, and submit whole or child order
+    await user.clear(searchInput)
+    await user.type(searchInput, 'FC-000002')
+    await user.click(await within(card).findByRole('checkbox', { name: /关联合同 FC-000002 恒冷采购合同/ }))
+    const treeAfterContract = within(card).getByLabelText('已选关联对象')
+    expect(within(treeAfterContract).getByText('整份合同')).toBeInTheDocument()
+
+    // Expand orders directly on selected contract FC-000002 and check PD-000201
+    await user.click(within(treeAfterContract).getByRole('button', { name: /展开订单 \(1\)/ }))
+    await user.click(await within(treeAfterContract).findByRole('checkbox', { name: /勾选合同内订单 PD-000201 淡奶油/ }))
+
+    await user.click(within(card).getByRole('button', { name: '提交财务核验' }))
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(createSpy.mock.calls[0]![0]).toMatchObject({
+      submissionKind: 'purchase_invoice',
+      links: [
+        { linkKind: 'folio_contract', targetId: 'fc-2' },
+        { linkKind: 'fulfillment_line', targetId: 'line-2' },
+      ],
+    })
+  })
+
+  it('supports batch multi-file upload, per-card AI recognition, partial failure recovery, and expense linking', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listInvoiceSubmissions').mockResolvedValue({ submissions: [] })
+    vi.spyOn(api, 'previewRecognizeInvoice').mockImplementation(async (input) => ({
+      preview: {
+        invoiceKind: { value: 'vat_digital_special', sourceText: null, confidence: 'high' },
+        invoiceCode: { value: null, sourceText: null, confidence: 'low' },
+        invoiceNumber: { value: input.fileName === 'inv-a.pdf' ? 'INV-A001' : 'INV-B002', sourceText: null, confidence: 'high' },
+        issueDate: { value: '2026-10-05', sourceText: null, confidence: 'high' },
+        sellerName: { value: input.fileName === 'inv-b.png' ? '顺丰冷运有限公司' : '广荟食品有限公司', sourceText: null, confidence: 'high' },
+        sellerTaxId: { value: null, sourceText: null, confidence: 'low' },
+        buyerName: { value: input.fileName === 'inv-a.pdf' ? '顺新晖（东莞）供应链管理有限公司' : '广荟食品有限公司', sourceText: null, confidence: 'high' },
+        buyerTaxId: { value: null, sourceText: null, confidence: 'low' },
+        warnings: [],
+        provider: 'qwen',
+        model: 'qwen3.8-max',
+      },
+      fileSha256: `sha-${input.fileName}`,
+      duplicateWarning: null,
+      fallbackToManual: false,
+      warning: null,
+    }))
+
+    let callNum = 0
+    const createSpy = vi.spyOn(api, 'createInvoiceSubmission').mockImplementation(async (input) => {
+      callNum += 1
+      if (input.fileName === 'inv-b.png' && callNum === 2) {
+        throw new ApiError('模拟费用发票暂存冲突，请调整后重提', 409)
+      }
+      return {
+        submission: {
+          ...sampleSubmissions[0]!,
+          id: `sub-batch-${callNum}`,
+          code: `PI-00010${callNum}`,
+          fileName: input.fileName,
+          submissionKind: input.submissionKind,
+          links: input.links,
+        },
+      }
+    })
+
+    const { container } = render(<InvoiceSubmissionsPage actor={salesActor} />)
+    const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
+
+    const fileA = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x31])], 'inv-a.pdf', { type: 'application/pdf' })
+    const fileB = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x32])], 'inv-b.png', { type: 'image/png' })
+    await user.upload(uploadInput, [fileA, fileB])
+
+    const cardA = await screen.findByRole('article', { name: '发票卡片 inv-a.pdf' })
+    const cardB = await screen.findByRole('article', { name: '发票卡片 inv-b.png' })
+
+    // Card A: pick AI-recommended contract FC-000001
+    await waitFor(() => {
+      expect(within(cardA).getByText('INV-A001')).toBeInTheDocument()
+    })
+    await user.click(within(cardA).getByRole('button', { name: /\+ 合同 FC-000001/ }))
+
+    // Card B: switch to 费用收票 -> directly associates BC-000001 with contract/order attribution and zero amounts
+    await user.click(within(cardB).getByText('费用收票'))
+    const expSearch = within(cardB).getByRole('searchbox', { name: '搜索业务费用单' })
+    await user.click(expSearch)
+    await user.click(await within(cardB).findByRole('checkbox', { name: /关联 BC-000001 华东干线冷链运费/ }))
+    expect(cardB.textContent).not.toMatch(/3,?200\.00/)
+
+    // Batch submit all ready cards
+    const batchBtn = screen.getByRole('button', { name: '批量提交全部就绪发票 (2)' })
+    await user.click(batchBtn)
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(2)
+    })
+
+    // Card A succeeded, Card B failed and stays editable in-place
+    expect(await within(cardA).findByText('已提交 · PI-000101')).toBeInTheDocument()
+    expect(await within(cardB).findByText('模拟费用发票暂存冲突，请调整后重提')).toBeInTheDocument()
+    expect(within(cardB).getByText('提交失败')).toBeInTheDocument()
+
+    // Retry Card B in-place
+    await user.click(within(cardB).getByRole('button', { name: '提交此张' }))
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(3)
+    })
+    expect(await within(cardB).findByText('已提交 · PI-000103')).toBeInTheDocument()
   })
 
   it('blocks submission when duplicate active SHA-256 warning is returned', async () => {
@@ -305,8 +609,34 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
     await user.upload(uploadInput, file)
 
     expect(await screen.findByText(/PI-000001.*请勿重复提交/)).toBeInTheDocument()
-    await user.click(await screen.findByRole('checkbox', { name: /关联 PD-000126 牛油/ }))
-    expect(screen.getByRole('button', { name: '提交财务核验' })).toBeDisabled()
+    const card = await screen.findByRole('article', { name: '发票卡片 dup.png' })
+    await user.click(within(card).getByRole('searchbox', { name: '搜索关联合同或订单' }))
+    await user.click(await within(card).findByRole('checkbox', { name: /关联 PD-000126 牛油/ }))
+    expect(within(card).getByRole('button', { name: '提交财务核验' })).toBeDisabled()
+  })
+
+  it('pre-fills both order and its corresponding contract in InvoiceSubmissionModal shortcut', async () => {
+    render(
+      <InvoiceSubmissionModal
+        request={{
+          mode: 'create',
+          title: '提交关联发票 · PD-000201',
+          initialKind: 'purchase_invoice',
+          initialLinks: [{ linkKind: 'fulfillment_line', targetId: 'line-2' }],
+        }}
+        actor={salesActor}
+        contracts={sampleContracts}
+        batches={sampleBatches}
+        expenses={sampleExpenses}
+        onClose={vi.fn()}
+        onSubmitted={vi.fn()}
+      />,
+    )
+
+    const modal = await screen.findByRole('dialog', { name: '提交关联发票 · PD-000201' })
+    const tree = within(modal).getByLabelText('已选关联对象')
+    expect(within(tree).getByText(/FC-000002 · 恒冷采购合同/)).toBeInTheDocument()
+    expect(within(tree).getByText(/PD-000201 · 淡奶油/)).toBeInTheDocument()
   })
 
   it('shows own submission records with zero-amount return reason, and supports withdraw & resubmit', async () => {
@@ -360,7 +690,6 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
 
     expect(await screen.findByText(/只读模拟期间仅可查看本人历史投递状态/)).toBeInTheDocument()
     expect(container.querySelector('input[type="file"]')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '提交财务核验' })).toBeDisabled()
     const pendingRow = await screen.findByText('PI-000001')
     expect(within(pendingRow.closest('tr') as HTMLElement).getByRole('button', { name: '撤回' })).toBeDisabled()
     const returnedRow = screen.getByText('PI-000002').closest('tr') as HTMLElement
@@ -374,6 +703,6 @@ describe('InvoiceSubmissionsPage (1B zero-amount AI recognition, P0-1, readonly 
       />,
     )
     expect(await screen.findByText(/未授予「发票单据：上传与提交核验」权限/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '提交财务核验' })).toBeDisabled()
+    expect(container.querySelector('input[type="file"]')).toBeDisabled()
   })
 })

@@ -524,14 +524,16 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
       />,
     )
 
-    // Switch link tab to 业务费用 and verify option text never shows money
-    await user.click(screen.getByText('业务费用'))
-    const expenseCheckbox = await screen.findByRole('checkbox', { name: /关联 BC-000001 华东干线冷链运费/ })
-    expect(document.body.textContent).not.toMatch(/2,?400\.00/)
-
     const uploadInput = container.querySelector('input[type="file"]') as HTMLInputElement
     const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'freight.pdf', { type: 'application/pdf' })
     await user.upload(uploadInput, file)
+
+    // Focus associative business expense search directly (no segmented tabs) and verify option text never shows money
+    const expenseSearch = screen.getByRole('searchbox', { name: '搜索业务费用单' })
+    await user.click(expenseSearch)
+    const expenseCheckbox = await screen.findByRole('checkbox', { name: /关联 BC-000001 华东干线冷链运费/ })
+    expect(document.body.textContent).not.toMatch(/2,?400\.00/)
+
     await user.click(expenseCheckbox)
     await user.click(screen.getByRole('button', { name: '提交财务核验' }))
 

@@ -1729,6 +1729,219 @@
   border-top: 1px solid var(--color-border-hairline);
 }
 
+.pacta-invoice-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-invoice-batch-bar__summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.pacta-invoice-batch-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pacta-invoice-draft-list {
+  display: grid;
+  gap: 14px;
+}
+
+.pacta-invoice-draft-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-invoice-draft-card--submitted {
+  background: color-mix(in srgb, var(--color-success, #107c10) 6%, var(--color-surface-subtle));
+}
+
+.pacta-invoice-draft-card--failed {
+  background: color-mix(in srgb, var(--color-danger, #c4314b) 6%, var(--color-surface-subtle));
+}
+
+.pacta-invoice-draft-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.pacta-invoice-draft-card__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--color-heading);
+}
+
+.pacta-invoice-draft-card__submitted-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.pacta-invoice-selector {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pacta-invoice-selected-tree {
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-invoice-tree-group {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-surface-alt);
+}
+
+.pacta-invoice-tree-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pacta-invoice-tree-group__identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pacta-invoice-tree-group__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pacta-invoice-kind-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.pacta-invoice-tree-children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-border-hairline);
+}
+
+.pacta-invoice-tree-expand-list {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0 2px 10px;
+  border-left: 2px solid var(--color-border-hairline);
+}
+
+.pacta-invoice-ai-picks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pacta-invoice-ai-picks__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.pacta-invoice-ai-pick-btn {
+  background: var(--color-surface-alt);
+}
+
+.pacta-invoice-search-box {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pacta-invoice-dropdown {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover, 0 6px 20px rgba(0, 0, 0, 0.08));
+}
+
+.pacta-invoice-dropdown__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.pacta-invoice-dropdown__sections {
+  display: grid;
+  gap: 10px;
+}
+
+.pacta-invoice-dropdown__section {
+  display: grid;
+  gap: 4px;
+}
+
+.pacta-invoice-dropdown__section-title {
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.pacta-invoice-contract-option-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .trada-workspace-tabs__tab > .pacta-tab-pending-badge {
   order: 2;
   margin-inline-start: 2px;

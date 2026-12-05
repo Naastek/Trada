@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Send, Sparkles, X } from 'lucide-react'
-import { Checkbox } from '@trada/ui/checkbox'
-import { Button, CopyButton, SegmentedControl } from '@trada/ui/controls'
-import { FileInput, SearchField, TextAreaField } from '@trada/ui/form'
-import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, InlineStatus, MicroStatus } from '@trada/ui/states'
+import { Send } from 'lucide-react'
+import { Button, SegmentedControl } from '@trada/ui/controls'
+import { FileInput, TextAreaField } from '@trada/ui/form'
+import { ErrorState, MicroStatus } from '@trada/ui/states'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { api, ApiError, toast } from '../api'
 import type {
@@ -12,32 +10,26 @@ import type {
   PactaBusinessExpenseView,
   PactaContractSummary,
   PactaDispatchBatch,
-  PactaInvoicePreviewPayload,
   PactaInvoiceSubmission,
   PactaInvoiceSubmissionKind,
   PactaInvoiceSubmissionLink,
-  PactaInvoiceSubmissionLinkKind,
 } from '../types'
 import {
+  buildInvoiceLinkGraph,
   buildInvoiceLinkOptions,
   canSubmitInvoices,
+  expandInitialInvoiceLinks,
   formatInvoiceFileByteSize,
-  INVOICE_PREVIEW_KIND_LABELS,
   INVOICE_SUBMISSION_KIND_LABELS,
   readValidatedInvoiceFile,
+  recognizePreparedInvoiceFile,
   sanitizeClientInvoicePreview,
   type InvoiceLinkOption,
+  type InvoicePreviewState,
+  type PreparedInvoiceFile,
 } from '../utils/invoiceSubmission'
-
-type LinkCategoryTab = 'orders' | 'vehicles' | 'contracts' | 'expenses'
-
-function linkKindTag(kind: PactaInvoiceSubmissionLinkKind): string {
-  if (kind === 'fulfillment_line') return '订单'
-  if (kind === 'dispatch_batch') return '批次'
-  if (kind === 'vehicle_group') return '车次'
-  if (kind === 'other_cost_item') return '费用'
-  return '合同'
-}
+import { InvoiceLinkSelector } from './InvoiceLinkSelector'
+import { InvoiceAccessBanners, InvoicePreviewIdentityCard } from './InvoicePreviewIdentityCard'
 
 export interface InvoiceSubmissionComposerProps {
   actor: PactaActor | null
@@ -75,24 +67,29 @@ export function InvoiceSubmissionComposer({
   const hasSubmitPermission = canSubmitInvoices(actor)
   const writeBlocked = readOnlyPreview || !hasSubmitPermission
 
+  const graph = useMemo(
+    () => buildInvoiceLinkGraph(contracts, batches, expenses),
+    [contracts, batches, expenses],
+  )
+  const optionByKey = useMemo(() => {
+    const opts = buildInvoiceLinkOptions(contracts, batches, expenses)
+    return new Map<string, InvoiceLinkOption>(opts.map((o) => [o.key, o]))
+  }, [contracts, batches, expenses])
+
+  const initialSeed = useMemo(
+    () => expandInitialInvoiceLinks(resubmitTarget ? resubmitTarget.links : initialLinks, graph),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [resubmitTarget?.id, initialLinks, graph],
+  )
+
   const [submissionKind, setSubmissionKind] = useState<PactaInvoiceSubmissionKind>(
     resubmitTarget?.submissionKind ?? initialKind,
   )
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [encodedFile, setEncodedFile] = useState<{
-    base64: string
-    mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'
-    fileName: string
-    byteSize: number
-  } | null>(null)
+  const [encodedFile, setEncodedFile] = useState<PreparedInvoiceFile | null>(null)
   const [fileError, setFileError] = useState('')
   const [recognizing, setRecognizing] = useState(false)
-  const [previewResult, setPreviewResult] = useState<{
-    preview: PactaInvoicePreviewPayload | null
-    duplicateWarning: string | null
-    fallbackToManual: boolean
-    warning: string | null
-  } | null>(() =>
+  const [previewResult, setPreviewResult] = useState<InvoicePreviewState | null>(() =>
     resubmitTarget?.previewRecognition
       ? {
           preview: sanitizeClientInvoicePreview(resubmitTarget.previewRecognition),
@@ -103,17 +100,8 @@ export function InvoiceSubmissionComposer({
       : null,
   )
 
-  const [selectedLinks, setSelectedLinks] = useState<PactaInvoiceSubmissionLink[]>(() =>
-    resubmitTarget ? resubmitTarget.links : initialLinks,
-  )
-  const [linkCategory, setLinkCategory] = useState<LinkCategoryTab>(() => {
-    const seed = resubmitTarget?.links ?? initialLinks
-    if (seed.some((l) => l.linkKind === 'other_cost_item')) return 'expenses'
-    if (seed.some((l) => l.linkKind === 'vehicle_group')) return 'vehicles'
-    if (seed.length > 0 && seed.every((l) => l.linkKind === 'folio_contract')) return 'contracts'
-    return 'orders'
-  })
-  const [linkQuery, setLinkQuery] = useState('')
+  const [selectedLinks, setSelectedLinks] = useState<PactaInvoiceSubmissionLink[]>(() => initialSeed.links)
+  const [wholeContractIds, setWholeContractIds] = useState<Set<string>>(() => initialSeed.wholeContractIds)
   const [submitterNote, setSubmitterNote] = useState(resubmitTarget?.submitterNote ?? initialNote)
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -122,9 +110,11 @@ export function InvoiceSubmissionComposer({
   const resubmitTargetId = resubmitTarget?.id ?? null
 
   useEffect(() => {
+    const expanded = expandInitialInvoiceLinks(resubmitTarget ? resubmitTarget.links : initialLinks, graph)
     if (resubmitTarget) {
       setSubmissionKind(resubmitTarget.submissionKind)
-      setSelectedLinks(resubmitTarget.links)
+      setSelectedLinks(expanded.links)
+      setWholeContractIds(expanded.wholeContractIds)
       setSubmitterNote(resubmitTarget.submitterNote)
       setPreviewResult(
         resubmitTarget.previewRecognition
@@ -143,44 +133,11 @@ export function InvoiceSubmissionComposer({
       return
     }
     setSubmissionKind(initialKind)
-    setSelectedLinks(initialLinks)
+    setSelectedLinks(expanded.links)
+    setWholeContractIds(expanded.wholeContractIds)
     setSubmitterNote(initialNote)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resubmitTargetId, initialKind, initialLinksSignature, initialNote])
-
-  const allLinkOptions = useMemo(
-    () => buildInvoiceLinkOptions(contracts, batches, expenses),
-    [contracts, batches, expenses],
-  )
-  const optionByKey = useMemo(() => {
-    const map = new Map<string, InvoiceLinkOption>()
-    for (const opt of allLinkOptions) map.set(opt.key, opt)
-    return map
-  }, [allLinkOptions])
-
-  const selectedKeySet = useMemo(
-    () => new Set(selectedLinks.map((l) => `${l.linkKind}:${l.targetId}`)),
-    [selectedLinks],
-  )
-
-  const filteredOptions = useMemo(() => {
-    const q = linkQuery.trim().toLowerCase()
-    return allLinkOptions
-      .filter((opt) => {
-        if (linkCategory === 'orders') {
-          return opt.linkKind === 'fulfillment_line' || opt.linkKind === 'dispatch_batch'
-        }
-        if (linkCategory === 'vehicles') {
-          return opt.linkKind === 'vehicle_group'
-        }
-        if (linkCategory === 'expenses') {
-          return opt.linkKind === 'other_cost_item'
-        }
-        return opt.linkKind === 'folio_contract'
-      })
-      .filter((opt) => !q || opt.searchText.includes(q) || opt.code.toLowerCase().includes(q))
-      .slice(0, 60)
-  }, [allLinkOptions, linkCategory, linkQuery])
 
   const handleSelectFile = async (file: File | null) => {
     setFileError('')
@@ -196,12 +153,7 @@ export function InvoiceSubmissionComposer({
       return
     }
 
-    let prepared: {
-      base64: string
-      mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'
-      fileName: string
-      byteSize: number
-    }
+    let prepared: PreparedInvoiceFile
     try {
       prepared = await readValidatedInvoiceFile(file)
     } catch (cause) {
@@ -217,47 +169,17 @@ export function InvoiceSubmissionComposer({
     setRecognizing(true)
     setPreviewResult(null)
     try {
-      const res = await api.previewRecognizeInvoice({
-        base64: prepared.base64,
-        mimeType: prepared.mimeType,
-        fileName: prepared.fileName,
-      })
-      setPreviewResult({
-        preview: sanitizeClientInvoicePreview(res.preview),
-        duplicateWarning: res.duplicateWarning,
-        fallbackToManual: res.fallbackToManual,
-        warning: res.warning,
-      })
-    } catch (cause) {
-      if (cause instanceof ApiError && (cause.status === 400 || cause.status === 403 || cause.status === 413)) {
-        setFileError(cause.message)
+      const { result, fatalError } = await recognizePreparedInvoiceFile(prepared)
+      if (fatalError) {
+        setFileError(fatalError)
         setSelectedFile(null)
         setEncodedFile(null)
       } else {
-        setPreviewResult({
-          preview: null,
-          duplicateWarning: null,
-          fallbackToManual: true,
-          warning: cause instanceof ApiError ? cause.message : '发票 AI 识票暂不可用，请核对原件后直接提交',
-        })
+        setPreviewResult(result)
       }
     } finally {
       setRecognizing(false)
     }
-  }
-
-  const toggleLink = (link: PactaInvoiceSubmissionLink) => {
-    const key = `${link.linkKind}:${link.targetId}`
-    setSelectedLinks((prev) => {
-      if (prev.some((item) => `${item.linkKind}:${item.targetId}` === key)) {
-        return prev.filter((item) => `${item.linkKind}:${item.targetId}` !== key)
-      }
-      if (prev.length >= 50) {
-        toast('单次最多关联 50 个业务对象', 'error')
-        return prev
-      }
-      return [...prev, link]
-    })
   }
 
   const isResubmit = mode === 'resubmit' && Boolean(resubmitTarget)
@@ -280,7 +202,7 @@ export function InvoiceSubmissionComposer({
       return
     }
     if (selectedLinks.length === 0) {
-      setSubmitError('请至少选择一个关联订单、车次、合同或业务费用')
+      setSubmitError('请至少选择一个关联合同、订单或业务费用')
       return
     }
     if (hasDuplicateBlocker) {
@@ -322,7 +244,10 @@ export function InvoiceSubmissionComposer({
         setEncodedFile(null)
         setPreviewResult(null)
         setSubmitterNote('')
-        if (!compact) setSelectedLinks([])
+        if (!compact) {
+          setSelectedLinks([])
+          setWholeContractIds(new Set())
+        }
         await onSubmitted(res.submission)
       }
     } catch (cause) {
@@ -332,21 +257,9 @@ export function InvoiceSubmissionComposer({
     }
   }
 
-  const preview = previewResult?.preview ?? null
-
   return (
     <div className="pacta-invoice-composer">
-      {readOnlyPreview ? (
-        <div className="pacta-receipt-banner" role="status">
-          <MicroStatus tone="warning">只读模拟</MicroStatus>
-          <span>只读模拟期间仅可查看本人历史投递状态，禁止发票上传、AI 识票、提交、撤回或重提。</span>
-        </div>
-      ) : !hasSubmitPermission ? (
-        <div className="pacta-receipt-banner pacta-receipt-banner--danger" role="status">
-          <MicroStatus tone="danger">权限受限</MicroStatus>
-          <span>当前账号未授予「发票单据：上传与提交核验」权限，请联系管理员在 PassAuth 开通。</span>
-        </div>
-      ) : null}
+      <InvoiceAccessBanners readOnlyPreview={readOnlyPreview} hasSubmitPermission={hasSubmitPermission} />
 
       {isResubmit && resubmitTarget?.returnReasonLabel ? (
         <div className="pacta-receipt-banner pacta-receipt-banner--danger" role="status">
@@ -392,78 +305,7 @@ export function InvoiceSubmissionComposer({
             onReject={(msg) => setFileError(msg)}
           />
 
-          {recognizing ? (
-            <div className="pacta-invoice-preview-status">
-              <InlineStatus status="saving" message="正在触发 AI 识票核对（仅提取票号、日期与购销方）…" />
-            </div>
-          ) : null}
-
-          {previewResult?.duplicateWarning ? (
-            <div className="pacta-receipt-banner pacta-receipt-banner--danger" role="alert">
-              <MicroStatus tone="danger" blocker>
-                {previewResult.duplicateWarning}
-              </MicroStatus>
-            </div>
-          ) : null}
-
-          {preview ? (
-            <div className="pacta-summary-strip pacta-invoice-preview-card" aria-label="1B 无金额识票核对结果">
-              <div className="pacta-invoice-preview-card__head">
-                <span className="pacta-invoice-preview-card__title">
-                  <Sparkles size={14} aria-hidden="true" />
-                  <span>发票身份核对（不含金额）</span>
-                </span>
-                {preview.invoiceKind.value ? (
-                  <MicroStatus tone="info">
-                    {INVOICE_PREVIEW_KIND_LABELS[preview.invoiceKind.value] ?? preview.invoiceKind.value}
-                  </MicroStatus>
-                ) : null}
-              </div>
-              <div className="pacta-invoice-preview-card__fields">
-                <div className="pacta-summary-metric">
-                  <span>发票号码</span>
-                  <strong>
-                    {preview.invoiceNumber.value ? (
-                      <span className="pacta-code-inline">
-                        <span className="pacta-row-code">{preview.invoiceNumber.value}</span>
-                        <CopyButton iconOnly label="复制发票号" value={preview.invoiceNumber.value} />
-                      </span>
-                    ) : (
-                      '未识别'
-                    )}
-                  </strong>
-                </div>
-                <div className="pacta-summary-metric">
-                  <span>开票日期</span>
-                  <strong>{preview.issueDate.value || '未识别'}</strong>
-                </div>
-                {preview.invoiceCode.value ? (
-                  <div className="pacta-summary-metric">
-                    <span>发票代码</span>
-                    <strong className="pacta-row-code">{preview.invoiceCode.value}</strong>
-                  </div>
-                ) : null}
-                <div className="pacta-summary-metric">
-                  <span>销售方</span>
-                  <strong>{preview.sellerName.value || '未识别'}</strong>
-                  {preview.sellerTaxId.value ? (
-                    <span className="pacta-row-code">{preview.sellerTaxId.value}</span>
-                  ) : null}
-                </div>
-                <div className="pacta-summary-metric">
-                  <span>购买方</span>
-                  <strong>{preview.buyerName.value || '未识别'}</strong>
-                  {preview.buyerTaxId.value ? (
-                    <span className="pacta-row-code">{preview.buyerTaxId.value}</span>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          ) : previewResult?.fallbackToManual && previewResult.warning ? (
-            <div className="pacta-receipt-banner" role="status">
-              <MicroStatus tone="warning">{previewResult.warning}</MicroStatus>
-            </div>
-          ) : null}
+          <InvoicePreviewIdentityCard recognizing={recognizing} previewResult={previewResult} />
 
           <TextAreaField
             label="提交备注（仅非金额交接说明）"
@@ -477,87 +319,19 @@ export function InvoiceSubmissionComposer({
         </div>
 
         <div className="pacta-invoice-composer__col">
-          <div className="pacta-invoice-composer__row">
-            <span className="pacta-invoice-composer__label">
-              关联业务对象 *（已选 {selectedLinks.length} 项）
-            </span>
-            <SegmentedControl
-              ariaLabel="关联对象分类"
-              value={linkCategory}
-              onChange={(v) => setLinkCategory(v as LinkCategoryTab)}
-              options={[
-                { value: 'orders', label: '订单与批次' },
-                { value: 'expenses', label: '业务费用' },
-                { value: 'vehicles', label: '运输车次' },
-                { value: 'contracts', label: '关联合同' },
-              ]}
-            />
-          </div>
-
-          {selectedLinks.length > 0 ? (
-            <div className="pacta-invoice-selected-chips" aria-label="已选关联对象">
-              {selectedLinks.map((link) => {
-                const key = `${link.linkKind}:${link.targetId}`
-                const opt = optionByKey.get(key)
-                const label = opt ? `${opt.code} · ${opt.title}` : `${linkKindTag(link.linkKind)} · ${link.targetId.slice(0, 8)}`
-                return (
-                  <span key={key} className="pacta-contract-chip pacta-invoice-chip">
-                    <span>{label}</span>
-                    {!writeBlocked ? (
-                      <button
-                        type="button"
-                        className="pacta-invoice-chip__remove"
-                        aria-label={`移除关联 ${label}`}
-                        onClick={() => toggleLink(link)}
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </span>
-                )
-              })}
-            </div>
-          ) : null}
-
-          <SearchField
-            ariaLabel="搜索关联订单、业务费用、车次或合同"
-            value={linkQuery}
-            onValueChange={setLinkQuery}
-            placeholder="搜索批次号 PD-、费用 BC-、车次 PV-、合同 FC-、产品或往来方…"
+          <InvoiceLinkSelector
+            submissionKind={submissionKind}
+            preview={previewResult?.preview ?? null}
+            graph={graph}
+            optionByKey={optionByKey}
+            selectedLinks={selectedLinks}
+            wholeContractIds={wholeContractIds}
+            disabled={writeBlocked || submitting}
+            onChange={(next) => {
+              setSelectedLinks(next.links)
+              setWholeContractIds(next.wholeContractIds)
+            }}
           />
-
-          <ScrollArea className="pacta-invoice-link-scroll" viewportClassName="pacta-invoice-link-scroll__viewport">
-            {filteredOptions.length === 0 ? (
-              <div className="pacta-invoice-link-empty">
-                <FileText size={16} aria-hidden="true" />
-                <span>没有匹配的可关联业务对象</span>
-              </div>
-            ) : (
-              <ul className="pacta-invoice-link-list" role="list">
-                {filteredOptions.map((opt) => {
-                  const checked = selectedKeySet.has(opt.key)
-                  return (
-                    <li key={opt.key} className="pacta-invoice-link-item">
-                      <Checkbox
-                        ariaLabel={`关联 ${opt.code} ${opt.title}`}
-                        checked={checked}
-                        disabled={writeBlocked || submitting}
-                        onCheckedChange={() => toggleLink({ linkKind: opt.linkKind, targetId: opt.targetId })}
-                      >
-                        <span className="pacta-invoice-link-item__content">
-                          <span className="pacta-invoice-link-item__top">
-                            <span className="pacta-row-code">{opt.code}</span>
-                            <span className="pacta-cell-primary">{opt.title}</span>
-                          </span>
-                          <span className="pacta-cell-secondary">{opt.meta}</span>
-                        </span>
-                      </Checkbox>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </ScrollArea>
         </div>
       </div>
 

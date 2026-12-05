@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Modal } from '@trada/ui/surfaces'
+import { api } from '../api'
+import { pactaBusinessExpensesCache } from '../dataCache'
 import type {
   PactaActor,
   PactaBusinessExpenseView,
@@ -36,6 +39,34 @@ export function InvoiceSubmissionModal({
   onClose: () => void
   onSubmitted: (submission: PactaInvoiceSubmission) => void | Promise<void>
 }) {
+  const [cachedExpenses, setCachedExpenses] = useState<PactaBusinessExpenseView[]>(
+    () => pactaBusinessExpensesCache.read()?.items ?? [],
+  )
+
+  useEffect(() => {
+    if (!request || expenses !== undefined) return
+    const existing = pactaBusinessExpensesCache.read()?.items
+    if (existing) {
+      setCachedExpenses(existing)
+      return
+    }
+    if (typeof api.listBusinessExpenses !== 'function') return
+    let active = true
+    void api
+      .listBusinessExpenses()
+      .then((res) => {
+        if (!active || !res?.items) return
+        pactaBusinessExpensesCache.write(res, actor?.authUserId)
+        setCachedExpenses(res.items)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [actor?.authUserId, expenses, request])
+
+  const resolvedExpenses = expenses ?? cachedExpenses
+
   return (
     <Modal
       open={Boolean(request)}
@@ -48,7 +79,7 @@ export function InvoiceSubmissionModal({
           actor={actor}
           contracts={contracts}
           batches={batches}
-          expenses={expenses}
+          expenses={resolvedExpenses}
           mode={request.mode}
           resubmitTarget={request.resubmitTarget}
           initialKind={request.initialKind}

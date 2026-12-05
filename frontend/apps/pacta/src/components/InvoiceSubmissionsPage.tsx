@@ -25,7 +25,7 @@ import {
   INVOICE_SUBMISSION_KIND_LABELS,
   INVOICE_SUBMISSION_STATUS_META,
 } from '../utils/invoiceSubmission'
-import { InvoiceSubmissionComposer } from './InvoiceSubmissionComposer'
+import { InvoiceBatchWorkspace } from './InvoiceBatchWorkspace'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 
 type StatusFilter = 'all' | PactaInvoiceSubmissionStatus
@@ -158,7 +158,7 @@ export function InvoiceSubmissionsPage({
     <>
       <Page title="发票提交">
         <Panel title="上传并提交发票">
-          <InvoiceSubmissionComposer
+          <InvoiceBatchWorkspace
             actor={actor}
             contracts={contracts}
             batches={batches}
