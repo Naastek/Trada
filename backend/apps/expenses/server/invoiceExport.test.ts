@@ -10,7 +10,8 @@ import { PDFParse } from 'pdf-parse'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { assertBatchInformationConfirmed, buildExpensePdf, buildExpenseWorkbook, buildFeishuExpensePdf, FEISHU_PDF_IMAGE_COMPRESSION, FEISHU_PDF_TARGET_BYTES, planExpensePdfPagination, storedAttachmentMediaType } from './createApp.js'
-import { adaptPdfLexicalBoundariesForPdfLib, type LosslessMergeTier } from './pdfLosslessMerge.js'
+import { PDF_INFO_BAND_MARGIN_X_PT } from './expensesFields.js'
+import { adaptPdfLexicalBoundariesForPdfLib, computeA4FitLayout, type LosslessMergeTier } from './pdfLosslessMerge.js'
 import { capturePdfSourceBaseline, detectPopplerFontError, verifyFinalMergedExpensePdf, verifySegmentFidelity } from './pdfMergeFinalGate.js'
 import { extractPdfText } from './pdfTextExtractor.js'
 import { createRepository, type AuditActor, type BatchAttachmentForExport, type BatchItemForExport, type UploadBatchItem } from './repository.js'
@@ -1011,5 +1012,15 @@ describe('invoice type and tax export', () => {
     expect(pages[2]!.getSize().height).toBeCloseTo(595.28, 1)
     expect(pages[3]!.getSize().width).toBeCloseTo(595.28, 1)
     expect(pages[3]!.getSize().height).toBeCloseTo(841.89, 1)
+
+    // Verify symmetric centering and generous footer text margins on standard landscape A4
+    const fitLandscape = computeA4FitLayout(595.28, 396.85, () => ({ height: 64, lines: ['序号 1 / 金额 ¥248.00'] }))
+    expect(fitLandscape.pageWidthPt).toBeCloseTo(841.89, 1)
+    expect(fitLandscape.pageHeightPt).toBeCloseTo(595.28, 1)
+    const leftGap = fitLandscape.drawXPt
+    const rightGap = fitLandscape.pageWidthPt - (fitLandscape.drawXPt + fitLandscape.drawWidthPt)
+    expect(Math.abs(leftGap - rightGap)).toBeLessThan(0.01)
+    expect(leftGap).toBeGreaterThanOrEqual(12)
+    expect(PDF_INFO_BAND_MARGIN_X_PT).toBeGreaterThanOrEqual(20)
   })
 })

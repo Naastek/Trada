@@ -161,9 +161,9 @@ describe('convertXlsxToPdf', () => {
     expect(text).toContain('办公费')
   })
 
-  it('keeps 9-column landscape detail tables within generous symmetric A4 margins and safely inside US Letter width', async () => {
+  it('keeps 9-column landscape detail tables within symmetric standard A4 margins with full right-column breathing room', async () => {
     expect(XLSX_PORTRAIT_MARGIN_X_PT).toBeGreaterThanOrEqual(32)
-    expect(XLSX_LANDSCAPE_MARGIN_X_PT).toBeGreaterThanOrEqual(52)
+    expect(XLSX_LANDSCAPE_MARGIN_X_PT).toBe(36)
 
     const wb = new ExcelJS.Workbook()
     const sheet = wb.addWorksheet('报销台账')
@@ -204,7 +204,7 @@ describe('convertXlsxToPdf', () => {
     expect(width).toBeCloseTo(841.89, 1)
     expect(height).toBeCloseTo(595.28, 1)
 
-    // Decompress content stream(s) and verify every drawn rectangle stays within [marginX, pageWidth - marginX] and < 792pt
+    // Decompress content stream(s) and verify every drawn rectangle stays strictly symmetric inside standard A4 [marginX, pageWidth - marginX]
     const { inflateSync } = await import('node:zlib')
     const { PDFArray, PDFRawStream } = await import('pdf-lib')
     const contents = page.node.Contents()
@@ -241,7 +241,8 @@ describe('convertXlsxToPdf', () => {
     }
     expect(minX).toBeGreaterThanOrEqual(XLSX_LANDSCAPE_MARGIN_X_PT - 0.1)
     expect(maxRight).toBeLessThanOrEqual(width - XLSX_LANDSCAPE_MARGIN_X_PT + 0.1)
-    // Also safely fits inside US Letter landscape (792pt) even at 100% Chrome default scale
-    expect(maxRight).toBeLessThan(792)
+    const leftMargin = minX
+    const rightMargin = width - maxRight
+    expect(Math.abs(leftMargin - rightMargin)).toBeLessThan(0.2)
   })
 })

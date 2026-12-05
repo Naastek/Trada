@@ -218,41 +218,60 @@ describe('ReimbursementHistoryPage', () => {
     expect(await screen.findByText(/当前展示的仍是上次同步结果/)).toBeInTheDocument()
   })
 
-  it('lists unmerged standalone files in pre-print modal and triggers hidden iframe print directly from row quick-print button without opening drawer', async () => {
+  it('removes hidden iframe print, opens placeholder tab synchronously before await, and navigates to standard A4 PDF blob URL', async () => {
     api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
     api.fetchSubmissionHistoryDetail.mockResolvedValue(detailPayload)
-    api.fetchHistoryPrintPdf.mockResolvedValue({
+    let resolvePdf!: (value: { blob: Blob; warnings: string[]; filename: string }) => void
+    api.fetchHistoryPrintPdf.mockImplementation(
+      () => new Promise((resolve) => { resolvePdf = resolve }),
+    )
+
+    const replaceSpy = vi.fn()
+    const closeSpy = vi.fn()
+    const fakePopup = {
+      opener: window,
+      closed: false,
+      document: { title: '', body: { textContent: '' } },
+      location: { replace: replaceSpy },
+      close: closeSpy,
+    } as unknown as Window
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakePopup)
+
+    render(<ReimbursementHistoryPage />)
+    const row = (await screen.findByText('2026年12月差旅报销')).closest('tr')!
+    expect(document.querySelector('iframe.history-print-iframe')).toBeNull()
+    expect(document.querySelector('iframe')).toBeNull()
+
+    fireEvent.click(within(row).getByRole('button', { name: '一键打印' }))
+    const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
+    expect(await within(confirmModal).findByText('出差情况说明.docx')).toBeInTheDocument()
+    expect(within(confirmModal).getByText(/标准 A4 完整 PDF/)).toBeInTheDocument()
+    expect(within(confirmModal).getByText(/不会拼入完整 PDF/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /归档与打印/ })).not.toBeInTheDocument()
+
+    fireEvent.click(within(confirmModal).getByRole('button', { name: '新标签页打开 PDF' }))
+    // Must open placeholder window synchronously inside user click handler to avoid browser popup blocking
+    expect(openSpy).toHaveBeenCalledTimes(1)
+    expect(openSpy).toHaveBeenCalledWith('', '_blank')
+    expect((fakePopup as unknown as { opener: unknown }).opener).toBeNull()
+    expect(replaceSpy).not.toHaveBeenCalled()
+
+    resolvePdf({
       blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
       warnings: ['附件 出差情况说明.docx（当前格式不支持自动合并转 PDF）已跳过合并，请单独下载'],
       filename: '2026年12月差旅报销-合并打印.pdf',
     })
 
-    render(<ReimbursementHistoryPage />)
-    const row = (await screen.findByText('2026年12月差旅报销')).closest('tr')!
-    const iframe = document.querySelector('iframe.history-print-iframe') as HTMLIFrameElement
-    const printSpy = vi.fn()
-    Object.defineProperty(iframe, 'contentWindow', {
-      configurable: true,
-      value: { focus: vi.fn(), print: printSpy },
-    })
-
-    fireEvent.click(within(row).getByRole('button', { name: '一键打印' }))
-    const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
-    expect(await within(confirmModal).findByText('出差情况说明.docx')).toBeInTheDocument()
-    expect(within(confirmModal).getByText(/不会拼入一键打印 PDF/)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /归档与打印/ })).not.toBeInTheDocument()
-    fireEvent.click(within(confirmModal).getByRole('button', { name: '确认并打印' }))
-
     await waitFor(() => {
       expect(api.fetchHistoryPrintPdf).toHaveBeenCalledWith('sub-1', { includeApprovalForm: true })
-      expect(iframe.src).toContain('blob:mock-merged-pdf')
+      expect(replaceSpy).toHaveBeenCalledWith('blob:mock-merged-pdf')
     })
-    fireEvent.load(iframe)
-    expect(printSpy).toHaveBeenCalledTimes(1)
+    expect(closeSpy).not.toHaveBeenCalled()
     expect(await screen.findByText(/出差情况说明.docx/)).toBeInTheDocument()
+    openSpy.mockRestore()
   })
 
-  it('opens drawer, renders print order/standalone files/null tax as em-dash, and prints via hidden iframe after confirmation modal', async () => {
+  it('gracefully falls back to downloading the standard A4 PDF with a clear notice when browser blocks popup windows', async () => {
     api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
     api.fetchSubmissionHistoryDetail.mockResolvedValue(detailPayload)
     api.fetchHistoryPrintPdf.mockResolvedValue({
@@ -260,10 +279,57 @@ describe('ReimbursementHistoryPage', () => {
       warnings: [],
       filename: '2026年12月差旅报销-合并打印.pdf',
     })
+
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+
+    render(<ReimbursementHistoryPage />)
+    const row = (await screen.findByText('2026年12月差旅报销')).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: '一键打印' }))
+    const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
+    await within(confirmModal).findByText('出差情况说明.docx')
+    fireEvent.click(within(confirmModal).getByRole('button', { name: '新标签页打开 PDF' }))
+
+    await waitFor(() => {
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(await screen.findByText(/浏览器拦截了新标签页打开，已自动改为直接下载完整标准 A4 PDF/)).toBeInTheDocument()
+
+    anchorClickSpy.mockRestore()
+    openSpy.mockRestore()
+  })
+
+  it('opens drawer, renders print order/standalone files/null tax as em-dash, supports download & retry without iframe print', async () => {
+    api.fetchSubmissionHistory.mockResolvedValue({ submissions: [ownSummary] })
+    api.fetchSubmissionHistoryDetail.mockResolvedValue(detailPayload)
+    api.fetchHistoryPrintPdf
+      .mockResolvedValueOnce({
+        blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
+        warnings: [],
+        filename: '2026年12月差旅报销-合并打印.pdf',
+      })
+      .mockRejectedValueOnce(new Error('临时网络超时'))
+      .mockResolvedValueOnce({
+        blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
+        warnings: [],
+        filename: '2026年12月差旅报销-合并打印.pdf',
+      })
     api.downloadHistoryFile.mockResolvedValue(undefined)
 
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const replaceSpy = vi.fn()
+    const closeSpy = vi.fn()
+    const fakePopup = {
+      opener: window,
+      closed: false,
+      document: { title: '', body: { textContent: '' } },
+      location: { replace: replaceSpy },
+      close: closeSpy,
+    } as unknown as Window
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakePopup)
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+
     render(<ReimbursementHistoryPage />)
+    expect(document.querySelector('iframe.history-print-iframe')).toBeNull()
 
     fireEvent.click(await screen.findByRole('button', { name: '查看详情/附件' }))
 
@@ -290,27 +356,29 @@ describe('ReimbursementHistoryPage', () => {
       expect(api.downloadHistoryFile).toHaveBeenCalledWith('/history/submissions/sub-1/files/att-docx', '出差情况说明.docx')
     })
 
-    // Click One-Click Print -> opens check reminder modal -> confirm -> triggers hidden iframe print without window.open
-    const iframe = document.querySelector('iframe.history-print-iframe') as HTMLIFrameElement
-    expect(iframe).toBeTruthy()
-    const printSpy = vi.fn()
-    Object.defineProperty(iframe, 'contentWindow', {
-      configurable: true,
-      value: { focus: vi.fn(), print: printSpy },
-    })
-
+    // Click One-Click Print -> opens check reminder modal -> choose "下载完整 PDF" without window.open
     fireEvent.click(within(drawer).getByRole('button', { name: '一键打印全部' }))
     const confirmModal = await screen.findByRole('dialog', { name: '打印前排版检查提醒' })
     expect(within(confirmModal).getByText(/是否存在多余空白页/)).toBeInTheDocument()
-    fireEvent.click(within(confirmModal).getByRole('button', { name: '确认并打印' }))
+    fireEvent.click(within(confirmModal).getByRole('button', { name: '下载完整 PDF' }))
 
     await waitFor(() => {
       expect(api.fetchHistoryPrintPdf).toHaveBeenCalledWith('sub-1', { includeApprovalForm: false })
-      expect(iframe.src).toContain('blob:mock-merged-pdf')
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1)
     })
-    fireEvent.load(iframe)
-    expect(printSpy).toHaveBeenCalledTimes(1)
     expect(openSpy).not.toHaveBeenCalled()
+
+    // Direct open button fails -> closes placeholder window and shows "重试打开 PDF" which retries via new tab
+    fireEvent.click(within(drawer).getByRole('button', { name: '新标签页打开 PDF' }))
+    expect(await within(drawer).findByText('临时网络超时')).toBeInTheDocument()
+    expect(closeSpy).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '重试打开 PDF' }))
+    await waitFor(() => {
+      expect(replaceSpy).toHaveBeenCalledWith('blob:mock-merged-pdf')
+    })
+
+    anchorClickSpy.mockRestore()
     openSpy.mockRestore()
   })
 

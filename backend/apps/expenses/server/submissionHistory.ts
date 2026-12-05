@@ -1339,7 +1339,7 @@ export class SubmissionHistoryService {
           page.drawRectangle({ x: 0, y: 0, width: opts.pageWidth, height, color: rgb(0.96, 0.965, 0.97) })
           page.drawLine({ start: { x: 0, y: height }, end: { x: opts.pageWidth, y: height }, thickness: 0.5, color: rgb(0.84, 0.86, 0.88) })
           page.drawText(`${opts.title} · ${lines[0] ?? ''} (${index + 1}/${totalCount})`, {
-            x: 16,
+            x: 20,
             y: 12,
             size: 8.5,
             font,
@@ -1370,7 +1370,7 @@ export class SubmissionHistoryService {
     })
     page.drawRectangle({ x: 0, y: 0, width: a4.pageWidthPt, height: a4.infoHeightPt, color: rgb(0.96, 0.965, 0.97) })
     page.drawLine({ start: { x: 0, y: a4.infoHeightPt }, end: { x: a4.pageWidthPt, y: a4.infoHeightPt }, thickness: 0.5, color: rgb(0.84, 0.86, 0.88) })
-    page.drawText(label, { x: 16, y: 12, size: 8.5, font, color: rgb(0.28, 0.31, 0.35) })
+    page.drawText(label, { x: 20, y: 12, size: 8.5, font, color: rgb(0.28, 0.31, 0.35) })
     return Buffer.from(await segmentDoc.save({ updateFieldAppearances: false }))
   }
 

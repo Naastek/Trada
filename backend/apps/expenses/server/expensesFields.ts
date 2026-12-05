@@ -308,14 +308,16 @@ export function cornerText(field: PdfExportField, item: BatchItem, exportDate: s
   }
   return values[field]
 }
+export const PDF_INFO_BAND_MARGIN_X_PT = 20
+
 export function pdfInfoLayout(font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number, pageWidth: number) {
-  const margin = 14
+  const margin = PDF_INFO_BAND_MARGIN_X_PT
   const text = config.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${config.separator} `)
   const lines = text ? wrapPdfText(font, text, 8, Math.max(40, pageWidth - margin * 2)) : ['未配置信息项']
   return { height: Math.max(64, 38 + lines.length * 11), lines }
 }
 export function attachmentPdfInfoLayout(font: PDFFont, config: PdfExportSettings, item: BatchItem, index: number, attachment: Pick<BatchAttachmentForExport, 'original_filename'>, pageWidth: number) {
-  const margin = 14
+  const margin = PDF_INFO_BAND_MARGIN_X_PT
   const parts = [
     `序号 ${index + 1}`,
     `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
@@ -332,7 +334,7 @@ export function drawPdfInfoBand(
   lines: string[],
   options: { title?: string; pageNumber?: number; totalPages?: number; pageWidth?: number } = {},
 ) {
-  const margin = 14
+  const margin = PDF_INFO_BAND_MARGIN_X_PT
   const width = options.pageWidth ?? page.getWidth()
   const title = options.title ?? '发票信息'
   const pageLabel = options.pageNumber && options.totalPages ? `第 ${options.pageNumber} / ${options.totalPages} 页` : ''

@@ -60,6 +60,21 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+function openPdfPlaceholderWindow(): Window | null {
+  const popup = window.open('', '_blank')
+  if (!popup) return null
+  try {
+    popup.opener = null
+    popup.document.title = '正在生成标准 A4 完整 PDF…'
+    if (popup.document.body) {
+      popup.document.body.textContent = '正在生成标准 A4 报销合并 PDF，请稍候…'
+    }
+  } catch {
+    // Ignore restricted window document access in hardened/test environments.
+  }
+  return popup
+}
+
 export function ReimbursementHistoryPage({
   authUserId,
   initialSubmissionId = null,
@@ -99,22 +114,22 @@ export function ReimbursementHistoryPage({
   const [printConfirmDetailLoading, setPrintConfirmDetailLoading] = useState(false)
   const [printConfirmDetailError, setPrintConfirmDetailError] = useState('')
   const [printingId, setPrintingId] = useState<string | null>(null)
+  const [lastPrintMode, setLastPrintMode] = useState<'open' | 'download'>('open')
   const [printError, setPrintError] = useState('')
   const [runtimeWarnings, setRuntimeWarnings] = useState<string[]>([])
   const [downloadingFileKey, setDownloadingFileKey] = useState<string | null>(null)
 
-  const printFrameRef = useRef<HTMLIFrameElement | null>(null)
-  const printBlobUrlRef = useRef<string | null>(null)
+  const printBlobUrlsRef = useRef<string[]>([])
   const printConfirmRequestId = useRef(0)
 
-  const revokePrintBlobUrl = useCallback(() => {
-    if (printBlobUrlRef.current) {
-      URL.revokeObjectURL(printBlobUrlRef.current)
-      printBlobUrlRef.current = null
+  const revokePrintBlobUrls = useCallback(() => {
+    for (const url of printBlobUrlsRef.current) {
+      URL.revokeObjectURL(url)
     }
+    printBlobUrlsRef.current = []
   }, [])
 
-  useEffect(() => () => revokePrintBlobUrl(), [revokePrintBlobUrl])
+  useEffect(() => () => revokePrintBlobUrls(), [revokePrintBlobUrls])
 
   const loadList = useCallback(async (opts: { refresh?: boolean; background?: boolean } = {}) => {
     if (opts.refresh) setRefreshing(true)
@@ -244,44 +259,61 @@ export function ReimbursementHistoryPage({
       })
   }, [detail])
 
-  const executeMergedPrint = async (mode: 'print' | 'download' | 'open', targetIdInput?: string) => {
+  const executeMergedPrint = async (mode: 'open' | 'download', targetIdInput?: string) => {
     const targetId = targetIdInput ?? printTargetId ?? selectedId
     if (!targetId || printingId) return
     const useIncludeApproval = targetId === selectedId ? includeApprovalForm : true
+    setLastPrintMode(mode)
+    // Open the placeholder tab synchronously inside the click handler so browsers do not block it after await.
+    const previewWindow = mode === 'open' ? openPdfPlaceholderWindow() : null
     closePrintConfirm()
     setPrintingId(targetId)
     setPrintError('')
     setRuntimeWarnings([])
     try {
       const result = await fetchHistoryPrintPdf(targetId, { includeApprovalForm: useIncludeApproval })
-      setRuntimeWarnings(result.warnings)
       if (mode === 'download') {
+        setRuntimeWarnings(result.warnings)
         triggerBlobDownload(result.blob, result.filename)
         return
       }
-      revokePrintBlobUrl()
+      if (!previewWindow) {
+        triggerBlobDownload(result.blob, result.filename)
+        setRuntimeWarnings([
+          ...result.warnings,
+          '浏览器拦截了新标签页打开，已自动改为直接下载完整标准 A4 PDF，请在系统「预览」或 PDF 阅读器中以 A4 纸张打印。',
+        ])
+        return
+      }
+      if (previewWindow.closed) {
+        triggerBlobDownload(result.blob, result.filename)
+        setRuntimeWarnings([
+          ...result.warnings,
+          '新标签页已被提前关闭，已自动改为直接下载完整标准 A4 PDF。',
+        ])
+        return
+      }
       const url = URL.createObjectURL(result.blob)
-      printBlobUrlRef.current = url
-      if (mode === 'open') {
-        window.open(url, '_blank', 'noopener,noreferrer')
-        return
-      }
-      const frame = printFrameRef.current
-      if (!frame) {
+      printBlobUrlsRef.current.push(url)
+      try {
+        previewWindow.location.replace(url)
+        setRuntimeWarnings(result.warnings)
+      } catch {
         triggerBlobDownload(result.blob, result.filename)
-        return
+        setRuntimeWarnings([
+          ...result.warnings,
+          '新标签页无法加载 PDF，已自动改为直接下载完整标准 A4 PDF。',
+        ])
       }
-      frame.onload = () => {
+    } catch (cause) {
+      if (previewWindow && !previewWindow.closed) {
         try {
-          frame.contentWindow?.focus()
-          frame.contentWindow?.print()
+          previewWindow.close()
         } catch {
-          triggerBlobDownload(result.blob, result.filename)
+          // Ignore close errors on synthetic/restricted windows.
         }
       }
-      frame.src = url
-    } catch (cause) {
-      setPrintError(requestErrorMessage(cause, '合成打印 PDF 失败，请重试或取消勾选飞书审批单后打印附件。'))
+      setPrintError(requestErrorMessage(cause, '合成完整 PDF 失败，请重试或取消勾选飞书审批单后再试。'))
     } finally {
       setPrintingId(null)
     }
@@ -388,7 +420,7 @@ export function ReimbursementHistoryPage({
               icon={<Printer size={14} />}
               onClick={() => openPrintConfirm(row.id)}
             >
-              {printingId === row.id ? '正在准备打印…' : '一键打印'}
+              {printingId === row.id ? '正在生成 PDF…' : '一键打印'}
             </TextAction>
           ) : (
             <span className="history-row-pruned-note">附件已清理</span>
@@ -568,7 +600,9 @@ export function ReimbursementHistoryPage({
               {printError ? (
                 <ErrorState
                   action={
-                    <Button onClick={() => void executeMergedPrint('print', detail.submission.id)}>重试打印</Button>
+                    <Button onClick={() => void executeMergedPrint(lastPrintMode, detail.submission.id)}>
+                      {lastPrintMode === 'download' ? '重试下载 PDF' : '重试打开 PDF'}
+                    </Button>
                   }
                   message={printError}
                 />
@@ -599,21 +633,21 @@ export function ReimbursementHistoryPage({
                     onClick={() => openPrintConfirm(detail.submission.id)}
                     variant={detail.submission.status === 'returned' && detail.submission.canRevise && onReviseApproval ? undefined : 'primary'}
                   >
-                    {printingId === detail.submission.id ? '正在合成打印文件…' : '一键打印全部'}
-                  </Button>
-                  <Button
-                    disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
-                    icon={<Download size={14} />}
-                    onClick={() => void executeMergedPrint('download', detail.submission.id)}
-                  >
-                    下载合并 PDF
+                    {printingId === detail.submission.id ? '正在生成完整 PDF…' : '一键打印全部'}
                   </Button>
                   <Button
                     disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
                     icon={<ExternalLink size={14} />}
                     onClick={() => void executeMergedPrint('open', detail.submission.id)}
                   >
-                    新标签页打开
+                    新标签页打开 PDF
+                  </Button>
+                  <Button
+                    disabled={Boolean(printingId) || (detail.submission.archiveStatus === 'pruned' && !includeApprovalForm)}
+                    icon={<Download size={14} />}
+                    onClick={() => void executeMergedPrint('download', detail.submission.id)}
+                  >
+                    下载完整 PDF
                   </Button>
                 </div>
               </section>
@@ -752,11 +786,11 @@ export function ReimbursementHistoryPage({
         title="打印前排版检查提醒"
       >
         <p className="history-print-confirm-text">
-          即将在系统打印预览中打开合并后的完整 PDF（包含所选审批单、明细表格与可合并凭证附件）。
+          即将生成<strong>标准 A4 完整 PDF</strong>（包含所选审批单、明细表格与可合并凭证附件）。建议在独立 PDF 标签页打开预览，或下载后在系统「预览」/ PDF 阅读器中以 A4 纸张打印。
         </p>
         <ul className="history-print-confirm-list">
-          <li>请重点检查预览页面中<strong>是否存在多余空白页</strong>；</li>
-          <li>请核对纸张尺寸为 <strong>A4</strong>（若浏览器默认 Letter 请切换 A4 或将缩放设为「适合可打印区域」），并确认横/纵向方向正常；</li>
+          <li>合并文件为<strong>纯标准 A4 规格</strong>（横/竖版自动匹配），请在独立 PDF 页面或系统「预览」中确认纸张设为 <strong>A4</strong> 后打印，避免浏览器默认 Letter 裁切右侧内容；</li>
+          <li>请重点检查页面中<strong>是否存在多余空白页</strong>，并确认横/纵向方向正常；</li>
           <li>请确认<strong>总页数与各类附件是否有漏页</strong>后再正式打印。</li>
         </ul>
         {printConfirmDetailLoading ? (
@@ -765,7 +799,7 @@ export function ReimbursementHistoryPage({
           <div className="history-print-unmerged-box" role="alert">
             <div className="history-drawer-warning-item">
               <AlertTriangle aria-hidden="true" size={15} />
-              <strong>以下 {printConfirmDetail.standaloneFiles.length} 个文件不会拼入一键打印 PDF，请打印后前往详情单独下载：</strong>
+              <strong>以下 {printConfirmDetail.standaloneFiles.length} 个文件不会拼入完整 PDF，请打印后前往详情单独下载：</strong>
             </div>
             <ul>
               {printConfirmDetail.standaloneFiles.map((file) => (
@@ -784,21 +818,22 @@ export function ReimbursementHistoryPage({
         <ModalActions align="end">
           <Button
             disabled={printConfirmDetailLoading || Boolean(printingId)}
-            onClick={() => void executeMergedPrint('print', printTargetId ?? undefined)}
+            icon={<ExternalLink size={14} />}
+            onClick={() => void executeMergedPrint('open', printTargetId ?? undefined)}
             variant="primary"
           >
-            确认并打印
+            新标签页打开 PDF
+          </Button>
+          <Button
+            disabled={printConfirmDetailLoading || Boolean(printingId)}
+            icon={<Download size={14} />}
+            onClick={() => void executeMergedPrint('download', printTargetId ?? undefined)}
+          >
+            下载完整 PDF
           </Button>
           <Button onClick={closePrintConfirm}>取消</Button>
         </ModalActions>
       </Modal>
-
-      <iframe
-        aria-hidden="true"
-        className="history-print-iframe"
-        ref={printFrameRef}
-        title="报销合并打印预览"
-      />
     </div>
   )
 }

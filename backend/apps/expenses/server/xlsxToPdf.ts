@@ -45,11 +45,10 @@ interface SheetPlan {
 
 const PORTRAIT_A4 = { width: 595.28, height: 841.89 } as const
 const LANDSCAPE_A4 = { width: 841.89, height: 595.28 } as const
-// Portrait uses 36pt (~12.7mm) symmetric margins; landscape uses 56pt (~19.8mm) symmetric margins
-// so the table right edge sits at 785.89pt — comfortable on standard A4 (841.89pt) and still fully
-// inside US Letter landscape (792pt) even if Chrome prints at 100% default scale without shrinking.
+// Both portrait and landscape use 36pt (~12.7mm) symmetric margins on standard A4
+// so wide detail tables stay centered, readable, and safely inside hardware printer margins.
 export const XLSX_PORTRAIT_MARGIN_X_PT = 36
-export const XLSX_LANDSCAPE_MARGIN_X_PT = 56
+export const XLSX_LANDSCAPE_MARGIN_X_PT = 36
 const MARGIN_TOP = 30
 const MARGIN_BOTTOM = 28
 const TITLE_HEIGHT = 18
