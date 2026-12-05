@@ -1,226 +1,51 @@
-# Current Repo Map
+# Current Repo Map（唯一架构地图）
 
-## 1. Monorepo Overview
+Trada 是 npm workspaces monorepo，包含 10 个运行中前后端应用对（PassAuth 宿主 + 9 个可授权业务 App）。应用身份、生命周期、源码根、默认端口与公开路径以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（改动后运行 `npm run generate:app-manifest` 并通过 `npm run check:architecture` 校验）。
 
-Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
+## 1. 应用与存储归属
 
-| App | Frontend | Backend | Persistence / primary ownership |
+| App | 前端 | 后端 | 持久化与核心边界 |
 | --- | --- | --- | --- |
-| PassAuth | `frontend/apps/platform` | `backend/apps/platform` | SQLite; shared accounts, sessions, App grants, account center, internal module-admin forwarding |
-| FormDesk | `frontend/apps/formdesk` | `backend/apps/formdesk` | SQLite and app-local files + read-only Core PostgreSQL (`folio.*`) master data; document authoring, PDF export, signatures, FormDesk permissions |
-| Stoka | `frontend/apps/stoka` | `backend/apps/stoka` | Core PostgreSQL (`stoka.*` schema + `folio.records` reads)/Drizzle; supply-chain planning, inventory, shipments, roles, operation logs, backup/restore |
-| Seal | `frontend/apps/seal` | `backend/apps/seal` | SQLite and app-local files; Feishu approval intake, sealing assets, PDF workspace, archives, audit/search |
-| Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
-| Richer | `frontend/apps/richer` | `backend/apps/richer` | Core PostgreSQL (`public.*` + same-DB `folio.*` writes) and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
-| Calculator | `frontend/apps/calculator` | `backend/apps/calculator` | Independent SQLite; saved profitability calculations scoped to the authenticated account |
-| Folio | `frontend/apps/folio` | `backend/apps/folio` | Core PostgreSQL (`folio.*` schema) and app-local attachments; shared master data, entities, products, contacts, and audit history |
-| Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
-| Pacta | `frontend/apps/pacta` | `backend/apps/pacta` | Core PostgreSQL (`pacta.*` schema + `folio.*` reads/writes); contract performance, deliveries, collections, invoices, and reconciliation |
-
-
-Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run check:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
-`backend/integrations/feishu-ingress` is a separate backend integration workspace hosted by PassAuth. It is not an App pair or a shared foundation module.
-
-## 2. Frontend Apps
-
-### `frontend/apps/platform`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api.ts`, and the static `/trada/` switching shell under `static/`.
-- Owns: shared login, forced password change, account center, module grants, module business-permission forwarding UI, and App switching. The global personal Feishu settings entry uses `frontend/integrations/feishuIdentity` and explicit App/identity APIs.
-- Must not own: module business data, module business-permission persistence, or server-only secrets.
-
-### `frontend/apps/formdesk`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, document-preview components, and app-local helpers under `shared/`.
-- Owns: document intake/authoring, master-data UI, preview/export flows, current-user signature maintenance, and FormDesk permission presentation.
-- Uses `@trada/formdesk-domain` for pure raw-input parsing shared with its backend adapter.
-
-### `frontend/apps/stoka`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, hooks, pages, and domain-specific components.
-- Owns: planning, inventory, shipment, full-matrix/workbench, configuration, role/permission, log, and backup/restore UI.
-- Must not own PostgreSQL config, Drizzle migrations, backup implementation, or operation-log persistence.
-
-### `frontend/apps/seal`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, `src/components/PdfWorkspace.tsx`, and app-local geometry helpers.
-- Owns: Feishu inbox, sealing workbench, stamp/signature placement UI, integration administration, archives, and audit/search presentation.
-- Must not own Seal secrets, uploaded source files, archived PDFs, asset persistence, or authorization enforcement.
-
-### `frontend/apps/expenses`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, and components for workbench, review, rules, exports, audit, and Feishu integration.
-- Owns: invoice/reimbursement workflow UI, pre-submit review, rule and export settings, approval progress, and user/admin Feishu mapping presentation.
-- Must not own invoice files, OCR/PDF runtime, encrypted connection data, reimbursement persistence, or server-side authorization.
-
-### `frontend/apps/richer`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
-- Owns: Richer access states, Parties, Trade Deals, Executions, reconciliation, freight, documents, reporting, and Richer permission presentation.
-- Must not calculate financial results in the browser or own PostgreSQL, uploads, backups, audit persistence, or authorization enforcement.
-- Is exposed through the runtime App switch for accounts with an explicit Richer grant; platform administrators retain global access.
-
-### `frontend/apps/calculator`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
-- Owns: calculation inputs, result presentation, and the current account's saved calculations.
-- Receives authoritative calculation results from its own backend.
-
-### `frontend/apps/folio`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
-- Owns: master-data lists, search/filter URL state, details, local selections, source and sync status, and permission presentation.
-- The backend runtime mode determines which mutations are available. A frontend build does not activate read-model mode or retire the legacy writer.
-
-### `frontend/apps/label`
-
-- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
-- Owns: sample-label editing, account-scoped template selection/save, and A4 print presentation.
-- Uses its backend for Folio catalog reads; Folio service credentials never reach the browser.
-
-All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
-
-`frontend/integrations/themePreference`、`frontend/integrations/feishuIdentity`、`frontend/integrations/folioCatalog` 和 `frontend/integrations/passAuthSession.ts` 提供跨 App 的前端产品集成适配器。其中 `folioCatalog` 供 Folio、FormDesk、Richer、Stoka、Label 复用主档展示与原位编辑能力；PassAuth 会话适配器向设计系统的会话门禁提供核验和续期结果，业务权限和持久化由各自服务负责。
-
-## 3. Backend Apps
-
-### `backend/apps/platform`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/auth/*`, `server/db/*`, `server/moduleAdminClient.ts`, and migration helpers. `createApp.ts` assembles middleware and the account, authentication, preview, permission, and internal route modules; `appContext.ts` supplies their shared dependencies.
-- Runtime data: PassAuth SQLite, shared accounts, sessions, login state, App grants, bootstrap markers, and account-operation state.
-- Must not persist FormDesk, Stoka, Seal, or Expenses business permissions or business records.
-- Optionally hosts the separate Feishu identity SQLite through `@trada/feishu-identity`, and callback admission through `@trada/feishu-ingress`. The identity store is distinct from the PassAuth account database; both integrations require explicit runtime configuration.
-
-### `backend/apps/formdesk`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, `server/runtimeConfig.ts`, `server/moduleAdminRoutes.ts`, and `server/documentPdfRenderer.ts`. `createApp.ts` keeps middleware and assembles the FormDesk route modules.
-- Runtime data: FormDesk SQLite, generated PDFs, bundled signing/stamp assets, master data, profiles, permissions, and logs.
-- Uses `@trada/formdesk-domain` for pure intake parsing and keeps all other FormDesk behavior app-local.
-
-### `backend/apps/stoka`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/db/*`, `server/modules/*`, `server/shared/*`, and Drizzle migrations.
-- Runtime data: PostgreSQL, backups, operation logs, imports/exports, Stoka profiles/permissions, plans, orders, inventory, shipments, and calculations.
-- Static compatibility: it can serve `FRONTEND_DIST_PATH`; otherwise it resolves `frontend/apps/stoka/dist`.
-
-### `backend/apps/seal`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, PDF conversion/rendering modules, permission modules, and Feishu integration/store modules. `createApp.ts` keeps middleware and assembles the Seal route modules.
-- Runtime data: Seal SQLite, uploaded contracts, previews, stamp/signature asset versions, archived PDFs, Feishu connections/mappings, search data, and audit logs.
-- Seal owns its connection configuration, versioned credentials, mappings, approvals, durable event inbox, and files. Canonical organization credentials and shared personal identity use explicit integration contracts; legacy credentials and approval ownership remain available under Seal's historical access rules.
-
-### `backend/apps/expenses`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, rule/OCR/PDF modules, and Feishu integration modules.
-- Runtime data: Expenses SQLite, uploads, previews, rule backups, reimbursement batches, exports, receipt accounts, Feishu connections/mappings, approval state, and audit logs.
-- Expenses has no module-local user profile or role table; effective administrator/user status derives from PassAuth, while business data remains Expenses-owned.
-- Shared Feishu identity does not move connection defaults, receipt accounts, approval definitions, credential history, or reimbursement ownership out of Expenses.
-
-### `backend/apps/richer`
-
-- Entry points: `server/createApp.ts`, `server/index.ts`, `server/postgresBusinessRepository.ts`, `server/db/*`, and app-local backup helpers.
-- Runtime data: Core PostgreSQL (`public.*` tables plus `@trada/core-db` `folio.*` contract writes), Parties, Trade Deals and versioned terms, Executions, freight allocations, Settlement Revisions, profit projections, documents, Richer Profiles, audit, and backups.
-- Richer business roles and owner scope remain Richer-owned. PassAuth supplies identity and App grants only.
-- Richer must not open or mutate Stoka's `stoka.*` schema, volumes, or business modules.
-
-### `backend/apps/calculator`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/calculation.ts`, and `server/repository.ts`.
-- Runtime data: independent SQLite saved calculations, isolated by PassAuth `authUserId`.
-- Owns calculation validation and results; it has no module-local profile or business role table.
-
-### `backend/apps/folio`
-
-- Entry points: `server/index.ts`, `server/createCoreApp.ts`, `server/postgresRepository.ts`, and `server/catalog.ts`.
-- Runtime data: Core PostgreSQL (`folio.*` schema managed via `@trada/core-db`) and app-local attachments (`FOLIO_STORAGE_DIR`); shared master records, contacts, capability overrides, and audit.
-- Serves business consumers directly through `@trada/core-db` (Folio/Richer/Stoka/FormDesk) and serves Label through the internal `/internal/label/catalog` HTTP contract.
-
-### `backend/apps/label`
-
-- Entry points: `server/index.ts`, `server/createApp.ts`, and `server/repository.ts`.
-- Runtime data: independent SQLite templates and versions scoped to `authUserId`, including administrator-owned templates.
-- Reads Folio's `/internal/label/catalog` using a server-only token. It owns template validation and optimistic concurrency, and has no module-local profile.
-
-## 4. Shared, Domain, and Integration Packages
-
-### `trada/design-system`
-
-Owns business-agnostic shell, navigation, layout, controls, forms, tables, states, modal surfaces, auth/session presentation, motion, toast, and design tokens. It must not import App code or carry App-specific permissions and workflows.
-
-### `trada/foundation/shared`
-
-Owns the App manifest and generated metadata, module-access helpers, runtime topology, browser transport, HTTP navigation, and navigation-state utilities. It must remain pure TypeScript without React, Express app wiring, databases, env loading, or App business state.
-
-### `trada/foundation/contracts`
-
-Owns stable wire DTOs and schema-level types for selected Platform, PassAuth, FormDesk, and Stoka boundaries, including manifest-generated module keys. It must not contain runtime services, routes, persistence, UI, or CSS.
-
-### `trada/foundation/backend-kit`
-
-Owns only proven backend transport invariants with at least two long-lived adapters. Current seams cover PassAuth verification requests and internal platform-token validation. App permissions, profiles, workflows, Feishu integrations, persistence, and audit policy remain app-local.
-
-### `packages/document-text`
-
-Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Its active adapter is Expenses invoice OCR; Richer contract recognition does not use this package. It accepts bounded document bytes, MIME type, and processing limits and returns text plus extraction evidence in original-image coordinates. Invoice classification, railway-ticket recovery, sessions/permissions, persistence, audit and provider credentials remain app-local. Delete this package if the Expenses adapter is removed.
-
-### `packages/formdesk-domain`
-
-Owns pure FormDesk raw-input parsing used by the FormDesk frontend and backend adapters. It is FormDesk-specific, excludes I/O and framework/runtime code, and is not a cross-App package.
-
-### `packages/feishu-identity`
-
-Owns verified personal organization identity, source proofs, and versioned revocation in a separate SQLite store. PassAuth hosts its authenticated API; PassAuth, Seal, and Expenses are package consumers. Identity is keyed by verified `tenant_key + user_id`, not organization names or an untyped `open_id`. OAuth callbacks and credentials remain with the source App; grants, business roles, approval definitions, receipt accounts, and business history remain App-owned. Runtime enablement and first initialization are separate operations. See the [package contract](../../packages/feishu-identity/README.md) and [enablement procedure](../runbooks/feishu-identity-enablement.md).
-
-### `packages/trada-core-db`
-
-Owns the shared Core PostgreSQL `folio.*` Drizzle schema, native `FG/FE/FP/FL/FC` sequences, schema bootstrap/migrations, and same-DB contract helpers consumed by `backend/apps/folio`, `backend/apps/richer`, `backend/apps/stoka`, and `backend/apps/formdesk`. It must not import App code, React, or Express routes.
-
-### `backend/integrations/feishu-ingress`
-
-Owns the Feishu callback admission boundary: request verification, bounded decoding, fixed destination discovery, and delivery to the owning App over an explicit HTTP contract. PassAuth is its sole package consumer and HTTP host. The integration owns no account, session, business-permission, or business database; it does not import App storage or the Feishu identity store. A workspace build or source registration does not enable production ingress.
-
-## 5. Dependency Direction
-
-```txt
-frontend/apps/* -> trada/design-system
-frontend/apps/* -> trada/foundation/shared
-frontend/apps/* -> trada/foundation/contracts (only established wire contracts)
-frontend/apps/formdesk -> packages/formdesk-domain
-
-backend/apps/* -> trada/foundation/backend-kit (only admitted transport seams)
-backend/apps/expenses -> packages/document-text
-backend/apps/* -> trada/foundation/shared
-backend/apps/* -> trada/foundation/contracts (only established wire contracts)
-backend/apps/formdesk -> packages/formdesk-domain
-backend/apps/folio, backend/apps/richer, backend/apps/stoka, backend/apps/formdesk -> packages/trada-core-db
-backend/apps/platform, backend/apps/seal, backend/apps/expenses -> packages/feishu-identity
-backend/apps/platform -> backend/integrations/feishu-ingress (HTTP host only)
-
-trada/design-system -> React, CSS, and pure shared metadata only
-trada/foundation/backend-kit -> trada/foundation/shared + trada/foundation/contracts + narrow backend transport libraries
-packages/document-text -> PDF/image parsing and local OCR runtime libraries only
-packages/trada-core-db -> pg + drizzle-orm; no App imports
-trada/foundation/contracts -> schema/type-only dependencies
-trada/foundation/shared -> pure TypeScript utilities only
-packages/formdesk-domain -> pure FormDesk domain logic only
-packages/feishu-identity -> Node.js built-ins including node:sqlite; no App imports
-backend/integrations/feishu-ingress -> trada/foundation/shared + Express; no App or identity storage
-```
-
-Cross-App imports at the frontend or backend App layer are forbidden. The strict guard is `npm run check:boundaries`; the broader gate is `npm run check:architecture`.
-
-## 6. Runtime and Deployment Notes
-
-- Frontend env templates contain only public `VITE_*` keys; backend env templates contain server-only placeholders.
-- `.env.production`, databases, backups, uploads, generated exports, and credentials must not be committed.
-- Public production routes live under `/trada/`; root `/api/*` and old site-root App routes are retired.
-- Environment, stage authorization, and delivery endpoints follow [AGENTS](../../AGENTS.md#git--提交约定); release execution, version checks, and recovery follow [release-quickstart](../runbooks/release-quickstart.md). Source or manifest registration is not evidence of production activation.
-- Verification runs locally via `npm run verify:affected -- --base <sha>` for the actual affected workspaces and scoped shared-module consumers; deployment pushes directly from the local `main` checkout via `npm run deploy:production`.
-- Server addresses, credentials, occupied shared resources, and production env values live only in the external shared server-information directory referenced by `AGENTS.md`.
-
-## 7. Current Structural Constraints
-
-- Several App entry modules remain intentionally large; decompose them only through focused, tested changes rather than broad rewrites.
-- Shared-package admission requires multiple long-lived adapters and a stable invariant; similar files or a common vendor do not justify sharing.
-- App activation is separate from workspace creation: a new App starts with `runtimeEnabled=false` and `grantable=false` and must not be wired into Nginx, systemd, deployment, or the App switch automatically.
-- Dated plans and audit reports may describe historical layouts. This file, the App manifest, current package manifests, and current source are authoritative for the present repository map.
+| **PassAuth** | `frontend/apps/platform` | `backend/apps/platform` | 独立 SQLite；共享账号、会话、两档系统身份、9 个业务 App grant、岗位模板与汇报树；可选托管 `packages/feishu-identity` 与 `backend/integrations/feishu-ingress`；**禁止持久化任何业务数据或细分业务权限副本** |
+| **FormDesk** | `frontend/apps/formdesk` | `backend/apps/formdesk` | 独立 SQLite + App 文件 + **只读 Core PG**（`folio.*` 主档与签章）；与 Pacta 同源复用 `@trada/formdesk-domain` 与 `@trada/logistics-pdf-renderer` |
+| **Stoka** | `frontend/apps/stoka` | `backend/apps/stoka` | Core PG（`stoka.*` + 只读 `folio.*` + 只读 `pacta.dispatch_batches` 订单投影）；网页自适应矩阵维护库存/在途/计划，独立操作日志与应用内 JSON 备份 |
+| **Pacta** | `frontend/apps/pacta` | `backend/apps/pacta` | Core PG（`pacta.*` + `folio.*` 合同/主档协同）+ App 导出 PDF；业务员 100% 履约主工作台、统一业务费用（`BC-xxxxxx`）与零金额交票协同；**严禁读取 Richer 财务敏感表（`public.*`）** |
+| **Richer** | `frontend/apps/richer` | `backend/apps/richer` | Core PG（`public.*` + 同库 `folio.*` 合同同步 + 只读 `pacta.*` 履约与交票）+ App 文件；管理看板只读看数 + 授权 AR/AP 核销、收付款提醒与月度利润核实；**禁触 `stoka.*`** |
+| **Seal** | `frontend/apps/seal` | `backend/apps/seal` | 独立 SQLite + App 文件 + **只读 Core PG**（`folio.signing_assets` 企业印章与个人签名）；广荟食品飞书审批接收、精确 A4 用印工作区与归档搜索 |
+| **Expenses** | `frontend/apps/expenses` | `backend/apps/expenses` | 独立 SQLite + App 文件；发票识别与复核、广荟食品飞书报销审批、个人 6 笔历史归档与一键合并打印 |
+| **Calculator** | `frontend/apps/calculator` | `backend/apps/calculator` | 独立 SQLite；按 `authUserId` 严格隔离的盈利测算记录（无本地 profile） |
+| **Folio** | `frontend/apps/folio` | `backend/apps/folio` | Core PG（`folio.*`）+ `FOLIO_STORAGE_DIR` 附件存储；全站共同主档（集团/主体/产品/规格/库存仓与客户地点/联系人/印章与签名/合同主档）与审计历史 |
+| **Label** | `frontend/apps/label` | `backend/apps/label` | 独立 SQLite；按 `authUserId` 隔离的样品标签模板，经服务端专用 `FOLIO_LABEL_TOKEN` 只读调用 Folio `/internal/label/catalog` |
+
+## 2. 跨应用集成、领域包与共享层
+
+### 前端跨应用产品集成（`frontend/integrations/`）
+跨 App 复用但包含产品语义的前端模块，不下沉到 `@trada/ui`：
+- `contractEntry/`：Pacta 与 Richer（及 Folio）共用的合同录入与编辑模块（含 AI 识别回填与草稿）。
+- `folioCatalog/`：Folio、FormDesk、Richer、Stoka、Pacta、Label 复用的主档目录展示与原位编辑。
+- `logisticsDocumentPreview/` & `logisticsDraftWorkbench/`：FormDesk 与 Pacta 同源《提货委托书》/《送货单》1080px 横版 A4 纸张预览与制单工作台。
+- `feishuIdentity/`、`themePreference/`、`tableViewPreference/`、`passAuthSession.ts`：个人「我的飞书账号」、四品牌主题偏好、表格列偏好与 PassAuth 会话核验适配器。
+
+### 后端与领域包（`packages/` & `backend/integrations/`）
+- `packages/trada-core-db`：Core PG 共享 Drizzle schema（`folio.*`、`pacta.*`、`stoka.*` 边界契约）、单调序列、合同/订单回收站与双向财务互斥锁；消费方为 `folio`、`pacta`、`richer`、`stoka`、`formdesk`（只读）、`seal`（仅 `signing_assets` 只读）。
+- `packages/formdesk-domain` & `packages/logistics-pdf-renderer`：FormDesk 与 Pacta 同源物流单据纯领域解析与 PDF 渲染包。
+- `packages/document-text`：受限文档字节、MIME 与坐标 OCR 提取（仅 `expenses` 消费，若移除消费者则一并删除）。
+- `packages/feishu-identity`：独立 SQLite 飞书个人组织身份库（`tenant_key + user_id`），由 PassAuth 托管 HTTP API，Seal / Expenses 消费。
+- `backend/integrations/feishu-ingress`：飞书回调准入与验签分流，由 PassAuth 托管，不含业务库或身份库。
+
+### 平台共享层（`trada/`）
+- `trada/design-system`（`@trada/ui`）：无业务语义的共享组件、令牌、自托管字体（`/trada/fonts/`）、动效与守卫测试。
+- `trada/foundation/shared`：纯 TS manifest 产物、运行时拓扑、浏览器请求基础与导航状态工具（不含 React/Express/DB）。
+- `trada/foundation/contracts`：稳定跨边界纯 DTO 与 manifest 派生模块键。
+- `trada/foundation/backend-kit`：经至少两消费者验证的后端传输不变量（PassAuth 校验、内部令牌、SQLite/HTTP 错误与能力权限辅助）。
+- `trada/tooling/{config-presets,scripts,host-maintenance,account-erasure,test-fixtures}`：共享 TS/ESLint/Vite 预设、边界与架构验证、增量测试、发布与宿主机运维工具。
+
+## 3. 依赖方向、新应用准入与运行时边界
+
+- **依赖禁区（由 `npm run check:boundaries` 强制）**：禁止 `frontend/apps/*` 或 `backend/apps/*` 之间跨 App 直接导入源码；`trada/foundation/*`、`trada/design-system`、`packages/*` 不得导入任何 App 或持有业务权限/凭据/生产配置。具体白名单以 `trada/tooling/scripts/path-ownership.mjs` 与 `check-boundaries.mjs` 为唯一来源。
+- **共享包准入原则**：新共享模块须至少有 2 个长期存在的真实 adapter、删除任一 adapter 不改变不变量、明确 App 保留职责并补独立回归；仅因代码相似或共用同一外部供应商不构成共享理由。
+- **新应用创建与激活分离**：新建 App 必须先在 `app-manifest.json` 注册前后端工作区并保持 `runtimeEnabled=false`、`grantable=false`，运行 `npm run generate:app-manifest` 与 `npm run check:architecture`；上线激活（App 切换器、Nginx、systemd、每日备份与 `release-coverage.json` 覆盖）作为独立经审变更。退役应用不再重新加入 manifest。
+- **前端/后端环境与路由边界**：
+  - 前端 `.env.example` **只允许公开 `VITE_*` 变量**（如 `VITE_API_BASE_PATH`），严禁出现数据库 URL、会话密钥、内部令牌、密码或私密路径；本地 Vite 代理变量（`<APP>_DEV_SERVER_URL`）属构建工具环境变量，不写入前端 `.env.example`。
+  - 公开生产入口统一位于 `/trada/`（API 前缀 `/trada/<app>/api`），历史根 `/api/*` 与站点根路径已退役，未注册工作区统一返回 `404`。
+  - `.env.production`、数据库、备份、上传与密钥绝不进入 Git；服务器地址与生产配置仅存仓库外 `/Users/junyu/DevProjects/SC Server Info/`。

@@ -1,6 +1,6 @@
 # PostgreSQL 日志保留与部署入口
 
-Stoka、Richer 的 PostgreSQL 统一使用 `json-file`、`max-size: "10m"`、`max-file: "3"`。基础 Compose 与本目录 `postgres-logging.override.yml` 都携带此策略，不修改镜像、数据库凭据、数据卷、端口或业务 App 配置。
+共享 Core PostgreSQL 容器（`richer-postgres-1`，现承载 Folio `folio.*`、Stoka `stoka.*`、Pacta `pacta.*`、Richer `public.*` 以及 FormDesk / Seal 只读主档与签章查询）统一使用 `json-file`、`max-size: "10m"`、`max-file: "3"`。基础 Compose 与 `docs/ops/postgres-logging.override.yml` 都携带此策略，不修改镜像、数据库凭据、数据卷、端口或业务 App 配置。
 
 ## 入口覆盖
 

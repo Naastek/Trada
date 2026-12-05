@@ -1,29 +1,17 @@
-# 共享主机缓存维护
+# 宿主机维护与备份工具
 
-这里保存 2026-11-07 已安装的可审查脚本，不含服务器凭据；不由 Trada 应用发布自动安装。三个项目仍各自发布。修改这些主机工具须取得相应服务器维护授权。
+本目录保存共享宿主机上可审查的维护与备份脚本源码（不含服务器凭据，不由业务应用发布自动安装；修改与安装须具备维护授权）。完整备份策略、restic v2 去重仓库路径、恢复与演练命令见 [备份维护与保留](../../../docs/runbooks/backup-maintenance.md)。
 
-- `shared-builder-cache-gc`：每 3 小时（`02/3:30` 上海时区，随机延迟最多十分钟，避开 `03:30–03:55` 每日备份窗口）独立检查默认 BuildKit 缓存，超过现有策略的 4 GB 目标才清理，沿用 2 GB reserved 和旧 fallback。只调用缓存 prune，不操作镜像、卷、应用服务或 hwsc 图片缓存。
-- `shared-storage-gc`：每日 04:30（上海时区）执行非构建缓存与残留清理：空闲时清理超期 Chrome/Node 编译缓存、`/home/ubuntu/.npm`（避让活跃 npm 进程，绝不触碰 `~/.tds`）、超期轮转 `/var/log/apport.log.*` 与 `/var/crash/*`，并调用 `prune-trada-rollbacks.py` 裁剪 `/opt/trada/.trada-deploy/rollbacks/`（默认保留最近 10 个普通发版回滚目录，无条件保留现存发布/活跃回滚基线、手工非标准快照与含中断/恢复证据的记录）。仍保留 `hwsc` 图片缓存超限保护，不能用它代替独立构建缓存命令。
-- `backup-health.py`：每小时巡检每日备份新鲜度、容量安全余量、磁盘余量预警（可用率 `< 20%`、绝对可用空间 `< 20 GiB`、Inode 可用率 `< 15%`）以及 `shared-builder-cache-gc.service` / `shared-storage-gc.service` 等维护单元状态。
-- 现有共享维护锁、备份锁、Trada flock 与 Cogentia 目录锁用于互斥。忙碌时退出 75，systemd 将其视为正常跳过，次日重试；其他错误保留失败状态并触发现有健康检查。
-- 未纳入共同锁的手动构建或 hwsc 发布使用进程检查补充；检查之后仍可能启动手动构建，因此不是全服务器调度器。Docker 只删除未使用缓存。每日 4 GB 是执行后的目标，非实时硬配额。
+## 主要脚本
 
-安装位置：两个可执行脚本在 `/usr/local/sbin/`，新 service/timer 在 `/etc/systemd/system/`。保留现有每周 timer，但已移除其中的 BuildKit 实现，避免重复清理。没有改变备份策略配置。
+- `shared-builder-cache-gc`：每 3 小时检查 BuildKit 缓存（4 GB 目标 / 2 GB reserved，避开 `03:30–03:55` 日备窗口），不操作镜像、卷或应用服务。
+- `shared-storage-gc` & `prune-trada-rollbacks.py`：每日 04:30 清理空闲非构建缓存，并按安全保护规则裁剪 `/opt/trada/.trada-deploy/rollbacks/`（无条件保留活跃/回滚基线与含中断证据目录）。
+- `trada-daily-backup-helper.mjs`：自包含 Node 22.16+ 日备助手，负责各 SQLite 在线备份、飞书身份库三态探测与锁持有，以及对 Core PostgreSQL 容器 `richer-postgres-1`（承载 Folio / Stoka / Pacta / Richer）执行 `pg_dump -Fc` 与附件归档；Expenses 仅备份 SQLite 文字（`expenses_attachments=excluded`）。
+- `shared-project-daily-backup`、`shared-backup-retention`、`shared-project-backup-producer`、`project-backup-dedup.py`、`project-backup-lifecycle.py`、`trada-release-references.py`、`backup-health.py`、`verify-backup-manifest.mjs`：三项目独立 restic v2 每日去重备份、保留、引用保护与每小时健康巡检。
 
-验证：`node --test trada/tooling/host-maintenance/shared-builder-cache-gc.test.mjs`；两个脚本运行 `bash -n`。测试在临时目录替换系统命令，验证容量、忙碌互斥、失败及锁归属，不访问真实 Docker。
+## 本地验证
 
-线上只读检查：`systemctl list-timers shared-builder-cache-gc.timer`、`journalctl -u shared-builder-cache-gc.service`、`docker system df`。独立手动检查可运行 `sudo systemctl start shared-builder-cache-gc.service`；这可能清闲置缓存，需在维护授权范围内使用。
-
-回退（仅机制故障且具备维护授权时）：停止并禁用新 timer，待缓存 service 完成，恢复 `/usr/local/libexec/shared-maintenance/cache-mechanism-20261107/shared-storage-gc.before` 到原脚本位置，移除本次新 service/timer 并 daemon-reload；现有每周 timer 恢复负责构建缓存。旧脚本备份在新机制完成下一次定时验收、无需回退后可退役，不能无限积累版本。无需重启应用或恢复数据。
-
-## Trada 自包含日备助手
-
-- `trada-daily-backup-helper.mjs`：部署在 `/usr/local/libexec/shared-maintenance/`，仅使用 Node.js 内置模块（Node 22.16+），负责在线 SQLite 备份、飞书身份三态探测与生命周期锁持有，以及直接对 `richer-postgres-1` 执行 `pg_dump -Fc` 与 Richer 附件清单归档。`shared-project-backup-producer` 不再反向读取 `/opt/trada/.trada-deploy/current` 下的业务源码或 `docker-compose.yml`。验证：`node --test trada/tooling/host-maintenance/trada-daily-backup-helper.test.mjs`。
-
-## 项目独立去重仓库
-
-三个项目已沿用原 systemd timer 接管每日备份、仓库保留、小时健康和文件恢复入口，旧全量原件等待名单确认。本目录保存六个实际主机工具源码；完整流程、失败恢复及回退见[独立去重仓库说明](project-backup-dedup.md)。验证入口为 `project-backup-dedup.test.py`、`project-backup-lifecycle.test.py`、`backup-health.test.py`，真实仓库回归需要 restic。具体服务结果和主线同步差异见本轮交付报告。
-
-## Expenses 文字备份
-
-每日生产者和验证器以 `expenses_attachments=excluded` 区分不含附件的新集合；历史混合集合保留读取能力。新增归档拒绝重新捕获 Expenses 附件；旧集合须先保全文字及其他 App 的恢复范围。本文目录源自前序已部署工具，具体来源和本次安装 hash 见整改报告；其他项目策略不变。
+```bash
+node --test trada/tooling/host-maintenance/*.test.mjs
+python3 -m unittest discover -s trada/tooling/host-maintenance -p '*.test.py'
+```

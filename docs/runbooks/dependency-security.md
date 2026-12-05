@@ -19,9 +19,9 @@ Vite 和 `@vitejs/plugin-react` 仅用于前端构建；后端 `tsx` 仅用于�
 根 `package.json` 将 `exceljs` 固定在 `4.4.0` 作为解析锚点，并对 `exceljs -> uuid@11.1.1` 施加 scoped override，以规避旧版 `uuid ^8.3.0` 漏洞。变更这两个包时：
 
 - 执行干净的 `npm ci` 与 `npm ls uuid exceljs --all --workspaces --depth=3`，确认退出码为 0 且 `uuid@11.1.1` 标记为 `overridden`。
-- 保持 Stoka XLSX 导入导出测试、Stoka 构建和生产审计通过。
+- 保持 ExcelJS 消费者（含 Expenses 报销明细导出、Stoka 导出/兼容测试）的构建、测试与生产审计通过。
 - 保留根 `exceljs` 锚点或与 scoped override 同步移除。
 
 ### 开发期 advisory（drizzle-kit）
 
-开发依赖链 `drizzle-kit -> @esbuild-kit/esm-loader -> @esbuild-kit/core-utils -> esbuild` 仅用于本地迁移生成 CLI，不进入生产依赖图。不要强行降级 `drizzle-kit` 或跨主版本覆盖 `esbuild`；待 Drizzle 移除 `@esbuild-kit/esm-loader` 后再升级并验证 `db:generate`、迁移、构建与测试。
+开发依赖链 `drizzle-kit -> @esbuild-kit/esm-loader -> @esbuild-kit/core-utils -> esbuild` 仅用于本地迁移生成 CLI，不进入生产依赖图；当前受影响状态以当次 `npm audit` 为准。不要强行降级 `drizzle-kit` 或跨主版本强行覆盖 `esbuild`；升级后须验证 `db:generate`、迁移、构建与测试。

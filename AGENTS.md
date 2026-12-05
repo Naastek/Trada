@@ -8,7 +8,7 @@ Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses
 
 App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（`runtimeEnabled` 表示在运行）。
 
-技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta（及 FormDesk 主档只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite。
+技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta（及 FormDesk / Seal 主档与签章只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite。
 
 ## 文档入口
 
@@ -53,7 +53,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 
 ### Git / 提交约定
 - 提交信息用英文祈使句。
-- 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。本地提交无需单独授权；用户说“合并”即包含提交和合并；生产部署按明确授权范围执行。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
+- 本机主线仓库位于 `/Users/junyu/DevProjects/Trada`。本地提交、合入、远端推送和生产发布分别按本单授权执行；用户说“合并”即包含提交和合入本机主线；获授权的发布先跑 `npm run deploy:status` 和 `npm run deploy:plan`（只读输出不代表同意上线），严格按 plan 执行，plan 报 blocked 时先处理原因。
 - 不自行 pull、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
 
 ## 工作方式

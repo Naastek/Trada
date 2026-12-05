@@ -12,7 +12,7 @@
 
 ## 文档处理
 
-`packages/document-text` 服务于 Expenses（发票 OCR），提供受限文档字节、MIME 与页数/字符限额，以及按原图坐标返回的文字和提取证据；发票分类、字段解析、会话/权限、存储和审计归各 App。Richer 合同识别、Seal 转档和 FormDesk PDF 生成各自留在所属 App。
+`packages/document-text` 服务于 Expenses（发票 OCR），提供受限文档字节、MIME 与页数/字符限额，以及按原图坐标返回的文字和提取证据；发票分类、字段解析、会话/权限、存储和审计归各 App。FormDesk 与 Pacta 的《提货委托书》/《送货单》PDF 生成统一收口至共享包 `packages/logistics-pdf-renderer`；Core PG 共享合同与签收回单附件采用内容寻址与零引用异步清理队列（`folio.files` + `folio.file_cleanup_jobs`）；Richer 合同视觉识别与 Seal A4 转档留在所属 App。
 
 公共文档传输结果仅表达：源文件标识、处理状态、提取文本或结构化候选、提取方法/页码等证据、可显示的失败类别和是否可安全重试，不解释业务字段或携带授权结论。
 
@@ -34,4 +34,4 @@
 
 ## 交付检查
 
-改动此范围时，除目标 App 回归外，检查共享 `FileInput` 的键盘、拖拽、粘贴和禁用状态；新增文档或导入流程需覆盖格式拒绝、越权、超限、解析失败、未知提交结果及成功后的对象可见性。UI 呈现遵循 [信息与编辑契约](../ui/information-and-editing-contracts.md)。
+改动此范围时，除目标 App 回归外，检查共享 `FileInput` 的键盘、拖拽、粘贴和禁用状态；新增文档或导入流程需覆盖格式拒绝、越权、超限、解析失败、未知提交结果及成功后的对象可见性。UI 呈现遵循 [Trada UI 设计规范](../ui/trada-ui-design-system.md#信息可信刷新与编辑契约)。

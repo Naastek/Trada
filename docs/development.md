@@ -76,7 +76,7 @@ node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 
 ## 提交与生产发布
 
-Trada 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。授权与提交流程见 [AGENTS](../AGENTS.md#git--提交约定)。已通过 `verify:affected` 验证的主线提交上线时不重复跑全套本地测试；发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，操作卡与恢复原则见 [发布 Quickstart](runbooks/release-quickstart.md)。生产发布仍须完成备份、真实表结构/迁移/权限门禁、线上版本与业务验收。
+本机主线仓库位于 `/Users/junyu/DevProjects/Trada`，本地提交、合入、远端推送和生产发布分别按本单授权执行（详见 [AGENTS](../AGENTS.md#git--提交约定)）。已通过 `verify:affected` 验证的主线提交上线时不重复跑全套本地测试；获授权的发布先跑 `npm run deploy:status` 和 `npm run deploy:plan`，操作卡与恢复原则见 [发布 Quickstart](runbooks/release-quickstart.md)。生产发布仍须完成备份、真实表结构/迁移/权限门禁、线上版本与业务验收。
 
 ## Definition of Done
 
@@ -90,9 +90,7 @@ Trada 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本
 
 ## 快速入口
 
-- UI 规范与例外：[Trada UI 设计系统](../docs/ui/trada-ui-design-system.md)
-- UI 文档地图：[UI 文档索引](ui/README.md)
-- 架构边界：[Dependency Boundaries](architecture/dependency-boundaries.md)
-- 认证边界：[Auth Boundaries](architecture/auth-boundaries.md)
-- Stoka 规则：[Stoka Rules](domain/stoka-rules.md)
-- Richer 规则：[Richer Rules](domain/richer-rules.md)
+- UI 规范与例外：[Trada UI 设计规范](ui/trada-ui-design-system.md)（索引：[UI 文档](ui/README.md)）
+- 仓库地图与边界：[Current Repo Map](architecture/current-repo-map.md)
+- 认证边界：[统一认证与权限边界](architecture/auth-boundaries.md)
+- 核心业务规则：[Stoka](domain/stoka-rules.md)、[Pacta](domain/pacta-rules.md)、[Richer](domain/richer-rules.md)

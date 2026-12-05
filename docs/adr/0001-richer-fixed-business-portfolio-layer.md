@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: superseded
 ---
+
+> **已替代（Superseded）**：Richer 已收敛为单层业务项目 / 合同归组（`trade_deals`），并落地三层合同嵌套与 `folio.contract_supply_links` 采销 M2M 跨归组解耦及 `warehouse_pool_cost_ledgers`（MWAC）。历史 `business_portfolios` 仅作只读兼容保留，新流程以 [Richer 业务规则](../domain/richer-rules.md) 为准。
 
 # Richer uses one fixed Business Portfolio layer
 

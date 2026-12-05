@@ -1,16 +1,9 @@
 # Trada configuration presets
 
-These presets encode only cross-app tooling invariants. They deliberately do
-not accept generic `rules`, `proxy`, `compilerOptions`, or `override` objects:
-such options would recreate the duplicated configurations under a new name.
+共享跨应用构建、Lint 与 TypeScript 预设，覆盖 `app-manifest.json` 中全部 10 个运行中应用（PassAuth、FormDesk、Stoka、Pacta、Richer、Seal、Expenses、Calculator、Folio、Label），不提供宽泛 `override` 逃生舱。
 
-| Area | Active long-lived adapters | Stable invariant | Explicit local variant | Deletion test | Lifecycle |
-| --- | --- | --- | --- | --- | --- |
-| Vite proxy | Platform, FormDesk, Stoka, Seal, Expenses | Canonical `/trada/{app}/api`, PassAuth bridge, and app API target selection | Platform's legacy PassAuth route; FormDesk/Stoka/Seal legacy routes; Stoka's `/api` proxy form; build/test/alias settings | Remove the helper and every active app must duplicate canonical route/rewrite behaviour | Retired Apps do not adopt or shape the helper |
-| ESLint | Platform, FormDesk, Seal, Expenses frontends and backends | TypeScript recommended policy, browser/node globals, React hooks/refresh where applicable, generated-output ignores | Stoka keeps its namespace and browser-only policy locally | Remove a baseline and eight active configs duplicate it byte-for-byte | Stoka remains a supported, explicit variant |
-| TypeScript | Platform, FormDesk, Stoka, Seal, Expenses frontends and backends | ECMAScript target, module resolution, strictness, standard runtime libraries, no-emit mode by runtime | Include roots, build-info path, aliases, `resolveJsonModule`, unused checks, and Stoka compiler behaviour remain local | Remove a base and every active app must repeat the language/runtime invariants | Retired Apps do not adopt or shape the base |
+- **Vite proxy**：统一从 manifest 派生 `/trada/<app>/api` 规范代理、PassAuth 桥接与本地开发目标，构建/别名/兼容重定向留各 App。
+- **ESLint**：统一 TypeScript / React Hooks / 产物忽略基线（Stoka 保留其显式局部配置）。
+- **TypeScript**：统一 ECMAScript 目标、模块解析、`strict` 与运行时库配置，include/alias 留各 App。
 
-When a new application needs a difference not represented above, keep that
-difference in its own config. Do not add an options bag to a preset. Promote a
-new invariant only after it has at least two active, long-lived consumers and
-the business/lifecycle boundaries are demonstrably identical.
+只有当新不变量具备至少两个长期消费者且生命周期一致时，才提升入共享预设。

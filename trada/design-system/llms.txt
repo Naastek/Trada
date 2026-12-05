@@ -1,7 +1,7 @@
 # @trada/ui — Component & Interaction Quick Reference (llms.txt)
 
 > Business-agnostic UI primitives for all Trada operational apps.
-> Normative UI rules: `docs/ui/trada-ui-design-system.md` | Hard constraints: `DESIGN.md` | Editing & session contract: `docs/ui/information-and-editing-contracts.md`
+> Normative UI rules & editing contract: `docs/ui/trada-ui-design-system.md` | Hard constraints: `DESIGN.md`
 
 ## Core Invariants
 - Never import from `trada/design-system/src/*` directly; always import declared `@trada/ui/<entry>` paths.
@@ -16,13 +16,13 @@
 |---|---|---|
 | `@trada/ui/floating` | `FloatingPopover`, `FloatingToolbar`, `FloatingAction`, `FloatingInteractionScope`, `createOverlayHandle`, `useOverlayHandle`, `createOverlayCloseEvent`, `registerOverlayLayer`, `getTopOverlayLayerId`, `isComposingEvent`, `useBottomSheetDrag`, `useMenuKeyboardNavigation` | Popovers, menus, tooltips, mobile bottom sheets, nested overlay Escape unwinding, single-overlay multi-trigger row controllers |
 | `@trada/ui/surfaces` | `Page`, `Section`, `Panel`, `CollapsiblePanel`, `HelpTip`, `Modal`, `ModalActions`, `Drawer`, `ConfirmDialog`, `useConfirmDialog`, `useDialogFocusLifecycle` | Page layout, panels, dialogs (`mobilePresentation="sheet"`), drawers (`side`, `mobilePlacement`), confirmation dialogs |
-| `@trada/ui/form` | `Field`, `SelectField`, `TextareaField`, `DisplayField`, `DateInput`, `MonthInput`, `NumericField`, `FileInput`, `SearchField`, `CheckboxField`, `isComposingEvent`, `focusFirstInvalidField` | Operational forms, controlled search, numeric/date/month inputs, uploads |
+| `@trada/ui/form` | `Field`, `SelectField`, `TextAreaField`, `DisplayField`, `DateInput`, `MonthInput`, `NumericField`, `FileInput`, `SearchField`, `CheckboxField`, `isComposingEvent`, `focusFirstInvalidField` | Operational forms, controlled search, numeric/date/month inputs, uploads |
 | `@trada/ui/choiceSelect` | `ChoiceSelectControl`, `ChoiceSelectField`, `ChoiceSelectMenu` | Single/multi choice dropdowns (>7 options auto-enable Chinese pinyin-initial quick search) |
 | `@trada/ui/controls` | `Button`, `IconButton`, `TextAction`, `SegmentedControl`, `CopyButton`, `InlineEdit`, `ButtonGroup` | Buttons (loading preserves focus), segmented tabs, copy, inline edit |
 | `@trada/ui/checkbox` | `Checkbox`, `CheckboxField`, `Switch`, `SwitchField` | Button-backed accessible checkbox & binary switch |
 | `@trada/ui/radio` | `RadioGroup` | Single-choice cards with roving focus |
 | `@trada/ui/table` | `DataTableColumnGroup`, `TableToolbar`, `TableSortHeader`, `TableColumnFilter`, `TableEmptyState`, `TruncatedCell`, `resolveGridKeyAction` | High-density operational tables, sticky first column, funnel column filters, spreadsheet keyboard protocol |
-| `@trada/ui/states` | `FullscreenState`, `LoadingState`, `EmptyState`, `ErrorState`, `PermissionState`, `StatusBadge` | Root bootstrap, empty/error/permission/loading states |
+| `@trada/ui/states` | `FullscreenState`, `LoadingState`, `EmptyState`, `ErrorState`, `PermissionGate`, `StatusBadge` | Root bootstrap, empty/error/permission/loading states |
 | `@trada/ui/toast` | `ToastProvider`, `useToast` | Single app-level transient feedback |
 | `@trada/ui/shell` | `AppShell`, `SidebarUserMenu` | Shared app navigation shell & mobile menu |
 | `@trada/ui/workspaceTabs` | `WorkspaceTabsPage` | Sticky horizontally scrollable workspace tabs |

@@ -11,25 +11,7 @@
 - 线上发布脚本只按已声明范围停止、备份和恢复目标 App，不扩展到其他 App。
 - 后台调度器归属启动它的 App，停止时同步停止或取消该 App 的工作。
 
-涉及生命周期改动时，同步更新目标 App 的 `createApp.test.ts`。
-
-### 当前运行入口的资源归属
-
-以下登记各 App 当前退出顺序与已知限制：
-
-| App | 现有退出顺序与资源所有者 | 当前限制 |
-| --- | --- | --- |
-| PassAuth | `backend/apps/platform/server/index.ts` 建立账号仓储与 HTTP 监听 | 未注册 SIGTERM/SIGINT 优雅关闭 |
-| FormDesk | `backend/apps/formdesk/server/index.ts`：停止 HTTP 接收 → 关闭 PDF renderer → finally 关闭 SQLite 仓储 → 退出 | PDF renderer 与仓储均由 FormDesk 独占 |
-| Stoka | `backend/apps/stoka/server/index.ts` 建立数据库池，恢复过期备份状态，再启动 HTTP；后台任务由 `createApp.ts` 的模块创建 | 未注册 SIGTERM/SIGINT 排空和 `pool.end` |
-| Seal | `backend/apps/seal/server/index.ts`：取消飞书重试 timer → 停止 HTTP 接收 → 关闭飞书 store → 关闭业务仓储 → 退出 | importer 的在途任务不因清除 timer 自动取消 |
-| Expenses | `backend/apps/expenses/server/index.ts`：取消飞书刷新 timer → 停止 HTTP 接收 → 尝试终止 OCR worker → finally 关闭集成与仓储 → 退出 | OCR 终止错误当前被入口忽略 |
-| Richer | `backend/apps/richer/server/index.ts`：停止 HTTP 接收 → `pool.end` → finally 退出 | `finally` 直接退出，不传播 `pool.end` 错误 |
-| Calculator | `backend/apps/calculator/server/index.ts`：停止 HTTP 接收 → 关闭 SQLite 仓储 → 退出 | 无跨 App 后台任务 |
-| Folio | `backend/apps/folio/server/index.ts` 清除订阅/事件/投影 timer，停止 HTTP，关闭 inbox，再停止同步并运行投影，finally 关闭仓储 | `finally` 直接退出，不保证全部在途任务已排空 |
-| Label | `backend/apps/label/server/index.ts` 停止 HTTP 后关闭本地 SQLite 仓储并退出 | 模板属于 Label，Folio 资料由 Folio 管理 |
-
-修改任一退出行为时，由该 App 补充连接排空、任务终态和失败传播测试。
+涉及生命周期改动时，同步更新目标 App 的 `createApp.test.ts`，覆盖连接排空、在途任务终态与失败传播；各 App 实际退出顺序以各自 `backend/apps/<app>/server/index.ts` 为准，不在文档中重复抄写调用栈。
 
 ## 备份与恢复
 
@@ -59,4 +41,4 @@
 - 并发版本、数据库锁、事务、未知提交结果和冲突提示留在各 App。
 - Feishu 等外部通信隔离各 App 的凭据、webhook、映射、审批和审计。
 
-请求的 401 始终触发统一会话硬门禁；界面刷新和草稿规则见 [信息与编辑契约](../ui/information-and-editing-contracts.md)。
+请求的 401 始终触发统一会话硬门禁；界面刷新和草稿规则见 [Trada UI 设计规范](../ui/trada-ui-design-system.md#信息可信刷新与编辑契约)。

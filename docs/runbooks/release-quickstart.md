@@ -31,4 +31,4 @@ npm run deploy:plan      # 本次改动的发布模式（noop/frontend/app/full�
 - **自动回滚原则**：非迁移发布在健康检查或公网验收失败时，自动切回 `previous` 服务与静态软链，**不自动覆写业务数据库**；迁移失败时保留 503 维护门，不覆写库，须先用 `deploy:status` 核对现场再人工处置。
 - **并发与状态锁**：所有远端变更在宿主机内核 `flock(deploy.lock)` 下执行，并在切换前校验基线防漂移；严禁手工删除 `deploy.lock` 或维护门标记。
 - **网关与底线**：Nginx 更新保留非 Trada（如 `Cogentia` / `hwsc`）路由并在 `nginx -t` / reload 失败时自动回退；业务鉴权与匿名 `401` 门禁不可关闭。
-- **低频运维**：账号擦除工具位于 `trada/tooling/account-erasure/delete-auth-user.mjs`（独立测试入口 `npm run test:account-erasure`）；功能权限运维见 [功能权限运维说明](capability-permissions.md)。
+- **低频运维**：账号擦除工具位于 `trada/tooling/account-erasure/delete-auth-user.mjs`（独立测试入口 `npm run test:account-erasure`）；功能权限运维见 [统一认证与权限边界](../architecture/auth-boundaries.md)。
