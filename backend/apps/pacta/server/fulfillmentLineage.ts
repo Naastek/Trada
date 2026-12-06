@@ -1,16 +1,20 @@
 import type { Pool, QueryResultRow } from 'pg'
 import {
+  extractFolioProductSpecification,
+  extractProductPackageUnitFromFields,
+  extractProductUnitWeightKgFromFields,
   folioEntityShortName,
   folioGroupName,
   folioLocationName,
+  folioProductDisplayName,
   folioProductShortOrFullName,
+  isTonUnit,
   safeCoreTableColumns,
   safeCoreTableExists,
   toDateOnly,
   type Queryable,
 } from '@trada/core-db/folio-read'
 import {
-  getContractFulfillmentProgress,
   INVOICE_RETURN_REASON_LABELS,
   loadPactaFinanceStatusProjections,
   type InvoiceReturnReasonCode,
@@ -298,8 +302,125 @@ function canAccessBatch(
   return true
 }
 
+function isExpenseOrderAllocAuthorized(
+  actor: PactaActor,
+  resolvedBatchId: string | null,
+  batchCustomerGroupId: string | null,
+  batchDeleted: boolean,
+  saleGroupsByBatch: ReadonlyMap<string, ReadonlyArray<string | null>>,
+): boolean {
+  if (batchDeleted) return false
+  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) return true
+  if (!resolvedBatchId) return false
+  return canAccessBatch(actor, batchCustomerGroupId, saleGroupsByBatch.get(resolvedBatchId) ?? [])
+}
+
+async function loadBatchSaleGroupMap(
+  pool: Pool,
+  batchIds: ReadonlyArray<string>,
+): Promise<Map<string, Array<string | null>>> {
+  const map = new Map<string, Array<string | null>>()
+  const unique = [...new Set(batchIds.filter((id) => id.trim().length > 0))]
+  if (unique.length === 0) return map
+  const ph = unique.map((_, i) => `$${i + 1}`).join(', ')
+  const rows = (
+    await pool.query<QueryResultRow & { dispatch_batch_id: string; contract_group_id: string | null }>(
+      `SELECT fl.dispatch_batch_id, fc.customer_group_id AS contract_group_id
+       FROM pacta.contract_allocations ca
+       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+       JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
+       WHERE fl.dispatch_batch_id IN (${ph})
+         AND ca.contract_direction = 'sale'
+         AND ca.allocation_status <> 'cancelled'
+         AND fc.status <> 'deleted'`,
+      unique,
+    )
+  ).rows
+  for (const r of rows) {
+    const bid = String(r.dispatch_batch_id)
+    const list = map.get(bid) ?? []
+    list.push(r.contract_group_id ? String(r.contract_group_id) : null)
+    map.set(bid, list)
+  }
+  return map
+}
+
+function buildBatchAuthSqlPredicate(
+  actor: PactaActor,
+  batchAlias: string,
+  params: unknown[],
+): string {
+  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) {
+    return 'TRUE'
+  }
+  const startIdx = params.length + 1
+  const gPh = actor.customerGroupIds.map((gid, i) => {
+    params.push(gid)
+    return `$${startIdx + i}`
+  }).join(', ')
+  return `(
+    (${batchAlias}.customer_group_id IS NULL OR ${batchAlias}.customer_group_id IN (${gPh}))
+    AND ${batchAlias}.id NOT IN (
+      SELECT fl_u.dispatch_batch_id
+      FROM pacta.contract_allocations ca_u
+      JOIN pacta.fulfillment_lines fl_u ON fl_u.id = ca_u.fulfillment_line_id
+      JOIN folio.contracts fc_u ON fc_u.id = ca_u.folio_contract_id
+      WHERE fl_u.dispatch_batch_id IS NOT NULL
+        AND ca_u.contract_direction = 'sale'
+        AND ca_u.allocation_status <> 'cancelled'
+        AND fc_u.status <> 'deleted'
+        AND fc_u.customer_group_id IS NOT NULL
+        AND fc_u.customer_group_id NOT IN (${gPh})
+    )
+    AND (
+      ${batchAlias}.customer_group_id IS NOT NULL
+      OR ${batchAlias}.id IN (
+        SELECT fl_s.dispatch_batch_id
+        FROM pacta.contract_allocations ca_s
+        JOIN pacta.fulfillment_lines fl_s ON fl_s.id = ca_s.fulfillment_line_id
+        JOIN folio.contracts fc_s ON fc_s.id = ca_s.folio_contract_id
+        WHERE ca_s.contract_direction = 'sale'
+          AND ca_s.allocation_status <> 'cancelled'
+          AND fc_s.status <> 'deleted'
+          AND fc_s.customer_group_id IN (${gPh})
+      )
+    )
+  )`
+}
+
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000
+}
+
+function toFiniteNum(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+function boxesToTon(boxes: number | null | undefined, unitWeightKg: number | null | undefined): number | null {
+  if (boxes == null || !Number.isFinite(boxes)) return null
+  if (unitWeightKg != null && Number.isFinite(unitWeightKg) && unitWeightKg > 0) {
+    return round3((boxes * unitWeightKg) / 1000)
+  }
+  return null
+}
+
+function resolveSettledSource(
+  contractKind: RawFolioContractRow['contractKind'],
+  basis: 'auto_direction' | 'outbound' | 'received',
+  receiptStatus: string,
+  returnDisposition: string | null,
+): 'outbound' | 'received' {
+  if (contractKind === 'purchase') {
+    if (returnDisposition === 'damaged_loss') return 'outbound'
+    if (returnDisposition === 'reusable') return 'received'
+  } else if (contractKind === 'sale') {
+    if (receiptStatus === 'partial_return' || receiptStatus === 'rejected') return 'received'
+  }
+  if (basis === 'outbound') return 'outbound'
+  if (basis === 'received') return 'received'
+  return contractKind === 'purchase' ? 'outbound' : 'received'
 }
 
 function mergeFinanceStatus(
@@ -337,14 +458,22 @@ function mergeFinanceStatus(
   return { reconciliationStatus, invoiceStatus, settlementStatus, isLocked }
 }
 
-async function loadRicherToFolioGroupMap(client: Queryable): Promise<Map<string, string>> {
+async function loadRicherToFolioGroupMapByIds(
+  client: Queryable,
+  sourceIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
   const map = new Map<string, string>()
+  const unique = [...new Set(sourceIds.map((id) => id.trim()).filter(Boolean))]
+  if (unique.length === 0) return map
   if (!(await safeCoreTableExists(client, 'public', 'folio_source_bindings'))) return map
+  const ph = unique.map((_, i) => `$${i + 1}`).join(', ')
   const rows = (
     await client.query<QueryResultRow & { source_id: string; folio_record_id: string }>(
       `SELECT source_id, folio_record_id
        FROM public.folio_source_bindings
-       WHERE source_table = 'customer_groups'`,
+       WHERE source_table = 'customer_groups'
+         AND source_id IN (${ph})`,
+      unique,
     )
   ).rows
   for (const r of rows) map.set(String(r.source_id), String(r.folio_record_id))
@@ -485,18 +614,26 @@ async function expandContractFamily(
   return loaded
 }
 
+interface LoadedProductMeta {
+  name: string
+  displayName: string
+  spec: string
+  packageUnit: string | null
+  unitWeightKg: number | null
+}
+
 async function loadFolioLabels(
   pool: Pool,
   recordIds: ReadonlyArray<string>,
 ): Promise<{
   groupNameById: Map<string, string>
   entityNameById: Map<string, string>
-  productById: Map<string, { name: string }>
+  productById: Map<string, LoadedProductMeta>
   locationNameById: Map<string, string>
 }> {
   const groupNameById = new Map<string, string>()
   const entityNameById = new Map<string, string>()
-  const productById = new Map<string, { name: string }>()
+  const productById = new Map<string, LoadedProductMeta>()
   const locationNameById = new Map<string, string>()
 
   const unique = [...new Set(recordIds.filter((id) => id.trim().length > 0))]
@@ -517,7 +654,14 @@ async function loadFolioLabels(
     } else if (r.kind === 'entities') {
       entityNameById.set(r.id, folioEntityShortName(fields) || r.code || r.id)
     } else if (r.kind === 'products') {
-      productById.set(r.id, { name: folioProductShortOrFullName(fields) || r.code || r.id })
+      const spec = extractFolioProductSpecification(fields)
+      productById.set(r.id, {
+        name: folioProductShortOrFullName(fields) || r.code || r.id,
+        displayName: folioProductDisplayName(fields, spec) || r.code || r.id,
+        spec,
+        packageUnit: extractProductPackageUnitFromFields(fields),
+        unitWeightKg: extractProductUnitWeightKgFromFields(fields),
+      })
     } else if (r.kind === 'locations') {
       locationNameById.set(r.id, folioLocationName(fields) || r.code || r.id)
     }
@@ -558,7 +702,7 @@ export async function loadFulfillmentLineage(
   )
   const batchOffset = Math.max(0, Number.isInteger(input.batchOffset) ? Number(input.batchOffset) : 0)
 
-  const [hasSupplyLinks, hasOtherCostItems, hasOtherCostEntries, hasOtherCostAllocs, hasOtherCostContracts, hasLegalContracts, hasTradeDeals, hasInvoiceSubmissions, richerToFolioGroup] =
+  const [hasSupplyLinks, hasOtherCostItems, hasOtherCostEntries, hasOtherCostAllocs, hasOtherCostContracts, hasLegalContracts, hasTradeDeals, hasInvoiceSubmissions] =
     await Promise.all([
       safeCoreTableExists(pool, 'folio', 'contract_supply_links'),
       safeCoreTableExists(pool, 'public', 'other_cost_items'),
@@ -568,7 +712,6 @@ export async function loadFulfillmentLineage(
       safeCoreTableExists(pool, 'public', 'legal_contracts'),
       safeCoreTableExists(pool, 'public', 'trade_deals'),
       safeCoreTableExists(pool, 'pacta', 'invoice_submissions'),
-      loadRicherToFolioGroupMap(pool),
     ])
 
   let hasPrunedBranches = false
@@ -665,7 +808,8 @@ export async function loadFulfillmentLineage(
           await pool.query<QueryResultRow>(
             `SELECT a.dispatch_batch_id, a.fulfillment_line_id,
                     COALESCE(db1.id, db2.id) AS resolved_batch_id,
-                    COALESCE(db1.customer_group_id, db2.customer_group_id) AS customer_group_id
+                    COALESCE(db1.customer_group_id, db2.customer_group_id) AS customer_group_id,
+                    COALESCE(db1.deleted_at, db2.deleted_at) AS batch_deleted_at
              FROM public.other_cost_order_allocations a
              LEFT JOIN pacta.dispatch_batches db1 ON db1.id = a.dispatch_batch_id
              LEFT JOIN pacta.fulfillment_lines fl ON fl.id = a.fulfillment_line_id
@@ -714,21 +858,37 @@ export async function loadFulfillmentLineage(
       contractRows.push(...fallback)
     }
 
+    const entryBatchIds = allocRows
+      .map((a) => (a.resolved_batch_id ? String(a.resolved_batch_id) : null))
+      .filter((id): id is string => Boolean(id))
+    const [entryBatchSaleGroups, entryRicherToFolio] = await Promise.all([
+      loadBatchSaleGroupMap(pool, entryBatchIds),
+      loadRicherToFolioGroupMapByIds(
+        pool,
+        itemRow.deal_customer_group_id ? [String(itemRow.deal_customer_group_id)] : [],
+      ),
+    ])
+
     const dealGroupId = itemRow.deal_customer_group_id
-      ? (richerToFolioGroup.get(String(itemRow.deal_customer_group_id)) ?? String(itemRow.deal_customer_group_id))
+      ? (entryRicherToFolio.get(String(itemRow.deal_customer_group_id)) ?? String(itemRow.deal_customer_group_id))
       : null
     const dealAuthorized = Boolean(dealGroupId && canAccessGroupStrict(actor, dealGroupId))
 
+    let visibleAllocCount = 0
     let visibleLinkCount = dealAuthorized ? 1 : 0
     for (const a of allocRows) {
+      const resolvedBatchId = a.resolved_batch_id ? String(a.resolved_batch_id) : null
       const gid = a.customer_group_id ? String(a.customer_group_id) : null
-      if (canAccessGroupStrict(actor, gid)) {
+      const batchDeleted = Boolean(a.batch_deleted_at)
+      if (isExpenseOrderAllocAuthorized(actor, resolvedBatchId, gid, batchDeleted, entryBatchSaleGroups)) {
+        visibleAllocCount += 1
         visibleLinkCount += 1
-        if (a.resolved_batch_id) seedBatchIds.add(String(a.resolved_batch_id))
+        if (resolvedBatchId) seedBatchIds.add(resolvedBatchId)
       } else {
         hasPrunedBranches = true
       }
     }
+    let hasVisibleGroupScopedContract = false
     for (const c of contractRows) {
       const cid = c.resolved_contract_id ? String(c.resolved_contract_id) : null
       if (!cid) continue
@@ -736,13 +896,18 @@ export async function loadFulfillmentLineage(
       const kind = (c.contract_kind ?? 'other') as RawFolioContractRow['contractKind']
       if (canAccessContractNode(actor, { contractKind: kind, customerGroupId: gid })) {
         visibleLinkCount += 1
+        if (gid) hasVisibleGroupScopedContract = true
         seedContractIds.add(cid)
       } else {
         hasPrunedBranches = true
       }
     }
 
-    if (!isGlobalScope(actor) && actor.customerGroupIds.length > 0 && visibleLinkCount === 0) {
+    if (
+      !isGlobalScope(actor) &&
+      actor.customerGroupIds.length > 0 &&
+      (visibleLinkCount === 0 || (allocRows.length > 0 && visibleAllocCount === 0 && !dealAuthorized && !hasVisibleGroupScopedContract))
+    ) {
       throw new HttpError(403, '无权访问该业务费用的关联链路')
     }
 
@@ -795,6 +960,7 @@ export async function loadFulfillmentLineage(
     status: 'active' | 'released'
   }> = []
 
+  const contractHasHiddenSupplyLinks = new Set<string>()
   if (hasSupplyLinks && visibleContractMap.size > 0) {
     const visibleIds = [...visibleContractMap.keys()]
     const ph = visibleIds.map((_, i) => `$${i + 1}`).join(', ')
@@ -859,6 +1025,7 @@ export async function loadFulfillmentLineage(
       const sOk = visibleContractMap.has(sId)
       if (!pOk || !sOk) {
         hasPrunedBranches = true
+        if (pId && !sOk) contractHasHiddenSupplyLinks.add(pId)
         continue
       }
       rawSupplyLinks.push({
@@ -877,32 +1044,32 @@ export async function loadFulfillmentLineage(
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Collect & Prune Related Fulfillment Batches (Bounded Pagination)
+  // 3. Collect & Prune Related Fulfillment Batches (DB-Level Count, Sort & Bounded Pagination)
   // ---------------------------------------------------------------------------
-  const candidateBatchIds = new Set<string>(seedBatchIds)
+  const matchParams: unknown[] = []
+  const anchorClauses: string[] = []
+  if (seedBatchIds.size > 0) {
+    const sIds = [...seedBatchIds]
+    const startIdx = matchParams.length + 1
+    const sPh = sIds.map((id, i) => {
+      matchParams.push(id)
+      return `$${startIdx + i}`
+    }).join(', ')
+    anchorClauses.push(`db.id IN (${sPh})`)
+  }
   if (visibleContractMap.size > 0) {
     const cIds = [...visibleContractMap.keys()]
-    const ph = cIds.map((_, i) => `$${i + 1}`).join(', ')
-    const batchIdRows = (
-      await pool.query<QueryResultRow & { dispatch_batch_id: string }>(
-        `SELECT fl.dispatch_batch_id
-         FROM pacta.contract_allocations ca
-         JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
-         JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
-         WHERE ca.folio_contract_id IN (${ph})
-           AND ca.allocation_status <> 'cancelled'
-           AND db.deleted_at IS NULL
-           AND db.fulfillment_status <> 'cancelled'`,
-        cIds,
-      )
-    ).rows
-    for (const r of batchIdRows) {
-      if (candidateBatchIds.size >= 500) break
-      candidateBatchIds.add(String(r.dispatch_batch_id))
-    }
+    const startIdx = matchParams.length + 1
+    const cPh = cIds.map((id, i) => {
+      matchParams.push(id)
+      return `$${startIdx + i}`
+    }).join(', ')
+    anchorClauses.push(
+      `db.id IN (SELECT fl_m.dispatch_batch_id FROM pacta.contract_allocations ca_m JOIN pacta.fulfillment_lines fl_m ON fl_m.id = ca_m.fulfillment_line_id WHERE ca_m.folio_contract_id IN (${cPh}) AND ca_m.allocation_status <> 'cancelled')`,
+    )
   }
 
-  interface CandidateBatchMeta {
+  interface VisibleBatchPageMeta {
     id: string
     code: string
     businessType: string
@@ -918,7 +1085,6 @@ export async function loadFulfillmentLineage(
     orderDate: string | null
     pickupDate: string | null
     actualReceivedDate: string | null
-    createdAt: string
     orderedBoxQty: number
     orderedQtyTon: number | null
     pickupBoxQty: number | null
@@ -926,223 +1092,173 @@ export async function loadFulfillmentLineage(
     receivedBoxQty: number | null
     receivedQtyTon: number | null
     varianceBoxQty: number | null
-    hasVariance: boolean
-    isPendingPickup: boolean
-    isInTransit: boolean
-    isReceived: boolean
-    lineIds: string[]
   }
 
-  const authorizedBatches: CandidateBatchMeta[] = []
-  if (candidateBatchIds.size > 0) {
-    const bIds = [...candidateBatchIds]
-    const bPh = bIds.map((_, i) => `$${i + 1}`).join(', ')
-    const [batchRows, lineRows, allocRows] = await Promise.all([
-      pool
-        .query<QueryResultRow>(
-          `SELECT id, code, business_type, fulfillment_status, attribution_status,
-                  customer_group_id, receiving_company_name,
-                  ship_from_warehouse_id, ship_from_warehouse_raw,
-                  ship_to_location_id, ship_to_warehouse_raw, destination_city,
-                  order_date, pickup_date, actual_received_date, created_at
-           FROM pacta.dispatch_batches
-           WHERE id IN (${bPh}) AND deleted_at IS NULL AND fulfillment_status <> 'cancelled'`,
-          bIds,
-        )
-        .then((r) => r.rows),
-      pool
-        .query<QueryResultRow>(
-          `SELECT id, dispatch_batch_id, line_no, vehicle_group_id, product_id, package_unit,
-                  ordered_box_qty, ordered_qty_ton, pickup_box_qty, pickup_qty_ton, pickup_status,
-                  received_box_qty, received_qty_ton, variance_box_qty, receipt_status, return_disposition
-           FROM pacta.fulfillment_lines
-           WHERE dispatch_batch_id IN (${bPh})
-           ORDER BY line_no ASC`,
-          bIds,
-        )
-        .then((r) => r.rows),
-      pool
-        .query<QueryResultRow>(
-          `SELECT ca.id, fl.dispatch_batch_id, ca.fulfillment_line_id, ca.contract_direction,
-                  ca.folio_contract_id, fc.code AS contract_code, fc.customer_group_id AS contract_group_id,
-                  ca.allocation_mode, ca.allocated_ordered_box_qty, ca.allocated_received_box_qty,
-                  ca.variance_disposition, ca.fulfillment_role, ca.cost_source_mode
-           FROM pacta.contract_allocations ca
-           JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
-           JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
-           WHERE fl.dispatch_batch_id IN (${bPh}) AND ca.allocation_status <> 'cancelled' AND fc.status <> 'deleted'
-           ORDER BY ca.split_sequence ASC`,
-          bIds,
-        )
-        .then((r) => r.rows),
-    ])
-
-    const linesByBatch = new Map<string, QueryResultRow[]>()
-    for (const l of lineRows) {
-      const bid = String(l.dispatch_batch_id)
-      const list = linesByBatch.get(bid) ?? []
-      list.push(l)
-      linesByBatch.set(bid, list)
-    }
-
-    const allocsByBatch = new Map<string, QueryResultRow[]>()
-    for (const a of allocRows) {
-      const bid = String(a.dispatch_batch_id)
-      const list = allocsByBatch.get(bid) ?? []
-      list.push(a)
-      allocsByBatch.set(bid, list)
-    }
-
-    for (const b of batchRows) {
-      const bid = String(b.id)
-      const bAllocs = allocsByBatch.get(bid) ?? []
-      const linkedSaleGroups = bAllocs
-        .filter((a) => a.contract_direction === 'sale')
-        .map((a) => (a.contract_group_id ? String(a.contract_group_id) : null))
-      const batchGroupId = b.customer_group_id ? String(b.customer_group_id) : null
-      if (!canAccessBatch(actor, batchGroupId, linkedSaleGroups)) {
-        hasPrunedBranches = true
-        continue
-      }
-
-      const bLines = linesByBatch.get(bid) ?? []
-      let orderedBoxQty = 0
-      let orderedTonSum = 0
-      let hasOrderedTon = false
-      let pickupBoxSum = 0
-      let hasPickupBox = false
-      let pickupTonSum = 0
-      let hasPickupTon = false
-      let receivedBoxSum = 0
-      let hasReceivedBox = false
-      let receivedTonSum = 0
-      let hasReceivedTon = false
-      let varianceBoxSum = 0
-      let hasVarianceBox = false
-      let allPendingPickup = bLines.length > 0
-      let anyInTransit = false
-      let allReceived = bLines.length > 0
-      let anyVariance = false
-
-      for (const l of bLines) {
-        orderedBoxQty += Number(l.ordered_box_qty ?? 0)
-        if (l.ordered_qty_ton != null) {
-          orderedTonSum += Number(l.ordered_qty_ton)
-          hasOrderedTon = true
-        }
-        if (l.pickup_box_qty != null) {
-          pickupBoxSum += Number(l.pickup_box_qty)
-          hasPickupBox = true
-        }
-        if (l.pickup_qty_ton != null) {
-          pickupTonSum += Number(l.pickup_qty_ton)
-          hasPickupTon = true
-        }
-        if (l.received_box_qty != null) {
-          receivedBoxSum += Number(l.received_box_qty)
-          hasReceivedBox = true
-        }
-        if (l.received_qty_ton != null) {
-          receivedTonSum += Number(l.received_qty_ton)
-          hasReceivedTon = true
-        }
-        if (l.variance_box_qty != null) {
-          varianceBoxSum += Number(l.variance_box_qty)
-          hasVarianceBox = true
-        }
-        if (l.pickup_status !== 'pending_pickup') allPendingPickup = false
-        if (l.pickup_status === 'picked_up' && l.receipt_status === 'pending_receipt') anyInTransit = true
-        if (l.receipt_status === 'pending_receipt') allReceived = false
-        if (
-          l.receipt_status === 'partial_return' ||
-          l.receipt_status === 'rejected' ||
-          l.receipt_status === 'received_with_variance' ||
-          Number(l.variance_box_qty ?? 0) > 0
-        ) {
-          anyVariance = true
-        }
-      }
-
-      authorizedBatches.push({
-        id: bid,
-        code: String(b.code),
-        businessType: String(b.business_type ?? 'normal_trade'),
-        fulfillmentStatus: String(b.fulfillment_status ?? 'ordered'),
-        attributionStatus: String(b.attribution_status ?? 'matched'),
-        customerGroupId: batchGroupId,
-        counterpartyName: b.receiving_company_name ? String(b.receiving_company_name) : null,
-        shipFromWarehouseId: b.ship_from_warehouse_id ? String(b.ship_from_warehouse_id) : null,
-        shipFromWarehouseRaw: b.ship_from_warehouse_raw ? String(b.ship_from_warehouse_raw) : null,
-        shipToLocationId: b.ship_to_location_id ? String(b.ship_to_location_id) : null,
-        shipToWarehouseRaw: b.ship_to_warehouse_raw ? String(b.ship_to_warehouse_raw) : null,
-        destinationCity: b.destination_city ? String(b.destination_city) : null,
-        orderDate: toDateOnly(b.order_date),
-        pickupDate: toDateOnly(b.pickup_date),
-        actualReceivedDate: toDateOnly(b.actual_received_date),
-        createdAt: b.created_at instanceof Date ? b.created_at.toISOString() : String(b.created_at ?? ''),
-        orderedBoxQty,
-        orderedQtyTon: hasOrderedTon ? round3(orderedTonSum) : null,
-        pickupBoxQty: hasPickupBox ? pickupBoxSum : null,
-        pickupQtyTon: hasPickupTon ? round3(pickupTonSum) : null,
-        receivedBoxQty: hasReceivedBox ? receivedBoxSum : null,
-        receivedQtyTon: hasReceivedTon ? round3(receivedTonSum) : null,
-        varianceBoxQty: hasVarianceBox ? varianceBoxSum : null,
-        hasVariance: anyVariance,
-        isPendingPickup: allPendingPickup,
-        isInTransit: anyInTransit,
-        isReceived: allReceived && !allPendingPickup,
-        lineIds: bLines.map((l) => String(l.id)),
-      })
-    }
-
-    // Sort: focusBatchId first, then orderDate DESC, createdAt DESC, code DESC
-    authorizedBatches.sort((a, b) => {
-      if (focusBatchId) {
-        if (a.id === focusBatchId && b.id !== focusBatchId) return -1
-        if (b.id === focusBatchId && a.id !== focusBatchId) return 1
-      }
-      const dateCmp = (b.orderDate ?? '').localeCompare(a.orderDate ?? '')
-      if (dateCmp !== 0) return dateCmp
-      const createdCmp = b.createdAt.localeCompare(a.createdAt)
-      if (createdCmp !== 0) return createdCmp
-      return b.code.localeCompare(a.code)
-    })
-  }
-
-  const totalBatchCount = authorizedBatches.length
-  const visibleBatchSlice = authorizedBatches.slice(batchOffset, batchOffset + batchLimit)
-  const visibleBatchIds = visibleBatchSlice.map((b) => b.id)
-
-  // Compute collapsed summary over ALL authorized batches when truncated
+  let totalBatchCount = 0
+  let visibleBatchRows: QueryResultRow[] = []
   let batchCollapsedSummary: PactaLineageBatchCollapsedSummary | null = null
-  if (batchOffset + visibleBatchSlice.length < totalBatchCount) {
-    const allAuthorizedLineIds = authorizedBatches.flatMap((b) => b.lineIds)
-    const allLineProjMap = await loadPactaFinanceStatusProjections(pool, 'fulfillment_line', allAuthorizedLineIds)
-    let lockedCount = 0
-    for (const b of authorizedBatches) {
-      const bLocked = b.lineIds.some((lid) => {
-        const p = allLineProjMap.get(lid)
-        return Boolean(p?.receivable?.isLocked || p?.payable?.isLocked)
-      })
-      if (bLocked) lockedCount += 1
-    }
-    batchCollapsedSummary = {
-      id: 'batches-collapsed-summary',
-      totalCount: totalBatchCount,
-      visibleCount: batchOffset + visibleBatchSlice.length,
-      remainingCount: totalBatchCount - (batchOffset + visibleBatchSlice.length),
-      nextOffset: batchOffset + visibleBatchSlice.length,
-      totalOrderedBoxQty: authorizedBatches.reduce((sum, b) => sum + b.orderedBoxQty, 0),
-      totalReceivedBoxQty: authorizedBatches.reduce((sum, b) => sum + (b.receivedBoxQty ?? 0), 0),
-      stageBreakdown: {
-        pendingPickup: authorizedBatches.filter((b) => b.isPendingPickup).length,
-        inTransit: authorizedBatches.filter((b) => b.isInTransit).length,
-        received: authorizedBatches.filter((b) => b.isReceived).length,
-        withVariance: authorizedBatches.filter((b) => b.hasVariance).length,
-      },
-      lockedCount,
+
+  if (anchorClauses.length > 0) {
+    const matchWhere = `db.deleted_at IS NULL AND db.fulfillment_status <> 'cancelled' AND (${anchorClauses.join(' OR ')})`
+    const authParams = [...matchParams]
+    const authPred = buildBatchAuthSqlPredicate(actor, 'db', authParams)
+    const authWhere = `${matchWhere} AND ${authPred}`
+
+    const [countRow, prunedRow] = await Promise.all([
+      pool
+        .query<QueryResultRow & { cnt: string | number }>(
+          `SELECT COUNT(*)::int AS cnt FROM pacta.dispatch_batches db WHERE ${authWhere}`,
+          authParams,
+        )
+        .then((r) => r.rows[0]),
+      !isGlobalScope(actor) && actor.customerGroupIds.length > 0 && !hasPrunedBranches
+        ? pool
+            .query<QueryResultRow>(
+              `SELECT 1 FROM pacta.dispatch_batches db WHERE ${matchWhere} AND NOT (${authPred}) LIMIT 1`,
+              authParams,
+            )
+            .then((r) => r.rows[0] ?? null)
+        : Promise.resolve(null),
+    ])
+    if (prunedRow) hasPrunedBranches = true
+    totalBatchCount = Number(countRow?.cnt ?? 0)
+
+    if (totalBatchCount > 0) {
+      const pageParams = [...authParams]
+      let rootSortSelect = ''
+      let orderByClause = 'db.order_date DESC NULLS LAST, db.created_at DESC, db.code DESC, db.id DESC'
+      if (focusBatchId) {
+        pageParams.push(focusBatchId)
+        const focusIdx = pageParams.length
+        rootSortSelect = `, (CASE WHEN db.id = $${focusIdx} THEN 0 ELSE 1 END) AS is_root_sort`
+        orderByClause = `is_root_sort ASC, ${orderByClause}`
+      }
+      pageParams.push(batchLimit, batchOffset)
+      const limitIdx = pageParams.length - 1
+      const offsetIdx = pageParams.length
+
+      visibleBatchRows = (
+        await pool.query<QueryResultRow>(
+          `SELECT db.id, db.code, db.business_type, db.fulfillment_status, db.attribution_status,
+                  db.customer_group_id, db.receiving_company_name,
+                  db.ship_from_warehouse_id, db.ship_from_warehouse_raw,
+                  db.ship_to_location_id, db.ship_to_warehouse_raw, db.destination_city,
+                  db.order_date, db.pickup_date, db.actual_received_date${rootSortSelect}
+           FROM pacta.dispatch_batches db
+           WHERE ${authWhere}
+           ORDER BY ${orderByClause}
+           LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+          pageParams,
+        )
+      ).rows
+
+      if (batchOffset + visibleBatchRows.length < totalBatchCount) {
+        const [qtyAggRow, pendingRow, inTransitRow, receivedRow, varianceRow, lockedRow] = await Promise.all([
+          pool
+            .query<QueryResultRow & { total_ordered_box_qty: string | number; total_received_box_qty: string | number }>(
+              `SELECT COALESCE(SUM(fl.ordered_box_qty), 0)::bigint AS total_ordered_box_qty,
+                      COALESCE(SUM(fl.received_box_qty), 0)::bigint AS total_received_box_qty
+               FROM pacta.fulfillment_lines fl
+               JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+               WHERE ${authWhere}`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+          pool
+            .query<QueryResultRow & { cnt: string | number }>(
+              `SELECT COUNT(*)::int AS cnt
+               FROM pacta.dispatch_batches db
+               WHERE ${authWhere}
+                 AND db.id IN (SELECT fl.dispatch_batch_id FROM pacta.fulfillment_lines fl)
+                 AND db.id NOT IN (
+                   SELECT fl.dispatch_batch_id
+                   FROM pacta.fulfillment_lines fl
+                   WHERE fl.dispatch_batch_id IS NOT NULL AND fl.pickup_status <> 'pending_pickup'
+                 )`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+          pool
+            .query<QueryResultRow & { cnt: string | number }>(
+              `SELECT COUNT(*)::int AS cnt
+               FROM pacta.dispatch_batches db
+               WHERE ${authWhere}
+                 AND db.id IN (
+                   SELECT fl.dispatch_batch_id
+                   FROM pacta.fulfillment_lines fl
+                   WHERE fl.pickup_status = 'picked_up' AND fl.receipt_status = 'pending_receipt'
+                 )`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+          pool
+            .query<QueryResultRow & { cnt: string | number }>(
+              `SELECT COUNT(*)::int AS cnt
+               FROM pacta.dispatch_batches db
+               WHERE ${authWhere}
+                 AND db.id IN (SELECT fl.dispatch_batch_id FROM pacta.fulfillment_lines fl WHERE fl.pickup_status <> 'pending_pickup')
+                 AND db.id NOT IN (
+                   SELECT fl.dispatch_batch_id
+                   FROM pacta.fulfillment_lines fl
+                   WHERE fl.dispatch_batch_id IS NOT NULL AND fl.receipt_status = 'pending_receipt'
+                 )`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+          pool
+            .query<QueryResultRow & { cnt: string | number }>(
+              `SELECT COUNT(*)::int AS cnt
+               FROM pacta.dispatch_batches db
+               WHERE ${authWhere}
+                 AND db.id IN (
+                   SELECT fl.dispatch_batch_id
+                   FROM pacta.fulfillment_lines fl
+                   WHERE fl.receipt_status IN ('partial_return', 'rejected', 'received_with_variance')
+                      OR COALESCE(fl.variance_box_qty, 0) > 0
+                 )`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+          pool
+            .query<QueryResultRow & { cnt: string | number }>(
+              `SELECT COUNT(*)::int AS cnt
+               FROM pacta.dispatch_batches db
+               WHERE ${authWhere}
+                 AND db.id IN (
+                   SELECT fl.dispatch_batch_id
+                   FROM pacta.fulfillment_lines fl
+                   JOIN pacta.order_finance_status_projections fp
+                     ON fp.target_kind = 'fulfillment_line' AND fp.target_id = fl.id
+                   WHERE fp.is_locked = true
+                 )`,
+              authParams,
+            )
+            .then((r) => r.rows[0]),
+        ])
+
+        const visibleTotal = Math.min(totalBatchCount, batchOffset + visibleBatchRows.length)
+        batchCollapsedSummary = {
+          id: 'batches-collapsed-summary',
+          totalCount: totalBatchCount,
+          visibleCount: visibleTotal,
+          remainingCount: Math.max(0, totalBatchCount - visibleTotal),
+          nextOffset: visibleTotal,
+          totalOrderedBoxQty: Number(qtyAggRow?.total_ordered_box_qty ?? 0),
+          totalReceivedBoxQty: Number(qtyAggRow?.total_received_box_qty ?? 0),
+          stageBreakdown: {
+            pendingPickup: Number(pendingRow?.cnt ?? 0),
+            inTransit: Number(inTransitRow?.cnt ?? 0),
+            received: Number(receivedRow?.cnt ?? 0),
+            withVariance: Number(varianceRow?.cnt ?? 0),
+          },
+          lockedCount: Number(lockedRow?.cnt ?? 0),
+        }
+      }
     }
   }
+
+  const visibleBatchIds = visibleBatchRows.map((b) => String(b.id))
+  const visibleBatchSlice: VisibleBatchPageMeta[] = []
 
   // Ensure contracts directly allocated to visible batches are also loaded (within cap + IDOR)
   const visibleLinesMap = new Map<string, QueryResultRow[]>()
@@ -1157,8 +1273,8 @@ export async function loadFulfillmentLineage(
       pool
         .query<QueryResultRow>(
           `SELECT id, dispatch_batch_id, line_no, vehicle_group_id, product_id, package_unit,
-                  ordered_box_qty, pickup_box_qty, pickup_status,
-                  received_box_qty, variance_box_qty, receipt_status, return_disposition
+                  ordered_box_qty, ordered_qty_ton, pickup_box_qty, pickup_qty_ton, pickup_status,
+                  received_box_qty, received_qty_ton, variance_box_qty, receipt_status, return_disposition
            FROM pacta.fulfillment_lines
            WHERE dispatch_batch_id IN (${vPh})
            ORDER BY line_no ASC`,
@@ -1251,6 +1367,75 @@ export async function loadFulfillmentLineage(
       const bid = String(rf.dispatch_batch_id)
       visibleReceiptCountsByBatch.set(bid, (visibleReceiptCountsByBatch.get(bid) ?? 0) + 1)
     }
+
+    for (const b of visibleBatchRows) {
+      const bid = String(b.id)
+      const bLines = visibleLinesMap.get(bid) ?? []
+      let orderedBoxQty = 0
+      let orderedTonSum = 0
+      let hasOrderedTon = false
+      let pickupBoxSum = 0
+      let hasPickupBox = false
+      let pickupTonSum = 0
+      let hasPickupTon = false
+      let receivedBoxSum = 0
+      let hasReceivedBox = false
+      let receivedTonSum = 0
+      let hasReceivedTon = false
+      let varianceBoxSum = 0
+      let hasVarianceBox = false
+      for (const l of bLines) {
+        orderedBoxQty += Number(l.ordered_box_qty ?? 0)
+        if (l.ordered_qty_ton != null) {
+          orderedTonSum += Number(l.ordered_qty_ton)
+          hasOrderedTon = true
+        }
+        if (l.pickup_box_qty != null) {
+          pickupBoxSum += Number(l.pickup_box_qty)
+          hasPickupBox = true
+        }
+        if (l.pickup_qty_ton != null) {
+          pickupTonSum += Number(l.pickup_qty_ton)
+          hasPickupTon = true
+        }
+        if (l.received_box_qty != null) {
+          receivedBoxSum += Number(l.received_box_qty)
+          hasReceivedBox = true
+        }
+        if (l.received_qty_ton != null) {
+          receivedTonSum += Number(l.received_qty_ton)
+          hasReceivedTon = true
+        }
+        if (l.variance_box_qty != null) {
+          varianceBoxSum += Number(l.variance_box_qty)
+          hasVarianceBox = true
+        }
+      }
+      visibleBatchSlice.push({
+        id: bid,
+        code: String(b.code),
+        businessType: String(b.business_type ?? 'normal_trade'),
+        fulfillmentStatus: String(b.fulfillment_status ?? 'ordered'),
+        attributionStatus: String(b.attribution_status ?? 'matched'),
+        customerGroupId: b.customer_group_id ? String(b.customer_group_id) : null,
+        counterpartyName: b.receiving_company_name ? String(b.receiving_company_name) : null,
+        shipFromWarehouseId: b.ship_from_warehouse_id ? String(b.ship_from_warehouse_id) : null,
+        shipFromWarehouseRaw: b.ship_from_warehouse_raw ? String(b.ship_from_warehouse_raw) : null,
+        shipToLocationId: b.ship_to_location_id ? String(b.ship_to_location_id) : null,
+        shipToWarehouseRaw: b.ship_to_warehouse_raw ? String(b.ship_to_warehouse_raw) : null,
+        destinationCity: b.destination_city ? String(b.destination_city) : null,
+        orderDate: toDateOnly(b.order_date),
+        pickupDate: toDateOnly(b.pickup_date),
+        actualReceivedDate: toDateOnly(b.actual_received_date),
+        orderedBoxQty,
+        orderedQtyTon: hasOrderedTon ? round3(orderedTonSum) : null,
+        pickupBoxQty: hasPickupBox ? pickupBoxSum : null,
+        pickupQtyTon: hasPickupTon ? round3(pickupTonSum) : null,
+        receivedBoxQty: hasReceivedBox ? receivedBoxSum : null,
+        receivedQtyTon: hasReceivedTon ? round3(receivedTonSum) : null,
+        varianceBoxQty: hasVarianceBox ? varianceBoxSum : null,
+      })
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1262,18 +1447,17 @@ export async function loadFulfillmentLineage(
     const itemCols = await safeCoreTableColumns(pool, 'public', 'other_cost_items')
     const hasDeletedCol = itemCols.has('deleted_at')
 
-    // Discover related other_cost_item ids from visible batches/contracts
-    const allVisibleBatchIds = new Set<string>(authorizedBatches.map((b) => b.id))
-    const allVisibleContractIds = new Set<string>(visibleContractMap.keys())
+    // Discover related other_cost_item ids from seed/page batches and visible contracts (bounded in SQL)
+    const directBatchIds = [...new Set([...seedBatchIds, ...visibleBatchIds])]
+    const allVisibleContractIds = [...visibleContractMap.keys()]
 
-    if (allVisibleBatchIds.size > 0 && hasOtherCostAllocs) {
-      const bIds = [...allVisibleBatchIds].slice(0, 200)
-      const bPh = bIds.map((_, i) => `$${i + 1}`).join(', ')
+    if (directBatchIds.length > 0 && hasOtherCostAllocs) {
+      const bPh = directBatchIds.map((_, i) => `$${i + 1}`).join(', ')
       const [directAllocCostRows, lineAllocCostRows] = await Promise.all([
         pool
           .query<QueryResultRow & { cost_item_id: string }>(
-            `SELECT cost_item_id FROM public.other_cost_order_allocations WHERE dispatch_batch_id IN (${bPh})`,
-            bIds,
+            `SELECT cost_item_id FROM public.other_cost_order_allocations WHERE dispatch_batch_id IN (${bPh}) LIMIT ${MAX_EXPENSE_NODES}`,
+            directBatchIds,
           )
           .then((r) => r.rows),
         pool
@@ -1281,8 +1465,9 @@ export async function loadFulfillmentLineage(
             `SELECT a.cost_item_id
              FROM public.other_cost_order_allocations a
              JOIN pacta.fulfillment_lines fl ON fl.id = a.fulfillment_line_id
-             WHERE fl.dispatch_batch_id IN (${bPh})`,
-            bIds,
+             WHERE fl.dispatch_batch_id IN (${bPh})
+             LIMIT ${MAX_EXPENSE_NODES}`,
+            directBatchIds,
           )
           .then((r) => r.rows),
       ])
@@ -1291,12 +1476,55 @@ export async function loadFulfillmentLineage(
         expenseTargetIds.add(String(r.cost_item_id))
       }
     }
-    if (allVisibleContractIds.size > 0 && hasOtherCostContracts) {
-      const cIds = [...allVisibleContractIds].slice(0, 100)
+    if (allVisibleContractIds.length > 0 && hasOtherCostAllocs && totalBatchCount > visibleBatchIds.length) {
+      const expDiscoverParams: unknown[] = [...allVisibleContractIds.slice(0, MAX_CONTRACT_NODES)]
+      const cPh = expDiscoverParams.map((_, i) => `$${i + 1}`).join(', ')
+      const expAuthPred = buildBatchAuthSqlPredicate(actor, 'db', expDiscoverParams)
+      const [contractBatchCostRows, contractLineCostRows] = await Promise.all([
+        pool
+          .query<QueryResultRow & { cost_item_id: string }>(
+            `SELECT a.cost_item_id
+             FROM public.other_cost_order_allocations a
+             JOIN pacta.dispatch_batches db ON db.id = a.dispatch_batch_id
+             JOIN pacta.fulfillment_lines fl ON fl.dispatch_batch_id = db.id
+             JOIN pacta.contract_allocations ca ON ca.fulfillment_line_id = fl.id
+             WHERE ca.folio_contract_id IN (${cPh})
+               AND ca.allocation_status <> 'cancelled'
+               AND db.deleted_at IS NULL
+               AND db.fulfillment_status <> 'cancelled'
+               AND ${expAuthPred}
+             LIMIT ${MAX_EXPENSE_NODES}`,
+            expDiscoverParams,
+          )
+          .then((r) => r.rows),
+        pool
+          .query<QueryResultRow & { cost_item_id: string }>(
+            `SELECT a.cost_item_id
+             FROM public.other_cost_order_allocations a
+             JOIN pacta.fulfillment_lines fl ON fl.id = a.fulfillment_line_id
+             JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             JOIN pacta.contract_allocations ca ON ca.fulfillment_line_id = fl.id
+             WHERE ca.folio_contract_id IN (${cPh})
+               AND ca.allocation_status <> 'cancelled'
+               AND db.deleted_at IS NULL
+               AND db.fulfillment_status <> 'cancelled'
+               AND ${expAuthPred}
+             LIMIT ${MAX_EXPENSE_NODES}`,
+            expDiscoverParams,
+          )
+          .then((r) => r.rows),
+      ])
+      for (const r of [...contractBatchCostRows, ...contractLineCostRows]) {
+        if (expenseTargetIds.size >= MAX_EXPENSE_NODES) break
+        expenseTargetIds.add(String(r.cost_item_id))
+      }
+    }
+    if (allVisibleContractIds.length > 0 && hasOtherCostContracts) {
+      const cIds = allVisibleContractIds.slice(0, MAX_CONTRACT_NODES)
       const cPh = cIds.map((_, i) => `$${i + 1}`).join(', ')
       const directContractCostRows = (
         await pool.query<QueryResultRow & { cost_item_id: string }>(
-          `SELECT cost_item_id FROM public.other_cost_contracts WHERE folio_contract_id IN (${cPh})`,
+          `SELECT cost_item_id FROM public.other_cost_contracts WHERE folio_contract_id IN (${cPh}) LIMIT ${MAX_EXPENSE_NODES}`,
           cIds,
         )
       ).rows
@@ -1306,7 +1534,8 @@ export async function loadFulfillmentLineage(
               `SELECT occ.cost_item_id
                FROM public.other_cost_contracts occ
                JOIN public.legal_contracts lc ON lc.id = occ.legal_contract_id
-               WHERE lc.folio_contract_id IN (${cPh})`,
+               WHERE lc.folio_contract_id IN (${cPh})
+               LIMIT ${MAX_EXPENSE_NODES}`,
               cIds,
             )
           ).rows
@@ -1357,7 +1586,8 @@ export async function loadFulfillmentLineage(
                         a.weight_ton, a.weight_source, a.is_manual_override,
                         COALESCE(db1.id, db2.id) AS resolved_batch_id,
                         COALESCE(db1.code, db2.code) AS batch_code,
-                        COALESCE(db1.customer_group_id, db2.customer_group_id) AS customer_group_id
+                        COALESCE(db1.customer_group_id, db2.customer_group_id) AS customer_group_id,
+                        COALESCE(db1.deleted_at, db2.deleted_at) AS batch_deleted_at
                  FROM public.other_cost_order_allocations a
                  LEFT JOIN pacta.dispatch_batches db1 ON db1.id = a.dispatch_batch_id
                  LEFT JOIN pacta.fulfillment_lines fl ON fl.id = a.fulfillment_line_id
@@ -1391,6 +1621,24 @@ export async function loadFulfillmentLineage(
           : Promise.resolve([]),
       ])
 
+      const expAllocBatchIds = expAllocRows
+        .map((a) => (a.resolved_batch_id ? String(a.resolved_batch_id) : null))
+        .filter((id): id is string => Boolean(id))
+      const expDealGroupSourceIds = expRows
+        .map((r) => (r.deal_customer_group_id ? String(r.deal_customer_group_id) : null))
+        .filter((id): id is string => Boolean(id))
+
+      const [expBatchSaleGroups, expRicherToFolio, expProjMap] = await Promise.all([
+        loadBatchSaleGroupMap(pool, expAllocBatchIds),
+        loadRicherToFolioGroupMapByIds(pool, expDealGroupSourceIds),
+        loadPactaFinanceStatusProjections(pool, 'other_cost_item', eIds),
+      ])
+
+      const vgFallbackIds = expRows
+        .map((r) => (r.legacy_vehicle_group_id ? String(r.legacy_vehicle_group_id) : null))
+        .filter((id): id is string => Boolean(id))
+      const vgProjMap = await loadPactaFinanceStatusProjections(pool, 'vehicle_group', vgFallbackIds)
+
       const entryTypesByExp = new Map<string, Set<string>>()
       for (const et of entryTypeRows) {
         const set = entryTypesByExp.get(String(et.cost_item_id)) ?? new Set<string>()
@@ -1412,23 +1660,27 @@ export async function loadFulfillmentLineage(
         contractsByExp.set(String(c.cost_item_id), list)
       }
 
-      const expProjMap = await loadPactaFinanceStatusProjections(pool, 'other_cost_item', eIds)
-      const vgFallbackIds = expRows
-        .map((r) => (r.legacy_vehicle_group_id ? String(r.legacy_vehicle_group_id) : null))
-        .filter((id): id is string => Boolean(id))
-      const vgProjMap = await loadPactaFinanceStatusProjections(pool, 'vehicle_group', vgFallbackIds)
-
       for (const row of expRows) {
         const eid = String(row.id)
         const allAllocs = allocsByExp.get(eid) ?? []
         const allContracts = contractsByExp.get(eid) ?? []
         const dealGroupId = row.deal_customer_group_id
-          ? (richerToFolioGroup.get(String(row.deal_customer_group_id)) ?? String(row.deal_customer_group_id))
+          ? (expRicherToFolio.get(String(row.deal_customer_group_id)) ?? String(row.deal_customer_group_id))
           : null
-        const dealAuthorized = !dealGroupId || canAccessGroupStrict(actor, dealGroupId)
+        const dealAuthorized =
+          isGlobalScope(actor) ||
+          actor.customerGroupIds.length === 0 ||
+          Boolean(dealGroupId && canAccessGroupStrict(actor, dealGroupId))
 
+        // Reuse exact batch-level authorization (batch customer_group_id + linked sale contracts)
         const visibleAllocs = allAllocs.filter((a) =>
-          canAccessGroupStrict(actor, a.customer_group_id ? String(a.customer_group_id) : null),
+          isExpenseOrderAllocAuthorized(
+            actor,
+            a.resolved_batch_id ? String(a.resolved_batch_id) : null,
+            a.customer_group_id ? String(a.customer_group_id) : null,
+            Boolean(a.batch_deleted_at),
+            expBatchSaleGroups,
+          ),
         )
         const visibleExpContracts = allContracts.filter((c) => {
           if (!c.resolved_contract_id) return false
@@ -1437,11 +1689,16 @@ export async function loadFulfillmentLineage(
             customerGroupId: c.customer_group_id ? String(c.customer_group_id) : null,
           })
         })
+        const hasVisibleGroupScopedContract = visibleExpContracts.some((c) => Boolean(c.customer_group_id))
 
         const totalLinks = allAllocs.length + allContracts.length + (dealGroupId ? 1 : 0)
         const visibleLinks = visibleAllocs.length + visibleExpContracts.length + (dealGroupId && dealAuthorized ? 1 : 0)
 
-        if (!isGlobalScope(actor) && actor.customerGroupIds.length > 0 && visibleLinks === 0) {
+        if (
+          !isGlobalScope(actor) &&
+          actor.customerGroupIds.length > 0 &&
+          (visibleLinks === 0 || (allAllocs.length > 0 && visibleAllocs.length === 0 && !dealAuthorized && !hasVisibleGroupScopedContract))
+        ) {
           hasPrunedBranches = true
           continue
         }
@@ -1474,9 +1731,9 @@ export async function loadFulfillmentLineage(
           allocationBasis: row.allocation_basis ? String(row.allocation_basis) : null,
           borneBy: (row.borne_by === 'supplier' || row.borne_by === 'customer' ? row.borne_by : 'company'),
           status,
-          dealId: !isScopeTruncated || dealAuthorized ? (row.deal_id ? String(row.deal_id) : null) : null,
+          dealId: dealAuthorized && row.deal_id ? String(row.deal_id) : null,
           dealName:
-            !isScopeTruncated || dealAuthorized
+            dealAuthorized && row.deal_id
               ? ((row.deal_name ? String(row.deal_name).trim() : null) || (row.deal_code ? String(row.deal_code) : null))
               : null,
           isRoot: input.rootKind === 'other_cost_item' && eid === rootId,
@@ -1509,11 +1766,113 @@ export async function loadFulfillmentLineage(
   // ---------------------------------------------------------------------------
   const visibleContractsList = [...visibleContractMap.values()].slice(0, MAX_CONTRACT_NODES)
   if (visibleContractMap.size > MAX_CONTRACT_NODES) isTruncatedByNodeCap = true
+  const visibleContractIdsSet = new Set(visibleContractsList.map((c) => c.id))
+  const visibleContractIds = visibleContractsList.map((c) => c.id)
+
+  const visibleLineIds = visibleBatchSlice.flatMap((b) => (visibleLinesMap.get(b.id) ?? []).map((l) => String(l.id)))
+
+  // Strictly zero-amount contract progress queries: explicit non-amount columns ONLY (never SELECT * or unit_price/total_amount/currency/tax_rate)
+  const [contractProductRows, contractProgressAllocRows, contractDealRows, lineProjMap] = await Promise.all([
+    visibleContractIds.length > 0
+      ? pool
+          .query<QueryResultRow>(
+            `SELECT contract_id, product_id, agreed_quantity, agreed_unit,
+                    unit_weight_kg, agreed_qty_ton, quota_deduction_basis
+             FROM folio.contract_products
+             WHERE contract_id IN (${visibleContractIds.map((_, i) => `$${i + 1}`).join(', ')})
+             ORDER BY sort_order ASC, product_id ASC, tier_index ASC`,
+            visibleContractIds,
+          )
+          .then((r) => r.rows)
+      : Promise.resolve([]),
+    visibleContractIds.length > 0
+      ? pool
+          .query<QueryResultRow>(
+            `SELECT ca.folio_contract_id,
+                    ca.contract_direction,
+                    ca.fulfillment_role,
+                    ca.product_id,
+                    fl.dispatch_batch_id,
+                    db.customer_group_id AS batch_customer_group_id,
+                    fl.pickup_status,
+                    fl.receipt_status,
+                    fl.return_disposition,
+                    fl.unit_weight_kg,
+                    ca.allocated_ordered_box_qty,
+                    ca.allocated_ordered_qty_ton,
+                    ca.allocated_pickup_box_qty,
+                    ca.allocated_pickup_qty_ton,
+                    ca.allocated_received_box_qty,
+                    ca.allocated_received_qty_ton,
+                    ca.variance_disposition
+             FROM pacta.contract_allocations ca
+             JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+             JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             WHERE ca.folio_contract_id IN (${visibleContractIds.map((_, i) => `$${i + 1}`).join(', ')})
+               AND ca.allocation_status = 'confirmed'
+               AND db.fulfillment_status <> 'cancelled'
+               AND db.deleted_at IS NULL`,
+            visibleContractIds,
+          )
+          .then((r) => r.rows)
+      : Promise.resolve([]),
+    hasLegalContracts && hasTradeDeals && visibleContractIds.length > 0
+      ? pool
+          .query<QueryResultRow>(
+            `SELECT lc.folio_contract_id, td.id AS deal_id, td.code AS deal_code, td.name AS deal_name, td.customer_group_id AS deal_customer_group_id
+             FROM public.legal_contracts lc
+             JOIN public.trade_deals td ON td.id = lc.deal_id
+             WHERE lc.folio_contract_id IN (${visibleContractIds.map((_, i) => `$${i + 1}`).join(', ')})
+               AND lc.deal_id IS NOT NULL`,
+            visibleContractIds,
+          )
+          .then((r) => r.rows)
+          .catch(() => [])
+      : Promise.resolve([]),
+    loadPactaFinanceStatusProjections(pool, 'fulfillment_line', visibleLineIds),
+  ])
+
+  const progressBatchIds = contractProgressAllocRows.map((r) => String(r.dispatch_batch_id))
+  const dealSourceGroupIds = contractDealRows
+    .map((r) => (r.deal_customer_group_id ? String(r.deal_customer_group_id) : null))
+    .filter((id): id is string => Boolean(id))
+
+  const [progressSaleGroupsByBatch, dealRicherToFolio] = await Promise.all([
+    loadBatchSaleGroupMap(pool, progressBatchIds),
+    loadRicherToFolioGroupMapByIds(pool, dealSourceGroupIds),
+  ])
+
+  const contractHasHiddenAllocs = new Set<string>()
+  const visibleProgressAllocsByContract = new Map<string, QueryResultRow[]>()
+  for (const r of contractProgressAllocRows) {
+    const cid = String(r.folio_contract_id)
+    if (r.contract_direction === 'purchase' && r.fulfillment_role === 'inventory_cost_trace') {
+      continue
+    }
+    const batchId = String(r.dispatch_batch_id)
+    const batchGroupId = r.batch_customer_group_id ? String(r.batch_customer_group_id) : null
+    if (!canAccessBatch(actor, batchGroupId, progressSaleGroupsByBatch.get(batchId) ?? [])) {
+      contractHasHiddenAllocs.add(cid)
+      hasPrunedBranches = true
+      continue
+    }
+    const list = visibleProgressAllocsByContract.get(cid) ?? []
+    list.push(r)
+    visibleProgressAllocsByContract.set(cid, list)
+  }
 
   const allRecordIdsToLookup: string[] = []
   for (const c of visibleContractsList) {
     if (c.customerGroupId) allRecordIdsToLookup.push(c.customerGroupId)
     allRecordIdsToLookup.push(...c.ownEntityIds, ...c.counterpartyEntityIds)
+  }
+  for (const cp of contractProductRows) {
+    if (cp.product_id) allRecordIdsToLookup.push(String(cp.product_id))
+  }
+  for (const list of visibleProgressAllocsByContract.values()) {
+    for (const a of list) {
+      if (a.product_id) allRecordIdsToLookup.push(String(a.product_id))
+    }
   }
   for (const link of rawSupplyLinks) {
     allRecordIdsToLookup.push(link.productId)
@@ -1528,41 +1887,173 @@ export async function loadFulfillmentLineage(
     }
   }
 
-  const visibleLineIds = visibleBatchSlice.flatMap((b) => (visibleLinesMap.get(b.id) ?? []).map((l) => String(l.id)))
-
-  const [folioLabels, contractProgressList, contractDealRows, lineProjMap] = await Promise.all([
-    loadFolioLabels(pool, allRecordIdsToLookup),
-    Promise.all(visibleContractsList.map((c) => getContractFulfillmentProgress(pool, c.id, { includeDeleted: false }))),
-    hasLegalContracts && hasTradeDeals && visibleContractsList.length > 0
-      ? pool
-          .query<QueryResultRow>(
-            `SELECT lc.folio_contract_id, td.id AS deal_id, td.code AS deal_code, td.name AS deal_name
-             FROM public.legal_contracts lc
-             JOIN public.trade_deals td ON td.id = lc.deal_id
-             WHERE lc.folio_contract_id IN (${visibleContractsList.map((_, i) => `$${i + 1}`).join(', ')})
-               AND lc.deal_id IS NOT NULL`,
-            visibleContractsList.map((c) => c.id),
-          )
-          .then((r) => r.rows)
-          .catch(() => [])
-      : Promise.resolve([]),
-    loadPactaFinanceStatusProjections(pool, 'fulfillment_line', visibleLineIds),
-  ])
+  const folioLabels = await loadFolioLabels(pool, allRecordIdsToLookup)
 
   const dealByContractId = new Map<string, { dealId: string; dealCode: string; dealName: string }>()
   for (const r of contractDealRows) {
-    if (r.folio_contract_id && r.deal_id) {
-      dealByContractId.set(String(r.folio_contract_id), {
-        dealId: String(r.deal_id),
-        dealCode: String(r.deal_code ?? ''),
-        dealName: String(r.deal_name || r.deal_code || r.deal_id),
-      })
+    if (!r.folio_contract_id || !r.deal_id) continue
+    const rawGroup = r.deal_customer_group_id ? String(r.deal_customer_group_id) : null
+    const resolvedDealGroup = rawGroup ? (dealRicherToFolio.get(rawGroup) ?? rawGroup) : null
+    if (!isGlobalScope(actor) && actor.customerGroupIds.length > 0 && !canAccessGroupStrict(actor, resolvedDealGroup)) {
+      hasPrunedBranches = true
+      continue
     }
+    dealByContractId.set(String(r.folio_contract_id), {
+      dealId: String(r.deal_id),
+      dealCode: String(r.deal_code ?? ''),
+      dealName: String(r.deal_name || r.deal_code || r.deal_id),
+    })
   }
 
-  const contracts: PactaLineageContractNode[] = visibleContractsList.map((c, idx) => {
-    const progress = contractProgressList[idx]
+  const quotasByContract = new Map<string, QueryResultRow[]>()
+  for (const cp of contractProductRows) {
+    const cid = String(cp.contract_id)
+    const list = quotasByContract.get(cid) ?? []
+    list.push(cp)
+    quotasByContract.set(cid, list)
+  }
+
+  const contracts: PactaLineageContractNode[] = visibleContractsList.map((c) => {
     const deal = dealByContractId.get(c.id) ?? null
+    const cQuotas = quotasByContract.get(c.id) ?? []
+    const cVisibleAllocs = visibleProgressAllocsByContract.get(c.id) ?? []
+
+    const quotasByProduct = new Map<string, QueryResultRow[]>()
+    const productOrder: string[] = []
+    for (const q of cQuotas) {
+      const pid = String(q.product_id)
+      const list = quotasByProduct.get(pid) ?? []
+      list.push(q)
+      quotasByProduct.set(pid, list)
+      if (!productOrder.includes(pid)) productOrder.push(pid)
+    }
+    for (const a of cVisibleAllocs) {
+      const pid = String(a.product_id)
+      if (!productOrder.includes(pid)) productOrder.push(pid)
+    }
+
+    // Shared purchase contracts or contracts with pruned cross-group allocations/supply links
+    // MUST hide remainingAvailableQty/Ton for scoped actors to prevent subtracting visible qty to infer other groups' volume.
+    const hideRemainingForScope =
+      !isGlobalScope(actor) &&
+      actor.customerGroupIds.length > 0 &&
+      ((c.contractKind === 'purchase' && !c.customerGroupId) ||
+        contractHasHiddenAllocs.has(c.id) ||
+        contractHasHiddenSupplyLinks.has(c.id))
+
+    const products = productOrder.map((productId) => {
+      const prodQuotas = quotasByProduct.get(productId) ?? []
+      const firstQuota = prodQuotas[0]
+      const prodMeta = folioLabels.productById.get(productId)
+      const unitWeightKg = toFiniteNum(firstQuota?.unit_weight_kg) ?? prodMeta?.unitWeightKg ?? null
+      const basisRaw = String(firstQuota?.quota_deduction_basis ?? 'auto_direction')
+      const basis: 'auto_direction' | 'outbound' | 'received' =
+        basisRaw === 'outbound' || basisRaw === 'received' ? basisRaw : 'auto_direction'
+
+      const summedAgreedQuantity = prodQuotas.some((q) => toFiniteNum(q.agreed_quantity) != null)
+        ? round3(prodQuotas.reduce((acc, q) => acc + (toFiniteNum(q.agreed_quantity) ?? 0), 0))
+        : null
+      const summedAgreedQtyTon = prodQuotas.some((q) => toFiniteNum(q.agreed_qty_ton) != null)
+        ? round3(prodQuotas.reduce((acc, q) => acc + (toFiniteNum(q.agreed_qty_ton) ?? 0), 0))
+        : null
+      const agreedUnit = firstQuota?.agreed_unit ? String(firstQuota.agreed_unit) : null
+      const isFrameworkUnlimited = c.documentNature === 'framework' && summedAgreedQuantity == null
+
+      const prodAllocs = cVisibleAllocs.filter((a) => String(a.product_id) === productId)
+      let orderedPendingPickupBoxQty = 0
+      let orderedPendingPickupTon = 0
+      let pickedUpInTransitBoxQty = 0
+      let pickedUpInTransitTon = 0
+      let receivedBoxQty = 0
+      let receivedTon = 0
+      let closedVarianceBoxQty = 0
+      let closedVarianceTon = 0
+
+      for (const a of prodAllocs) {
+        const lineWeight = toFiniteNum(a.unit_weight_kg) ?? unitWeightKg
+        const orderedBoxes = Number(a.allocated_ordered_box_qty ?? 0)
+        const orderedTon = toFiniteNum(a.allocated_ordered_qty_ton) ?? boxesToTon(orderedBoxes, lineWeight) ?? 0
+        const pickupBoxes = Number(a.allocated_pickup_box_qty ?? a.allocated_ordered_box_qty ?? 0)
+        const pickupTon =
+          toFiniteNum(a.allocated_pickup_qty_ton) ??
+          toFiniteNum(a.allocated_ordered_qty_ton) ??
+          boxesToTon(pickupBoxes, lineWeight) ??
+          0
+
+        const receiptStatus = String(a.receipt_status ?? 'pending_receipt')
+        const pickupStatus = String(a.pickup_status ?? 'pending_pickup')
+        const returnDisposition = a.return_disposition ? String(a.return_disposition) : null
+
+        if (receiptStatus === 'pending_receipt') {
+          if (pickupStatus === 'picked_up') {
+            const transitBoxes = c.contractKind === 'purchase' ? pickupBoxes : orderedBoxes
+            const transitTon = c.contractKind === 'purchase' ? pickupTon : orderedTon
+            pickedUpInTransitBoxQty += transitBoxes
+            pickedUpInTransitTon += transitTon
+          } else {
+            orderedPendingPickupBoxQty += orderedBoxes
+            orderedPendingPickupTon += orderedTon
+          }
+        } else {
+          const settledSource = resolveSettledSource(c.contractKind, basis, receiptStatus, returnDisposition)
+          const settledBoxes =
+            settledSource === 'outbound' ? pickupBoxes : Number(a.allocated_received_box_qty ?? 0)
+          const settledTon =
+            settledSource === 'outbound'
+              ? pickupTon
+              : (toFiniteNum(a.allocated_received_qty_ton) ??
+                boxesToTon(Number(a.allocated_received_box_qty ?? 0), lineWeight) ??
+                0)
+          receivedBoxQty += settledBoxes
+          receivedTon += settledTon
+
+          if (
+            String(a.variance_disposition ?? 'keep_open') === 'close_as_fulfilled' &&
+            !(c.contractKind === 'purchase' && returnDisposition === 'reusable')
+          ) {
+            const baselineBoxes = c.contractKind === 'purchase' ? pickupBoxes : orderedBoxes
+            const unreceivedVariance = Math.max(0, baselineBoxes - settledBoxes)
+            if (unreceivedVariance > 0) {
+              closedVarianceBoxQty += unreceivedVariance
+              closedVarianceTon += boxesToTon(unreceivedVariance, lineWeight) ?? 0
+            }
+          }
+        }
+      }
+
+      const committedBoxQty = orderedPendingPickupBoxQty + pickedUpInTransitBoxQty + receivedBoxQty + closedVarianceBoxQty
+      const committedTon = round3(orderedPendingPickupTon + pickedUpInTransitTon + receivedTon + closedVarianceTon)
+
+      let remainingAvailableQty: number | null = null
+      let remainingAvailableTon: number | null = null
+      if (!hideRemainingForScope && !isFrameworkUnlimited) {
+        if (summedAgreedQuantity != null) {
+          remainingAvailableQty = isTonUnit(agreedUnit)
+            ? round3(summedAgreedQuantity - committedTon)
+            : round3(summedAgreedQuantity - committedBoxQty)
+        }
+        if (summedAgreedQtyTon != null) {
+          remainingAvailableTon = round3(summedAgreedQtyTon - committedTon)
+        }
+      }
+
+      return {
+        productId,
+        productName: prodMeta?.displayName ?? productId,
+        productSpec: prodMeta?.spec ?? '',
+        packageUnit: prodMeta?.packageUnit ?? '箱',
+        agreedQuantity: summedAgreedQuantity,
+        agreedUnit,
+        agreedQtyTon: summedAgreedQtyTon,
+        isFrameworkUnlimited,
+        orderedPendingPickupBoxQty,
+        pickedUpInTransitBoxQty,
+        receivedBoxQty,
+        remainingAvailableQty,
+        remainingAvailableTon,
+      }
+    })
+
     return {
       id: c.id,
       code: c.code,
@@ -1570,7 +2061,7 @@ export async function loadFulfillmentLineage(
       contractKind: c.contractKind,
       documentNature: c.documentNature,
       addendumMode: c.addendumMode,
-      parentContractId: c.parentContractId,
+      parentContractId: c.parentContractId && visibleContractIdsSet.has(c.parentContractId) ? c.parentContractId : null,
       status: c.status,
       customerGroupId: c.customerGroupId,
       customerGroupName: c.customerGroupId ? (folioLabels.groupNameById.get(c.customerGroupId) ?? null) : null,
@@ -1582,21 +2073,7 @@ export async function loadFulfillmentLineage(
       effectiveDate: c.effectiveDate,
       expiryDate: c.expiryDate,
       isRoot: input.rootKind === 'folio_contract' && c.id === rootId,
-      products: (progress?.productProgress ?? []).map((p) => ({
-        productId: p.productId,
-        productName: p.productName,
-        productSpec: p.productSpec,
-        packageUnit: p.packageUnit ?? '箱',
-        agreedQuantity: p.agreedQuantity,
-        agreedUnit: p.agreedUnit,
-        agreedQtyTon: p.agreedQtyTon,
-        isFrameworkUnlimited: p.isFrameworkUnlimited,
-        orderedPendingPickupBoxQty: p.orderedPendingPickupBoxQty,
-        pickedUpInTransitBoxQty: p.pickedUpInTransitBoxQty,
-        receivedBoxQty: p.receivedBoxQty,
-        remainingAvailableQty: p.remainingAvailableQty,
-        remainingAvailableTon: p.remainingAvailableTon,
-      })),
+      products,
     }
   })
 

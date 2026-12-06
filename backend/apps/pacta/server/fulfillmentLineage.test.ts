@@ -521,4 +521,230 @@ describe('GET /api/fulfillment-lineage security, isolation, and bounded folding'
       .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleA.id}`)
       .expect(403)
   })
+
+  it('executes zero-amount explicit SQL queries only (never SELECT * or financial/currency columns or full-table binding scans)', async () => {
+    const { pool, salesAApp, saleA, batchA } = await createLineageFixture()
+    const capturedSql: string[] = []
+    const origQuery = pool.query.bind(pool)
+    ;(pool as unknown as { query: (...args: unknown[]) => unknown }).query = (...args: unknown[]) => {
+      if (typeof args[0] === 'string') {
+        capturedSql.push(args[0])
+      } else if (args[0] && typeof args[0] === 'object' && 'text' in args[0]) {
+        capturedSql.push(String((args[0] as { text: unknown }).text))
+      }
+      return (origQuery as (...a: unknown[]) => unknown)(...args)
+    }
+
+    try {
+      for (const url of [
+        `/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleA.id}`,
+        `/api/fulfillment-lineage?rootKind=dispatch_batch&rootId=${batchA.dispatchBatchId}`,
+        '/api/fulfillment-lineage?rootKind=other_cost_item&rootId=cost-pool-1',
+      ]) {
+        await request(salesAApp).get(url).expect(200)
+      }
+    } finally {
+      ;(pool as unknown as { query: typeof origQuery }).query = origQuery
+    }
+
+    expect(capturedSql.length).toBeGreaterThan(0)
+    const selectStarHits = capturedSql.filter((sql) => /\bSELECT\s+(?:\w+\.)?\*/i.test(sql))
+    expect(selectStarHits, 'lineage queries must never execute SELECT * or SELECT c.*').toEqual([])
+
+    const forbiddenColRe =
+      /\b(?:total_amount|unit_price|line_total_amount|tax_rate|currency|gross_amount|allocated_amount|external_shared_amount|commercial_terms_scope|payment_days)\b/i
+    const forbiddenHits = capturedSql.filter((sql) => forbiddenColRe.test(sql))
+    expect(forbiddenHits, 'lineage queries must never select or reference financial/amount columns').toEqual([])
+
+    const unboundedBindings = capturedSql.filter(
+      (sql) => /folio_source_bindings/i.test(sql) && !/source_id\s+IN\s*\(/i.test(sql),
+    )
+    expect(unboundedBindings, 'folio_source_bindings must be queried strictly by targeted source_id IN (...)').toEqual([])
+  })
+
+  it('prunes shared purchase totals, nulls cross-group remaining quota, and filters deals & parentContractId by group access', async () => {
+    const { pool, adminApp, salesAApp, purchaseFormal, saleA, saleB } = await createLineageFixture()
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.folio_source_bindings (
+        source_table text NOT NULL,
+        source_id text NOT NULL,
+        folio_record_id text NOT NULL,
+        PRIMARY KEY (source_table, source_id)
+      );
+      INSERT INTO public.folio_source_bindings (source_table, source_id, folio_record_id) VALUES
+        ('customer_groups', 'rc-grp-a', 'grp-a'),
+        ('customer_groups', 'rc-grp-b', 'grp-b');
+      INSERT INTO public.trade_deals (id, code, name, customer_group_id) VALUES
+        ('td-a', 'DEAL-A', '华东烘焙年度归组', 'rc-grp-a'),
+        ('td-b', 'DEAL-B', '华南餐饮机密归组', 'rc-grp-b');
+      INSERT INTO public.legal_contracts (id, direction, contract_number, title, folio_contract_id, deal_id) VALUES
+        ('lc-a', 'sale', 'LC-A', '销售归组合同A', '${saleA.id}', 'td-a'),
+        ('lc-p', 'purchase', 'LC-P', '采购机密归组B', '${purchaseFormal.id}', 'td-b');
+    `)
+
+    // Attach an unauthorized parent contract to a new grp-a addendum/child via direct SQL update
+    const childSaleA = await createFolioContract(pool, {
+      title: '华东挂接异常父级测试单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      parentContractId: saleB.id,
+      ownEntityIds: ['own-gh'],
+      counterpartyEntityIds: ['cust-a'],
+      customerGroupId: 'grp-a',
+      productIds: ['prod-butter'],
+      productQuotas: [{ productId: 'prod-butter', agreedQuantity: 100, agreedUnit: '箱', unitPrice: 100 }],
+      actorAuthUserId: 'admin-1',
+    })
+
+    // 1. Scoped sales-a viewing shared purchaseFormal: sees only grp-a 400 boxes, remaining null, grp-b deal hidden!
+    const scopedRes = await request(salesAApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${purchaseFormal.id}`)
+      .expect(200)
+    const scopedContracts = scopedRes.body.lineage.contracts as Array<Record<string, unknown>>
+    const scopedPurchase = scopedContracts.find((c) => c.id === purchaseFormal.id)!
+    expect(scopedPurchase.dealId).toBeNull()
+    expect(scopedPurchase.dealCode).toBeNull()
+    expect(scopedPurchase.dealName).toBeNull()
+    const scopedProduct = (scopedPurchase.products as Array<Record<string, unknown>>)[0]!
+    expect(scopedProduct.orderedPendingPickupBoxQty).toBe(400)
+    expect(scopedProduct.remainingAvailableQty).toBeNull()
+    expect(scopedProduct.remainingAvailableTon).toBeNull()
+    expect(JSON.stringify(scopedRes.body)).not.toContain('华南餐饮机密归组')
+    expect(JSON.stringify(scopedRes.body)).not.toContain('DEAL-B')
+
+    const scopedSaleA = scopedContracts.find((c) => c.id === saleA.id)!
+    expect(scopedSaleA.dealId).toBe('td-a')
+    expect(scopedSaleA.dealCode).toBe('DEAL-A')
+    expect(scopedSaleA.dealName).toBe('华东烘焙年度归组')
+
+    // 2. Admin (global scope) still sees combined 600 boxes & remaining 1400 on shared purchaseFormal
+    const adminRes = await request(adminApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${purchaseFormal.id}`)
+      .expect(200)
+    const adminContracts = adminRes.body.lineage.contracts as Array<Record<string, unknown>>
+    const adminPurchase = adminContracts.find((c) => c.id === purchaseFormal.id)!
+    expect(adminPurchase.dealCode).toBe('DEAL-B')
+    const adminProduct = (adminPurchase.products as Array<Record<string, unknown>>)[0]!
+    expect(adminProduct.orderedPendingPickupBoxQty).toBe(600)
+    expect(adminProduct.remainingAvailableQty).toBe(1400)
+
+    // 3. Unauthorized parentContractId MUST be nulled out
+    const childRes = await request(salesAApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${childSaleA.id}`)
+      .expect(200)
+    const childNode = (childRes.body.lineage.contracts as Array<Record<string, unknown>>).find((c) => c.id === childSaleA.id)!
+    expect(childNode.parentContractId).toBeNull()
+    expect(childRes.body.lineage.hasPrunedBranches).toBe(true)
+  })
+
+  it('reuses full batch authorization (batch group + sale contract group) for expense entry and allocations, returning 403 when empty', async () => {
+    const { pool, salesAApp, purchaseFormal, saleB, batchA } = await createLineageFixture()
+
+    // Create sneaky batch: db.customer_group_id = 'grp-a', BUT linked to unauthorized saleB ('grp-b')!
+    const sneakyBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-a',
+      customerEntityId: 'cust-a',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'wh-a',
+      orderDate: '2026-06-12',
+      actorAuthUserId: 'sales-b',
+      lines: [
+        {
+          productId: 'prod-butter',
+          orderedBoxQty: 50,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 50 },
+            { contractDirection: 'purchase', folioContractId: purchaseFormal.id, allocatedOrderedBoxQty: 50 },
+          ],
+        },
+      ],
+    })
+
+    await pool.query(
+      `INSERT INTO public.other_cost_items (id, code, cost_type, label, allocation_scope, borne_by, gross_amount)
+       VALUES ('cost-sneaky-mix', 'BC-000091', 'freight', '越权混拼运费', 'order_allocated', 'company', 12000),
+              ('cost-sneaky-only', 'BC-000092', 'freight', '纯越权运费', 'order_allocated', 'company', 9000)`,
+    )
+    await pool.query(
+      `INSERT INTO public.other_cost_order_allocations (id, cost_item_id, dispatch_batch_id, fulfillment_line_id, weight_ton, weight_source)
+       VALUES ('oca-sm-1', 'cost-sneaky-mix', $1, $2, 10.0, 'ordered'),
+              ('oca-sm-2', 'cost-sneaky-mix', $3, $4, 2.0, 'ordered'),
+              ('oca-so-1', 'cost-sneaky-only', $3, $4, 2.0, 'ordered')`,
+      [batchA.dispatchBatchId, batchA.lineIds[0], sneakyBatch.dispatchBatchId, sneakyBatch.lineIds[0]],
+    )
+    await pool.query(
+      `INSERT INTO public.other_cost_contracts (id, cost_item_id, folio_contract_id)
+       VALUES ('occ-so-p', 'cost-sneaky-only', $1)`,
+      [purchaseFormal.id],
+    )
+
+    // Mixed expense entry -> keeps batchA only, prunes sneakyBatch, hides sharePercent, and omits cost-sneaky-only
+    const mixRes = await request(salesAApp)
+      .get('/api/fulfillment-lineage?rootKind=other_cost_item&rootId=cost-sneaky-mix')
+      .expect(200)
+    expect(mixRes.body.lineage.hasPrunedBranches).toBe(true)
+    const expIds = (mixRes.body.lineage.expenses as Array<{ id: string }>).map((e) => e.id)
+    expect(expIds).toContain('cost-sneaky-mix')
+    expect(expIds).not.toContain('cost-sneaky-only')
+    const mixExp = (mixRes.body.lineage.expenses as Array<Record<string, unknown>>).find((e) => e.id === 'cost-sneaky-mix')!
+    expect(mixExp.isScopeTruncated).toBe(true)
+    expect(mixExp.allocations).toHaveLength(1)
+    expect((mixExp.allocations as Array<Record<string, unknown>>)[0]!.dispatchBatchId).toBe(batchA.dispatchBatchId)
+    expect((mixExp.allocations as Array<Record<string, unknown>>)[0]!.sharePercent).toBeNull()
+    expect(JSON.stringify(mixRes.body)).not.toContain(sneakyBatch.dispatchBatchId)
+
+    // Expense with ONLY sneakyBatch (even though linked to shared purchaseFormal) MUST return 403 on direct access
+    await request(salesAApp)
+      .get('/api/fulfillment-lineage?rootKind=other_cost_item&rootId=cost-sneaky-only')
+      .expect(403)
+  })
+
+  it('pushes deterministic sorting and non-overlapping offset pagination to SQL for multi-page batches', async () => {
+    const { pool, salesAApp, saleA, purchaseFormal } = await createLineageFixture()
+    for (let i = 1; i <= 7; i++) {
+      await createPactaOrderBatch(pool, {
+        customerGroupId: 'grp-a',
+        customerEntityId: 'cust-a',
+        shipFromWarehouseId: 'wh-sh',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        shipToLocationId: 'wh-a',
+        orderDate: `2026-06-${String(12 + i).padStart(2, '0')}`,
+        actorAuthUserId: 'sales-a',
+        lines: [
+          {
+            productId: 'prod-butter',
+            orderedBoxQty: 10 + i,
+            allocations: [
+              { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 10 + i },
+              { contractDirection: 'purchase', folioContractId: purchaseFormal.id, allocatedOrderedBoxQty: 10 + i },
+            ],
+          },
+        ],
+      })
+    }
+
+    const page1 = await request(salesAApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleA.id}&batchLimit=5&batchOffset=0`)
+      .expect(200)
+    const page2 = await request(salesAApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleA.id}&batchLimit=5&batchOffset=5`)
+      .expect(200)
+
+    const p1Ids = (page1.body.lineage.batches as Array<{ id: string }>).map((b) => b.id)
+    const p2Ids = (page2.body.lineage.batches as Array<{ id: string }>).map((b) => b.id)
+    expect(p1Ids).toHaveLength(5)
+    expect(p2Ids).toHaveLength(3)
+    expect(p1Ids.some((id) => p2Ids.includes(id))).toBe(false)
+    expect(page1.body.lineage.batches[0].orderDate).toBe('2026-06-19')
+    expect(page2.body.lineage.batches[2].orderDate).toBe('2026-06-10')
+    expect(page1.body.lineage.batchCollapsedSummary).toMatchObject({
+      totalCount: 8,
+      visibleCount: 5,
+      remainingCount: 3,
+      nextOffset: 5,
+    })
+    expect(page2.body.lineage.batchCollapsedSummary).toBeNull()
+  })
 })
