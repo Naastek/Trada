@@ -7,6 +7,7 @@ import {
   FolderInput,
   FolderKanban,
   FolderPlus,
+  GitBranch,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -60,6 +61,7 @@ import {
 import { ContractDetailTabPanel } from './ContractDetailTabPanel'
 import { DealDirectoryTree, type DealTreeFilter } from './DealDirectoryTree'
 import { DealDetailTabPanel, NewDealTabPanel } from './DealTabPanels'
+import { FulfillmentLineageModal, type FulfillmentLineageRequest } from './fulfillmentLineage/FulfillmentLineageModal'
 import { NewContractTabPanel } from './NewContractTabPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
@@ -357,6 +359,7 @@ export function ContractsOrdersPage({
     title: string
     blockers: PactaContractDeleteBlocker[]
   } | null>(null)
+  const [lineageRequest, setLineageRequest] = useState<FulfillmentLineageRequest | null>(null)
 
   const loadDeletedContracts = useCallback(async () => {
     setLoading(true)
@@ -1923,6 +1926,17 @@ export function ContractsOrdersPage({
                           onSelect: () => openContractTab(row.contract.contractId),
                         },
                         {
+                          key: 'lineage',
+                          label: '查看履约链路',
+                          icon: <GitBranch size={14} aria-hidden="true" />,
+                          onSelect: () =>
+                            setLineageRequest({
+                              rootKind: 'folio_contract',
+                              rootId: row.contract.contractId,
+                              title: row.contract.title || row.contract.code,
+                            }),
+                        },
+                        {
                           key: 'dispatch',
                           label: '提货、送货、制单',
                           icon: <Truck size={14} aria-hidden="true" />,
@@ -2251,6 +2265,13 @@ export function ContractsOrdersPage({
           </>
         ) : null}
       </Modal>
+
+      <FulfillmentLineageModal
+        request={lineageRequest}
+        onClose={() => setLineageRequest(null)}
+        onOpenContract={(targetId) => openContractTab(targetId)}
+        onOpenDispatchBatch={onOpenDispatchBatch}
+      />
 
       {confirmDialog}
     </>

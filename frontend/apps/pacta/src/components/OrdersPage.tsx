@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Coins, Edit3, FileText, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Coins, Edit3, FileText, GitBranch, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
@@ -41,6 +41,7 @@ import type { OrderEntryLaunch } from '../draftLaunch'
 import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
 import { BusinessExpenseModal, type BusinessExpenseModalSeed } from './BusinessExpenseModal'
 import type { VarianceClaimDeepLink } from './CostsVariancesPage'
+import { FulfillmentLineageModal, type FulfillmentLineageRequest } from './fulfillmentLineage/FulfillmentLineageModal'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 import { ReceiptConfirmModal, type ReceiptModalMode, type ReceiptModalTarget } from './ReceiptConfirmModal'
 
@@ -165,6 +166,7 @@ export function OrdersPage({
   const [receiptTarget, setReceiptTarget] = useState<ReceiptModalTarget | null>(null)
   const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
   const [expenseModalSeed, setExpenseModalSeed] = useState<BusinessExpenseModalSeed | null>(null)
+  const [lineageRequest, setLineageRequest] = useState<FulfillmentLineageRequest | null>(null)
   const [carriers, setCarriers] = useState<Array<{ id: string; name: string }>>(
     () => pactaFreightCache.read()?.carriers ?? [],
   )
@@ -1176,7 +1178,19 @@ export function OrdersPage({
                 subtitle: ({ contract, order }) => `${order.productName} · ${contract.title || contract.code}`,
                 label: ({ order }) => `批次 ${order.batchCode} 操作`,
                 items: ({ contract, order, statusKey, invoiceStatus, settlementStatus }) => {
-                  const items: DataTableRowContextMenuItem[] = []
+                  const items: DataTableRowContextMenuItem[] = [
+                    {
+                      key: 'lineage',
+                      label: '查看履约链路',
+                      icon: <GitBranch size={14} aria-hidden="true" />,
+                      onSelect: () =>
+                        setLineageRequest({
+                          rootKind: 'fulfillment_line',
+                          rootId: order.fulfillmentLineId,
+                          title: `${order.batchCode} · ${order.productName}`,
+                        }),
+                    },
+                  ]
                   if (!readOnlyPreview) {
                     items.push({
                       key: 'register-expense',
@@ -1419,6 +1433,12 @@ export function OrdersPage({
           onInvoiceSubmitted?.()
           onDataChanged()
         }}
+      />
+
+      <FulfillmentLineageModal
+        request={lineageRequest}
+        onClose={() => setLineageRequest(null)}
+        onOpenDispatchBatch={onOpenDispatchBatch}
       />
 
       {confirmDialog}

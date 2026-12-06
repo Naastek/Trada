@@ -8,7 +8,7 @@ import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'
 
 const SENSITIVE_FINANCE_KEY_PATTERN =
-  /^(?:unitPrice|unitPriceFen|totalAmount|totalAmountFen|taxAmount|taxAmountFen|grossProfit|netProfit|margin|marginRate|costAmount|costFen|unitCost|priceFen|taxRate|exchangeRate|settlementAmount|receivableAmount|payableAmount|invoiceAmount|amountFen|currency)$/i
+  /^(?:unitPrice|unitPriceFen|totalAmount|totalAmountFen|taxAmount|taxAmountFen|grossProfit|netProfit|margin|marginRate|costAmount|costFen|unitCost|priceFen|taxRate|exchangeRate|settlementAmount|receivableAmount|payableAmount|invoiceAmount|amountFen|currency|grossAmount|lineTotalAmount)$/i
 
 function collectSensitiveFindings(value: unknown, path = '$', findings: string[] = []): string[] {
   if (Array.isArray(value)) {
@@ -85,8 +85,9 @@ describe('Pacta public fulfillment DTO whitelist & zero financial leakage contra
         {
           productId: 'prod-16',
           orderedBoxQty: 100,
-          saleAllocations: [
+          allocations: [
             {
+              contractDirection: 'sale',
               folioContractId: saleContract.id,
               allocatedOrderedBoxQty: 100,
             },
@@ -133,6 +134,8 @@ describe('Pacta public fulfillment DTO whitelist & zero financial leakage contra
       '/api/allocation-matrix?perspective=sales',
       '/api/stockpile-sources?productId=prod-16',
       '/api/pending-attributions',
+      `/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleContract.id}`,
+      `/api/fulfillment-lineage?rootKind=dispatch_batch&rootId=${batch.dispatchBatchId}`,
     ]
 
     for (const endpoint of endpoints) {
@@ -237,5 +240,91 @@ describe('Pacta public fulfillment DTO whitelist & zero financial leakage contra
         'GET /api/contracts item.productProgress[0]',
       )
     }
+
+    const lineageRes = await request(dispatcherApp)
+      .get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleContract.id}`)
+      .expect(200)
+    const lineage = lineageRes.body.lineage as Record<string, unknown>
+    assertOnlyAllowedKeys(
+      lineage,
+      new Set([
+        'rootKind',
+        'rootId',
+        'rootLabel',
+        'hasPrunedBranches',
+        'isTruncatedByNodeCap',
+        'contracts',
+        'supplyLinks',
+        'batches',
+        'batchCollapsedSummary',
+        'expenses',
+        'invoiceSubmissions',
+      ]),
+      'GET /api/fulfillment-lineage root',
+    )
+    const lineageContracts = lineage.contracts as Array<Record<string, unknown>>
+    expect(lineageContracts).toHaveLength(1)
+    assertOnlyAllowedKeys(
+      lineageContracts[0]!,
+      new Set([
+        'id',
+        'code',
+        'title',
+        'contractKind',
+        'documentNature',
+        'addendumMode',
+        'parentContractId',
+        'status',
+        'customerGroupId',
+        'customerGroupName',
+        'ownEntityNames',
+        'counterpartyEntityNames',
+        'dealId',
+        'dealCode',
+        'dealName',
+        'effectiveDate',
+        'expiryDate',
+        'isRoot',
+        'products',
+      ]),
+      'GET /api/fulfillment-lineage contracts[0]',
+    )
+    const lineageBatches = lineage.batches as Array<Record<string, unknown>>
+    expect(lineageBatches).toHaveLength(1)
+    assertOnlyAllowedKeys(
+      lineageBatches[0]!,
+      new Set([
+        'id',
+        'code',
+        'businessType',
+        'fulfillmentStatus',
+        'attributionStatus',
+        'customerGroupId',
+        'customerGroupName',
+        'counterpartyName',
+        'shipFromWarehouseName',
+        'shipToLocationName',
+        'orderDate',
+        'pickupDate',
+        'actualReceivedDate',
+        'isRoot',
+        'focusLineId',
+        'orderedBoxQty',
+        'orderedQtyTon',
+        'pickupBoxQty',
+        'pickupQtyTon',
+        'receivedBoxQty',
+        'receivedQtyTon',
+        'varianceBoxQty',
+        'vehicleCount',
+        'vehicles',
+        'pickupDocumentCount',
+        'deliveryDocumentCount',
+        'receiptFileCount',
+        'lines',
+        'financeSummary',
+      ]),
+      'GET /api/fulfillment-lineage batches[0]',
+    )
   })
 })

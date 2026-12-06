@@ -25,6 +25,7 @@ import {
 } from './auth.js'
 import { sendConditionalJson, etagMatchesHeader } from './conditionalJson.js'
 import { createPactaFileStorage } from './fileStorage.js'
+import { loadFulfillmentLineage, type FulfillmentLineageRootKind } from './fulfillmentLineage.js'
 import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
 import { PactaInvoiceSubmissionStore, registerPactaInvoiceSubmissionRoutes } from './pactaInvoiceSubmissions.js'
@@ -821,6 +822,37 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const actor = requireActor(request as AuthenticatedRequest)
       const items = await store.listPendingAttributions(actor)
       sendConditionalJson(request, response, { items }, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- 零金额履约与协同进度链路 (Zero-amount bounded lineage) ---
+  app.get('/api/fulfillment-lineage', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const rawKind = typeof request.query.rootKind === 'string' ? request.query.rootKind.trim() : ''
+      if (
+        rawKind !== 'folio_contract' &&
+        rawKind !== 'dispatch_batch' &&
+        rawKind !== 'fulfillment_line' &&
+        rawKind !== 'other_cost_item'
+      ) {
+        throw new HttpError(400, 'rootKind 必须是 folio_contract、dispatch_batch、fulfillment_line 或 other_cost_item')
+      }
+      const rootId = typeof request.query.rootId === 'string' ? request.query.rootId.trim() : ''
+      if (!rootId) {
+        throw new HttpError(400, '缺少起点单据 ID（rootId）')
+      }
+      const rawLimit = typeof request.query.batchLimit === 'string' ? Number.parseInt(request.query.batchLimit, 10) : undefined
+      const rawOffset = typeof request.query.batchOffset === 'string' ? Number.parseInt(request.query.batchOffset, 10) : undefined
+      const lineage = await loadFulfillmentLineage(store.pool, actor, {
+        rootKind: rawKind as FulfillmentLineageRootKind,
+        rootId,
+        batchLimit: Number.isFinite(rawLimit) ? rawLimit : undefined,
+        batchOffset: Number.isFinite(rawOffset) ? rawOffset : undefined,
+      })
+      sendConditionalJson(request, response, { lineage }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }

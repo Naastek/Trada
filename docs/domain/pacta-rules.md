@@ -9,6 +9,7 @@
   1. **授权商业条款**：合同报价与条款仅对具备商业条款权限账号开放；
   2. **费用原始输入**：统一业务费用与货损差额受费用细分权限控制，锁账期拒绝在 Pacta 改写历史；
   3. **普通业务员履约视图与交票协同**：仅读写 `pacta.*` 与只读 `pacta.order_finance_status_projections`（由 `fulfillmentDtoWhitelist.test.ts` 锁死），**零单价、零总额、零逾期金额、零税额、零毛利泄露**，仅回显零金额离散微状态与协同布尔；1B 识票不返回任何金额/税额，本人原件仅提交人可读。
+- **零金额有界履约进度链路（`GET /api/fulfillment-lineage`）**：严禁引入 `@trada/core-db/richer-finance` 或查询 `public.ar_ap_*` / `profit_snapshots`，按起点单据分层有界查询（默认展示前 5 笔发运单 + 汇总折叠卡按需展开），严格执行交票 P0-1 本人隔离、无费用金额/无 `currency` 键、以及一采多销跨集团 IDOR 剪枝。
 - **30 天回收站与删除红线**：未触及 5 类 Richer 财务锁定时可软删入 30 天回收站（共用 `acquireLifecycleFinanceLocks`）；作废批次衍生核算保持 `deleted_reason = 'batch_cancelled'` 恢复绝不复活；满 30 天或已清理合同标记 `purged_or_expired` 仅允许解绑恢复为待归属；单条「立即彻底删除」与「清空回收站」必须走 `confirmMode: 'hold'`；`PD`/`PV` 序号单调递增永不回退；财务拦截 `blockers` 严格零金额脱敏。
 
 ## UI 适配

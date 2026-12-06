@@ -7,6 +7,7 @@ import {
   Eye,
   FileText,
   FolderKanban,
+  GitBranch,
   Pencil,
   Receipt,
   RefreshCw,
@@ -56,6 +57,7 @@ import {
   ORDER_SETTLEMENT_MICRO_STATUS_META,
   resolveOrderFinanceMicroStatus,
 } from '../utils/invoiceSubmission'
+import { FulfillmentLineageModal, type FulfillmentLineageRequest } from './fulfillmentLineage/FulfillmentLineageModal'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
@@ -156,6 +158,7 @@ export function ContractDetailTabPanel({
   const [archiving, setArchiving] = useState(false)
   const [batches, setBatches] = useState<PactaDispatchBatch[]>(() => getDispatchesCache('all').read()?.batches ?? [])
   const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
+  const [lineageRequest, setLineageRequest] = useState<FulfillmentLineageRequest | null>(null)
 
   const onContractMetadataLoadedRef = useRef(onContractMetadataLoaded)
   useEffect(() => {
@@ -437,6 +440,18 @@ export function ContractDetailTabPanel({
           归档合同
         </Button>
       ) : null}
+      <Button
+        icon={<GitBranch size={14} aria-hidden="true" />}
+        onClick={() =>
+          setLineageRequest({
+            rootKind: 'folio_contract',
+            rootId: contractId,
+            title: resolvedCode || resolvedTitle,
+          })
+        }
+      >
+        查看履约链路
+      </Button>
       <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadDetail()}>
         刷新
       </Button>
@@ -582,6 +597,27 @@ export function ContractDetailTabPanel({
                 <p>{detailContract.notes}</p>
               </div>
             ) : null}
+
+            <div className="pacta-contract-lineage-strip">
+              <div className="pacta-contract-lineage-strip__summary">
+                <GitBranch size={14} aria-hidden="true" />
+                <span>
+                  履约协同进度：{summary?.summary ? `共 ${summary.summary.totalOrderLines} 笔订单行 · 待提 ${summary.summary.pendingPickupLines} · 在途 ${summary.summary.pickedUpInTransitLines} · 实收 ${summary.summary.receivedLines}` : '点击展开查看上下游零金额全链路'}
+                </span>
+              </div>
+              <TextAction
+                icon={<GitBranch size={13} aria-hidden="true" />}
+                onClick={() =>
+                  setLineageRequest({
+                    rootKind: 'folio_contract',
+                    rootId: contractId,
+                    title: resolvedCode || resolvedTitle,
+                  })
+                }
+              >
+                展开履约链路图
+              </TextAction>
+            </div>
 
             <div className="pacta-contract-detail__attachments">
               <div className="pacta-contract-detail__subhead">
@@ -1123,6 +1159,12 @@ export function ContractDetailTabPanel({
           onInvoiceSubmitted?.()
           onDataChanged()
         }}
+      />
+      <FulfillmentLineageModal
+        request={lineageRequest}
+        onClose={() => setLineageRequest(null)}
+        onOpenContract={onOpenContractTab}
+        onOpenDispatchBatch={onOpenDispatchBatch}
       />
     </Page>
     </>

@@ -905,4 +905,21 @@ export const api = {
 
   invoiceSubmissionFileUrl: (submissionId: string) =>
     transport.apiUrl(`/invoice-submissions/${encodeURIComponent(submissionId)}/file`),
+
+  getFulfillmentLineage: (params: {
+    rootKind: import('./types').PactaLineageRootKind
+    rootId: string
+    batchLimit?: number
+    batchOffset?: number
+  }) => {
+    const qs = new URLSearchParams({
+      rootKind: params.rootKind,
+      rootId: params.rootId,
+    })
+    if (params.batchLimit != null) qs.set('batchLimit', String(params.batchLimit))
+    if (params.batchOffset != null) qs.set('batchOffset', String(params.batchOffset))
+    return requestJson<{ lineage: import('./types').PactaFulfillmentLineage }>(
+      `/fulfillment-lineage?${qs.toString()}`,
+    )
+  },
 }

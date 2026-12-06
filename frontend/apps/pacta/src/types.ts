@@ -1026,3 +1026,206 @@ export interface PactaInvoiceSubmission {
   updatedAt: string
   links: PactaInvoiceSubmissionLink[]
 }
+
+export type PactaLineageRootKind =
+  | 'folio_contract'
+  | 'dispatch_batch'
+  | 'fulfillment_line'
+  | 'other_cost_item'
+
+export interface PactaLineageFinanceMicroStatus {
+  reconciliationStatus: 'unreconciled' | 'reconciling' | 'reconciled'
+  invoiceStatus: 'uninvoiced' | 'partially_invoiced' | 'invoiced'
+  settlementStatus: 'unsettled' | 'partially_settled' | 'settled'
+  isLocked: boolean
+}
+
+export interface PactaLineageContractNode {
+  id: string
+  code: string
+  title: string
+  contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+  addendumMode: 'incremental' | 'override' | null
+  parentContractId: string | null
+  status: 'active' | 'archived' | 'deleted'
+  customerGroupId: string | null
+  customerGroupName: string | null
+  ownEntityNames: string[]
+  counterpartyEntityNames: string[]
+  dealId: string | null
+  dealCode: string | null
+  dealName: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  isRoot: boolean
+  products: Array<{
+    productId: string
+    productName: string
+    productSpec: string
+    packageUnit: string
+    agreedQuantity: number | null
+    agreedUnit: string | null
+    agreedQtyTon: number | null
+    isFrameworkUnlimited: boolean
+    orderedPendingPickupBoxQty: number
+    pickedUpInTransitBoxQty: number
+    receivedBoxQty: number
+    remainingAvailableQty: number | null
+    remainingAvailableTon: number | null
+  }>
+}
+
+export interface PactaLineageSupplyLinkEdge {
+  id: string
+  purchaseContractId: string | null
+  salesContractId: string
+  productId: string
+  productName: string
+  deliveryMode: 'port_warehouse' | 'direct_ship'
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac'
+  warehouseName: string | null
+  plannedQuantity: number | null
+  plannedUnit: string | null
+  status: 'active' | 'released'
+}
+
+export interface PactaLineageBatchNode {
+  id: string
+  code: string
+  businessType: string
+  fulfillmentStatus: string
+  attributionStatus: string
+  customerGroupId: string | null
+  customerGroupName: string | null
+  counterpartyName: string | null
+  shipFromWarehouseName: string | null
+  shipToLocationName: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  actualReceivedDate: string | null
+  isRoot: boolean
+  focusLineId: string | null
+  orderedBoxQty: number
+  orderedQtyTon: number | null
+  pickupBoxQty: number | null
+  pickupQtyTon: number | null
+  receivedBoxQty: number | null
+  receivedQtyTon: number | null
+  varianceBoxQty: number | null
+  vehicleCount: number
+  vehicles: Array<{
+    id: string
+    code: string
+    vehicleNumber: string | null
+    externalSharedTonnage: number | null
+  }>
+  pickupDocumentCount: number
+  deliveryDocumentCount: number
+  receiptFileCount: number
+  lines: Array<{
+    id: string
+    lineNo: number
+    productId: string
+    productName: string
+    packageUnit: string
+    orderedBoxQty: number
+    pickupBoxQty: number | null
+    receivedBoxQty: number | null
+    varianceBoxQty: number | null
+    pickupStatus: string
+    receiptStatus: string
+    returnDisposition: string | null
+    vehicleGroupId: string | null
+    vehicleCode: string | null
+    financeStatus: {
+      receivable: PactaLineageFinanceMicroStatus | null
+      payable: PactaLineageFinanceMicroStatus | null
+    }
+    allocations: Array<{
+      id: string
+      contractDirection: 'purchase' | 'sale'
+      folioContractId: string
+      contractCode: string
+      allocationMode: 'single' | 'cross_contract_split'
+      allocatedOrderedBoxQty: number
+      allocatedReceivedBoxQty: number | null
+      varianceDisposition: 'keep_open' | 'close_as_fulfilled'
+      fulfillmentRole: 'direct_fulfillment' | 'inventory_cost_trace'
+      costSourceMode: 'contract_tier' | 'warehouse_pool_mwac'
+    }>
+  }>
+  financeSummary: PactaLineageFinanceMicroStatus
+}
+
+export interface PactaLineageBatchCollapsedSummary {
+  id: 'batches-collapsed-summary'
+  totalCount: number
+  visibleCount: number
+  remainingCount: number
+  nextOffset: number
+  totalOrderedBoxQty: number
+  totalReceivedBoxQty: number
+  stageBreakdown: {
+    pendingPickup: number
+    inTransit: number
+    received: number
+    withVariance: number
+  }
+  lockedCount: number
+}
+
+export interface PactaLineageExpenseNode {
+  id: string
+  code: string | null
+  costType: string
+  label: string
+  allocationScope: 'order_allocated' | 'contract_only'
+  allocationBasis: string | null
+  borneBy: 'company' | 'supplier' | 'customer'
+  status: 'estimated' | 'actual' | 'reconciled'
+  dealId: string | null
+  dealName: string | null
+  isRoot: boolean
+  isScopeTruncated: boolean
+  contractIds: string[]
+  allocations: Array<{
+    dispatchBatchId: string | null
+    batchCode: string | null
+    fulfillmentLineId: string | null
+    weightTon: string | null
+    weightSource: string
+    sharePercent: number | null
+    isManualOverride: boolean
+  }>
+  financeStatus: PactaLineageFinanceMicroStatus
+}
+
+export interface PactaLineageInvoiceSubmissionNode {
+  id: string
+  isOwnSubmission: boolean
+  isRedacted: boolean
+  code: string | null
+  submissionKind: PactaInvoiceSubmissionKind
+  status: PactaInvoiceSubmissionStatus
+  returnReasonCode: string | null
+  returnReasonLabel: string | null
+  invoiceNumber: string | null
+  issueDate: string | null
+  fileName: string | null
+  links: PactaInvoiceSubmissionLink[]
+}
+
+export interface PactaFulfillmentLineage {
+  rootKind: PactaLineageRootKind
+  rootId: string
+  rootLabel: string
+  hasPrunedBranches: boolean
+  isTruncatedByNodeCap: boolean
+  contracts: PactaLineageContractNode[]
+  supplyLinks: PactaLineageSupplyLinkEdge[]
+  batches: PactaLineageBatchNode[]
+  batchCollapsedSummary: PactaLineageBatchCollapsedSummary | null
+  expenses: PactaLineageExpenseNode[]
+  invoiceSubmissions: PactaLineageInvoiceSubmissionNode[]
+}

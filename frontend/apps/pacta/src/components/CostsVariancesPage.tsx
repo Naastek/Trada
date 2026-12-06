@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Coins, Edit3, Eye, Plus, Receipt, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Coins, Edit3, Eye, GitBranch, Plus, Receipt, RefreshCw, Trash2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
@@ -50,6 +50,7 @@ import {
   ReconcileBusinessExpenseModal,
   type BusinessExpenseModalSeed,
 } from './BusinessExpenseModal'
+import { FulfillmentLineageModal, type FulfillmentLineageRequest } from './fulfillmentLineage/FulfillmentLineageModal'
 import { InvoiceSubmissionModal, type InvoiceSubmissionModalRequest } from './InvoiceSubmissionModal'
 
 export type CostsTab = 'expenses' | 'claims'
@@ -174,6 +175,7 @@ export function CostsVariancesPage({
   const [expenseModalSeed, setExpenseModalSeed] = useState<BusinessExpenseModalSeed | null>(null)
   const [reconcileTarget, setReconcileTarget] = useState<PactaBusinessExpenseView | null>(null)
   const [invoiceModalRequest, setInvoiceModalRequest] = useState<InvoiceSubmissionModalRequest | null>(null)
+  const [lineageRequest, setLineageRequest] = useState<FulfillmentLineageRequest | null>(null)
 
   // Variances / Claims state
   const [varianceCandidates, setVarianceCandidates] = useState<PactaVarianceCandidateView[]>(
@@ -893,6 +895,18 @@ export function CostsVariancesPage({
                     render: (item) => (
                       <TableActions>
                         <TextAction
+                          icon={<GitBranch size={13} aria-hidden="true" />}
+                          onClick={() =>
+                            setLineageRequest({
+                              rootKind: 'other_cost_item',
+                              rootId: item.id,
+                              title: item.code ? `${item.code} · ${item.label}` : item.label,
+                            })
+                          }
+                        >
+                          分摊链路
+                        </TextAction>
+                        <TextAction
                           icon={item.canEdit ? <Edit3 size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
                           onClick={() => setExpenseModalSeed({ mode: 'edit', expense: item })}
                         >
@@ -1266,6 +1280,11 @@ export function CostsVariancesPage({
           </ModalActions>
         </Stack>
       </Modal>
+
+      <FulfillmentLineageModal
+        request={lineageRequest}
+        onClose={() => setLineageRequest(null)}
+      />
 
       {confirmDialog}
     </>
