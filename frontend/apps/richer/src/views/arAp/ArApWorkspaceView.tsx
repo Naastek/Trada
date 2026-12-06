@@ -17,6 +17,7 @@ import {
   type SourceLedgerRow,
 } from '../../arApApi'
 import type { Selection } from '../../workflowTypes'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { errorMessage, type BusinessMapTab, type FinanceSubview } from '../../workspaceModel'
 import { sourceKey } from './arApHelpers'
 import type { InvoiceDrawerSeed } from './ArApInvoiceDrawer'
@@ -31,6 +32,7 @@ export function ArApWorkspaceView({
   boot,
   subview,
   onSubviewChange,
+  onOpen,
   onReload,
   actions,
   notices,
@@ -45,6 +47,12 @@ export function ArApWorkspaceView({
   notices?: ReactNode
 }) {
   const canManage = boot.capabilities.settle && !isReadOnlyPreviewActive()
+  const handleOpenLineage = useCallback(
+    (anchor: LineageAnchorTarget) => {
+      onOpen?.({ kind: 'lineage', lineageAnchor: anchor })
+    },
+    [onOpen],
+  )
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -260,6 +268,7 @@ export function ArApWorkspaceView({
                     onSubviewChange('payments')
                     setPaymentDrawerOpen(true)
                   }}
+                  onOpenLineage={onOpen ? handleOpenLineage : undefined}
                 />
               ) : null}
 
@@ -272,6 +281,7 @@ export function ArApWorkspaceView({
                   createSeed={statementCreateSeed}
                   onCloseCreate={() => setStatementCreateOpen(false)}
                   onReload={reloadAll}
+                  onOpenLineage={onOpen ? handleOpenLineage : undefined}
                   onGoToInvoiceFromStatement={(st) => {
                     setInvoiceDrawerSeed({
                       initialDirection: st.direction,
@@ -304,6 +314,7 @@ export function ArApWorkspaceView({
                   }}
                   onCloseDrawer={() => setInvoiceDrawerOpen(false)}
                   onReload={reloadAll}
+                  onOpenLineage={onOpen ? handleOpenLineage : undefined}
                   onGoToPaymentForInvoice={(inv) => {
                     setPaymentDrawerSeed({
                       mode: 'create',
@@ -331,6 +342,7 @@ export function ArApWorkspaceView({
                   }}
                   onCloseDrawer={() => setPaymentDrawerOpen(false)}
                   onReload={reloadAll}
+                  onOpenLineage={onOpen ? handleOpenLineage : undefined}
                 />
               ) : null}
             </>

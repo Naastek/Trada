@@ -760,6 +760,7 @@ export const arApStatementLines = pgTable('ar_ap_statement_lines', {
   uniqueIndex('uq_ar_ap_statement_active_source').on(table.sourceType, table.sourceId).where(sql`${table.isActiveHead}`),
   uniqueIndex('uq_ar_ap_statement_active_canonical_source').on(table.canonicalSourceKey).where(sql`${table.isActiveHead} and ${table.canonicalSourceKey} is not null`),
   index('idx_ar_ap_statement_lines_statement').on(table.statementId, table.revisionNumber),
+  index('idx_ar_ap_statement_lines_source').on(table.sourceType, table.sourceId),
   check('chk_ar_ap_statement_lines_source_type', sql`${table.sourceType} in ('execution_sale', 'execution_purchase', 'freight_order', 'other_cost_entry', 'other_cost_item', 'contract_amount_item')`),
   check('chk_ar_ap_statement_lines_revision', sql`${table.revisionNumber} >= 0`),
 ])
@@ -811,6 +812,7 @@ export const arApInvoices = pgTable('ar_ap_invoices', {
   uniqueIndex('uq_ar_ap_invoices_pacta_submission').on(table.pactaSubmissionId).where(sql`${table.pactaSubmissionId} is not null`),
   index('idx_ar_ap_invoices_scope').on(table.direction, table.ownEntityId, table.partyId, table.currency, table.status),
   index('idx_ar_ap_invoices_opening_batch').on(table.openingBatchId),
+  index('idx_ar_ap_invoices_original_invoice').on(table.originalInvoiceId),
 ])
 
 export const arApInvoiceItems = pgTable('ar_ap_invoice_items', {
@@ -848,6 +850,7 @@ export const arApInvoiceAllocations = pgTable('ar_ap_invoice_allocations', {
   index('idx_ar_ap_invoice_allocations_invoice').on(table.invoiceId, table.isActive),
   index('idx_ar_ap_invoice_allocations_source').on(table.sourceType, table.sourceId, table.isActive),
   index('idx_ar_ap_invoice_allocations_contract').on(table.legalContractId, table.isActive),
+  index('idx_ar_ap_invoice_allocations_statement').on(table.statementId, table.isActive),
 ])
 
 export const arApPayments = pgTable('ar_ap_payments', {
@@ -910,6 +913,7 @@ export const arApPaymentAllocations = pgTable('ar_ap_payment_allocations', {
   index('idx_ar_ap_payment_allocations_payment').on(table.paymentId, table.isActive),
   index('idx_ar_ap_payment_allocations_invoice').on(table.invoiceId, table.isActive),
   index('idx_ar_ap_payment_allocations_source').on(table.sourceType, table.sourceId, table.isActive),
+  index('idx_ar_ap_payment_allocations_statement').on(table.statementId, table.isActive),
 ])
 
 export const arApImportRowIdentities = pgTable('ar_ap_import_row_identities', {

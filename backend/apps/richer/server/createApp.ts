@@ -42,6 +42,7 @@ import { registerRicherContractEditorRoutes } from './registerContractEditorRout
 import { ArApRepository } from './arApRepository.js'
 import { ArApOpeningImportService } from './arApOpeningImport.js'
 import { createArApRouter } from './arApRoutes.js'
+import { queryRicherTradeLineage, queryRicherTradeLineageGroupPage } from './tradeLineage.js'
 import {
   MAX_INVOICE_PDF_PAGES,
   sanitizeInvoiceRecognitionForPacta,
@@ -448,6 +449,44 @@ export function createApp(options: CreateAppOptions = {}) {
             warehouseId,
           })
           response.json(result)
+        } catch (error) {
+          next(error)
+        }
+      })
+
+      app.get('/api/lineage', async (request, response, next) => {
+        try {
+          const actor = requireRicherActor(request as RicherAuthenticatedRequest)
+          const anchorType = typeof request.query.anchorType === 'string' ? request.query.anchorType.trim() : ''
+          const anchorId = typeof request.query.anchorId === 'string' ? request.query.anchorId.trim() : ''
+          const maxNodesRaw = typeof request.query.maxNodes === 'string' ? Number(request.query.maxNodes) : undefined
+          const graph = await queryRicherTradeLineage(corePool, actor, {
+            anchorType,
+            anchorId,
+            maxNodes: maxNodesRaw,
+          })
+          response.json(graph)
+        } catch (error) {
+          next(error)
+        }
+      })
+
+      app.get('/api/lineage/group', async (request, response, next) => {
+        try {
+          const actor = requireRicherActor(request as RicherAuthenticatedRequest)
+          const anchorType = typeof request.query.anchorType === 'string' ? request.query.anchorType.trim() : ''
+          const anchorId = typeof request.query.anchorId === 'string' ? request.query.anchorId.trim() : ''
+          const groupKey = typeof request.query.groupKey === 'string' ? request.query.groupKey.trim() : ''
+          const offsetRaw = typeof request.query.offset === 'string' ? Number(request.query.offset) : undefined
+          const limitRaw = typeof request.query.limit === 'string' ? Number(request.query.limit) : undefined
+          const page = await queryRicherTradeLineageGroupPage(corePool, actor, {
+            anchorType,
+            anchorId,
+            groupKey,
+            offset: offsetRaw,
+            limit: limitRaw,
+          })
+          response.json(page)
         } catch (error) {
           next(error)
         }

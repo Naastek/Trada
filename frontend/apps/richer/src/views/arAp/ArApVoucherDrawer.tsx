@@ -1,11 +1,14 @@
-import { CopyButton } from '@trada/ui/controls'
+import { useEffect, useState } from 'react'
+import { CopyButton, SegmentedControl } from '@trada/ui/controls'
 import { Stack } from '@trada/ui/layout'
 import { EmptyState } from '@trada/ui/states'
 import { Drawer, Panel } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Bootstrap } from '../../api'
 import type { ArApInvoice, ArApPayment, ArApStatement, SourceLedgerRow } from '../../arApApi'
+import { TradeLineageCanvas } from '../../components/lineage/TradeLineageCanvas'
 import { Status } from '../../components/WorkspacePrimitives'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { formatBusinessDate } from '../../workspaceModel'
 import {
   contractDisplay,
@@ -38,6 +41,11 @@ export function ArApVoucherDrawer({
   open: boolean
   onClose: () => void
 }) {
+  const [drawerTab, setDrawerTab] = useState<'voucher' | 'lineage'>('voucher')
+  useEffect(() => {
+    setDrawerTab('voucher')
+  }, [source?.valuation.sourceType, source?.valuation.sourceId, open])
+
   if (!source) {
     return (
       <Drawer open={open} title="源单凭证下钻" width={720} onClose={onClose}>
@@ -47,6 +55,18 @@ export function ArApVoucherDrawer({
   }
 
   const val = source.valuation
+  const lineageAnchor: LineageAnchorTarget | null =
+    val.sourceType === 'execution_sale' || val.sourceType === 'execution_purchase'
+      ? { anchorType: 'execution', anchorId: val.sourceId, title: val.reference }
+      : val.sourceType === 'other_cost_item'
+        ? { anchorType: 'business_cost', anchorId: val.sourceId, title: val.reference }
+        : val.sourceType === 'contract_amount_item'
+          ? { anchorType: 'contract_amount_item', anchorId: val.sourceId, title: val.reference }
+          : val.legalContractId
+            ? { anchorType: 'contract', anchorId: val.legalContractId, title: val.reference }
+            : val.dealId
+              ? { anchorType: 'deal', anchorId: val.dealId, title: val.reference }
+              : null
   const linkedStatement = source.statementId
     ? statements.find((st) => st.id === source.statementId) ?? null
     : null
@@ -86,10 +106,32 @@ export function ArApVoucherDrawer({
     <Drawer
       open={open}
       title={`源单凭证下钻 · ${val.reference}`}
-      width={780}
+      width={drawerTab === 'lineage' ? 960 : 780}
       onClose={onClose}
     >
       <Stack>
+        {lineageAnchor ? (
+          <div>
+            <SegmentedControl
+              ariaLabel="凭证抽屉视图切换"
+              options={[
+                { value: 'voucher', label: '凭证明细' },
+                { value: 'lineage', label: '链路透视' },
+              ]}
+              value={drawerTab}
+              onChange={setDrawerTab}
+            />
+          </div>
+        ) : null}
+
+        {drawerTab === 'lineage' && lineageAnchor ? (
+          <TradeLineageCanvas
+            anchorType={lineageAnchor.anchorType}
+            anchorId={lineageAnchor.anchorId}
+            initialTitle={lineageAnchor.title}
+          />
+        ) : (
+        <>
         <Panel title="单据与核算口径">
           <div className="richer-arap-summary-bar">
             <span>方向：{directionLabel(val.direction)} · {SOURCE_TYPE_LABELS[val.sourceType]}</span>
@@ -262,6 +304,8 @@ export function ArApVoucherDrawer({
             />
           )}
         </Panel>
+        </>
+        )}
       </Stack>
     </Drawer>
   )

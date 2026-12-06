@@ -17,6 +17,7 @@ import {
   type SourceLedgerRow,
 } from '../../arApApi'
 import { Status } from '../../components/WorkspacePrimitives'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { notify } from '../../toast'
 import { errorMessage, formatBusinessDate } from '../../workspaceModel'
 import {
@@ -54,6 +55,7 @@ export function ArApInvoicesTab({
   onReload,
   onGoToPaymentForInvoice,
   onOpenOpeningImport,
+  onOpenLineage,
 }: {
   boot: Bootstrap
   invoices: ArApInvoice[]
@@ -70,6 +72,7 @@ export function ArApInvoicesTab({
   onReload: () => void
   onGoToPaymentForInvoice: (invoice: ArApInvoice) => void
   onOpenOpeningImport: () => void
+  onOpenLineage?: (anchor: LineageAnchorTarget) => void
 }) {
   const [statusFilter, setStatusFilter] = useState('')
   const [currencyFilter, setCurrencyFilter] = useState<Currency | ''>('')
@@ -559,6 +562,15 @@ export function ArApInvoicesTab({
                   return (
                     <RowActions>
                       <TextAction onClick={() => void openDetail(inv)}>票据明细</TextAction>
+                      {onOpenLineage ? (
+                        <TextAction
+                          onClick={() =>
+                            onOpenLineage({ anchorType: 'invoice', anchorId: inv.id, title: inv.invoiceNumber || inv.code })
+                          }
+                        >
+                          全链路
+                        </TextAction>
+                      ) : null}
                       {canManage && inv.status !== 'voided' && inv.invoiceNature === 'normal' && toCents(inv.remainingAmount) > 0n ? (
                         <TextAction onClick={() => onGoToPaymentForInvoice(inv)}>去核销</TextAction>
                       ) : null}
@@ -646,6 +658,18 @@ export function ArApInvoicesTab({
                 <span>开票日：{detailInvoice.issueDate ? formatBusinessDate(detailInvoice.issueDate) : '待核'}</span>
                 <span>价税合计：{detailInvoice.totalAmount !== null ? formatMoneyStrict(detailInvoice.totalAmount, detailInvoice.currency) : '整票待核'}</span>
                 <span>剩余未核销：{formatMoneyStrict(detailInvoice.remainingAmount, detailInvoice.currency)}</span>
+                {onOpenLineage ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const inv = detailInvoice
+                      setDetailInvoice(null)
+                      onOpenLineage({ anchorType: 'invoice', anchorId: inv.id, title: inv.invoiceNumber || inv.code })
+                    }}
+                  >
+                    查看全链路
+                  </Button>
+                ) : null}
               </div>
 
               <Panel title={`分摊挂接明细（${detailInvoice.allocations.length}）`}>

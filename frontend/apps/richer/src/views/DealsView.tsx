@@ -33,8 +33,9 @@ import {
 } from "../workspaceModel"
 import { ContractsView } from "./ContractsView"
 import { DealTreeWorkspace } from "./DealTreeWorkspace"
+import { TradeLineageCanvas } from "../components/lineage/TradeLineageCanvas"
 
-type ProjectDetailTab = "overview" | "contracts" | "costs"
+type ProjectDetailTab = "overview" | "contracts" | "costs" | "lineage"
 
 interface OpenDealTab {
   dealId: string
@@ -150,7 +151,7 @@ export function DealsView({
       customerGroupId: deal.customerGroupId ?? "",
       businessPortfolioId: "",
       dealId: deal.id,
-      tab: tab === "costs" ? "documents" : tab,
+      tab: tab === "costs" ? "documents" : tab === "lineage" ? "overview" : tab,
       layout,
       highlightDealId: "",
       highlightContractId: "",
@@ -178,7 +179,7 @@ export function DealsView({
         customerGroupId: deal.customerGroupId ?? "",
         businessPortfolioId: "",
         dealId: deal.id,
-        tab: subTab === "costs" ? "documents" : subTab,
+        tab: subTab === "costs" ? "documents" : subTab === "lineage" ? "overview" : subTab,
         layout,
       })
     }
@@ -198,7 +199,7 @@ export function DealsView({
             customerGroupId: fallbackDeal.customerGroupId ?? "",
             businessPortfolioId: "",
             dealId: fallbackDeal.id,
-            tab: fallback.detailTab === "costs" ? "documents" : fallback.detailTab,
+            tab: fallback.detailTab === "costs" ? "documents" : fallback.detailTab === "lineage" ? "overview" : fallback.detailTab,
             layout,
           })
         }
@@ -226,7 +227,7 @@ export function DealsView({
       customerGroupId: deal.customerGroupId ?? "",
       businessPortfolioId: "",
       dealId: deal.id,
-      tab: nextDetailTab === "costs" ? "documents" : nextDetailTab,
+      tab: nextDetailTab === "costs" ? "documents" : nextDetailTab === "lineage" ? "overview" : nextDetailTab,
       layout,
     })
   }
@@ -344,6 +345,7 @@ export function DealsView({
               { value: "overview", label: "概览与测算" },
               { value: "contracts", label: `采销合同（${dealContracts.length}）` },
               { value: "costs", label: `费用与附件（${dealCosts.length}）` },
+              { value: "lineage", label: "业财链路" },
             ]}
             value={detailTab}
             onChange={(next) => setDealDetailTab(deal, next)}
@@ -356,7 +358,9 @@ export function DealsView({
               ? "概览与测算"
               : detailTab === "contracts"
                 ? `采销合同（${dealContracts.length}）`
-                : `费用与附件（${dealCosts.length}）`
+                : detailTab === "lineage"
+                  ? "业财链路"
+                  : `费用与附件（${dealCosts.length}）`
           }
           role="tabpanel"
         >
@@ -537,6 +541,16 @@ export function DealsView({
             </Panel>
             <BusinessDealDocuments boot={boot} deal={deal} onOpen={onOpen} onReload={onReload} />
           </Stack>
+        ) : null}
+
+        {detailTab === "lineage" ? (
+          <Panel title="业财全链路透视">
+            <TradeLineageCanvas
+              anchorType="deal"
+              anchorId={deal.id}
+              initialTitle={dealProjectName(deal) || deal.code}
+            />
+          </Panel>
         ) : null}
         </div>
       </Stack>

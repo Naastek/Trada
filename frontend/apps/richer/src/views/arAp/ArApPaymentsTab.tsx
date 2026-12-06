@@ -16,6 +16,7 @@ import {
   type SourceLedgerRow,
 } from '../../arApApi'
 import { Status } from '../../components/WorkspacePrimitives'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { notify } from '../../toast'
 import { errorMessage, formatBusinessDate } from '../../workspaceModel'
 import {
@@ -42,6 +43,7 @@ export function ArApPaymentsTab({
   onOpenDrawer,
   onCloseDrawer,
   onReload,
+  onOpenLineage,
 }: {
   boot: Bootstrap
   payments: ArApPayment[]
@@ -53,6 +55,7 @@ export function ArApPaymentsTab({
   onOpenDrawer: (seed: PaymentDrawerSeed) => void
   onCloseDrawer: () => void
   onReload: () => void
+  onOpenLineage?: (anchor: LineageAnchorTarget) => void
 }) {
   const [subFilter, setSubFilter] = useState<PaymentSubFilter>('all')
   const [currencyFilter, setCurrencyFilter] = useState<Currency | ''>('')
@@ -354,6 +357,15 @@ export function ArApPaymentsTab({
                 return (
                   <RowActions>
                     <TextAction onClick={() => void openDetail(p)}>核销明细</TextAction>
+                    {onOpenLineage ? (
+                      <TextAction
+                        onClick={() =>
+                          onOpenLineage({ anchorType: 'payment', anchorId: p.id, title: p.code })
+                        }
+                      >
+                        全链路
+                      </TextAction>
+                    ) : null}
                     {canAllocate ? (
                       <TextAction
                         onClick={() => onOpenDrawer({ mode: 'allocate', existingPayment: p })}
@@ -418,6 +430,18 @@ export function ArApPaymentsTab({
             <div className="richer-arap-summary-bar">
               <span>{directionLabel(detailPayment.direction)}</span>
               <span>总额：{formatMoneyStrict(detailPayment.totalAmount, detailPayment.currency)}</span>
+              {onOpenLineage ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const pay = detailPayment
+                    setDetailPayment(null)
+                    onOpenLineage({ anchorType: 'payment', anchorId: pay.id, title: pay.code })
+                  }}
+                >
+                  查看全链路
+                </Button>
+              ) : null}
               <span>已核销：{formatMoneyStrict(detailPayment.allocatedAmount, detailPayment.currency)}</span>
               <span>已退款：{formatMoneyStrict(detailPayment.refundedAmount, detailPayment.currency)}</span>
               <span>挂账余额：{formatMoneyStrict(detailPayment.unallocatedAmount, detailPayment.currency)}</span>

@@ -38,10 +38,12 @@ const loadContractEditorModal = () => import('../../../integrations/contractEntr
 const loadContractDetails = () => import("./ContractDetails").then((m) => ({ default: m.ContractDetails }));
 const loadInputDraftList = () => import("./InputDraftList").then((m) => ({ default: m.InputDraftList }));
 const loadWorkflowModal = () => import("./workflows/WorkflowModal").then((m) => ({ default: m.WorkflowModal }));
+const loadTradeLineageDrawer = () => import("./components/lineage/TradeLineageDrawer").then((m) => ({ default: m.TradeLineageDrawer }));
 const ContractEditorModal = lazy(loadContractEditorModal);
 const ContractDetails = lazy(loadContractDetails);
 const InputDraftList = lazy(loadInputDraftList);
 const WorkflowModal = lazy(loadWorkflowModal);
+const TradeLineageDrawer = lazy(loadTradeLineageDrawer);
 
 type NavigationSubviews = {
   business: BusinessLedgerView;
@@ -801,7 +803,11 @@ export default function App() {
         </ContentRefreshTransition>
         <Suspense fallback={null}>
         <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
-        {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
+        {selection.kind === "lineage" && selection.lineageAnchor ? <TradeLineageDrawer
+          open
+          anchor={selection.lineageAnchor}
+          onClose={closeWorkflow}
+        /> : selection.kind === "contractDetails" && selection.contract ? <ContractDetails
           boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
           onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }} onOpenFolioContract={(target) => { closeWorkflow(); void openFolioContract(target); }}
         /> : selection.kind ? <WorkflowModal

@@ -55,6 +55,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
   if (ready) {
     await ensureArApStatementLineUnifiedSourceSchema(client)
     await ensureUnifiedBusinessCostSchema(client)
+    await ensureLineageIndexes(client)
     return
   }
 
@@ -156,6 +157,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
     )
     .catch(() => {})
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_statement ON ar_ap_statement_lines (statement_id, revision_number)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_source ON ar_ap_statement_lines (source_type, source_id)`)
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS ar_ap_invoices (
@@ -212,6 +214,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
     .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_ar_ap_invoices_pacta_submission ON ar_ap_invoices (pacta_submission_id) WHERE pacta_submission_id IS NOT NULL`)
     .catch(() => {})
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoices_scope ON ar_ap_invoices (direction, own_entity_id, party_id, currency, status)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoices_original_invoice ON ar_ap_invoices (original_invoice_id)`)
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS ar_ap_invoice_items (
@@ -253,6 +256,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_invoice ON ar_ap_invoice_allocations (invoice_id, is_active)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_source ON ar_ap_invoice_allocations (source_type, source_id, is_active)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_contract ON ar_ap_invoice_allocations (legal_contract_id, is_active)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_statement ON ar_ap_invoice_allocations (statement_id, is_active)`)
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS ar_ap_payments (
@@ -317,6 +321,7 @@ export async function ensureArApSchema(client: ArApQueryable): Promise<void> {
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_payment ON ar_ap_payment_allocations (payment_id, is_active)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_invoice ON ar_ap_payment_allocations (invoice_id, is_active)`)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_source ON ar_ap_payment_allocations (source_type, source_id, is_active)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_statement ON ar_ap_payment_allocations (statement_id, is_active)`)
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS ar_ap_import_row_identities (
@@ -401,4 +406,11 @@ async function ensureArApStatementLineUnifiedSourceSchema(client: ArApQueryable)
   } catch {
     // pg-mem does not support pg_constraint inspection
   }
+}
+
+async function ensureLineageIndexes(client: ArApQueryable): Promise<void> {
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_source ON ar_ap_statement_lines (source_type, source_id)`).catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoices_original_invoice ON ar_ap_invoices (original_invoice_id)`).catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_statement ON ar_ap_invoice_allocations (statement_id, is_active)`).catch(() => {})
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_statement ON ar_ap_payment_allocations (statement_id, is_active)`).catch(() => {})
 }

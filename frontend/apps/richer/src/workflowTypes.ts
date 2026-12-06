@@ -13,6 +13,7 @@ import type {
   SettlementPeriod,
   TradeDeal,
 } from "./api";
+import type { LineageAnchorTarget } from "./lineageApi";
 
 /**
  * The workflow launcher contract belongs to Richer's workflow surface, rather
@@ -52,10 +53,12 @@ export type ModalKind =
   | "confirm"
   | "reopen"
   | "adjustment"
+  | "lineage"
   | null;
 
 export type Selection = {
   kind: ModalKind;
+  lineageAnchor?: LineageAnchorTarget;
   contractRevisionId?: string;
   contractPriceIntervalId?: string;
   inputDraftId?: string;

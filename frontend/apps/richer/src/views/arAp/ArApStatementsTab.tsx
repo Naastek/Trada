@@ -15,6 +15,7 @@ import {
   type SourceLedgerRow,
 } from '../../arApApi'
 import { Status } from '../../components/WorkspacePrimitives'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { notify } from '../../toast'
 import { errorMessage, formatBusinessDate, SETTLEMENT_STATUS_LABELS } from '../../workspaceModel'
 import {
@@ -50,6 +51,7 @@ export function ArApStatementsTab({
   onCloseCreate,
   onReload,
   onGoToInvoiceFromStatement,
+  onOpenLineage,
 }: {
   boot: Bootstrap
   statements: ArApStatement[]
@@ -59,6 +61,7 @@ export function ArApStatementsTab({
   onCloseCreate: () => void
   onReload: () => void
   onGoToInvoiceFromStatement: (statement: ArApStatement) => void
+  onOpenLineage?: (anchor: LineageAnchorTarget) => void
 }) {
   const [dirFilter, setDirFilter] = useState<StatementDirectionFilter>('all')
   const [statusFilter, setStatusFilter] = useState<string>('')
@@ -461,6 +464,15 @@ export function ArApStatementsTab({
               render: (st) => (
                 <RowActions>
                   <TextAction onClick={() => void openStatementDetail(st)}>明细与修订</TextAction>
+                  {onOpenLineage ? (
+                    <TextAction
+                      onClick={() =>
+                        onOpenLineage({ anchorType: 'statement', anchorId: st.id, title: st.code })
+                      }
+                    >
+                      全链路
+                    </TextAction>
+                  ) : null}
                   {canManage && (st.status === 'draft' || st.status === 'reopened') ? (
                     <TextAction onClick={() => void handleStatementReview(st)}>提交核对</TextAction>
                   ) : null}
@@ -786,6 +798,18 @@ export function ArApStatementsTab({
               <span>确认总额：{formatMoneyStrict(detailStatement.confirmedGrossAmount, detailStatement.currency)}</span>
               <span>已开票：{formatMoneyStrict(detailStatement.invoicedAmount, detailStatement.currency)}</span>
               <span>已收付：{formatMoneyStrict(detailStatement.settledAmount, detailStatement.currency)}</span>
+              {onOpenLineage ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const st = detailStatement
+                    setDetailStatement(null)
+                    onOpenLineage({ anchorType: 'statement', anchorId: st.id, title: st.code })
+                  }}
+                >
+                  查看全链路
+                </Button>
+              ) : null}
             </div>
 
             <Panel title={`对账明细行（${detailStatement.lines.length} 笔）`}>

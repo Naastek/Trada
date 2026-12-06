@@ -349,6 +349,7 @@ const save = async () => {
     confirm: "确认结算版本",
     reopen: "重开结算期间",
     adjustment: "新增结算调整",
+    lineage: "业财全链路透视",
   };
   const hasSavedContract = selection.kind === "legalContract" && (
     contractSaveStatus.purchase === "saved" ||

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, ExternalLink, FileUp, FolderKanban, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
+import { Archive, CheckCircle2, ExternalLink, FileUp, FolderKanban, GitFork, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid, SelectField } from "@trada/ui/form";
 import { PageActions, Stack } from "@trada/ui/layout";
@@ -124,6 +124,22 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
     <Modal mobilePresentation="sheet" open title={`${contractDirectionLabel(contract)} ${terms.contractNumber}`} onClose={onClose}>
       <Stack>
         <PageActions>
+          {onOpen ? (
+            <Button
+              variant="secondary"
+              icon={<GitFork size={14} aria-hidden="true" />}
+              onClick={() => onOpen({
+                kind: "lineage",
+                lineageAnchor: {
+                  anchorType: "contract",
+                  anchorId: contract.id,
+                  title: contract.folioCode || terms.contractNumber,
+                },
+              })}
+            >
+              全链路追踪
+            </Button>
+          ) : null}
           <a
             className="button button--secondary"
             href={pactaContractUrl(contract.folioContractId)}

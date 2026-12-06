@@ -617,6 +617,22 @@ export function FulfillmentCostingView({
                 resizable: false,
                 render: (item) => (
                   <RowActions>
+                    {item.executionId ? (
+                      <TextAction
+                        onClick={() =>
+                          onOpen({
+                            kind: "lineage",
+                            lineageAnchor: {
+                              anchorType: "execution",
+                              anchorId: item.executionId!,
+                              title: item.batchCode || item.executionId!,
+                            },
+                          })
+                        }
+                      >
+                        链路
+                      </TextAction>
+                    ) : null}
                     {item.syncStatus === "pending_quote" && boot.capabilities.manageContracts ? (
                       <TextAction onClick={() => openQuoteModalForItem(item)}>去补录报价</TextAction>
                     ) : null}

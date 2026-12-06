@@ -10,6 +10,7 @@ import { DataTable, TableToolbar, TruncatedCell, type DataTableColumn } from '@t
 import type { Bootstrap, Currency } from '../../api'
 import type { ArApInvoice, ArApOverviewResult, ArApPayment, ArApStatement, SourceLedgerRow } from '../../arApApi'
 import { Status } from '../../components/WorkspacePrimitives'
+import type { LineageAnchorTarget } from '../../lineageApi'
 import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from '../../pactaLinks'
 import { formatBusinessDate } from '../../workspaceModel'
 import {
@@ -41,6 +42,7 @@ export function ArApOverviewTab({
   onStartStatementFromSource,
   onStartInvoiceFromSource,
   onStartPaymentFromSource,
+  onOpenLineage,
 }: {
   boot: Bootstrap
   overview: ArApOverviewResult | null
@@ -53,7 +55,27 @@ export function ArApOverviewTab({
   onStartStatementFromSource: (source: SourceLedgerRow) => void
   onStartInvoiceFromSource: (source: SourceLedgerRow) => void
   onStartPaymentFromSource: (source: SourceLedgerRow) => void
+  onOpenLineage?: (anchor: LineageAnchorTarget) => void
 }) {
+  const sourceLineageAnchor = (row: SourceLedgerRow): LineageAnchorTarget | null => {
+    const val = row.valuation
+    if (val.sourceType === 'execution_sale' || val.sourceType === 'execution_purchase') {
+      return { anchorType: 'execution', anchorId: val.sourceId, title: val.reference }
+    }
+    if (val.sourceType === 'other_cost_item') {
+      return { anchorType: 'business_cost', anchorId: val.sourceId, title: val.reference }
+    }
+    if (val.sourceType === 'contract_amount_item') {
+      return { anchorType: 'contract_amount_item', anchorId: val.sourceId, title: val.reference }
+    }
+    if (val.legalContractId) {
+      return { anchorType: 'contract', anchorId: val.legalContractId, title: val.reference }
+    }
+    if (val.dealId) {
+      return { anchorType: 'deal', anchorId: val.dealId, title: val.reference }
+    }
+    return null
+  }
   const [subTab, setSubTab] = useState<OverviewSubTab>('receivable')
   const [dueWindow, setDueWindow] = useState<DueWindowFilter>('all')
   const [currencyFilter, setCurrencyFilter] = useState<Currency | ''>('')
@@ -532,6 +554,12 @@ export function ArApOverviewTab({
                       </TextAction>
                     ) : null}
                     <TextAction onClick={() => setDrillSource(row)}>凭证下钻</TextAction>
+                    {onOpenLineage ? (() => {
+                      const anchor = sourceLineageAnchor(row)
+                      return anchor ? (
+                        <TextAction onClick={() => onOpenLineage(anchor)}>全链路</TextAction>
+                      ) : null
+                    })() : null}
                   </RowActions>
                 ),
               },
