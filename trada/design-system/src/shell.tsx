@@ -437,6 +437,14 @@ export function AppSwitchMenu({
           >
             <span className="sidebar-app-switch__option-name">应用选择</span>
           </a>
+          <a
+            className="sidebar-app-switch__option sidebar-app-switch__overview-option sidebar-app-switch__sandbox-option"
+            role="menuitem"
+            href={`${overviewHref}?mode=sandbox&topic=overview`}
+            onClick={(event) => handleLinkNavigation(event, `${overviewHref}?mode=sandbox&topic=overview`, false)}
+          >
+            <span className="sidebar-app-switch__option-name">业财沙盘</span>
+          </a>
         </div>
         {groups.map((group) => (
           <div aria-label={group.label} className="sidebar-app-switch__group" key={group.key} role="group">
@@ -574,6 +582,13 @@ export function MobileAppSwitch({
     >
       <strong>应用选择</strong>
       {overviewPending ? <span><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</span> : null}
+    </a>
+    <a
+      className="mobile-menu__item mobile-app-switch__option mobile-app-switch__overview"
+      href={`${overviewHref}?mode=sandbox&topic=overview`}
+      onClick={(event) => handleNavigationClick(event, '__sandbox__', `${overviewHref}?mode=sandbox&topic=overview`, false)}
+    >
+      <strong>业财扣减沙盘</strong>
     </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>

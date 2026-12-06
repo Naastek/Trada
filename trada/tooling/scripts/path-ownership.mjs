@@ -194,6 +194,12 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     frontendApps: Object.freeze(['formdesk', 'pacta']),
   }),
   Object.freeze({
+    path: 'frontend/integrations/tradeLineage',
+    kind: 'dir',
+    scope: 'apps',
+    frontendApps: Object.freeze(['passauth', 'folio', 'pacta', 'richer']),
+  }),
+  Object.freeze({
     path: 'frontend/integrations/passAuthSession.ts',
     kind: 'file',
     scope: 'all-frontends',

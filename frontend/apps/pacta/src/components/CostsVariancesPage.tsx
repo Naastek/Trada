@@ -5,6 +5,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
+import { SandboxEntryButton } from '../../../../integrations/tradeLineage'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Panel, useConfirmDialog } from '@trada/ui/surfaces'
@@ -578,6 +579,7 @@ export function CostsVariancesPage({
         onChange={onTabChange}
         actions={
           <PageActions>
+            <SandboxEntryButton topic="3" />
             <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadData()}>
               刷新
             </Button>

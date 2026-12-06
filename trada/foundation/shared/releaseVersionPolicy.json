@@ -42,6 +42,12 @@
       "formdesk",
       "pacta"
     ],
+    "frontend/integrations/tradeLineage/": [
+      "passauth",
+      "folio",
+      "pacta",
+      "richer"
+    ],
     "packages/trada-core-db/": [
       "folio",
       "formdesk",

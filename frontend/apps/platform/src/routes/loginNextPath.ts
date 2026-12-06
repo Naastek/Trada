@@ -136,8 +136,14 @@ export function canonicalOverviewPath(sourcePath?: string | null): string {
   try {
     const sourceUrl = new URL(sourcePath, NEXT_PATH_BASE_URL)
     const flow = sourceUrl.searchParams.get('flow')
+    const mode = sourceUrl.searchParams.get('mode')
+    const topic = sourceUrl.searchParams.get('topic')
     const nextParams = new URLSearchParams()
     if (flow) nextParams.set('flow', flow)
+    if (mode === 'sandbox') {
+      nextParams.set('mode', 'sandbox')
+      if (topic) nextParams.set('topic', topic)
+    }
     const search = nextParams.toString()
     return `${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}${sourceUrl.hash}`
   } catch {

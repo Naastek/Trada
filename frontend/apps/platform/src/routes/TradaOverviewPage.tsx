@@ -24,6 +24,7 @@ import {
   resetTradaAppAssetPrefetchForTest,
   shouldSkipAppAssetPrefetch,
 } from '@trada/shared/appPrefetch'
+import { TradeLineageSandbox, type SandboxTopicId } from '../../../../integrations/tradeLineage'
 import type { CurrentAccount } from '../api'
 import { useDocumentThemeScheme } from '../components/useDocumentThemeScheme'
 import {
@@ -40,9 +41,12 @@ import {
 
 interface TradaOverviewPageProps {
   account: CurrentAccount
-  selectedFlow: WorkflowChainId
+  selectedFlow: WorkflowChainId | null
+  sandboxTopic?: SandboxTopicId
   loggingOut: boolean
-  onSelectFlow: (flowId: WorkflowChainId) => void
+  onSelectFlow: (flowId: WorkflowChainId | null) => void
+  onSelectSandboxTopic?: (topic: SandboxTopicId) => void
+  onOpenSandboxFullscreen?: (topic: SandboxTopicId) => void
   onOpenAccountCenter: () => void
   onLogout: () => void
 }
@@ -327,8 +331,11 @@ function WorkflowCanvas({
 export function TradaOverviewPage({
   account,
   selectedFlow,
+  sandboxTopic = 'overview',
   loggingOut,
   onSelectFlow,
+  onSelectSandboxTopic,
+  onOpenSandboxFullscreen,
   onOpenAccountCenter,
   onLogout,
 }: TradaOverviewPageProps) {
@@ -336,7 +343,8 @@ export function TradaOverviewPage({
   const overviewRef = useRef<HTMLDivElement | null>(null)
   useRimTrace(overviewRef)
 
-  const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow)
+  const showingSandbox = selectedFlow === null
+  const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow ?? DEFAULT_WORKFLOW_CHAIN_ID)
     ?? TRADA_WORKFLOW_CHAIN_BY_ID.get(DEFAULT_WORKFLOW_CHAIN_ID)!
   const hoverPrefetchTimerRef = useRef<number | null>(null)
 
@@ -509,14 +517,23 @@ export function TradaOverviewPage({
 
         <section aria-label="跨软件业务流程" className="trada-overview-section trada-overview-guide-section">
           <div className="trada-overview-section__head trada-overview-guide-head">
-            <h2>业务流程</h2>
+            <h2>业财流程与扣减沙盘</h2>
             <ScrollArea
               className="trada-overview-scope-scroll"
               viewportClassName="trada-overview-scope-bar"
               viewportProps={{ role: 'tablist', 'aria-label': '切换业务链路' }}
             >
+              <button
+                aria-selected={showingSandbox}
+                className={`trada-overview-scope-tab${showingSandbox ? ' is-active' : ''}`}
+                role="tab"
+                type="button"
+                onClick={() => onSelectFlow(null)}
+              >
+                业财扣减沙盘
+              </button>
               {TRADA_WORKFLOW_CHAINS.map((chain) => {
-                const isActive = chain.id === activeChain.id
+                const isActive = !showingSandbox && chain.id === activeChain.id
                 return (
                   <button
                     aria-selected={isActive}
@@ -533,13 +550,22 @@ export function TradaOverviewPage({
             </ScrollArea>
           </div>
 
-          <WorkflowCanvas
-            account={account}
-            chain={activeChain}
-            onCancelHoverPrefetch={cancelHoverPrefetch}
-            onHoverPrefetch={scheduleHoverPrefetch}
-            onImmediatePrefetch={prefetchTradaAppAssets}
-          />
+          {showingSandbox ? (
+            <TradeLineageSandbox
+              mode="embedded"
+              topic={sandboxTopic}
+              onTopicChange={(nextTopic) => onSelectSandboxTopic?.(nextTopic)}
+              onExpandFullscreen={(nextTopic) => onOpenSandboxFullscreen?.(nextTopic)}
+            />
+          ) : (
+            <WorkflowCanvas
+              account={account}
+              chain={activeChain}
+              onCancelHoverPrefetch={cancelHoverPrefetch}
+              onHoverPrefetch={scheduleHoverPrefetch}
+              onImmediatePrefetch={prefetchTradaAppAssets}
+            />
+          )}
         </section>
       </main>
     </div>

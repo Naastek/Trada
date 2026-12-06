@@ -18,8 +18,9 @@ it('keeps every manifest App available in the mobile switcher and marks Label as
   fireEvent.click(screen.getByRole('button', { name: '打开所有应用' }))
   const menu = document.querySelector('.mobile-app-switch-panel')!
   const options = appSwitchOptionsFor('label')
-  expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length + 1)
+  expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length + 2)
   expect(within(menu as HTMLElement).getByRole('link', { name: /应用选择/ })).toHaveAttribute('href', '/trada/')
+  expect(within(menu as HTMLElement).getByRole('link', { name: /业财扣减沙盘/ })).toHaveAttribute('href', '/trada/?mode=sandbox&topic=overview')
   for (const option of options) {
     const link = within(menu as HTMLElement).getByRole('link', { name: `${option.label} ${option.description}` })
     expect(link).toHaveAttribute('href', option.href)

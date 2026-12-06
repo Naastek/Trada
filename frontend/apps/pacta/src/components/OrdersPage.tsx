@@ -4,6 +4,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
+import { SandboxEntryButton } from '../../../../integrations/tradeLineage'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { formatDateTime } from '@trada/ui/format'
@@ -659,6 +660,7 @@ export function OrdersPage({
               >
                 去制单台
               </Button>
+              <SandboxEntryButton topic="2" />
               <Button
                 icon={<RefreshCw size={14} aria-hidden="true" />}
                 onClick={() => (lifecycleFilter === 'deleted' ? void loadDeletedBatches() : void loadContracts())}

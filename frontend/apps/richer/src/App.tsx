@@ -14,6 +14,7 @@ import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "
 import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
 import { PageActions } from "@trada/ui/layout"
+import { SandboxEntryButton, type SandboxTopicId } from "../../../integrations/tradeLineage"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
@@ -683,11 +684,20 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
+  const sandboxTopicForView = (): SandboxTopicId | null => {
+    if (view === "business" || view === "globalLedger") return "1";
+    if (view === "fulfillmentCosting") return "3";
+    if (view === "finance") return financeSubview === "invoices" ? "4" : "5";
+    if (view === "analysis" || view === "allocationMatrix") return "6";
+    return null;
+  };
+  const currentSandboxTopic = sandboxTopicForView();
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
   const pageActions = showDeletionNotices || showWorkflowActions ? (
     <PageActions>
       {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
+      {showWorkflowActions && currentSandboxTopic ? <SandboxEntryButton topic={currentSandboxTopic} /> : null}
       {showWorkflowActions ? (
         <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
       ) : null}

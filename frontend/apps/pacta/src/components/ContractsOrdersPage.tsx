@@ -22,6 +22,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
+import { SandboxEntryButton } from '../../../../integrations/tradeLineage'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import {
@@ -1704,6 +1705,7 @@ export function ContractsOrdersPage({
               >
                 录入合同
               </Button>
+              <SandboxEntryButton topic="1" />
               <Button
                 icon={<RefreshCw size={14} aria-hidden="true" />}
                 onClick={() => {
