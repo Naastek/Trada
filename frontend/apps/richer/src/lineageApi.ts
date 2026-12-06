@@ -113,6 +113,17 @@ export type CurrencyBucketTotal = {
   missingReason?: string | null
 }
 
+export type LineageProfitLayerDto = {
+  layer: 'estimated' | 'fulfillment' | 'verified'
+  label: string
+  revenueByCurrency: CurrencyBucketTotal[]
+  purchaseCostByCurrency: CurrencyBucketTotal[]
+  businessCostByCurrency: CurrencyBucketTotal[]
+  grossMarginByCurrency: CurrencyBucketTotal[]
+  hasMissingValuation: boolean
+  note: string | null
+}
+
 export type LineageSummaryDto = {
   totalDiscoveredNodes: number
   returnedNodes: number
@@ -129,6 +140,11 @@ export type LineageSummaryDto = {
   grossMarginByCurrency: CurrencyBucketTotal[]
   invoicedByCurrency: CurrencyBucketTotal[]
   settledByCurrency: CurrencyBucketTotal[]
+  profitLayers?: {
+    estimated: LineageProfitLayerDto
+    fulfillment: LineageProfitLayerDto
+    verified: LineageProfitLayerDto
+  }
 }
 
 export type TradeLineageGraphDto = {

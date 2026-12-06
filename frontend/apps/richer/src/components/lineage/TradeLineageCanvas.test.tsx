@@ -48,7 +48,7 @@ const sampleGraph: TradeLineageGraphDto = {
       details: [{ label: '合同编号', value: 'SALE-2001' }],
     },
     {
-      id: 'execution:ex-b1',
+      id: 'masked:execution:0a1b2c3d4e5f',
       kind: 'execution',
       entityId: null,
       lane: 'pacta',
@@ -169,6 +169,41 @@ const sampleGraph: TradeLineageGraphDto = {
     grossMarginByCurrency: [{ currency: 'CNY', amount: null, missingReason: '存在待补定价单据' }],
     invoicedByCurrency: [{ currency: 'CNY', amount: '800000.00' }],
     settledByCurrency: [{ currency: 'CNY', amount: '600000.00' }],
+    profitLayers: {
+      estimated: {
+        layer: 'estimated',
+        label: '预计毛利（合同/计划层）',
+        revenueByCurrency: [{ currency: 'CNY', amount: '2880000.00' }],
+        purchaseCostByCurrency: [{ currency: 'CNY', amount: '2400000.00' }],
+        businessCostByCurrency: [{ currency: 'CNY', amount: '4800.00' }],
+        grossMarginByCurrency: [{ currency: 'CNY', amount: '475200.00' }],
+        hasMissingValuation: false,
+        note: null,
+      },
+      fulfillment: {
+        layer: 'fulfillment',
+        label: '履约动态毛利（执行快照层）',
+        revenueByCurrency: [{ currency: 'CNY', amount: null, missingReason: '存在待补定价单据' }],
+        purchaseCostByCurrency: [{ currency: 'CNY', amount: null, missingReason: '存在待补定价单据' }],
+        businessCostByCurrency: [
+          { currency: 'CNY', amount: '4800.00' },
+          { currency: 'USD', amount: '500.00' },
+        ],
+        grossMarginByCurrency: [{ currency: 'CNY', amount: null, missingReason: '存在待补定价单据' }],
+        hasMissingValuation: true,
+        note: '存在待补定价单据',
+      },
+      verified: {
+        layer: 'verified',
+        label: '核定实绩毛利（月度核实申报层）',
+        revenueByCurrency: [],
+        purchaseCostByCurrency: [],
+        businessCostByCurrency: [],
+        grossMarginByCurrency: [],
+        hasMissingValuation: true,
+        note: '当前链路尚无月度已核实利润申报',
+      },
+    },
   },
 }
 

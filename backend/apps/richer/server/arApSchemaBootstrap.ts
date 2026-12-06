@@ -408,9 +408,33 @@ async function ensureArApStatementLineUnifiedSourceSchema(client: ArApQueryable)
   }
 }
 
-async function ensureLineageIndexes(client: ArApQueryable): Promise<void> {
-  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_source ON ar_ap_statement_lines (source_type, source_id)`).catch(() => {})
-  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoices_original_invoice ON ar_ap_invoices (original_invoice_id)`).catch(() => {})
-  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_statement ON ar_ap_invoice_allocations (statement_id, is_active)`).catch(() => {})
-  await client.query(`CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_statement ON ar_ap_payment_allocations (statement_id, is_active)`).catch(() => {})
+export async function ensureLineageIndexes(client: ArApQueryable): Promise<void> {
+  const indexSqls: ReadonlyArray<{ name: string; sql: string }> = [
+    {
+      name: 'idx_ar_ap_statement_lines_source',
+      sql: `CREATE INDEX IF NOT EXISTS idx_ar_ap_statement_lines_source ON ar_ap_statement_lines (source_type, source_id)`,
+    },
+    {
+      name: 'idx_ar_ap_invoices_original_invoice',
+      sql: `CREATE INDEX IF NOT EXISTS idx_ar_ap_invoices_original_invoice ON ar_ap_invoices (original_invoice_id)`,
+    },
+    {
+      name: 'idx_ar_ap_invoice_allocations_statement',
+      sql: `CREATE INDEX IF NOT EXISTS idx_ar_ap_invoice_allocations_statement ON ar_ap_invoice_allocations (statement_id, is_active)`,
+    },
+    {
+      name: 'idx_ar_ap_payment_allocations_statement',
+      sql: `CREATE INDEX IF NOT EXISTS idx_ar_ap_payment_allocations_statement ON ar_ap_payment_allocations (statement_id, is_active)`,
+    },
+  ]
+  for (const idx of indexSqls) {
+    try {
+      await client.query(idx.sql)
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      if (msg.includes('already exists')) continue
+      console.error(`[arApSchemaBootstrap] failed to ensure lineage index ${idx.name}:`, error)
+      throw error
+    }
+  }
 }

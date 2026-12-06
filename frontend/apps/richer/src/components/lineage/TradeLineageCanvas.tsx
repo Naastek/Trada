@@ -293,6 +293,8 @@ export function TradeLineageCanvas({
   const cost = formatBuckets(graph.summary.purchaseCostByCurrency)
   const bizCost = formatBuckets(graph.summary.businessCostByCurrency)
   const margin = formatBuckets(graph.summary.grossMarginByCurrency)
+  const estMargin = formatBuckets(graph.summary.profitLayers?.estimated.grossMarginByCurrency ?? [])
+  const verMargin = formatBuckets(graph.summary.profitLayers?.verified.grossMarginByCurrency ?? [])
   const invoiced = formatBuckets(graph.summary.invoicedByCurrency)
   const settled = formatBuckets(graph.summary.settledByCurrency)
 
@@ -360,7 +362,7 @@ export function TradeLineageCanvas({
           <span className="richer-lineage__summary-value">{bizCost.text}</span>
         </div>
         <div className="richer-lineage__summary-cell">
-          <span className="richer-lineage__summary-label">经营毛利</span>
+          <span className="richer-lineage__summary-label">三层毛利（预计 / 履约 / 核定实绩）</span>
           <span
             className={`richer-lineage__summary-value ${
               margin.hasNegative
@@ -370,7 +372,7 @@ export function TradeLineageCanvas({
                   : ''
             }`}
           >
-            {margin.text}
+            {estMargin.text} / {margin.text} / {verMargin.text}
           </span>
         </div>
         <div className="richer-lineage__summary-cell">
