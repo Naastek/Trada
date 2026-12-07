@@ -1,6 +1,6 @@
 # Trada 文档索引
 
-全站唯一业务定名见 [CONTEXT.md](../CONTEXT.md)，硬约束见 [AGENTS.md](../AGENTS.md)，UI 判断核见 [DESIGN.md](../DESIGN.md)。历史方案、单次排查与评审报告不入库，留存工单或 Multica Docs。
+全站唯一业务定名见 [CONTEXT.md](../CONTEXT.md)，硬约束见 [AGENTS.md](../AGENTS.md)，UI 判断核见 [DESIGN.md](../DESIGN.md)。历史方案、单次排查与评审报告不入库，留存对话或仓库外归档目录。
 
 ## 核心规范
 
