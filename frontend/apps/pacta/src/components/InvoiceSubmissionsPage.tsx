@@ -175,7 +175,11 @@ export function InvoiceSubmissionsPage({
           hint={`仅展示本人提交记录 · 共 ${filteredSubmissions.length} 条`}
           actions={
             <>
-              <SandboxEntryButton topic="4" />
+              <SandboxEntryButton
+                topic="4"
+                sourceApp="pacta"
+                isPlatformAdmin={Boolean(actor?.isPlatformAdmin)}
+              />
               <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadAll()}>
                 刷新
               </Button>

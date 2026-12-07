@@ -131,6 +131,8 @@ export function isLegacyOverviewNextPath(nextPath: string): boolean {
   }
 }
 
+const ALLOWED_SANDBOX_FROM_SOURCES = new Set(['overview', 'pacta', 'richer', 'folio', 'stoka'])
+
 export function canonicalOverviewPath(sourcePath?: string | null): string {
   if (!sourcePath) return TRADA_PUBLIC_ROOT_WITH_SLASH
   try {
@@ -138,11 +140,15 @@ export function canonicalOverviewPath(sourcePath?: string | null): string {
     const flow = sourceUrl.searchParams.get('flow')
     const mode = sourceUrl.searchParams.get('mode')
     const topic = sourceUrl.searchParams.get('topic')
+    const from = sourceUrl.searchParams.get('from')
     const nextParams = new URLSearchParams()
     if (flow) nextParams.set('flow', flow)
     if (mode === 'sandbox') {
       nextParams.set('mode', 'sandbox')
       if (topic) nextParams.set('topic', topic)
+      if (from && ALLOWED_SANDBOX_FROM_SOURCES.has(from) && from !== 'overview') {
+        nextParams.set('from', from)
+      }
     }
     const search = nextParams.toString()
     return `${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}${sourceUrl.hash}`

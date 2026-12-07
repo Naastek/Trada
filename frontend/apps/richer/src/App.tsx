@@ -694,10 +694,17 @@ export default function App() {
   const currentSandboxTopic = sandboxTopicForView();
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
-  const pageActions = showDeletionNotices || showWorkflowActions ? (
+  const showSandboxEntry = view !== "settings" && currentSandboxTopic !== null;
+  const pageActions = showDeletionNotices || showWorkflowActions || showSandboxEntry ? (
     <PageActions>
       {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
-      {showWorkflowActions && currentSandboxTopic ? <SandboxEntryButton topic={currentSandboxTopic} /> : null}
+      {showSandboxEntry && currentSandboxTopic ? (
+        <SandboxEntryButton
+          topic={currentSandboxTopic}
+          sourceApp="richer"
+          isPlatformAdmin={boot.actor.isPlatformAdmin}
+        />
+      ) : null}
       {showWorkflowActions ? (
         <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
       ) : null}

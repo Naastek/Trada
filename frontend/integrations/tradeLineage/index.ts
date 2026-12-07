@@ -1,6 +1,7 @@
 export * from './types'
 export * from './sandboxLinks'
 export * from './sandboxEngine'
+export * from './sandboxPresets'
 export { LineageNodeCard, type LineageNodeCardProps } from './components/LineageNodeCard'
 export { computeLineageEdgePath, type LineageNodeRect } from './edgeGeometry'
 export { LineageEdgeLayer, type LineageEdgeLayerProps } from './components/LineageEdgeLayer'

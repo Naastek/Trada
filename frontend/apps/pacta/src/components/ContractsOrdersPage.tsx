@@ -1705,7 +1705,11 @@ export function ContractsOrdersPage({
               >
                 录入合同
               </Button>
-              <SandboxEntryButton topic="1" />
+              <SandboxEntryButton
+                topic="1"
+                sourceApp="pacta"
+                isPlatformAdmin={Boolean(actor?.isPlatformAdmin)}
+              />
               <Button
                 icon={<RefreshCw size={14} aria-hidden="true" />}
                 onClick={() => {

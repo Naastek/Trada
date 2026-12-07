@@ -2,12 +2,22 @@ import { formatMoney, formatPercent, formatQuantity, MISSING_VALUE } from '@trad
 import type {
   BusinessCostType,
   InvoiceReturnReasonCode,
+  LineageEdgeData,
   LineageNodeData,
   SandboxState,
+  SupplyMode,
 } from './types'
 
 export const UNIT_WEIGHT_KG = 25
 export const CARTONS_PER_TON = 1000 / UNIT_WEIGHT_KG // 40 箱 = 1.000 吨
+export const BASE_PURCHASE_PRICE_CNY = 40000
+export const MWAC_NORMAL_PRICE_CNY = 40100
+export const BASE_SALE_PRICE_CNY = 48000
+export const REVISED_SALE_PRICE_CNY = 50000
+export const BETA_TONS = 16
+export const BETA_SALE_PRICE_CNY = 49000
+export const BETA_SETTLED_CNY = BETA_TONS * BETA_SALE_PRICE_CNY // 784,000
+export const BASE_CONTRACT_ONLY_COST_CNY = 1500
 
 export const BUSINESS_COST_TYPE_LABELS: Record<BusinessCostType, string> = {
   freight: '运费',
@@ -23,7 +33,7 @@ export const BUSINESS_COST_TYPE_LABELS: Record<BusinessCostType, string> = {
 
 export const INVOICE_RETURN_REASON_LABELS: Record<InvoiceReturnReasonCode, string> = {
   wrong_tax_id: '税号有误',
-  wrong_amount: '票面勾稽不符（标准码 · 零金额）',
+  wrong_amount: '票面勾稽不符（仅传标准原因，不展示金额）',
   wrong_counterparty: '购销主体不符',
   unclear_attachment: '原件不清晰或残缺',
   duplicate_invoice: '重复提交发票',
@@ -32,17 +42,22 @@ export const INVOICE_RETURN_REASON_LABELS: Record<InvoiceReturnReasonCode, strin
 }
 
 export const CASE_MASTER_DATA = {
-  ownEntity: { code: 'FE-000001', name: '广荟食品' },
-  goodsSupplier: { code: 'FE-000012', name: '恒天然贸易' },
-  logisticsSupplier: { code: 'FE-000035', name: '沪通冷链' },
-  customerGroup: { code: 'FG-000008', name: '烘焙连锁集团' },
-  customerAlpha: { code: 'FE-000021', name: '华东烘焙' },
-  customerBeta: { code: 'FE-000022', name: '华南餐饮' },
+  ownEntity: { code: '示例-我方', name: '广荟食品（演示）' },
+  goodsSupplier: { code: '示例-上游', name: '恒天然贸易（演示）' },
+  logisticsSupplier: { code: '示例-物流', name: '沪通冷链（演示）' },
+  customerGroup: { code: '示例-集团', name: '烘焙连锁集团（演示）' },
+  customerAlpha: { code: '示例-客户A', name: '华东烘焙（演示）' },
+  customerBeta: { code: '示例-客户B', name: '华南餐饮（演示）' },
   product: { name: '安佳无盐黄油 25kg/箱', unitWeightKg: UNIT_WEIGHT_KG },
   inventoryWarehouse: '上海洋山冷库（库存仓）',
-  customerLocations: '苏州中心仓 / 广州配送站（客户地点）',
+  customerLocations: '苏州中心仓 / 广州配送站（客户收货点）',
 } as const
 
+/**
+ * 干净标准的“正常一单”基准态：
+ * - 无少收、无跨月调账、无红冲、未锁账、单一人民币币种
+ * - 方便业务与财务从最干净的基准态出发，点击业务问答观察改前/改后变化
+ */
 export function createDefaultSandboxState(): SandboxState {
   return {
     topic1: {
@@ -58,7 +73,7 @@ export function createDefaultSandboxState(): SandboxState {
       stage: 'received',
       folioEntityRenamed: false,
       parentPriceRevised: false,
-      shortageCartons: 40,
+      shortageCartons: 0,
       varianceDisposition: 'keep_open',
       returnDisposition: 'reusable',
       damageClaimAmountCny: 0,
@@ -69,9 +84,9 @@ export function createDefaultSandboxState(): SandboxState {
       borneBy: 'company',
       allocationScope: 'order_allocated',
       grossEstimateCny: 10000,
-      externalTons: 10,
-      aprilLocked: true,
-      mayReconciled: true,
+      externalTons: 0,
+      aprilLocked: false,
+      mayReconciled: false,
       mayActualCompanyCny: 7500,
       equalThreeWayTest: false,
     },
@@ -79,7 +94,7 @@ export function createDefaultSandboxState(): SandboxState {
       submittedBySales: true,
       financeAction: 'booked',
       returnReason: 'wrong_tax_id',
-      allocMode: 'manual',
+      allocMode: 'auto_unbilled_weight',
       manualAlphaAmountCny: 800000,
       redInvoiceAmountCny: 0,
       invoiceVoided: false,
@@ -87,23 +102,23 @@ export function createDefaultSandboxState(): SandboxState {
     topic5: {
       includeAlphaOrder: true,
       includeBetaOrder: true,
-      includeEstimatedFreight: true,
-      statementConfirmed: true,
+      includeEstimatedFreight: false,
+      statementConfirmed: false,
       paymentScenario: 'regular_partial',
-      paymentAmountCny: 600000,
+      paymentAmountCny: 0,
       unbilledDirectPaidCny: 400000,
       locks: {
-        statementConfirmed: true,
-        paymentAllocated: true,
+        statementConfirmed: false,
+        paymentAllocated: false,
         verifiedProfitDeclared: false,
         specialDocConfirmed: false,
-        businessCostReconciled: true,
+        businessCostReconciled: false,
       },
       lastPactaAction: null,
     },
     topic6: {
       activeLayer: 'L2',
-      highlightAntiDoubleCount: true,
+      highlightAntiDoubleCount: false,
       includeForeignUsdCost: false,
       purchaseUsdNoFxRate: false,
       missingPurchaseUnitPrice: false,
@@ -145,8 +160,7 @@ export interface HamiltonAllocationRow {
 }
 
 /**
- * Exact replica of Trada Hamilton largest-remainder allocation in integer cents
- * with 0.1kg integer weight precision and lexicographical `lineKey` tie-breaker.
+ * 按吨位权重分摊到整分（0.1kg 精度 + 余数最大者得 1 分，平局按订单顺序稳定分配）。
  */
 export function allocateCentsByHamilton(
   totalCents: number,
@@ -207,6 +221,9 @@ export function allocateCentsByHamilton(
 }
 
 export interface Topic1Result {
+  orderCartons: number
+  orderTons: number
+  supplyMode: SupplyMode
   frameworkAgreedTons: number
   frameworkAllocatedTons: number
   frameworkRemainingTons: number
@@ -214,8 +231,11 @@ export interface Topic1Result {
   purchaseAgreedTons: number
   purchasePreAllocatedTons: number
   purchaseFlexOpenTons: number
+  purchaseOtherDispatchedTons: number
+  purchaseCurrentOrderTons: number
   purchaseDispatchedTons: number
   purchaseRemainingTons: number
+  resolvedPurchaseUnitPriceCny: number | null
   saleAlphaEffectiveTons: number
   saleAlphaEffectivePriceCny: number
   saleAlphaLockedBatchTons: number
@@ -236,6 +256,7 @@ export interface Topic1Result {
   }
   mwacUnitCostCny: number | null
   supplyImpactNote: string
+  headline: string
 }
 
 export function computeTopic1(state: SandboxState['topic1']): Topic1Result {
@@ -243,38 +264,38 @@ export function computeTopic1(state: SandboxState['topic1']): Topic1Result {
   const alphaBaseTons = 60
   const betaBaseTons = 30
   const incrementalAddendumTons = state.addendumMode === 'incremental' ? 20 : 0
-  // Framework pool excludes `override` addenda to prevent double counting.
+  // 框架额度池自动排除修订调价协议，防止把同一批货算两遍
   const frameworkAllocatedTons = alphaBaseTons + betaBaseTons + incrementalAddendumTons
   const frameworkRemainingTons = round3(frameworkAgreedTons - frameworkAllocatedTons)
 
   const purchaseAgreedTons = 100
-  const purchasePreAllocatedTons = alphaBaseTons + betaBaseTons // 90t locked by supply links
-  const purchaseFlexOpenTons = round3(purchaseAgreedTons - purchasePreAllocatedTons) // 10t flex open
+  const purchasePreAllocatedTons = alphaBaseTons + betaBaseTons // 90 吨已配货预占
+  const purchaseFlexOpenTons = round3(purchaseAgreedTons - purchasePreAllocatedTons) // 10 吨机动敞口
 
-  const basePriceCny = 48000
-  const revisedPriceCny = 50000
   const saleAlphaLockedBatchTons = 10
-  const saleAlphaLockedBatchPriceCny = basePriceCny // locked batches never re-priced
-  const saleAlphaInTransitTons = 25
+  const saleAlphaLockedBatchPriceCny = BASE_SALE_PRICE_CNY // 已锁账批次永不回溯调价
+  const orderCartons = Math.max(0, Math.trunc(state.orderCartons))
+  const orderTons = round3(orderCartons / CARTONS_PER_TON)
+  const saleAlphaInTransitTons = orderTons
   const saleAlphaInTransitPriceCny =
-    state.addendumMode === 'override' && state.retroactiveInTransit ? revisedPriceCny : basePriceCny
+    state.addendumMode === 'override' && state.retroactiveInTransit ? REVISED_SALE_PRICE_CNY : BASE_SALE_PRICE_CNY
   const saleAlphaEffectiveTons = alphaBaseTons + incrementalAddendumTons
-  const saleAlphaEffectivePriceCny = state.addendumMode === 'override' ? revisedPriceCny : basePriceCny
+  const saleAlphaEffectivePriceCny =
+    state.addendumMode === 'override' ? REVISED_SALE_PRICE_CNY : BASE_SALE_PRICE_CNY
 
   let directOrderBlockedReason: string | null = null
   if (state.attemptTarget === 'framework_parent') {
     directOrderBlockedReason =
-      '拦截：框架合同（document_nature = framework）禁止直挂订单、禁止建配货预占、禁止进入跨合同自动顺延池，请先拆分正式可执行子合同。'
+      '系统已拦截：年度框架总协议不能直接挂单或直接发货，请先拆出正式可执行子合同后再下单。'
   } else if (state.attemptTarget === 'override_addendum') {
     directOrderBlockedReason =
-      '拦截：修订补充协议（addendum_mode = override）仅回写父合同条款，禁止直挂订单或重复计入额度池，请挂载至父合同 FC-2001。'
+      '系统已拦截：调价修订协议只用来更新主合同条款，不能单独挂单，也不会把原合同额度算两遍，请在主合同下挂单。'
   }
 
-  // Whole-carton tail consolidation demo: 25.012t remaining -> floor(25012 / 25) = 1000 cartons + 12kg residual tail
+  // 整箱尾差固化演示：主合同剩余 25.012 吨 → 向下取整 1,000 箱，多出的 12 公斤无法凑成一整箱
   const baseRemainingTons = 25.012
-  const baseWholeCartonsCap = Math.floor((baseRemainingTons * 1000) / UNIT_WEIGHT_KG) // 1000 cartons
+  const baseWholeCartonsCap = Math.floor((baseRemainingTons * 1000) / UNIT_WEIGHT_KG) // 1000 箱
   const residualTailKg = round3(baseRemainingTons * 1000 - baseWholeCartonsCap * UNIT_WEIGHT_KG) // 12 kg
-  const orderCartons = Math.max(0, Math.trunc(state.orderCartons))
   const addendumCapCartons = state.addendumMode === 'incremental' ? 20 * CARTONS_PER_TON : 0
 
   let allocatedOnBaseCartons = Math.min(orderCartons, baseWholeCartonsCap)
@@ -295,29 +316,49 @@ export function computeTopic1(state: SandboxState['topic1']): Topic1Result {
     }
   }
 
-  const orderTons = round3(orderCartons / CARTONS_PER_TON)
   const saleAlphaUnshippedRemainingTons = round3(
-    saleAlphaEffectiveTons - saleAlphaLockedBatchTons - saleAlphaInTransitTons,
+    Math.max(0, saleAlphaEffectiveTons - saleAlphaLockedBatchTons - saleAlphaInTransitTons),
   )
 
-  // Supply mode impact on purchase contract FC-1001
-  const purchaseDispatchedTons =
-    state.supplyMode === 'inventory_cost_trace'
-      ? 16 // Only Beta's direct 16t consumes FC-1001; inventory_cost_trace never double-deducts FC-1001
-      : round3(16 + orderTons)
+  const purchaseOtherDispatchedTons = BETA_TONS // 另一客户 Beta 已直发 16 吨
+  const purchaseCurrentOrderTons = state.supplyMode === 'inventory_cost_trace' ? 0 : orderTons
+  const purchaseDispatchedTons = round3(purchaseOtherDispatchedTons + purchaseCurrentOrderTons)
   const purchaseRemainingTons = round3(purchaseAgreedTons - purchaseDispatchedTons)
 
-  const mwacUnitCostCny = state.mwacHasUnpricedInbound ? null : 40100
+  const mwacUnitCostCny = state.mwacHasUnpricedInbound ? null : MWAC_NORMAL_PRICE_CNY
+  const resolvedPurchaseUnitPriceCny =
+    state.supplyMode === 'warehouse_pool_mwac' ? mwacUnitCostCny : BASE_PURCHASE_PRICE_CNY
+
   const supplyImpactNote =
     state.supplyMode === 'direct'
-      ? '直发模式：本批发运按实提箱/吨正常扣减上游采购合同 FC-1001 额度并生成采购应付。'
+      ? `直发模式：本单发运 ${formatQuantity(orderTons, { scale: 3, unit: '吨' })}，正常扣减上游采购合同额度，剩余 ${formatQuantity(purchaseRemainingTons, { scale: 3, unit: '吨' })}。`
       : state.supplyMode === 'inventory_cost_trace'
-        ? '备库溯源模式（inventory_cost_trace）：在合同额度扣减、配货矩阵余量与 Richer 应付拉取三处全部过滤排除，FC-1001 额度纹丝不动，仅继承原备库采购单价 40,000.00 CNY/吨。'
+        ? '备库出货模式：这批货早已入库结过账，本次发运不再重复扣减采购合同额度（采购余量保持 84.000 吨），只沿用原备库成本单价 40,000.00 元/吨。'
         : state.mwacHasUnpricedInbound
-          ? '混放池 MWAC 已熔断：仓库池混入未定价入库行，has_unpriced_inbound = true，running_mwac_unit_cost = null（显示 —，严禁按 0 算成本）。'
-          : '混放池 MWAC 正常：按 (上海洋山冷库, 安佳黄油, CNY, 含税) 四元组移动加权均价 40,100.00 CNY/吨 结转成本。'
+          ? '仓库混放均价已熔断：冷库里混入了还没定好单价的入库货，系统把成本单价显示为 —，绝不按 0 元假装算利润。'
+          : '仓库混放均价正常：按上海洋山冷库安佳黄油的移动加权均价 40,100.00 元/吨 结转成本。'
+
+  let headline = `标准一单：本次发运 ${orderCartons} 箱（${formatQuantity(orderTons, { scale: 3, unit: '吨' })}），采购合同剩余 ${formatQuantity(purchaseRemainingTons, { scale: 3, unit: '吨' })}，销售主合同在额度内正常承接。`
+  if (directOrderBlockedReason) {
+    headline = directOrderBlockedReason
+  } else if (state.supplyMode === 'warehouse_pool_mwac' && state.mwacHasUnpricedInbound) {
+    headline = '混放冷库里存在未定价入库货：系统触发保护，成本与下游毛利全部显示 —，杜绝把缺价当 0 元算。'
+  } else if (state.supplyMode === 'inventory_cost_trace') {
+    headline = '港口备库出货：上游采购合同不再重复扣额度（仍剩 84.000 吨），只继承原采购单价算成本。'
+  } else if (spilledToAddendumCartons > 0 && overflowCartons === 0) {
+    headline = `超出主合同上限的 ${spilledToAddendumCartons} 箱已自动顺延到增量补充协议，无需人工拆单，也没有超发。`
+  } else if (overflowCartons > 0) {
+    headline = `本单超出可发整箱上限 ${overflowCartons} 箱：未开启自动顺延或无增量协议可接，系统触发超发预警。`
+  } else if (state.addendumMode === 'override') {
+    headline = state.retroactiveInTransit
+      ? '调价修订协议已勾选回溯在途：已锁账老批次仍守原价 48,000 元，在途未锁账批次与未发余量均按新价 50,000 元重算。'
+      : '调价修订协议默认不改历史与在途单：已锁账和在途批次冻结原价 48,000 元，仅未发余量按新价 50,000 元执行。'
+  }
 
   return {
+    orderCartons,
+    orderTons,
+    supplyMode: state.supplyMode,
     frameworkAgreedTons,
     frameworkAllocatedTons,
     frameworkRemainingTons,
@@ -325,8 +366,11 @@ export function computeTopic1(state: SandboxState['topic1']): Topic1Result {
     purchaseAgreedTons,
     purchasePreAllocatedTons,
     purchaseFlexOpenTons,
+    purchaseOtherDispatchedTons,
+    purchaseCurrentOrderTons,
     purchaseDispatchedTons,
     purchaseRemainingTons,
+    resolvedPurchaseUnitPriceCny,
     saleAlphaEffectiveTons,
     saleAlphaEffectivePriceCny,
     saleAlphaLockedBatchTons,
@@ -347,6 +391,7 @@ export function computeTopic1(state: SandboxState['topic1']): Topic1Result {
     },
     mwacUnitCostCny,
     supplyImpactNote,
+    headline,
   }
 }
 
@@ -364,23 +409,31 @@ export interface Topic2Result {
   liveFolioBuyerName: string
   frozenSaleUnitPriceCny: number
   liveParentSaleUnitPriceCny: number
-  frozenPurchaseUnitPriceCny: number
+  frozenPurchaseUnitPriceCny: number | null
   saleContractDeductedCartons: number
   saleContractRestoredCartons: number
   purchaseContractDeductedCartons: number
   purchaseContractRestoredCartons: number
   saleRevenueCny: number
-  purchaseCostCny: number
-  unrecoveredDamageLossCny: number
+  purchaseCostCny: number | null
+  grossDamageCostCny: number | null
+  unrecoveredDamageLossCny: number | null
   damageClaimOffsetCny: number
-  deletedReason: string | null
+  cancelledProtectionActive: boolean
   financialRowsActive: boolean
   lifecycleNote: string
+  headline: string
 }
 
-export function computeTopic2(state: SandboxState['topic2']): Topic2Result {
-  const dispatchedCartons = 1000
-  const dispatchedTons = round3(dispatchedCartons / CARTONS_PER_TON) // 25.000t
+export function computeTopic2(
+  state: SandboxState['topic2'],
+  upstream?: Pick<
+    Topic1Result,
+    'orderCartons' | 'saleAlphaInTransitPriceCny' | 'resolvedPurchaseUnitPriceCny' | 'supplyMode'
+  >,
+): Topic2Result {
+  const dispatchedCartons = upstream ? Math.max(0, Math.trunc(upstream.orderCartons)) : 1000
+  const dispatchedTons = round3(dispatchedCartons / CARTONS_PER_TON)
   const effectiveShortage =
     state.stage === 'received' ? Math.min(Math.max(0, Math.trunc(state.shortageCartons)), dispatchedCartons) : 0
   const shortageTons = round3(effectiveShortage / CARTONS_PER_TON)
@@ -390,16 +443,21 @@ export function computeTopic2(state: SandboxState['topic2']): Topic2Result {
   const pdfGenerated = state.stage === 'dispatched_pdf' || state.stage === 'received'
   const frozenBuyerName = CASE_MASTER_DATA.customerAlpha.name
   const liveFolioBuyerName = state.folioEntityRenamed ? '华东烘焙（更名后）' : frozenBuyerName
-  const frozenSaleUnitPriceCny = 48000
-  const liveParentSaleUnitPriceCny = state.parentPriceRevised ? 50000 : 48000
-  const frozenPurchaseUnitPriceCny = 40000
+  const frozenSaleUnitPriceCny = upstream ? upstream.saleAlphaInTransitPriceCny : BASE_SALE_PRICE_CNY
+  const liveParentSaleUnitPriceCny = state.parentPriceRevised
+    ? REVISED_SALE_PRICE_CNY
+    : frozenSaleUnitPriceCny
+  const frozenPurchaseUnitPriceCny = upstream
+    ? upstream.resolvedPurchaseUnitPriceCny
+    : BASE_PURCHASE_PRICE_CNY
+  const isInventoryTrace = upstream?.supplyMode === 'inventory_cost_trace'
 
-  // Decoupled sales vs purchase variance restoration matrix
   let saleContractDeductedCartons = dispatchedCartons
   let saleContractRestoredCartons = 0
-  let purchaseContractDeductedCartons = dispatchedCartons
+  let purchaseContractDeductedCartons = isInventoryTrace ? 0 : dispatchedCartons
   let purchaseContractRestoredCartons = 0
-  let unrecoveredDamageLossCny = 0
+  let grossDamageCostCny: number | null = 0
+  let unrecoveredDamageLossCny: number | null = 0
   let damageClaimOffsetCny = 0
 
   if (state.stage === 'received' && effectiveShortage > 0) {
@@ -412,36 +470,70 @@ export function computeTopic2(state: SandboxState['topic2']): Topic2Result {
     }
 
     if (state.returnDisposition === 'reusable') {
-      purchaseContractDeductedCartons = receivedCartons
-      purchaseContractRestoredCartons = effectiveShortage
+      purchaseContractDeductedCartons = isInventoryTrace ? 0 : receivedCartons
+      purchaseContractRestoredCartons = isInventoryTrace ? 0 : effectiveShortage
     } else {
-      // damaged_loss: purchase contract stays locked at full dispatched qty
-      purchaseContractDeductedCartons = dispatchedCartons
+      // 在途货损：货物已从供应商提走且已损坏，不能退还供应商，采购额度按实提锁死
+      purchaseContractDeductedCartons = isInventoryTrace ? 0 : dispatchedCartons
       purchaseContractRestoredCartons = 0
-      const grossDamageCost = round2(shortageTons * frozenPurchaseUnitPriceCny)
-      damageClaimOffsetCny = round2(Math.min(Math.max(0, state.damageClaimAmountCny), grossDamageCost))
-      unrecoveredDamageLossCny = round2(grossDamageCost - damageClaimOffsetCny)
+      if (frozenPurchaseUnitPriceCny === null) {
+        grossDamageCostCny = null
+        damageClaimOffsetCny = 0
+        unrecoveredDamageLossCny = null
+      } else {
+        grossDamageCostCny = round2(shortageTons * frozenPurchaseUnitPriceCny)
+        damageClaimOffsetCny = round2(Math.min(Math.max(0, state.damageClaimAmountCny), grossDamageCostCny))
+        unrecoveredDamageLossCny = round2(grossDamageCostCny - damageClaimOffsetCny)
+      }
     }
   }
 
   const financialRowsActive = state.lifecycle === 'active'
-  const deletedReason = state.lifecycle === 'active' ? null : 'batch_cancelled'
+  const cancelledProtectionActive = state.lifecycle !== 'active'
 
   const saleBillableTons = state.stage === 'received' ? receivedTons : dispatchedTons
   const purchaseBillableTons =
     state.stage === 'received' && state.returnDisposition === 'reusable' ? receivedTons : dispatchedTons
 
   const saleRevenueCny = financialRowsActive ? round2(saleBillableTons * frozenSaleUnitPriceCny) : 0
-  const purchaseCostCny = financialRowsActive ? round2(purchaseBillableTons * frozenPurchaseUnitPriceCny) : 0
+  const purchaseCostCny = !financialRowsActive
+    ? 0
+    : frozenPurchaseUnitPriceCny === null
+      ? null
+      : round2(purchaseBillableTons * frozenPurchaseUnitPriceCny)
 
   const lifecycleNote =
     state.lifecycle === 'active'
-      ? '批次处于活跃履约态，Richer executions 财务衍生行实时生效。'
+      ? '本批次处于正常履约状态，财务应付应收明细实时生效。'
       : state.lifecycle === 'cancelled'
-        ? '批次已作废撤单：打标 deleted_reason = batch_cancelled，关联财务衍生行全部逻辑停用并回补额度。'
+        ? '本批次已作废撤单：关联财务应收应付记录已停用，原先扣减的采销售额度全部退回合同。'
         : state.lifecycle === 'recycle_bin'
-          ? '批次位于回收站：保留审计快照，下游财务行维持关闭。'
-          : '已从回收站恢复单据档案：因历史标记 deleted_reason = batch_cancelled，系统严格禁止财务衍生行死灰复燃，须重新确认发运建账。'
+          ? '本批次位于回收站：仅保留历史留痕供核查，下游财务记录保持停用。'
+          : '已从回收站恢复档案：系统带有作废保护标记，不会自动复活历史财务账目，必须重新确认发运才能重新入账。'
+
+  let headline = `正常全额签收：实提 ${dispatchedCartons} 箱、实收 ${receivedCartons} 箱，无少收差额，采销均按 ${formatQuantity(receivedTons, { scale: 3, unit: '吨' })} 结算。`
+  if (!financialRowsActive) {
+    headline =
+      state.lifecycle === 'restored'
+        ? '从回收站恢复的撤单记录不会自动重新入账：防止历史作废单“复活”污染财务账本。'
+        : '本单已作废撤单：采销售额度全额退回合同，关联财务应收应付同步停用。'
+  } else if (state.folioEntityRenamed || state.parentPriceRevised) {
+    headline = `历史单据已冻结保护：即使资料库改名或父合同调价到 ${formatMoney(liveParentSaleUnitPriceCny, { currency: 'CNY' })}，已出单仍锁定原购方和原单价 ${formatMoney(frozenSaleUnitPriceCny, { currency: 'CNY' })}。`
+  } else if (effectiveShortage > 0) {
+    if (state.returnDisposition === 'damaged_loss') {
+      const lossText =
+        unrecoveredDamageLossCny === null
+          ? MISSING_VALUE
+          : formatMoney(unrecoveredDamageLossCny, { currency: 'CNY' })
+      headline = `少收 ${effectiveShortage} 箱且属在途货损：${state.varianceDisposition === 'keep_open' ? `销售退回 ${effectiveShortage} 箱待补发` : '销售按完结不补发'}，但货已提走损坏所以采购额度不退（仍按 ${dispatchedCartons} 箱付货款），扣除赔付后净货损 ${lossText}。`
+    } else {
+      headline = `少收 ${effectiveShortage} 箱且好货可退回：采购同步退回 ${purchaseContractRestoredCartons} 箱额度，销售侧${state.varianceDisposition === 'keep_open' ? `退回 ${saleContractRestoredCartons} 箱待补发` : '直接按完结不补发'}。`
+    }
+  } else if (state.stage === 'ordered') {
+    headline = '订单已下达待提货：暂未生成提货委托书与送货单，发运前可正常调整排车信息。'
+  } else if (state.stage === 'dispatched_pdf') {
+    headline = '已排车并生成同源提货单/送货单：单据信息已冻结，送货单上的司机身份证号已自动脱敏为 /。'
+  }
 
   return {
     dispatchedCartons,
@@ -461,20 +553,27 @@ export function computeTopic2(state: SandboxState['topic2']): Topic2Result {
     saleContractDeductedCartons: financialRowsActive ? saleContractDeductedCartons : 0,
     saleContractRestoredCartons: financialRowsActive ? saleContractRestoredCartons : dispatchedCartons,
     purchaseContractDeductedCartons: financialRowsActive ? purchaseContractDeductedCartons : 0,
-    purchaseContractRestoredCartons: financialRowsActive ? purchaseContractRestoredCartons : dispatchedCartons,
+    purchaseContractRestoredCartons: financialRowsActive
+      ? purchaseContractRestoredCartons
+      : isInventoryTrace
+        ? 0
+        : dispatchedCartons,
     saleRevenueCny,
     purchaseCostCny,
+    grossDamageCostCny: financialRowsActive ? grossDamageCostCny : 0,
     unrecoveredDamageLossCny: financialRowsActive ? unrecoveredDamageLossCny : 0,
     damageClaimOffsetCny: financialRowsActive ? damageClaimOffsetCny : 0,
-    deletedReason,
+    cancelledProtectionActive,
     financialRowsActive,
     lifecycleNote,
+    headline,
   }
 }
 
 export interface CostEntryRow {
   id: string
   date: string
+  entryLabel: string
   entryType: 'estimate' | 'actual' | 'offset'
   storedAmountCny: number
   signedEffectCny: number
@@ -497,7 +596,7 @@ export interface CostLedgerRow {
 export interface Topic3Result {
   costTypeLabel: string
   includedInCompanyCost: boolean
-  headerDealIdDisplay: string
+  headerScopeSummary: string
   grossEstimateCny: number
   externalTons: number
   companyTotalTons: number
@@ -508,21 +607,29 @@ export interface Topic3Result {
   entries: CostEntryRow[]
   ledgerRows: CostLedgerRow[]
   totalMayCrossMonthDeltaCny: number
+  alphaOrderAprilCostCny: number
+  alphaOrderMayDeltaCny: number
+  alphaOrderFullCycleCostCny: number
+  headline: string
 }
 
-export function computeTopic3(state: SandboxState['topic3']): Topic3Result {
+export function computeTopic3(
+  state: SandboxState['topic3'],
+  upstream?: Pick<Topic2Result, 'receivedTons' | 'financialRowsActive'>,
+): Topic3Result {
   const costTypeLabel = BUSINESS_COST_TYPE_LABELS[state.costType]
   const includedInCompanyCost = state.borneBy === 'company'
 
+  const alphaTons = upstream ? (upstream.financialRowsActive ? upstream.receivedTons : 0) : 25
   const targets: HamiltonTarget[] = state.equalThreeWayTest
     ? [
-        { lineKey: 'line:FL-001', orderCode: 'PD-000201', dealLabel: '归组 Alpha', weightDeciKg: 100000 },
-        { lineKey: 'line:FL-002', orderCode: 'PD-000202', dealLabel: '归组 Beta', weightDeciKg: 100000 },
-        { lineKey: 'line:FL-003', orderCode: 'PD-000203', dealLabel: '归组 Gamma', weightDeciKg: 100000 },
+        { lineKey: 'line:FL-001', orderCode: '演示单-01', dealLabel: '客户甲', weightDeciKg: 100000 },
+        { lineKey: 'line:FL-002', orderCode: '演示单-02', dealLabel: '客户乙', weightDeciKg: 100000 },
+        { lineKey: 'line:FL-003', orderCode: '演示单-03', dealLabel: '客户丙', weightDeciKg: 100000 },
       ]
     : [
-        { lineKey: 'line:FL-101', orderCode: 'PD-000101', dealLabel: '归组 Alpha', weightDeciKg: 240000 },
-        { lineKey: 'line:FL-102', orderCode: 'PD-000102', dealLabel: '归组 Beta', weightDeciKg: 160000 },
+        { lineKey: 'line:FL-101', orderCode: '演示单-A（本单）', dealLabel: '华东烘焙', weightDeciKg: Math.round(alphaTons * 10000) },
+        { lineKey: 'line:FL-102', orderCode: '演示单-B（同车）', dealLabel: '华南餐饮', weightDeciKg: Math.round(BETA_TONS * 10000) },
       ]
 
   const companyDeciKg = targets.reduce((sum, t) => sum + t.weightDeciKg, 0)
@@ -544,11 +651,12 @@ export function computeTopic3(state: SandboxState['topic3']): Topic3Result {
     {
       id: 'entry-est',
       date: '04-15',
+      entryLabel: '预估入账',
       entryType: 'estimate',
       storedAmountCny: centsToAmount(companyEstimateCents),
       signedEffectCny: centsToAmount(companyEstimateCents),
       runningEffectiveCny: centsToAmount(companyEstimateCents),
-      note: '4月录预估（非负入账）',
+      note: '4 月按整车预估扣除外部拼车后入账',
     },
   ]
 
@@ -559,20 +667,22 @@ export function computeTopic3(state: SandboxState['topic3']): Topic3Result {
       {
         id: 'entry-act',
         date: '05-12',
+        entryLabel: '实绩确认',
         entryType: 'actual',
         storedAmountCny: centsToAmount(mayActualCompanyCents),
         signedEffectCny: centsToAmount(mayActualCompanyCents),
         runningEffectiveCny: null,
-        note: '5月实绩确认（非负入账）',
+        note: '5 月拿到物流对账单后确认实际运费',
       },
       {
         id: 'entry-off',
         date: '05-12',
+        entryLabel: '冲销原预估',
         entryType: 'offset',
         storedAmountCny: centsToAmount(companyEstimateCents),
         signedEffectCny: -centsToAmount(companyEstimateCents),
         runningEffectiveCny: centsToAmount(effectiveCents),
-        note: '5月全额冲抵预估（库内存正数，算式减扣）',
+        note: '系统自动补一条冲销分录抵掉原预估，保留完整留痕不删历史',
       },
     )
   }
@@ -602,17 +712,37 @@ export function computeTopic3(state: SandboxState['topic3']): Topic3Result {
       }
     })
   } else {
-    // contract_only: no per-order allocation rows, stays at contract/deal level to avoid double counting
     ledgerRows = []
   }
 
   const totalMayCrossMonthDeltaCny = round2(ledgerRows.reduce((sum, row) => sum + row.mayDeltaCny, 0))
-  const headerDealIdDisplay = state.allocationScope === 'order_allocated' ? '—' : 'DEAL-ALPHA'
+  const headerScopeSummary =
+    state.allocationScope === 'order_allocated'
+      ? '跨两份合同按实收吨位分摊（不单独绑死在一份合同上）'
+      : '仅挂在销售合同归组层统一扣减（不拆进单笔订单）'
+
+  const alphaRow = !state.equalThreeWayTest ? ledgerRows[0] : undefined
+  const alphaOrderAprilCostCny = alphaRow ? alphaRow.aprilSnapshotCny : 0
+  const alphaOrderMayDeltaCny = alphaRow ? alphaRow.mayDeltaCny : 0
+  const alphaOrderFullCycleCostCny = alphaRow ? alphaRow.fullCycleTotalCny : 0
+
+  let headline = `同车混装分摊：本司有效${costTypeLabel} ${formatMoney(centsToAmount(effectiveForCostCents), { currency: 'CNY' })}，按实收吨位精准拆到每笔订单，尾差精确到分。`
+  if (!includedInCompanyCost) {
+    headline = `此笔${costTypeLabel}由${state.borneBy === 'customer' ? '客户' : '供应商'}承担：属代垫往来，不计入我方成本，也不拉低公司毛利。`
+  } else if (state.equalThreeWayTest) {
+    headline = '100.00 元均分 3 张等重订单：每单先分 33.33 元，多出的 0.01 元尾差稳定归到首单（33.34 元），合计严丝合缝等于 100.00 元。'
+  } else if (state.allocationScope === 'contract_only') {
+    headline = `仅挂合同级费用：这笔 ${formatMoney(centsToAmount(effectiveForCostCents), { currency: 'CNY' })} 不拆分到单笔订单，仅在合同汇总毛利时扣减一次，绝不重复计算。`
+  } else if (state.mayReconciled && state.aprilLocked) {
+    headline = `4 月已锁账，5 月实绩调整为 ${formatMoney(centsToAmount(mayActualCompanyCents), { currency: 'CNY' })}：4 月报表一分不改，5 月记账自动补记差额 ${formatMoney(totalMayCrossMonthDeltaCny, { currency: 'CNY' })} 追平。`
+  } else if (externalTons > 0) {
+    headline = `同车拼了 ${formatQuantity(externalTons, { scale: 1, unit: '吨' })} 表外货：先切出 ${formatMoney(centsToAmount(externalSharedCents), { currency: 'CNY' })} 外部运费，剩余 ${formatMoney(centsToAmount(companyEstimateCents), { currency: 'CNY' })} 再按实收吨位分给本司两单。`
+  }
 
   return {
     costTypeLabel,
     includedInCompanyCost,
-    headerDealIdDisplay,
+    headerScopeSummary,
     grossEstimateCny,
     externalTons,
     companyTotalTons: round3(companyDeciKg / 10000),
@@ -623,6 +753,10 @@ export function computeTopic3(state: SandboxState['topic3']): Topic3Result {
     entries,
     ledgerRows,
     totalMayCrossMonthDeltaCny,
+    alphaOrderAprilCostCny,
+    alphaOrderMayDeltaCny,
+    alphaOrderFullCycleCostCny,
+    headline,
   }
 }
 
@@ -633,6 +767,7 @@ export interface Topic4Result {
     betaInvoiceStatus: '未开票' | '部分开票' | '已开票'
     returnCodeMessage: string | null
   }
+  totalRelatedSettledCny: number
   invoiceGrossCny: number
   invoiceNetWithoutTaxCny: number
   invoiceTaxCny: number
@@ -648,15 +783,20 @@ export interface Topic4Result {
     unbilledBalanceCny: number
     statusLabel: '未开票' | '部分开票' | '已开票'
   }>
+  headline: string
 }
 
-export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
-  const alphaSettled = 1152000 // 24t * 48,000
-  const betaSettled = 784000 // 16t * 49,000
+export function computeTopic4(
+  state: SandboxState['topic4'],
+  upstream?: { alphaSettledCny: number; paidOnInvoiceCny?: number },
+): Topic4Result {
+  const alphaSettled = upstream ? round2(Math.max(0, upstream.alphaSettledCny)) : 1200000
+  const betaSettled = BETA_SETTLED_CNY // 784,000
+  const totalRelatedSettledCny = round2(alphaSettled + betaSettled)
   const invoiceGrossCny = 1200000
-  const invoiceNetWithoutTaxCny = round2(invoiceGrossCny / 1.13) // 1,061,946.90
-  const invoiceTaxCny = round2(invoiceGrossCny - invoiceNetWithoutTaxCny) // 138,053.10
-  const paidOnInvoiceCny = 600000
+  const invoiceNetWithoutTaxCny = round2(invoiceGrossCny / 1.13)
+  const invoiceTaxCny = round2(invoiceGrossCny - invoiceNetWithoutTaxCny)
+  const paidOnInvoiceCny = upstream?.paidOnInvoiceCny !== undefined ? round2(Math.max(0, upstream.paidOnInvoiceCny)) : 600000
 
   const requestedRed = Math.max(0, round2(state.redInvoiceAmountCny))
   const isBookedAndActive = state.submittedBySales && state.financeAction === 'booked' && !state.invoiceVoided
@@ -666,7 +806,7 @@ export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
   if (isBookedAndActive && requestedRed > 0) {
     const candidateNet = round2(invoiceGrossCny - requestedRed)
     if (candidateNet < paidOnInvoiceCny) {
-      redInvoiceBlockedReason = `409 拦截：红冲后蓝票净额（${formatMoney(candidateNet, { currency: 'CNY' })}）低于已核销收付款额（${formatMoney(paidOnInvoiceCny, { currency: 'CNY' })}），请先反核销水单后再红冲。`
+      redInvoiceBlockedReason = `系统已拦截：红冲后这张发票只剩 ${formatMoney(candidateNet, { currency: 'CNY' })}，低于已经收款核销的 ${formatMoney(paidOnInvoiceCny, { currency: 'CNY' })}，请先反核销收款后再办理红冲。`
     } else {
       appliedRed = requestedRed
     }
@@ -676,27 +816,29 @@ export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
 
   let alphaAlloc = 0
   let betaAlloc = 0
-  if (effectiveNetInvoiceCny > 0) {
+  if (effectiveNetInvoiceCny > 0 && totalRelatedSettledCny > 0) {
     if (state.allocMode === 'manual') {
-      const clampedAlpha = Math.min(Math.max(0, round2(state.manualAlphaAmountCny)), Math.min(alphaSettled, effectiveNetInvoiceCny))
+      const clampedAlpha = Math.min(
+        Math.max(0, round2(state.manualAlphaAmountCny)),
+        Math.min(alphaSettled, effectiveNetInvoiceCny),
+      )
       alphaAlloc = clampedAlpha
       betaAlloc = round2(Math.min(betaSettled, Math.max(0, effectiveNetInvoiceCny - clampedAlpha)))
     } else if (state.allocMode === 'auto_unbilled_weight') {
-      const totalSettled = alphaSettled + betaSettled
-      alphaAlloc = round2((effectiveNetInvoiceCny * alphaSettled) / totalSettled)
-      betaAlloc = round2(effectiveNetInvoiceCny - alphaAlloc)
+      alphaAlloc = round2((effectiveNetInvoiceCny * alphaSettled) / totalRelatedSettledCny)
+      betaAlloc = round2(Math.min(betaSettled, Math.max(0, effectiveNetInvoiceCny - alphaAlloc)))
     } else {
-      // contract_pre_invoice: pre-invoice pushed down to FC-2001 first, remainder to FC-2002
+      // 合同预开下推：优先冲抵主合同 Alpha，余量顺延给 Beta
       alphaAlloc = round2(Math.min(alphaSettled, effectiveNetInvoiceCny))
       betaAlloc = round2(Math.min(betaSettled, Math.max(0, effectiveNetInvoiceCny - alphaAlloc)))
     }
   }
 
-  const alphaUnbilled = round2(alphaSettled - alphaAlloc)
-  const betaUnbilled = round2(betaSettled - betaAlloc)
+  const alphaUnbilled = round2(Math.max(0, alphaSettled - alphaAlloc))
+  const betaUnbilled = round2(Math.max(0, betaSettled - betaAlloc))
 
   const statusFor = (alloc: number, settled: number): '未开票' | '部分开票' | '已开票' => {
-    if (alloc <= 0) return '未开票'
+    if (alloc <= 0 || settled <= 0) return '未开票'
     if (alloc >= settled) return '已开票'
     return '部分开票'
   }
@@ -715,6 +857,21 @@ export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
     { label: '购方税号', value: '91320500MA1X90HD21' },
   ] as const
 
+  let headline = `业务端提交发票只显示 8 项票头和开票进度（零金额）；财务入账 ${formatMoney(effectiveNetInvoiceCny, { currency: 'CNY' })} 后自动拆挂到两笔订单。`
+  if (!state.submittedBySales) {
+    headline = '业务端尚未提交发票：两笔订单目前均为「未开票」，上传后财务待核验队列即可实时看到。'
+  } else if (state.financeAction === 'returned') {
+    headline = `财务已按标准原因「${INVOICE_RETURN_REASON_LABELS[state.returnReason]}」退回：业务端能立刻重传，且退回消息严禁夹带任何金额数字。`
+  } else if (state.financeAction === 'pending') {
+    headline = '发票正在财务待核验队列：财务确认入账前，订单开票进度维持「未开票」。'
+  } else if (state.invoiceVoided) {
+    headline = '发票已作废：原本拆挂给两笔订单的开票额全部回退，订单恢复为「未开票」待重开。'
+  } else if (redInvoiceBlockedReason) {
+    headline = redInvoiceBlockedReason
+  } else if (appliedRed > 0) {
+    headline = `已成功红冲 ${formatMoney(appliedRed, { currency: 'CNY' })}：发票有效净额降为 ${formatMoney(effectiveNetInvoiceCny, { currency: 'CNY' })}（不低于已收款 ${formatMoney(paidOnInvoiceCny, { currency: 'CNY' })}），订单未票余额同步释放。`
+  }
+
   return {
     pactaEightHeaderFields,
     pactaZeroAmountStatus: {
@@ -722,9 +879,10 @@ export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
       betaInvoiceStatus: betaStatus,
       returnCodeMessage:
         state.submittedBySales && state.financeAction === 'returned'
-          ? `退回标准码：${INVOICE_RETURN_REASON_LABELS[state.returnReason]}（禁自由文本夹带金额）`
+          ? `退回原因：${INVOICE_RETURN_REASON_LABELS[state.returnReason]}`
           : null,
     },
+    totalRelatedSettledCny,
     invoiceGrossCny,
     invoiceNetWithoutTaxCny,
     invoiceTaxCny,
@@ -734,26 +892,30 @@ export function computeTopic4(state: SandboxState['topic4']): Topic4Result {
     effectiveNetInvoiceCny,
     allocations: [
       {
-        orderCode: 'PD-000101',
-        dealLabel: '归组 Alpha · FC-2001',
+        orderCode: '演示单-A（本单）',
+        dealLabel: '华东烘焙 · 销售主合同',
         settledTaxIncludedCny: alphaSettled,
         allocatedInvoiceCny: alphaAlloc,
         unbilledBalanceCny: alphaUnbilled,
         statusLabel: alphaStatus,
       },
       {
-        orderCode: 'PD-000102',
-        dealLabel: '归组 Beta · FC-2002',
+        orderCode: '演示单-B（同车）',
+        dealLabel: '华南餐饮 · 销售合同',
         settledTaxIncludedCny: betaSettled,
         allocatedInvoiceCny: betaAlloc,
         unbilledBalanceCny: betaUnbilled,
         statusLabel: betaStatus,
       },
     ],
+    headline,
   }
 }
 
 export interface Topic5Result {
+  alphaOrderAmtCny: number
+  betaOrderAmtCny: number
+  estimatedFreightAmtCny: number
   statementTotalCny: number
   includedItemsCount: number
   estimatedFreightLockedOnConfirm: boolean
@@ -773,36 +935,38 @@ export interface Topic5Result {
   }
   pactaActionFeedback: {
     allowed: boolean
-    httpStatus: 200 | 409
     message: string
-    redactedCount: number
+    lockCount: number
   } | null
+  headline: string
 }
 
-export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
-  const alphaOrderAmt = 1152000
-  const betaOrderAmt = 784000
-  const estimatedFreightAmt = 7500
+export function computeTopic5(
+  state: SandboxState['topic5'],
+  upstream?: { alphaOrderAmtCny: number; estimatedFreightAmtCny: number },
+): Topic5Result {
+  const alphaOrderAmtCny = upstream ? round2(Math.max(0, upstream.alphaOrderAmtCny)) : 1200000
+  const betaOrderAmtCny = BETA_SETTLED_CNY // 784,000
+  const estimatedFreightAmtCny = upstream ? round2(Math.max(0, upstream.estimatedFreightAmtCny)) : 10000
 
   let statementTotalCny = 0
   let includedItemsCount = 0
   if (state.includeAlphaOrder) {
-    statementTotalCny += alphaOrderAmt
+    statementTotalCny += alphaOrderAmtCny
     includedItemsCount += 1
   }
   if (state.includeBetaOrder) {
-    statementTotalCny += betaOrderAmt
+    statementTotalCny += betaOrderAmtCny
     includedItemsCount += 1
   }
   if (state.includeEstimatedFreight) {
-    statementTotalCny += estimatedFreightAmt
+    statementTotalCny += estimatedFreightAmtCny
     includedItemsCount += 1
   }
+  statementTotalCny = round2(statementTotalCny)
 
   const estimatedFreightLockedOnConfirm = state.includeEstimatedFreight && state.statementConfirmed
 
-  // Dual-path anti-overcollection cap math:
-  // Order receivable = 1,000,000 (clean demo) or statementTotalCny; use 1,000,000 benchmark in unbilled_then_invoiced scenario
   let invoiceFaceNetCny = 1000000
   let orderRemainingOpenClaimCny = statementTotalCny
   let dualPathInvoiceAllocCapCny = statementTotalCny
@@ -813,7 +977,7 @@ export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
     const directPaid = Math.min(Math.max(0, round2(state.unbilledDirectPaidCny)), orderTotal)
     invoiceFaceNetCny = 1000000
     orderRemainingOpenClaimCny = round2(orderTotal - directPaid)
-    // min(invoiceUnpaidNet, Σ min(orderNetShareInInvoice, orderRemainingOpenClaim))
+    // 无票已先收 40 万，后开发票 100 万，可核销上限自动封顶为剩余债权 60 万
     dualPathInvoiceAllocCapCny = Math.min(
       invoiceFaceNetCny,
       Math.min(invoiceFaceNetCny, orderRemainingOpenClaimCny),
@@ -831,17 +995,17 @@ export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
   const actualAppliedPaymentCny = Math.min(requestedPay, dualPathInvoiceAllocCapCny)
   const paymentCapClamped = requestedPay > dualPathInvoiceAllocCapCny
 
-  const baseReceivable =
+  const remainingReceivableCny =
     state.paymentScenario === 'unbilled_then_invoiced'
       ? Math.max(0, round2(1000000 - Math.min(1000000, Math.max(0, state.unbilledDirectPaidCny)) - actualAppliedPaymentCny))
       : Math.max(0, round2(statementTotalCny - actualAppliedPaymentCny))
 
   const activeLockSources: string[] = []
   if (state.locks.statementConfirmed || state.statementConfirmed) activeLockSources.push('对账单已确认')
-  if (state.locks.paymentAllocated && actualAppliedPaymentCny > 0) activeLockSources.push('票款已核销')
+  if (state.locks.paymentAllocated && actualAppliedPaymentCny > 0) activeLockSources.push('收付款已核销')
   if (state.locks.verifiedProfitDeclared) activeLockSources.push('月度核实利润已封账')
-  if (state.locks.specialDocConfirmed) activeLockSources.push('特殊单已确认')
-  if (state.locks.businessCostReconciled || estimatedFreightLockedOnConfirm) activeLockSources.push('费用已实绩对账')
+  if (state.locks.specialDocConfirmed) activeLockSources.push('特殊单据已确认')
+  if (state.locks.businessCostReconciled || estimatedFreightLockedOnConfirm) activeLockSources.push('业务费用已实绩对账')
 
   const isAnyLockActive = activeLockSources.length > 0
 
@@ -849,36 +1013,45 @@ export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
   if (state.lastPactaAction === 'upload_pod') {
     pactaActionFeedback = {
       allowed: true,
-      httpStatus: 200,
-      message: '200 放行：补传签收单附件不改动发运数量、单价或结算事实，即便下游已全量锁账也始终允许上传。',
-      redactedCount: 0,
+      message: '允许上传：补传客户签收单附件不会改动箱数、单价或账面金额，即使财务已经全面锁账也始终放行。',
+      lockCount: 0,
     }
   } else if (state.lastPactaAction) {
     const actionLabelMap: Record<Exclude<NonNullable<SandboxState['topic5']['lastPactaAction']>, 'upload_pod'>, string> = {
       edit_qty: '修改实收箱数',
       delete_order: '删除发运订单',
-      edit_cost: '修改业务费用金额',
+      edit_cost: '修改业务费用',
       delete_contract: '删除上游合同',
     }
     const label = actionLabelMap[state.lastPactaAction]
     if (isAnyLockActive) {
       pactaActionFeedback = {
         allowed: false,
-        httpStatus: 409,
-        message: `409 财务锁账拦截：无法「${label}」，命中 ${activeLockSources.length} 项下游财务锁（${activeLockSources.join(' / ')}）。Pacta 端已自动脱敏财务单号与金额（redactedCount: ${activeLockSources.length}）。`,
-        redactedCount: activeLockSources.length,
+        message: `已被财务锁账拦截：无法「${label}」，当前命中 ${activeLockSources.length} 项财务保护（${activeLockSources.join('、')}）。业务端只看到锁账原因，不会泄露财务金额与单号。`,
+        lockCount: activeLockSources.length,
       }
     } else {
       pactaActionFeedback = {
         allowed: true,
-        httpStatus: 200,
-        message: `200 允许执行：当前无活跃财务锁，「${label}」可正常提交。`,
-        redactedCount: 0,
+        message: `允许修改：目前尚未触发财务锁账，「${label}」可以正常提交。`,
+        lockCount: 0,
       }
     }
   }
 
+  let headline = '当前处于未锁账状态：财务还在草稿对账阶段，业务端可以正常修改箱数、费用或删单。'
+  if (pactaActionFeedback) {
+    headline = pactaActionFeedback.message
+  } else if (state.paymentScenario === 'unbilled_then_invoiced') {
+    headline = `双路径防超收：100 万订单此前无票先收了 ${formatMoney(state.unbilledDirectPaidCny, { currency: 'CNY' })}，后来补开 100 万发票时，系统自动把可核销上限封顶在 ${formatMoney(dualPathInvoiceAllocCapCny, { currency: 'CNY' })}，绝不重复多收。`
+  } else if (isAnyLockActive) {
+    headline = `财务已触发 ${activeLockSources.length} 项锁账（${activeLockSources.join('、')}）：业务端不能再改箱数、删单或改费用，但随时允许补传客户签收单。`
+  }
+
   return {
+    alphaOrderAmtCny,
+    betaOrderAmtCny,
+    estimatedFreightAmtCny,
     statementTotalCny,
     includedItemsCount,
     estimatedFreightLockedOnConfirm,
@@ -888,7 +1061,7 @@ export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
     actualAppliedPaymentCny,
     paymentCapClamped,
     prepaymentPoolRemainingCny,
-    remainingReceivableCny: baseReceivable,
+    remainingReceivableCny,
     activeLockSources,
     isAnyLockActive,
     pactaProjection: {
@@ -896,12 +1069,13 @@ export function computeTopic5(state: SandboxState['topic5']): Topic5Result {
       paymentStatus:
         actualAppliedPaymentCny <= 0
           ? '未收款'
-          : baseReceivable <= 0
+          : remainingReceivableCny <= 0
             ? '已结清'
             : '部分收款',
       locked: isAnyLockActive,
     },
     pactaActionFeedback,
+    headline,
   }
 }
 
@@ -925,14 +1099,25 @@ export interface Topic6Result {
   layers: readonly MarginLayerRow[]
   globalSummaryCurrencyMode: 'SINGLE_CNY' | 'MIXED'
   antiDoubleCountNote: string
+  headline: string
 }
 
-export function computeTopic6(state: SandboxState['topic6']): Topic6Result {
-  const breakerReason = state.missingPurchaseUnitPrice
-    ? '采购单价缺失 / 备库池含未定价入库（已熔断置 —，严禁补 0 虚增利润）'
-    : state.purchaseUsdNoFxRate
-      ? '采购币种 USD 与销售 CNY 异币且未填锁汇汇率（explicit_fx_rate = null，严禁跨币硬加）'
-      : null
+export function computeTopic6(
+  state: SandboxState['topic6'],
+  upstream?: {
+    t1: Topic1Result
+    t2: Topic2Result
+    t3: Topic3Result
+    t3AllocationScope: SandboxState['topic3']['allocationScope']
+  },
+): Topic6Result {
+  const upstreamUnpriced = upstream ? upstream.t1.resolvedPurchaseUnitPriceCny === null : false
+  const breakerReason =
+    state.missingPurchaseUnitPrice || upstreamUnpriced
+      ? '缺少采购单价或仓库混放池含未定价入库货：系统已暂停计算并显示 —，绝不把缺价当成 0 元虚增利润。'
+      : state.purchaseUsdNoFxRate
+        ? '采购用美元、销售用人民币且尚未锁定换算汇率：系统显示 —，严禁直接把美元和人民币混在一起加减。'
+        : null
 
   const foreignUsd = state.includeForeignUsdCost ? 500 : null
 
@@ -942,12 +1127,12 @@ export function computeTopic6(state: SandboxState['topic6']): Topic6Result {
     basisNote: string,
     tons: number,
     revenueCny: number,
-    basePurchaseCostCny: number,
+    basePurchaseCostCny: number | null,
     orderAllocatedCostCny: number,
     crossMonthDeltaCny: number,
     contractOnlyCostCny: number,
   ): MarginLayerRow => {
-    const purchaseCostCny = breakerReason ? null : basePurchaseCostCny
+    const purchaseCostCny = breakerReason || basePurchaseCostCny === null ? null : round2(basePurchaseCostCny)
     const grossMarginCny =
       purchaseCostCny === null
         ? null
@@ -960,11 +1145,11 @@ export function computeTopic6(state: SandboxState['topic6']): Topic6Result {
       title,
       basisNote,
       tons,
-      revenueCny,
+      revenueCny: round2(revenueCny),
       purchaseCostCny,
-      orderAllocatedCostCny,
-      crossMonthDeltaCny,
-      contractOnlyCostCny,
+      orderAllocatedCostCny: round2(orderAllocatedCostCny),
+      crossMonthDeltaCny: round2(crossMonthDeltaCny),
+      contractOnlyCostCny: round2(contractOnlyCostCny),
       grossMarginCny,
       grossMarginRate,
       breakerReason,
@@ -972,303 +1157,512 @@ export function computeTopic6(state: SandboxState['topic6']): Topic6Result {
     }
   }
 
+  const l1Tons = upstream ? upstream.t1.saleAlphaEffectiveTons : 60
+  const l1SalePrice = upstream ? upstream.t1.saleAlphaEffectivePriceCny : BASE_SALE_PRICE_CNY
+  const l1PurchasePrice = upstream ? upstream.t1.resolvedPurchaseUnitPriceCny : BASE_PURCHASE_PRICE_CNY
+  const l1Revenue = round2(l1Tons * l1SalePrice)
+  const l1Purchase = l1PurchasePrice === null ? null : round2(l1Tons * l1PurchasePrice)
+
+  const l2Tons = upstream ? (upstream.t2.financialRowsActive ? upstream.t2.receivedTons : 0) : 25
+  const l2Revenue = upstream ? upstream.t2.saleRevenueCny : 1200000
+  const l2NetPurchase = upstream
+    ? upstream.t2.purchaseCostCny === null
+      ? null
+      : round2(Math.max(0, upstream.t2.purchaseCostCny - upstream.t2.damageClaimOffsetCny))
+    : 1000000
+
+  const orderAllocApril =
+    upstream && upstream.t3AllocationScope === 'order_allocated' && upstream.t3.includedInCompanyCost
+      ? upstream.t3.alphaOrderAprilCostCny
+      : upstream
+        ? 0
+        : 6097.56
+  const orderAllocMayDelta =
+    upstream && upstream.t3AllocationScope === 'order_allocated' && upstream.t3.includedInCompanyCost
+      ? upstream.t3.alphaOrderMayDeltaCny
+      : 0
+  const orderAllocFullCycle =
+    upstream && upstream.t3AllocationScope === 'order_allocated' && upstream.t3.includedInCompanyCost
+      ? upstream.t3.alphaOrderFullCycleCostCny
+      : upstream
+        ? 0
+        : 6097.56
+  const contractOnlyExtra =
+    upstream && upstream.t3AllocationScope === 'contract_only' && upstream.t3.includedInCompanyCost
+      ? upstream.t3.companyEffectiveCny
+      : 0
+  const contractOnlyCostCny = round2(BASE_CONTRACT_ONLY_COST_CNY + contractOnlyExtra)
+
   const layers: MarginLayerRow[] = [
     buildLayer(
       'L1',
-      'L1 合同/配货计划预计',
-      '按归组 Alpha 签约 60.000 吨与配货价测算（含税口径不一致时自动折不含税比对）',
-      60,
-      2880000,
-      2400000,
+      '第 1 层 · 签约计划预计毛利',
+      `按签约有效量 ${formatQuantity(l1Tons, { scale: 1, unit: '吨' })} 与合同约定单价估算（尚未扣减履约运费杂费）`,
+      l1Tons,
+      l1Revenue,
+      l1Purchase,
       0,
       0,
       0,
     ),
     buildLayer(
       'L2',
-      'L2 履约动态快照',
-      '实收 24.000 吨；单笔快照已扣 4月运费 4,800，报表层仅追减 5月跨月费差 -300 与 contract_only 杂费 1,500',
-      24,
-      1152000,
-      960000,
-      4800,
-      -300,
-      1500,
+      '第 2 层 · 履约动态快照毛利',
+      `按本单实收 ${formatQuantity(l2Tons, { scale: 3, unit: '吨' })} 测算；单笔分摊运费与合同级杂费分开记账，绝不重复扣减`,
+      l2Tons,
+      l2Revenue,
+      l2NetPurchase,
+      orderAllocApril,
+      orderAllocMayDelta,
+      contractOnlyCostCny,
     ),
     buildLayer(
       'L3',
-      'L3 月度已核实利润申报',
-      '全对账确认额 + 全实绩带凭证费用（4,500 运费 + 1,500 合同杂费）锁月封账',
-      24,
-      1152000,
-      960000,
-      4500,
+      '第 3 层 · 月度已核实利润申报',
+      `按最终对账确认实绩与带凭证费用（单笔实绩运费 ${formatMoney(orderAllocFullCycle, { currency: 'CNY' })} + 合同杂费 ${formatMoney(contractOnlyCostCny, { currency: 'CNY' })}）封账核算`,
+      l2Tons,
+      l2Revenue,
+      l2NetPurchase,
+      orderAllocFullCycle,
       0,
-      1500,
+      contractOnlyCostCny,
     ),
   ]
 
   const globalSummaryCurrencyMode =
     state.includeForeignUsdCost || state.purchaseUsdNoFxRate ? 'MIXED' : 'SINGLE_CNY'
 
+  const activeLayerRow = layers.find((l) => l.layer === state.activeLayer) ?? layers[1]!
+  let headline = `当前焦点「${activeLayerRow.title}」：人民币经营毛利 ${activeLayerRow.grossMarginCny === null ? MISSING_VALUE : formatMoney(activeLayerRow.grossMarginCny, { currency: 'CNY' })}（毛利率 ${activeLayerRow.grossMarginRate === null ? MISSING_VALUE : formatPercent(activeLayerRow.grossMarginRate, { scale: 2, input: 'percent' })}）。`
+  if (breakerReason) {
+    headline = breakerReason
+  } else if (state.includeForeignUsdCost) {
+    headline = `人民币经营毛利保持纯净（${activeLayerRow.grossMarginCny === null ? MISSING_VALUE : formatMoney(activeLayerRow.grossMarginCny, { currency: 'CNY' })}），500.00 USD 异币费用单独分列，绝不把人民币和美元硬加在一起。`
+  } else if (state.highlightAntiDoubleCount) {
+    headline = `防重复扣费生效：按订单分摊的运费（${formatMoney(orderAllocApril, { currency: 'CNY' })}）只算在单笔里，合同级杂费（${formatMoney(contractOnlyCostCny, { currency: 'CNY' })}）只算在合同汇总里，两笔严格隔离。`
+  }
+
   return {
     layers,
     globalSummaryCurrencyMode,
-    antiDoubleCountNote:
-      '防双计规则：order_allocated（4,800 CNY）已计入单笔 profit_snapshots；归组汇总层严格通过 isCompanyContractOnlyBusinessCost 仅扣减 contract_only（1,500 CNY）+ 跨月台账差额（-300 CNY），绝不重复扣除运费。',
+    antiDoubleCountNote: `防双计说明：按订单分摊的运费（${formatMoney(orderAllocApril, { currency: 'CNY' })}）已计入单笔履约核算；合同汇总层只追加扣减「仅挂合同」的杂费（${formatMoney(contractOnlyCostCny, { currency: 'CNY' })}）和跨月费差（${formatMoney(orderAllocMayDelta, { currency: 'CNY' })}），绝不会把同一笔运费扣两次。`,
+    headline,
   }
 }
 
-export function buildOverviewNodes(state: SandboxState): readonly LineageNodeData[] {
-  const t1 = computeTopic1(state.topic1)
-  const t2 = computeTopic2(state.topic2)
-  const t3 = computeTopic3(state.topic3)
-  const t4 = computeTopic4(state.topic4)
-  const t5 = computeTopic5(state.topic5)
-  const t6 = computeTopic6(state.topic6)
+export interface SandboxChainResult {
+  topic1: Topic1Result
+  topic2: Topic2Result
+  topic3: Topic3Result
+  topic4: Topic4Result
+  topic5: Topic5Result
+  topic6: Topic6Result
+}
+
+/**
+ * 真正贯通 ① → ② → ③ → ⑤ → ④ → ⑥ 的全链路实时推演入口。
+ * 任一专题改参数，所有下游专题同步重算，零写死断层。
+ */
+export function computeSandboxChain(state: SandboxState): SandboxChainResult {
+  const topic1 = computeTopic1(state.topic1)
+  const topic2 = computeTopic2(state.topic2, topic1)
+  const topic3 = computeTopic3(state.topic3, topic2)
+  const topic5 = computeTopic5(state.topic5, {
+    alphaOrderAmtCny: topic2.saleRevenueCny,
+    estimatedFreightAmtCny: topic3.companyEffectiveCny,
+  })
+  const topic4 = computeTopic4(state.topic4, {
+    alphaSettledCny: topic2.saleRevenueCny,
+    paidOnInvoiceCny: topic5.actualAppliedPaymentCny,
+  })
+  const topic6 = computeTopic6(state.topic6, {
+    t1: topic1,
+    t2: topic2,
+    t3: topic3,
+    t3AllocationScope: state.topic3.allocationScope,
+  })
+
+  return { topic1, topic2, topic3, topic4, topic5, topic6 }
+}
+
+/**
+ * 总览页三泳道之间的真实业务流向与反向锁账连线。
+ */
+export const OVERVIEW_EDGES: readonly LineageEdgeData[] = [
+  { id: 'e-party-spec', from: 'ov-folio-party', to: 'ov-folio-spec', style: 'solid' },
+  { id: 'e-spec-contract', from: 'ov-folio-spec', to: 'ov-folio-contracts', style: 'solid' },
+  { id: 'e-contract-dispatch', from: 'ov-folio-contracts', to: 'ov-pacta-dispatch', style: 'thick', label: '下单扣额度' },
+  { id: 'e-dispatch-costs', from: 'ov-pacta-dispatch', to: 'ov-pacta-costs', style: 'solid' },
+  { id: 'e-costs-invoice', from: 'ov-pacta-costs', to: 'ov-pacta-invoice', style: 'solid' },
+  { id: 'e-pi-inv', from: 'ov-pacta-invoice', to: 'ov-richer-invoice', style: 'dashed', label: '送财务核票' },
+  { id: 'e-cost-settle', from: 'ov-pacta-costs', to: 'ov-richer-settle', style: 'dashed', label: '费用进对账' },
+  { id: 'e-inv-settle', from: 'ov-richer-invoice', to: 'ov-richer-settle', style: 'solid' },
+  { id: 'e-settle-profit', from: 'ov-richer-settle', to: 'ov-richer-profit', style: 'thick' },
+  {
+    id: 'e-lock-back',
+    from: 'ov-richer-settle',
+    to: 'ov-pacta-dispatch',
+    style: 'lock',
+    label: '对账确认 → 锁死改单',
+    reverseArrow: true,
+  },
+] as const
+
+export function buildOverviewNodes(
+  state: SandboxState,
+  precomputed?: SandboxChainResult,
+): readonly LineageNodeData[] {
+  const chain = precomputed ?? computeSandboxChain(state)
+  const { topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
   const l2 = t6.layers[1]!
 
   return [
-    // Lane 1: Folio
+    // 泳道 1：Folio 共同资料
     {
       id: 'ov-folio-party',
       app: 'folio',
       domain: 'contract',
-      code: 'FE-000001 / 12 / 21',
-      title: '主体与集团主档',
-      subtitle: '多选角色 + 供应商细分 · 集团非签约法人',
-      statusLabel: '唯一主数据源',
+      code: '第 1 步 · 主体建档',
+      title: '往来集团与签约主体',
+      subtitle: '集团用于归总管理，真正签约、开票与收付款必须落到法律主体',
+      statusLabel: '共同资料',
       statusTone: 'info',
       roles: ['assistant', 'supply_chain', 'finance'],
       topicId: '1',
+      rules: [
+        '集团只用于业务归总统计，不直接签约、开票或收付款。',
+        '法律主体支持多选角色（我方 / 客户 / 供应商），选供应商时须标明细分类型。',
+        '建档一次全站复用，历史已出单据自动保留当时的主体名称快照。',
+      ],
       fullMetrics: [
         { label: '我方主体', value: CASE_MASTER_DATA.ownEntity.name },
-        { label: '下游集团', value: `${CASE_MASTER_DATA.customerGroup.name}（2法人）` },
+        { label: '下游集团', value: `${CASE_MASTER_DATA.customerGroup.name}（2 家法人）` },
       ],
       zeroAmountMetrics: [
         { label: '我方主体', value: CASE_MASTER_DATA.ownEntity.name },
-        { label: '下游集团', value: '华东烘焙 / 华南餐饮' },
+        { label: '下游客户', value: '华东烘焙 / 华南餐饮（演示）' },
       ],
       liveLocation: {
         app: 'folio',
-        appLabel: 'Folio（资料）',
-        pagePath: 'Folio > 往来集团 / 往来主体 / 我方主体',
-        physicalTables: 'folio.customer_groups / folio.counterparties / folio.own_entities',
-        href: '/trada/folio/',
+        appLabel: 'Folio 共同资料',
+        roleSummary: '由资料管理员在 Folio 统一建档；业务员可在 Pacta 内查阅对应目录',
+        pagePath: 'Folio 往来集团 / 往来主体',
+        actions: [
+          {
+            label: '前往真实工作区：Folio 往来集团',
+            app: 'folio',
+            href: '/trada/folio/?view=groups',
+            fallbackPactaHref: '/trada/pacta/?view=folio-groups',
+            fallbackPactaLabel: '前往真实工作区：Pacta 往来集团',
+            fallbackRicherHref: '/trada/richer/?view=folioGroups',
+            fallbackRicherLabel: '前往真实工作区：Richer 往来集团',
+          },
+          {
+            label: '前往真实工作区：Folio 往来主体',
+            app: 'folio',
+            href: '/trada/folio/?view=entities',
+            fallbackPactaHref: '/trada/pacta/?view=folio-counterparties',
+            fallbackPactaLabel: '前往真实工作区：Pacta 往来主体',
+            fallbackRicherHref: '/trada/richer/?view=folioCounterparties',
+            fallbackRicherLabel: '前往真实工作区：Richer 往来主体',
+          },
+        ],
       },
     },
     {
       id: 'ov-folio-spec',
       app: 'folio',
       domain: 'contract',
-      code: '25kg/箱 · 仓≠点',
+      code: '第 2 步 · 规格仓点',
       title: '产品规格与仓点隔离',
-      subtitle: '40 箱 = 1.000 吨 · 库存仓与客户地点物理隔离',
+      subtitle: '40 箱 = 1 吨统一换算，库存仓与客户收货地点严格分开',
       statusLabel: '换算基准',
       statusTone: 'neutral',
       roles: ['assistant', 'supply_chain', 'sales'],
       topicId: '1',
+      rules: [
+        '产品净重（25kg/箱）决定了箱数与吨数的精准换算，下单按整箱取整避免半箱尾差。',
+        '库存仓专管物理存货与发货，客户地点专管客户收货地址，两者严禁混用。',
+        '企业印章与个人签名在 Folio 一站式托管，按授权复用于制单与用印。',
+      ],
       fullMetrics: [
-        { label: '库存仓', value: '上海洋山冷库' },
-        { label: '客户地点', value: '苏州中心仓 / 广州配送站' },
+        { label: '库存发货仓', value: '上海洋山冷库' },
+        { label: '客户收货点', value: '苏州中心仓 / 广州配送站' },
       ],
       zeroAmountMetrics: [
-        { label: '净重换算', value: '25 kg/箱（40 箱/吨）' },
-        { label: '物理隔离', value: '库存仓 ≠ 客户地点' },
+        { label: '换算标准', value: '25 公斤/箱（40 箱/吨）' },
+        { label: '仓点原则', value: '库存仓与客户地点严格隔离' },
       ],
       liveLocation: {
         app: 'folio',
-        appLabel: 'Folio（资料）',
-        pagePath: 'Folio > 产品 / 仓库 / 印章与签名',
-        physicalTables: 'folio.products / folio.locations / folio.signing_assets',
-        href: '/trada/folio/',
+        appLabel: 'Folio 共同资料',
+        roleSummary: '由资料管理员维护产品与仓点；业务员可在 Pacta 共同资料内查看',
+        pagePath: 'Folio 产品目录 / 仓库与地点',
+        actions: [
+          {
+            label: '前往真实工作区：Folio 产品目录',
+            app: 'folio',
+            href: '/trada/folio/?view=products',
+            fallbackPactaHref: '/trada/pacta/?view=folio-products',
+            fallbackPactaLabel: '前往真实工作区：Pacta 产品目录',
+            fallbackRicherHref: '/trada/richer/?view=folioProducts',
+            fallbackRicherLabel: '前往真实工作区：Richer 产品目录',
+          },
+          {
+            label: '前往真实工作区：Folio 仓库与地点',
+            app: 'folio',
+            href: '/trada/folio/?view=locations',
+            fallbackPactaHref: '/trada/pacta/?view=folio-locations',
+            fallbackPactaLabel: '前往真实工作区：Pacta 仓库目录',
+          },
+        ],
       },
     },
     {
       id: 'ov-folio-contracts',
       app: 'folio',
       domain: 'contract',
-      code: 'FC-1001 / FC-2001',
-      title: '合同主档与补充协议',
-      subtitle: state.topic1.addendumMode === 'incremental' ? '增量追加 +20t（可直挂订单）' : '修订调价至 50,000（禁直挂）',
-      statusLabel: state.topic1.addendumMode === 'incremental' ? '增量协议' : '修订覆盖',
+      code: '第 3 步 · 合同额度',
+      title: '采购与销售合同及补充协议',
+      subtitle: state.topic1.addendumMode === 'incremental' ? '增量协议追加 20 吨（可自动顺延）' : '调价修订协议（更新单价不重复算量）',
+      statusLabel: state.topic1.addendumMode === 'incremental' ? '增量追加' : '调价修订',
       statusTone: state.topic1.addendumMode === 'incremental' ? 'info' : 'warning',
       roles: ['sales', 'supply_chain', 'finance'],
       topicId: '1',
+      rules: [
+        '年度框架总协议不能直接挂单，必须先拆分正式可执行子合同。',
+        '增量补充协议会增加总数量且允许超量自动顺延；调价修订协议只改条款不重复算额度。',
+        '港口备库出货不再重复扣减采购合同额度，混放冷库缺价时显示 — 不补 0。',
+      ],
       waterline: {
-        summary: `采余 ${formatQuantity(t1.purchaseRemainingTons, { scale: 3, trimZeros: true, unit: '吨' })} / 100 吨`,
+        summary: `采购剩余 ${formatQuantity(t1.purchaseRemainingTons, { scale: 3, trimZeros: true, unit: '吨' })} / ${t1.purchaseAgreedTons} 吨`,
         segments: [
-          { id: 'used', label: '已发运', ratio: Math.min(1, t1.purchaseDispatchedTons / 100), tone: 'brand' },
-          { id: 'flex', label: '机动敞口', ratio: 0.1, tone: 'info' },
+          { id: 'used', label: '已发运', ratio: Math.min(1, t1.purchaseDispatchedTons / t1.purchaseAgreedTons), tone: 'brand' },
+          { id: 'flex', label: '机动敞口', ratio: t1.purchaseFlexOpenTons / t1.purchaseAgreedTons, tone: 'info' },
         ],
       },
       fullMetrics: [
-        { label: '采购主合同', value: '100.000 吨 · 40,000.00 CNY/吨', isNumeric: true },
+        { label: '采购主合同', value: '100 吨 · 40,000 元/吨', isNumeric: true },
         {
-          label: 'Alpha 销售有效',
-          value: `${formatQuantity(t1.saleAlphaEffectiveTons, { scale: 3, unit: '吨' })} · ${formatMoney(t1.saleAlphaEffectivePriceCny, { currency: 'CNY' })}`,
+          label: '本单有效销售',
+          value: `${formatQuantity(t1.saleAlphaEffectiveTons, { scale: 1, unit: '吨' })} · ${formatMoney(t1.saleAlphaEffectivePriceCny, { currency: 'CNY', scale: 0 })}`,
           isNumeric: true,
         },
       ],
       zeroAmountMetrics: [
-        { label: '采购主合同', value: '100.000 吨（4,000 箱）', isNumeric: true },
-        { label: 'Alpha 有效', value: formatQuantity(t1.saleAlphaEffectiveTons, { scale: 3, unit: '吨' }), isNumeric: true },
+        { label: '采购总量', value: '100 吨（4,000 箱）', isNumeric: true },
+        { label: '销售有效量', value: formatQuantity(t1.saleAlphaEffectiveTons, { scale: 1, unit: '吨' }), isNumeric: true },
       ],
       liveLocation: {
         app: 'folio',
         appLabel: 'Folio / Pacta',
-        pagePath: 'Folio > 合同  |  Pacta > 合同管理',
-        physicalTables: 'folio.contracts / folio.contract_products / folio.contract_supply_links',
-        href: '/trada/pacta/?view=contracts',
+        roleSummary: '合同原件归档在 Folio，日常合同管理与配货下单在 Pacta 执行',
+        pagePath: 'Folio 合同档案 / Pacta 合同管理',
+        actions: [
+          {
+            label: '前往真实工作区：Pacta 合同管理',
+            app: 'pacta',
+            href: '/trada/pacta/?view=contracts',
+          },
+          {
+            label: '前往真实工作区：Folio 合同档案',
+            app: 'folio',
+            href: '/trada/folio/?view=contracts',
+            fallbackRicherHref: '/trada/richer/?view=folioContracts',
+            fallbackRicherLabel: '前往真实工作区：Richer 合同档案',
+          },
+        ],
       },
     },
 
-    // Lane 2: Pacta
+    // 泳道 2：Pacta 合同履约
     {
       id: 'ov-pacta-dispatch',
       app: 'pacta',
       domain: 'fulfillment',
-      code: 'PD-000101 / PV-000088',
-      title: '排车发运与同源 PDF',
-      subtitle: '单价冻结快照 · 送货单身份证自动脱敏 /',
-      statusLabel: t2.pdfGenerated ? '已出单冻结' : '待排车',
-      statusTone: t2.pdfGenerated ? 'ok' : 'info',
+      code: '第 4 步 · 排车签收',
+      title: '排车发运、制单与签收',
+      subtitle: '历史单据冻结原条款；少收时好货退回与在途货损分开算账',
+      statusLabel: !t2.financialRowsActive ? '已撤单停用' : t2.shortageCartons > 0 ? `少收 ${t2.shortageCartons} 箱` : '正常签收',
+      statusTone: !t2.financialRowsActive ? 'danger' : t2.shortageCartons > 0 ? 'warning' : 'ok',
       locked: t5.isAnyLockActive,
       lockSource: t5.activeLockSources[0],
       roles: ['sales', 'assistant', 'supply_chain'],
       topicId: '2',
+      rules: [
+        '排车导出提货单与送货单后，购方名称与执行单价自动冻结，不受后续改名或调价影响。',
+        '送货单面向客户自动隐藏司机身份证号（显示 /），保护隐私。',
+        '客户少收时：好货退回同步退还采购额度；在途货损锁死采购实提额度，通过物流赔付冲回损失。',
+      ],
       waterline: {
         summary: `实收 ${t2.receivedCartons} / 实提 ${t2.dispatchedCartons} 箱`,
         segments: [
-          { id: 'recv', label: '实收', ratio: t2.receivedCartons / t2.dispatchedCartons, tone: 'ok' },
-          { id: 'short', label: '少收', ratio: t2.shortageCartons / t2.dispatchedCartons, tone: 'warning' },
+          { id: 'recv', label: '实收', ratio: t2.dispatchedCartons > 0 ? t2.receivedCartons / t2.dispatchedCartons : 0, tone: 'ok' },
+          { id: 'short', label: '少收', ratio: t2.dispatchedCartons > 0 ? t2.shortageCartons / t2.dispatchedCartons : 0, tone: 'warning' },
         ],
       },
       fullMetrics: [
-        { label: '实收吨位', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
-        { label: '零金额协同', value: `${t5.pactaProjection.statementStatus} · ${t4.pactaZeroAmountStatus.alphaInvoiceStatus}` },
+        { label: '本单实收', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
+        { label: '协同进度', value: `${t5.pactaProjection.statementStatus} · ${t4.pactaZeroAmountStatus.alphaInvoiceStatus}` },
       ],
       zeroAmountMetrics: [
-        { label: '实收吨位', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
+        { label: '本单实收', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
         { label: '财务微状态', value: `${t5.pactaProjection.statementStatus} · ${t5.pactaProjection.paymentStatus}` },
       ],
       liveLocation: {
         app: 'pacta',
-        appLabel: 'Pacta（合同履约）',
-        pagePath: 'Pacta > 订单管理 / 制单台',
-        physicalTables: 'pacta.dispatch_batches / vehicle_groups / dispatch_documents / order_finance_status_projections',
-        href: '/trada/pacta/?view=orders',
+        appLabel: 'Pacta 合同履约',
+        roleSummary: '由业务员与供应链在 Pacta 订单管理、制单台完成发运与签收',
+        pagePath: 'Pacta 订单管理 / 制单台 / FormDesk',
+        actions: [
+          { label: '前往真实工作区：Pacta 订单管理', app: 'pacta', href: '/trada/pacta/?view=orders' },
+          { label: '前往真实工作区：Pacta 制单台', app: 'pacta', href: '/trada/pacta/?view=draft' },
+          { label: '前往真实工作区：FormDesk 制单', app: 'formdesk', href: '/trada/formdesk/' },
+        ],
       },
     },
     {
       id: 'ov-pacta-costs',
       app: 'pacta',
       domain: 'cost',
-      code: 'BC-000051',
-      title: '统一业务费用与分摊',
-      subtitle: '9 类费用 · 先切表外拼车 · 最大余数法',
-      statusLabel: state.topic3.mayReconciled ? '已核平' : '预估态',
-      statusTone: state.topic3.mayReconciled ? 'ok' : 'warning',
+      code: '第 5 步 · 业务费用',
+      title: '同车运费与业务费用分摊',
+      subtitle: '先切出表外拼车，再按实收吨位精确分摊到分；跨月用差额追平',
+      statusLabel: !t3.includedInCompanyCost ? '非我方承担' : state.topic3.mayReconciled ? '已跨月核平' : '预估分摊中',
+      statusTone: !t3.includedInCompanyCost ? 'neutral' : state.topic3.mayReconciled ? 'ok' : 'info',
       locked: state.topic5.locks.businessCostReconciled || t5.estimatedFreightLockedOnConfirm,
-      lockSource: '费用已实绩对账',
+      lockSource: '业务费用已实绩对账',
       roles: ['sales', 'supply_chain', 'finance'],
       topicId: '3',
+      rules: [
+        '同车拼装表外货时，先把外部吨位对应的运费切出去，绝不让本公司订单多背成本。',
+        '按实收吨位精准分摊到整分，1 分钱尾差按稳定顺序归属，总额严丝合缝。',
+        '上月已锁账时，下月运费实绩变动只补记当月差额，绝不倒改上月历史报表。',
+      ],
       fullMetrics: [
-        { label: '本司有效净额', value: formatMoney(t3.companyEffectiveCny, { currency: 'CNY' }), isNumeric: true },
-        { label: '5月跨月费差', value: formatMoney(t3.totalMayCrossMonthDeltaCny, { currency: 'CNY' }), isNumeric: true },
+        { label: '本司有效费用', value: formatMoney(t3.companyEffectiveCny, { currency: 'CNY' }), isNumeric: true },
+        { label: '本单分摊额', value: formatMoney(t3.alphaOrderFullCycleCostCny, { currency: 'CNY' }), isNumeric: true },
       ],
       zeroAmountMetrics: [
         { label: '费用类型', value: t3.costTypeLabel },
-        { label: '费用头归组', value: t3.headerDealIdDisplay },
+        { label: '挂靠方式', value: state.topic3.allocationScope === 'order_allocated' ? '按订单分摊' : '仅挂合同' },
       ],
       liveLocation: {
         app: 'pacta',
         appLabel: 'Pacta / Richer',
-        pagePath: 'Pacta > 费用管理 > 业务费用  |  Richer > 履约核算',
-        physicalTables: 'public.other_cost_items / other_cost_entries / other_cost_allocation_ledger',
-        href: '/trada/pacta/?view=costs',
+        roleSummary: '业务端在 Pacta 登记费用，财务在 Richer 履约核算完成分摊与对账',
+        pagePath: 'Pacta 业务费用 / Richer 履约核算',
+        actions: [
+          { label: '前往真实工作区：Pacta 业务费用', app: 'pacta', href: '/trada/pacta/?view=costs' },
+          { label: '前往真实工作区：Richer 履约核算', app: 'richer', href: '/trada/richer/?view=fulfillmentCosting' },
+        ],
       },
     },
     {
       id: 'ov-pacta-invoice',
       app: 'pacta',
       domain: 'invoice',
-      code: 'PI-000019',
-      title: '按卡批量交票协同',
-      subtitle: '1B 仅识 8 个票头字段 · 原件仅本人可读',
+      code: '第 6 步 · 业务交票',
+      title: '按单交票协同（业务零金额）',
+      subtitle: '只识别 8 项票头信息与开票状态，不显示单价、税额与金额',
       statusLabel: t4.pactaZeroAmountStatus.alphaInvoiceStatus,
       statusTone: t4.pactaZeroAmountStatus.alphaInvoiceStatus === '已开票' ? 'ok' : 'info',
       roles: ['sales', 'assistant'],
       topicId: '4',
+      rules: [
+        '业务端交票界面物理隔离所有金额列，仅展示发票号、购销方等 8 项基础票头。',
+        '发票原件严格按提交人本人私有隔离，其他人（包括直属主管）也无法查看下属原件。',
+        '财务退回发票时只推送标准退回原因，杜绝备注文字里泄露金额。',
+      ],
       fullMetrics: [
-        { label: '业务侧金额', value: '物理零金额列（仅状态）', tone: 'muted' },
-        { label: '订单微状态', value: `${t4.pactaZeroAmountStatus.alphaInvoiceStatus} / ${t4.pactaZeroAmountStatus.betaInvoiceStatus}` },
+        { label: '业务侧可见', value: '零金额视图（仅票头与进度）', tone: 'muted' },
+        { label: '本单开票进度', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
       ],
       zeroAmountMetrics: [
-        { label: '可见字段', value: '仅 8 项票头 · 本人隔离' },
-        { label: '协同回显', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
+        { label: '可见范围', value: '仅 8 项票头 · 本人原件隔离' },
+        { label: '当前进度', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
       ],
       liveLocation: {
         app: 'pacta',
-        appLabel: 'Pacta（合同履约）',
-        pagePath: 'Pacta > 发票提交',
-        physicalTables: 'pacta.invoice_submissions（P0-1 本人隔离）',
-        href: '/trada/pacta/?view=invoices',
+        appLabel: 'Pacta 合同履约',
+        roleSummary: '由业务员在 Pacta 发票提交页上传发票并跟踪核验状态',
+        pagePath: 'Pacta 发票提交',
+        note: '发票提交列表按提交人本人隔离，打开后仅展示您本人提交的真实记录。',
+        actions: [
+          { label: '前往真实工作区：Pacta 发票提交', app: 'pacta', href: '/trada/pacta/?view=invoices' },
+        ],
       },
     },
 
-    // Lane 3: Richer
+    // 泳道 3：Richer 管理会计
     {
       id: 'ov-richer-invoice',
       app: 'richer',
       domain: 'invoice',
-      code: 'INV-000031',
-      title: '财务发票账本多对多',
-      subtitle: '同库待核验队列 → 未票余额扣减与红冲防倒挂',
-      statusLabel: t4.redInvoiceBlockedReason ? '红冲被拦' : state.topic4.financeAction === 'booked' ? '已入账拆挂' : '待核验',
+      code: '第 7 步 · 财务入票',
+      title: '财务发票账本与多对多拆挂',
+      subtitle: '实时接收业务交票，按未票余额拆分入账，红冲受已收款额保护',
+      statusLabel: t4.redInvoiceBlockedReason ? '红冲已拦截' : state.topic4.invoiceVoided ? '已作废' : state.topic4.financeAction === 'booked' ? '已拆挂入账' : '待财务核验',
       statusTone: t4.redInvoiceBlockedReason ? 'danger' : state.topic4.financeAction === 'booked' ? 'ok' : 'warning',
       roles: ['finance'],
       topicId: '4',
+      rules: [
+        '一张发票可按未开票余额拆挂给多笔订单，也可多张发票对应同一笔订单。',
+        '红字发票冲销不能把蓝票净额冲到低于已核销收款额，防止收款倒挂。',
+        '发票作废后，原本扣减的订单未票余额自动全额回退。',
+      ],
       waterline: {
-        summary: `已拆 ${formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY', scale: 0 })} / 1,936,000 CNY`,
+        summary: `已开票 ${formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY', scale: 0 })} / 应结 ${formatMoney(t4.totalRelatedSettledCny, { currency: 'CNY', scale: 0 })}`,
         segments: [
-          { id: 'invoiced', label: '已开票', ratio: Math.min(1, t4.effectiveNetInvoiceCny / 1936000), tone: 'info' },
+          {
+            id: 'invoiced',
+            label: '已开票',
+            ratio: t4.totalRelatedSettledCny > 0 ? Math.min(1, t4.effectiveNetInvoiceCny / t4.totalRelatedSettledCny) : 0,
+            tone: 'info',
+          },
         ],
       },
       fullMetrics: [
-        { label: '价税合计', value: formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY' }), isNumeric: true },
-        { label: 'Alpha 未票余', value: formatMoney(t4.allocations[0]!.unbilledBalanceCny, { currency: 'CNY' }), isNumeric: true },
+        { label: '有效净票额', value: formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY' }), isNumeric: true },
+        { label: '本单未票余额', value: formatMoney(t4.allocations[0]!.unbilledBalanceCny, { currency: 'CNY' }), isNumeric: true },
       ],
       zeroAmountMetrics: [
-        { label: '拆挂状态', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
+        { label: '财务开票状态', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
       ],
       liveLocation: {
         app: 'richer',
-        appLabel: 'Richer（管理会计）',
-        pagePath: 'Richer > 应收应付 > 发票管理',
-        physicalTables: 'public.ar_ap_invoices / public.ar_ap_invoice_allocations',
-        href: '/trada/richer/?view=finance&subview=invoices',
+        appLabel: 'Richer 管理会计',
+        roleSummary: '由财务团队在 Richer 应收应付 > 发票管理核验与拆挂',
+        pagePath: 'Richer 发票管理',
+        actions: [
+          { label: '前往真实工作区：Richer 发票管理', app: 'richer', href: '/trada/richer/?view=finance&subview=invoices' },
+        ],
       },
     },
     {
       id: 'ov-richer-settle',
       app: 'richer',
       domain: 'settlement',
-      code: 'ST-000009 / PAY-000015',
-      title: '跨合同对账、核销与锁账',
-      subtitle: '确认瞬间锁实际冲预估 · 5 类反向锁账护栏',
-      statusLabel: t5.isAnyLockActive ? `已锁账(${t5.activeLockSources.length})` : '未锁账',
-      statusTone: t5.isAnyLockActive ? 'warning' : 'neutral',
+      code: '第 8 步 · 对账锁账',
+      title: '打包对账、核销与反向锁账',
+      subtitle: '确认对账或收款后自动反向锁死业务改单，但始终放行补传签收单',
+      statusLabel: t5.isAnyLockActive ? `已锁账（${t5.activeLockSources.length} 项）` : '未锁账',
+      statusTone: t5.isAnyLockActive ? 'warning' : 'ok',
       locked: t5.isAnyLockActive,
-      lockSource: '反向拦截 Pacta 删改',
+      lockSource: '反向保护上游订单不被误改',
       roles: ['finance', 'sales'],
       topicId: '5',
+      rules: [
+        '同一往来主体、同一币种的多笔合同货款与费用，可打包进同一张账期对账单。',
+        '无论先收款后开票还是先开票后收款，可核销金额自动封顶防超收。',
+        '触发 5 类财务锁中任意一项，上游业务删改自动拦截，但补传签收单永远绿灯放行。',
+      ],
       waterline: {
-        summary: `已核销 ${formatMoney(t5.actualAppliedPaymentCny, { currency: 'CNY', scale: 0 })} / ${formatMoney(t5.statementTotalCny, { currency: 'CNY', scale: 0 })}`,
+        summary: `已核销 ${formatMoney(t5.actualAppliedPaymentCny, { currency: 'CNY', scale: 0 })} / 对账 ${formatMoney(t5.statementTotalCny, { currency: 'CNY', scale: 0 })}`,
         segments: [
           {
             id: 'paid',
-            label: '已收款',
+            label: '已核销',
             ratio: t5.statementTotalCny > 0 ? Math.min(1, t5.actualAppliedPaymentCny / t5.statementTotalCny) : 0,
             tone: 'ok',
           },
@@ -1284,27 +1678,35 @@ export function buildOverviewNodes(state: SandboxState): readonly LineageNodeDat
       ],
       liveLocation: {
         app: 'richer',
-        appLabel: 'Richer（管理会计）',
-        pagePath: 'Richer > 应收应付 > 账期对账单 / 收付款核销',
-        physicalTables: 'public.ar_ap_statements / ar_ap_statement_lines / ar_ap_payments',
-        href: '/trada/richer/?view=finance&subview=statements',
+        appLabel: 'Richer 管理会计',
+        roleSummary: '由财务团队在 Richer 完成对账确认与收付款核销',
+        pagePath: 'Richer 账期对账单 / 收付款核销',
+        actions: [
+          { label: '前往真实工作区：Richer 账期对账单', app: 'richer', href: '/trada/richer/?view=finance&subview=statements' },
+          { label: '前往真实工作区：Richer 收付款核销', app: 'richer', href: '/trada/richer/?view=finance&subview=payments' },
+        ],
       },
     },
     {
       id: 'ov-richer-profit',
       app: 'richer',
       domain: t6.globalSummaryCurrencyMode === 'MIXED' ? 'currency' : 'settlement',
-      code: 'L1 → L2 → L3',
-      title: '三层分币种经营毛利',
-      subtitle: '防双计 · 异币严禁混加 · 缺值显 — 不补 0',
-      statusLabel: l2.grossMarginCny === null ? '已熔断 —' : t6.globalSummaryCurrencyMode === 'MIXED' ? '多币分列' : 'CNY 纯净',
+      code: '第 9 步 · 经营毛利',
+      title: '三层分币种经营毛利核算',
+      subtitle: '签约预计 → 履约快照 → 月度核实，缺价/未锁汇显 —，异币严禁混加',
+      statusLabel: l2.grossMarginCny === null ? '缺价保护 —' : t6.globalSummaryCurrencyMode === 'MIXED' ? '多币种分列' : '人民币核算',
       statusTone: l2.grossMarginCny === null ? 'danger' : t6.globalSummaryCurrencyMode === 'MIXED' ? 'warning' : 'ok',
       currencyTag: t6.globalSummaryCurrencyMode === 'MIXED' ? 'CNY + USD' : 'CNY',
       roles: ['finance'],
       topicId: '6',
+      rules: [
+        '按签约预计、履约快照、月度核实三层推进，清晰看懂利润从预估到落袋的变化。',
+        '单笔分摊运费与合同级杂费严格分账，绝不会把同一笔运费扣两次。',
+        '遇到缺采购单价、未定价入库或外币未锁汇时统一显示 —，严禁补 0 虚增利润。',
+      ],
       fullMetrics: [
         {
-          label: 'Alpha L2 毛利',
+          label: '履约快照毛利',
           value: l2.grossMarginCny === null ? MISSING_VALUE : formatMoney(l2.grossMarginCny, { currency: 'CNY' }),
           tone: l2.grossMarginCny === null ? 'danger' : 'ok',
           isNumeric: true,
@@ -1315,20 +1717,23 @@ export function buildOverviewNodes(state: SandboxState): readonly LineageNodeDat
             l2.grossMarginRate === null
               ? MISSING_VALUE
               : l2.foreignCurrencyCostUsd
-                ? `${formatPercent(l2.grossMarginRate, { scale: 2, input: 'percent' })} · 另含 500.00 USD`
+                ? `${formatPercent(l2.grossMarginRate, { scale: 2, input: 'percent' })} · 另含 500 USD`
                 : formatPercent(l2.grossMarginRate, { scale: 2, input: 'percent' }),
           isNumeric: true,
         },
       ],
       zeroAmountMetrics: [
-        { label: '毛利可见性', value: '仅 Richer 授权可见', tone: 'muted' },
+        { label: '查看权限', value: '仅财务与授权管理层可见', tone: 'muted' },
       ],
       liveLocation: {
         app: 'richer',
-        appLabel: 'Richer（管理会计）',
-        pagePath: 'Richer > 经营透视  |  Richer > 配货与毛利看板',
-        physicalTables: 'public.profit_snapshots / warehouse_pool_cost_buckets / verified_profit_declarations',
-        href: '/trada/richer/?view=analysis',
+        appLabel: 'Richer 管理会计',
+        roleSummary: '由财务与管理层在 Richer 经营透视与配货毛利看板查阅',
+        pagePath: 'Richer 经营透视 / 配货与毛利看板',
+        actions: [
+          { label: '前往真实工作区：Richer 经营透视', app: 'richer', href: '/trada/richer/?view=analysis' },
+          { label: '前往真实工作区：Richer 配货与毛利看板', app: 'richer', href: '/trada/richer/?view=allocationMatrix' },
+        ],
       },
     },
   ]

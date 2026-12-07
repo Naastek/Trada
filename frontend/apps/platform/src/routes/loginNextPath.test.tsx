@@ -96,9 +96,11 @@ describe('login destination paths', () => {
     expect(isLegacyOverviewNextPath('/trada/passauth/?view=overview&flow=plan-order-seal')).toBe(true)
     expect(canonicalOverviewPath('/trada/passauth/?view=overview&flow=plan-order-seal#top')).toBe('/trada/?flow=plan-order-seal#top')
     expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3')).toBe('/trada/?mode=sandbox&topic=3')
-    expect(resolvePostLoginDestination(operator, '/trada/?mode=sandbox&topic=5')).toEqual({
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=pacta')).toBe('/trada/?mode=sandbox&topic=3&from=pacta')
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=https://evil.example')).toBe('/trada/?mode=sandbox&topic=3')
+    expect(resolvePostLoginDestination(operator, '/trada/?mode=sandbox&topic=5&from=richer')).toEqual({
       kind: 'overview',
-      url: '/trada/?mode=sandbox&topic=5',
+      url: '/trada/?mode=sandbox&topic=5&from=richer',
     })
 
     expect(resolvePostLoginDestination(operator, null, { pathname: '/trada/login', search: '', hash: '' })).toEqual({

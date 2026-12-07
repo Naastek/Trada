@@ -244,6 +244,15 @@ a.trada-overview-card:focus-visible .trada-overview-card__icon {
 }
 
 /* Workflow tabs */
+.trada-overview-guide-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .trada-overview-scope-scroll {
   min-width: 0;
   max-width: 100%;

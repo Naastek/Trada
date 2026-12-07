@@ -579,7 +579,11 @@ export function CostsVariancesPage({
         onChange={onTabChange}
         actions={
           <PageActions>
-            <SandboxEntryButton topic="3" />
+            <SandboxEntryButton
+              topic={activeTab === 'claims' ? '2' : '3'}
+              sourceApp="pacta"
+              isPlatformAdmin={Boolean(actor?.isPlatformAdmin)}
+            />
             <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadData()}>
               刷新
             </Button>

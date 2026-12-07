@@ -82,15 +82,12 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(formdeskLink).toHaveClass('trada-specular-card')
     expect(within(launcher).getByText('管理会计 · 未开通')).toBeInTheDocument()
 
-    // Default view renders the embedded Trade Lineage & Deduction Sandbox.
-    expect(screen.getByRole('tab', { name: '业财扣减沙盘' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByTestId('trade-lineage-sandbox')).toBeInTheDocument()
-
-    // Switch to a cross-app basic workflow chain and verify URL sync.
-    await user.click(screen.getByRole('tab', { name: '资料建档与合同录入' }))
+    // Default view renders the clean cross-app WorkflowCanvas (not an embedded sandbox).
+    expect(screen.queryByTestId('trade-lineage-sandbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '资料建档与合同录入' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('region', { name: '资料建档与合同录入 跨软件流程' })).toBeInTheDocument()
 
-    // Switch to another workflow chain.
+    // Switch to another workflow chain and verify URL sync.
     await user.click(screen.getByRole('tab', { name: '发运费用与利润核销' }))
     expect(window.location.pathname).toBe('/trada/')
     expect(window.location.search).not.toContain('view=overview')
@@ -98,13 +95,15 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(document.title).toBe('Trada｜所有应用')
     expect(screen.getByRole('region', { name: '发运费用与利润核销 跨软件流程' })).toBeInTheDocument()
 
-    // Switch back to sandbox and expand fullscreen.
-    await user.click(screen.getByRole('tab', { name: '业财扣减沙盘' }))
-    await user.click(screen.getByRole('button', { name: '全屏展开沙盘' }))
+    // Enter fullscreen 业财规则沙盘 from clean overview button, switch topic with pushState, and return cleanly.
+    await user.click(screen.getByRole('button', { name: '业财规则沙盘' }))
     expect(window.location.search).toContain('mode=sandbox')
     expect(await screen.findByRole('button', { name: '返回所有应用' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '② 履约与签收' }))
+    expect(window.location.search).toContain('topic=2')
     await user.click(screen.getByRole('button', { name: '返回所有应用' }))
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
+    expect(screen.queryByTestId('trade-lineage-sandbox')).not.toBeInTheDocument()
 
     // Navigate to account center and verify title & browser back history.
     await user.click(screen.getByRole('button', { name: '账号' }))

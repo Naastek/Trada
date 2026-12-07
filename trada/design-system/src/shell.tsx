@@ -262,6 +262,22 @@ function isCurrentOverviewLocation(overviewHref: string): boolean {
   }
 }
 
+const SANDBOX_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka'])
+
+function buildSandboxSwitchHref(
+  overviewHref: string,
+  options: readonly AppSwitchMenuOption[],
+): string {
+  const params = new URLSearchParams()
+  params.set('mode', 'sandbox')
+  params.set('topic', 'overview')
+  const currentKey = options.find((opt) => opt.current)?.key
+  if (currentKey && SANDBOX_RETURN_SOURCES.has(currentKey)) {
+    params.set('from', currentKey)
+  }
+  return `${overviewHref}?${params.toString()}`
+}
+
 /** Shared desktop hover & click app-switch menu for expanded and collapsed sidebars. */
 export function AppSwitchMenu({
   options,
@@ -355,6 +371,7 @@ export function AppSwitchMenu({
 
   const groups = groupAppSwitchOptions(options)
   const overviewCurrent = isCurrentOverviewLocation(overviewHref)
+  const sandboxHref = buildSandboxSwitchHref(overviewHref, options)
 
   const handleLinkNavigation = (event: ReactMouseEvent<HTMLAnchorElement>, href: string, isCurrent: boolean) => {
     if (isCurrent) {
@@ -440,10 +457,10 @@ export function AppSwitchMenu({
           <a
             className="sidebar-app-switch__option sidebar-app-switch__overview-option sidebar-app-switch__sandbox-option"
             role="menuitem"
-            href={`${overviewHref}?mode=sandbox&topic=overview`}
-            onClick={(event) => handleLinkNavigation(event, `${overviewHref}?mode=sandbox&topic=overview`, false)}
+            href={sandboxHref}
+            onClick={(event) => handleLinkNavigation(event, sandboxHref, false)}
           >
-            <span className="sidebar-app-switch__option-name">业财沙盘</span>
+            <span className="sidebar-app-switch__option-name">业财规则沙盘</span>
           </a>
         </div>
         {groups.map((group) => (
@@ -567,6 +584,7 @@ export function MobileAppSwitch({
   }
 
   const overviewPending = pendingKey === '__overview__'
+  const sandboxHref = buildSandboxSwitchHref(overviewHref, options)
 
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
     <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>所有应用</h2>
@@ -585,10 +603,10 @@ export function MobileAppSwitch({
     </a>
     <a
       className="mobile-menu__item mobile-app-switch__option mobile-app-switch__overview"
-      href={`${overviewHref}?mode=sandbox&topic=overview`}
-      onClick={(event) => handleNavigationClick(event, '__sandbox__', `${overviewHref}?mode=sandbox&topic=overview`, false)}
+      href={sandboxHref}
+      onClick={(event) => handleNavigationClick(event, '__sandbox__', sandboxHref, false)}
     >
-      <strong>业财扣减沙盘</strong>
+      <strong>业财规则沙盘</strong>
     </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>

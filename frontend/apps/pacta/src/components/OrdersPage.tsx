@@ -660,7 +660,11 @@ export function OrdersPage({
               >
                 去制单台
               </Button>
-              <SandboxEntryButton topic="2" />
+              <SandboxEntryButton
+                topic="2"
+                sourceApp="pacta"
+                isPlatformAdmin={Boolean(actor?.isPlatformAdmin)}
+              />
               <Button
                 icon={<RefreshCw size={14} aria-hidden="true" />}
                 onClick={() => (lifecycleFilter === 'deleted' ? void loadDeletedBatches() : void loadContracts())}

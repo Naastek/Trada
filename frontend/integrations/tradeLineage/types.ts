@@ -1,5 +1,9 @@
 export type LineageAppSource = 'folio' | 'pacta' | 'richer'
 
+export type SandboxModuleKey = 'folio' | 'pacta' | 'richer' | 'formdesk' | 'stoka'
+
+export type SandboxSourceApp = 'overview' | 'pacta' | 'richer' | 'folio' | 'stoka'
+
 export type LineageDomainKind =
   | 'contract'
   | 'fulfillment'
@@ -32,12 +36,22 @@ export interface LineageMetricItem {
   isNumeric?: boolean
 }
 
+export interface LineageWorkspaceAction {
+  label: string
+  app: SandboxModuleKey
+  href: string
+  fallbackPactaHref?: string
+  fallbackPactaLabel?: string
+  fallbackRicherHref?: string
+  fallbackRicherLabel?: string
+}
+
 export interface LineageLiveLocation {
   app: LineageAppSource
   appLabel: string
+  roleSummary: string
   pagePath: string
-  physicalTables: string
-  href: string
+  actions: readonly LineageWorkspaceAction[]
   note?: string
 }
 
@@ -62,6 +76,7 @@ export interface LineageNodeData {
   zeroAmountMetrics: readonly LineageMetricItem[]
   roles?: readonly Exclude<SandboxRoleFilter, 'all'>[]
   topicId?: Exclude<SandboxTopicId, 'overview'>
+  rules?: readonly string[]
   liveLocation: LineageLiveLocation
 }
 
@@ -178,4 +193,11 @@ export interface SandboxState {
     purchaseUsdNoFxRate: boolean
     missingPurchaseUnitPrice: boolean
   }
+}
+
+export interface SandboxQuestionPreset {
+  id: string
+  question: string
+  tag?: string
+  apply: (state: SandboxState) => SandboxState
 }

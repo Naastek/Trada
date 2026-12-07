@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Building2,
   ClipboardCheck,
   Coins,
@@ -45,9 +46,11 @@ export interface LineageNodeCardProps {
   node: LineageNodeData
   mode?: LineageDisplayMode
   selected?: boolean
+  related?: boolean
   dimmed?: boolean
   compact?: boolean
   onSelect?: (node: LineageNodeData) => void
+  onHoverChange?: (nodeId: string | null) => void
   onOpenTopic?: (topicId: NonNullable<LineageNodeData['topicId']>) => void
 }
 
@@ -55,9 +58,11 @@ export function LineageNodeCard({
   node,
   mode = 'full',
   selected = false,
+  related = false,
   dimmed = false,
   compact = false,
   onSelect,
+  onHoverChange,
   onOpenTopic,
 }: LineageNodeCardProps) {
   const metrics = mode === 'zero-amount' ? node.zeroAmountMetrics : node.fullMetrics
@@ -69,15 +74,19 @@ export function LineageNodeCard({
         `tl-node-card--domain-${node.domain}`,
         `tl-node-card--app-${node.app}`,
         selected ? 'is-selected' : '',
+        related ? 'is-related' : '',
         dimmed ? 'is-dimmed' : '',
         node.locked ? 'is-locked' : '',
         compact ? 'is-compact' : '',
       ]
         .filter(Boolean)
         .join(' ')}
+      data-node-id={node.id}
       role="button"
       tabIndex={0}
       aria-pressed={selected}
+      onMouseEnter={() => onHoverChange?.(node.id)}
+      onMouseLeave={() => onHoverChange?.(null)}
       onClick={() => onSelect?.(node)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -120,7 +129,8 @@ export function LineageNodeCard({
                 onOpenTopic(node.topicId!)
               }}
             >
-              进入专题 {node.topicId}
+              <span>去推演</span>
+              <ArrowRight size={11} aria-hidden="true" />
             </button>
           ) : null}
         </div>
