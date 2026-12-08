@@ -13,7 +13,7 @@ export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScen
     },
     {
       id: 'n2-peak',
-      label: '旺季放大1.35x',
+      label: '旺季放大1.35倍',
       apply: (prev) => ({
         ...prev,
         planAmplify: { ...prev.planAmplify, baseDemandTons: 95, amplifyFactor: 1.35 },
@@ -106,7 +106,7 @@ export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScen
     },
     {
       id: 'n5-mwac-null',
-      label: '混放缺价熔断',
+      label: '冷库缺价熔断',
       apply: (prev) => ({
         ...prev,
         topic1: {
@@ -210,7 +210,7 @@ export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScen
     },
     {
       id: 'n8-external',
-      label: '拼10t表外切分',
+      label: '拼10吨表外切分',
       apply: (prev) => ({
         ...prev,
         topic3: {
@@ -365,7 +365,7 @@ export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScen
     },
     {
       id: 'n11-pod',
-      label: '锁后放行POD',
+      label: '锁后放行签收单',
       apply: (prev) => ({
         ...prev,
         topic5: {

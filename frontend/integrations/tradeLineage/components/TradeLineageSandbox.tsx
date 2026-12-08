@@ -65,11 +65,11 @@ const STREAM_FILTER_OPTIONS: ReadonlyArray<{ value: WorkflowStreamFilter; label:
 ]
 
 const STAGE_COLUMNS: ReadonlyArray<{ col: 1 | 2 | 3 | 4 | 5; label: string }> = [
-  { col: 1, label: '01 建档与计划' },
-  { col: 2, label: '02 签约与配货' },
-  { col: 3, label: '03 排车与签收' },
-  { col: 4, label: '04 费用与交票' },
-  { col: 5, label: '05 对账锁账与毛利' },
+  { col: 1, label: '01 资料与签约' },
+  { col: 2, label: '02 配货与排车' },
+  { col: 3, label: '03 签收与库存' },
+  { col: 4, label: '04 费用与票据' },
+  { col: 5, label: '05 对账与毛利' },
 ]
 
 const WORKFLOW_LANES: ReadonlyArray<{
@@ -77,9 +77,9 @@ const WORKFLOW_LANES: ReadonlyArray<{
   title: string
   apps: string
 }> = [
-  { id: 'laneA', title: '资料与计划', apps: 'Folio · Stoka' },
-  { id: 'laneB', title: '业务与交票', apps: 'Calc · Seal · Pacta' },
-  { id: 'laneC', title: '制单与签收', apps: 'Pacta · FormDesk' },
+  { id: 'laneA', title: '资料与库存', apps: 'Folio · Stoka' },
+  { id: 'laneB', title: '合同与协同', apps: 'Pacta' },
+  { id: 'laneC', title: '排车与签收', apps: 'Pacta' },
   { id: 'laneD', title: '财务与核算', apps: 'Richer' },
 ]
 

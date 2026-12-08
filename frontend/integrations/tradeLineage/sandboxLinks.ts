@@ -17,7 +17,6 @@ export const SANDBOX_DISPLAY_NAME = WORKFLOW_DATAFLOW_DISPLAY_NAME
 export const VALID_FLOW_NODE_IDS: readonly FlowNodeId[] = [
   'N1',
   'N2',
-  'N3',
   'N4',
   'N5',
   'N6',
@@ -61,18 +60,12 @@ export const VALID_SANDBOX_SOURCES: readonly SandboxSourceApp[] = [
   'richer',
   'folio',
   'stoka',
-  'formdesk',
-  'calculator',
-  'seal',
 ] as const
 
 export const ALL_SANDBOX_MODULES: readonly SandboxModuleKey[] = [
   'folio',
   'stoka',
-  'calculator',
-  'seal',
   'pacta',
-  'formdesk',
   'richer',
 ] as const
 
@@ -209,27 +202,6 @@ export function resolveSandboxReturnTarget(from?: SandboxSourceApp | null): Sand
         source: 'stoka',
         isExternalApp: true,
       }
-    case 'formdesk':
-      return {
-        label: '返回 FormDesk',
-        href: TRADA_DEPLOY_BASE_PATHS.formdesk,
-        source: 'formdesk',
-        isExternalApp: true,
-      }
-    case 'calculator':
-      return {
-        label: '返回 Calculator',
-        href: TRADA_DEPLOY_BASE_PATHS.calculator,
-        source: 'calculator',
-        isExternalApp: true,
-      }
-    case 'seal':
-      return {
-        label: '返回 Seal',
-        href: TRADA_DEPLOY_BASE_PATHS.seal,
-        source: 'seal',
-        isExternalApp: true,
-      }
     default:
       return {
         label: '返回所有应用',
@@ -259,10 +231,7 @@ export type ResolvedWorkspaceAction =
 const MODULE_OWNER_NOTE: Record<SandboxModuleKey, string> = {
   folio: '由资料管理员在 Folio 共同资料维护',
   stoka: '由计划与供应链团队在 Stoka 维护',
-  calculator: '由业务员在 Calculator 报价测算',
-  seal: '由业务员在 Seal 发起审批用印',
-  pacta: '由业务/供应链团队在 Pacta 合同履约处理',
-  formdesk: '由制单人员在 FormDesk 排版导出',
+  pacta: '由业务与供应链团队在 Pacta 合同履约处理',
   richer: '由财务团队在 Richer 财务台处理',
 }
 

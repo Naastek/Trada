@@ -137,13 +137,10 @@ const ALLOWED_WORKFLOW_FROM_SOURCES = new Set([
   'richer',
   'folio',
   'stoka',
-  'formdesk',
-  'calculator',
-  'seal',
 ])
 const ALLOWED_WORKFLOW_LENSES = new Set(['all', 'sales', 'supply', 'logistics', 'finance'])
 const ALLOWED_WORKFLOW_STREAMS = new Set(['all', 'goods_quota', 'docs_invoice', 'cost_alloc', 'settlement_lock', 'margin'])
-const ALLOWED_WORKFLOW_NODES = new Set(['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12'])
+const ALLOWED_WORKFLOW_NODES = new Set(['N1', 'N2', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12'])
 const LEGACY_TOPIC_NODE_MAP: Record<string, string> = {
   '1': 'N4',
   '2': 'N7',

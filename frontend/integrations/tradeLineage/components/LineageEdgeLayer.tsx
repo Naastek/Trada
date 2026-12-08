@@ -44,13 +44,40 @@ export function LineageEdgeLayer({
 }: LineageEdgeLayerProps) {
   if (width <= 0 || height <= 0) return null
 
-  // 计算泳道 C（N6/N7）与泳道 D（N10/N11）之间的水平走廊中线
+  // 计算泳道 B-C（N5/N9 与 N6/N7 之间）及泳道 C-D（N6/N7 与 N10/N11 之间）的水平走廊中线
+  const n5Rect = rects.get('N5')
+  const n6Rect = rects.get('N6')
   const n7Rect = rects.get('N7')
+  const n9Rect = rects.get('N9')
   const n10Rect = rects.get('N10')
   const n11Rect = rects.get('N11')
+
+  const laneBBottom = Math.max(
+    n5Rect ? n5Rect.y + n5Rect.height : 0,
+    n9Rect ? n9Rect.y + n9Rect.height : 0,
+  )
+  const laneCTop = Math.min(
+    n6Rect ? n6Rect.y : Number.POSITIVE_INFINITY,
+    n7Rect ? n7Rect.y : Number.POSITIVE_INFINITY,
+  )
+  const corridorBCY =
+    laneBBottom > 0 && Number.isFinite(laneCTop)
+      ? Math.round((laneBBottom + laneCTop) / 2)
+      : n7Rect
+        ? Math.round(n7Rect.y - 16)
+        : undefined
+
+  const laneCBottom = Math.max(
+    n6Rect ? n6Rect.y + n6Rect.height : 0,
+    n7Rect ? n7Rect.y + n7Rect.height : 0,
+  )
+  const laneDTop = Math.min(
+    n10Rect ? n10Rect.y : Number.POSITIVE_INFINITY,
+    n11Rect ? n11Rect.y : Number.POSITIVE_INFINITY,
+  )
   const corridorCDY =
-    n7Rect && n10Rect
-      ? Math.round((n7Rect.y + n7Rect.height + n10Rect.y) / 2)
+    laneCBottom > 0 && Number.isFinite(laneDTop)
+      ? Math.round((laneCBottom + laneDTop) / 2)
       : n11Rect
         ? Math.round(n11Rect.y - 18)
         : undefined
@@ -67,6 +94,7 @@ export function LineageEdgeLayer({
       route: edge.route,
       isReverseLock: edge.style === 'lock' || Boolean(edge.reverseArrow),
       laneOffset: edge.laneOffset,
+      corridorBCY,
       corridorCDY,
     })
 

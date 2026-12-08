@@ -165,11 +165,11 @@
   box-sizing: border-box;
 }
 
-/* 顶部 5 阶段列标（与 .wf-lane 106px + 20px + 5列 完全同轨） */
+/* 顶部 5 阶段列标（与 .wf-lane 106px + 26px + 5列 完全同轨） */
 .wf-stage-header {
   display: grid;
   grid-template-columns: 106px minmax(0, 1fr);
-  column-gap: 20px;
+  column-gap: 26px;
   align-items: center;
   padding: 0 6px 8px;
   border-bottom: 1px solid var(--color-border-hairline);
@@ -196,14 +196,14 @@
   position: relative;
   z-index: 2;
   display: grid;
-  gap: 28px;
+  gap: 24px;
   padding-top: 4px;
 }
 
 .wf-lane {
   display: grid;
   grid-template-columns: 106px minmax(0, 1fr);
-  column-gap: 20px;
+  column-gap: 26px;
   align-items: stretch;
   padding: 10px 6px;
   border-radius: 10px;
@@ -254,7 +254,7 @@
 }
 
 .wf-grid-cell--stacked {
-  gap: 14px;
+  gap: 18px;
 }
 
 .wf-grid-cell--empty {

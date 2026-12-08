@@ -20,7 +20,7 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     vi.restoreAllMocks()
   })
 
-  it('renders clean first screen with <= 280 Chinese chars, zero demo yellow banner, zero 7 topic tabs, and 12 nodes', () => {
+  it('renders clean first screen with <= 260 Chinese chars, zero demo yellow banner, zero retired apps/jargon, and 11 core nodes', () => {
     render(
       <WorkflowDataflowPage
         authorizedApps={new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)}
@@ -31,7 +31,7 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     const root = screen.getByTestId('workflow-dataflow-page')
     expect(screen.getByRole('heading', { name: '工作流与数据流' })).toBeInTheDocument()
 
-    // No legacy sandbox noise on first screen
+    // No legacy sandbox noise, retired apps, or internal abbreviations on first screen
     expect(screen.queryByText(/虚构教学演示数据/)).not.toBeInTheDocument()
     expect(screen.queryByText(/业财规则沙盘/)).not.toBeInTheDocument()
     expect(screen.queryByText(/一句话结论/)).not.toBeInTheDocument()
@@ -39,13 +39,17 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     expect(screen.queryByTestId('workflow-node-drawer')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重置基准' })).not.toBeInTheDocument()
 
-    // All 12 topology nodes present
-    const nodes = root.querySelectorAll('[data-node-id]')
-    expect(nodes).toHaveLength(12)
+    const firstScreenText = root.textContent ?? ''
+    expect(firstScreenText).not.toMatch(/FormDesk|Calculator|Seal|用印|报价测算|利润测算|\bFE\b|\bFG\b|MWAC|POD|Hamilton|M:N/)
 
-    // First-screen visible Chinese characters must stay strictly <= 280
-    const visibleChineseCount = countChineseChars(root.textContent ?? '')
-    expect(visibleChineseCount).toBeLessThanOrEqual(280)
+    // All 11 core topology nodes present (N3 removed)
+    const nodes = root.querySelectorAll('[data-node-id]')
+    expect(nodes).toHaveLength(11)
+    expect(document.querySelector('[data-node-id="N3"]')).toBeNull()
+
+    // First-screen visible Chinese characters must stay strictly <= 260
+    const visibleChineseCount = countChineseChars(firstScreenText)
+    expect(visibleChineseCount).toBeLessThanOrEqual(260)
   })
 
   it('switches 5 role lenses in place with real masking/readonly states and highlights streams', async () => {
@@ -83,11 +87,11 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     await user.click(costStreamBtn)
     expect(costStreamBtn).toHaveAttribute('aria-pressed', 'true')
     expect(document.querySelector('[data-node-id="N8"]')).toHaveClass('is-highlighted')
-    expect(document.querySelector('[data-node-id="N3"]')).toHaveClass('is-dimmed')
+    expect(document.querySelector('[data-node-id="N2"]')).toHaveClass('is-dimmed')
 
     await user.click(costStreamBtn)
     expect(costStreamBtn).toHaveAttribute('aria-pressed', 'false')
-    expect(document.querySelector('[data-node-id="N3"]')).not.toHaveClass('is-dimmed')
+    expect(document.querySelector('[data-node-id="N2"]')).not.toHaveClass('is-dimmed')
   })
 
   it('opens on-demand right drawer on node click, cascades scenario presets with delta pills, keeps null as —, and enforces zero-403 links', async () => {
@@ -127,9 +131,10 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     expect(within(dialog).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
     expect(within(dialog).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
 
-    // Clicking N1 falls back to Pacta catalog link cleanly
-    await user.click(screen.getByRole('button', { name: /主体规格与仓点/ }))
-    const n1Dialog = screen.getByRole('dialog', { name: '主体规格与仓点' })
+    // Clicking N1 (基础资料基座) falls back to Pacta catalog link cleanly & shows zero FE/FG jargon
+    await user.click(screen.getByRole('button', { name: /基础资料基座/ }))
+    const n1Dialog = screen.getByRole('dialog', { name: '基础资料基座' })
+    expect(n1Dialog.textContent ?? '').not.toMatch(/\bFE\b|\bFG\b|FE-|FG-/)
     expect(within(n1Dialog).getByRole('link', { name: /Pacta 往来集团/ })).toHaveAttribute(
       'href',
       '/trada/pacta/?view=folio-groups',

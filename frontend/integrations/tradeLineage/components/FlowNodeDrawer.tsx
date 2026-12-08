@@ -108,14 +108,35 @@ export function FlowNodeDrawer({
       case 'N1':
         return (
           <EquationSlip
-            title="主档建档与全站复用规则"
-            inlineSummary="建档一次 · 全站冻结引用"
+            title="基础资料写入与全站读取规则"
+            inlineSummary="统一写入维护 · 下游只读引用"
             items={[
-              { id: 'n1-own', operator: 'FE', label: '我方签约法人', value: CASE_MASTER_DATA.ownEntity.name },
-              { id: 'n1-group', operator: 'FG', label: '客户归总集团（禁签约开票）', value: CASE_MASTER_DATA.customerGroup.name },
-              { id: 'n1-spec', operator: '×', label: '标准规格折算', value: '25 kg/箱 · 40 箱 = 1 吨' },
-              { id: 'n1-wh', operator: '仓', label: '物理库存发货仓', value: CASE_MASTER_DATA.inventoryWarehouse },
-              { id: 'n1-loc', operator: '点', label: '客户收货地点（严禁混用）', value: CASE_MASTER_DATA.customerLocations },
+              {
+                id: 'n1-write',
+                operator: '写',
+                label: '新增与维护基础资料',
+                value: '客户/供应商、我方公司、产品规格、仓库与收货地址',
+              },
+              {
+                id: 'n1-own',
+                operator: '签',
+                label: '签约与开票绑定具体公司（不绑集团统称）',
+                value: `${CASE_MASTER_DATA.ownEntity.name} ⇄ ${CASE_MASTER_DATA.customerAlpha.name}`,
+              },
+              { id: 'n1-spec', operator: '×', label: '统一产品包装规格折算', value: '25 公斤/箱 · 40 箱 = 1 吨' },
+              {
+                id: 'n1-wh',
+                operator: '仓',
+                label: '库存仓库与客户收货地址隔离',
+                value: `${CASE_MASTER_DATA.inventoryWarehouse} ≠ 客户收货地址`,
+              },
+              {
+                id: 'n1-read',
+                operator: '读',
+                label: '向下游统一提供只读资料',
+                value: 'Pacta 合同订单 · Stoka 库存计划 · Richer 财务核算',
+                isResult: true,
+              },
             ]}
           />
         )
@@ -123,13 +144,13 @@ export function FlowNodeDrawer({
       case 'N2':
         return (
           <EquationSlip
-            title="计划放大与净补采缺口（物理吨数 · 无单价）"
-            inlineSummary="需求×放大 + 订单投影 - (库存+船期)"
+            title="读取订单自动扣计划与补采缺口（纯物理吨数）"
+            inlineSummary="只读 Folio 与 Pacta · 不反向写入"
             items={[
               {
                 id: 'n2-amp',
                 operator: '×',
-                label: `客户需求 ${pa.baseDemandTons}t × 放大 ${pa.amplifyFactor}x`,
+                label: `客户计划 ${pa.baseDemandTons} 吨 × 放大 ${pa.amplifyFactor} 倍`,
                 value: formatTons(pa.amplifiedDemandTons),
                 delta: (
                   <DeltaPill
@@ -142,8 +163,8 @@ export function FlowNodeDrawer({
               },
               {
                 id: 'n2-proj',
-                operator: '+',
-                label: 'Pacta 客户订单只读投影',
+                operator: '-',
+                label: '读取 Pacta 已发运订单（自动扣减计划）',
                 value: formatTons(pa.pactaProjectedOrderTons),
                 delta: (
                   <DeltaPill
@@ -155,15 +176,29 @@ export function FlowNodeDrawer({
                 ),
               },
               {
+                id: 'n2-rem',
+                operator: '余',
+                label: '扣减后剩余待发客户计划（下限 0）',
+                value: formatTons(pa.remainingPlanTons),
+                delta: (
+                  <DeltaPill
+                    before={prev?.planAmplify.remainingPlanTons}
+                    after={pa.remainingPlanTons}
+                    formatValue={formatTons}
+                    changeTick={changeTick}
+                  />
+                ),
+              },
+              {
                 id: 'n2-sup',
                 operator: '-',
-                label: `可用供给（仓 ${pa.warehouseStockTons}t + 船期 ${pa.inTransitTons}t）`,
+                label: `当前供给（物理库存 ${pa.warehouseStockTons} 吨 + 按周船期 ${pa.inTransitTons} 吨）`,
                 value: formatTons(pa.availableSupplyTons),
               },
               {
                 id: 'n2-gap',
                 operator: '=',
-                label: '建议补采缺口（物理吨数，无单价列）',
+                label: '建议补采缺口（纯物理吨数，无单价列）',
                 value: formatTons(pa.netShortfallTons),
                 tone: pa.netShortfallTons > 30 ? 'warning' : 'ok',
                 isResult: true,
@@ -180,19 +215,6 @@ export function FlowNodeDrawer({
           />
         )
 
-      case 'N3':
-        return (
-          <EquationSlip
-            title="签前报价测算与审批用印边界"
-            inlineSummary="草稿试算 · 审批盖章归档"
-            items={[
-              { id: 'n3-calc', operator: '测', label: 'Calculator 含税报价与运杂测算', value: '仅草稿试算，不入账' },
-              { id: 'n3-seal', operator: '印', label: 'Seal 审批盖章与骑缝章', value: '广荟单飞书审批流' },
-              { id: 'n3-folio', operator: '章', label: '企业印章 / 个人签名来源', value: 'Folio 一站式托管授权' },
-            ]}
-          />
-        )
-
       case 'N4':
         return (
           <>
@@ -204,13 +226,13 @@ export function FlowNodeDrawer({
             ) : null}
             <EquationSlip
               title="框架额度池与补充协议隔离算式"
-              inlineSummary={state.topic1.addendumMode === 'incremental' ? '增量追加 +20t' : '调价不重复算量'}
+              inlineSummary={state.topic1.addendumMode === 'incremental' ? '增量追加 +20 吨' : '调价不重复算量'}
               items={[
-                { id: 'n4-fw', operator: '池', label: '年度框架总协议（禁直提）', value: formatTons(t1.frameworkAgreedTons) },
+                { id: 'n4-fw', operator: '池', label: '年度框架总合同（禁直提）', value: formatTons(t1.frameworkAgreedTons) },
                 {
                   id: 'n4-alloc',
                   operator: '-',
-                  label: state.topic1.addendumMode === 'incremental' ? '已拆子约 + 增量协议 20t' : '已拆子约（排除调价协议）',
+                  label: state.topic1.addendumMode === 'incremental' ? '已拆子合同 + 增量协议 20 吨' : '已拆子合同（排除调价协议）',
                   value: formatTons(t1.frameworkAllocatedTons),
                 },
                 {
@@ -264,12 +286,12 @@ export function FlowNodeDrawer({
             ) : null}
             <EquationSlip
               title="整箱顺延与三类供货成本溯源"
-              inlineSummary="主合同剩 25.012t → 向下取整 1,000 箱"
+              inlineSummary="主合同剩 25.012 吨 → 向下取整 1,000 箱"
               items={[
                 {
                   id: 'n5-base',
                   operator: '1',
-                  label: `主合同承接（留 ${t1.splitPreview.residualTailKg}kg 尾差）`,
+                  label: `主合同承接（留 ${t1.splitPreview.residualTailKg} 公斤尾差）`,
                   value: formatCartons(t1.splitPreview.allocatedOnBaseCartons),
                 },
                 {
@@ -421,7 +443,7 @@ export function FlowNodeDrawer({
         return (
           <>
             <EquationSlip
-              title="表外切分 · Hamilton 整分分摊与跨月追平"
+              title="表外切分 · 按实收吨位分摊到分与跨月追平"
               inlineSummary={t3.headerScopeSummary}
               items={[
                 { id: 'n8-gross', operator: '整', label: `整车预估${t3.costTypeLabel}`, value: formatMoney(t3.grossEstimateCny, { currency: 'CNY' }) },
@@ -479,7 +501,7 @@ export function FlowNodeDrawer({
                         {r.orderCode}
                         {r.gotRemainderCent ? <span className="wf-cent-badge">+0.01</span> : null}
                       </td>
-                      <td className="wf-num">{formatQuantity(r.weightTons, { scale: 3, trimZeros: true, unit: 't' })}</td>
+                      <td className="wf-num">{formatQuantity(r.weightTons, { scale: 3, trimZeros: true, unit: '吨' })}</td>
                       <td className="wf-num">{formatMoney(r.fullCycleTotalCny, { currency: 'CNY' })}</td>
                     </tr>
                   ))}
@@ -528,7 +550,7 @@ export function FlowNodeDrawer({
               </div>
             ) : null}
             <EquationSlip
-              title="蓝红票价税分离 · M:N 权重拆挂与红冲护底"
+              title="蓝红票价税分离 · 多票多单交叉拆挂与红冲护底"
               inlineSummary={`已收款底线 ${formatMoney(t4.paidOnInvoiceCny, { currency: 'CNY', scale: 0 })}`}
               items={[
                 { id: 'n10-gross', operator: '蓝', label: '含税蓝票总额（未税 + 税额）', value: formatMoney(t4.invoiceGrossCny, { currency: 'CNY' }) },
@@ -662,7 +684,7 @@ export function FlowNodeDrawer({
           {
             id: 'n12-res',
             operator: '=',
-            label: `${activeLayer.layer} 人民币经营毛利（毛利率 ${activeLayer.grossMarginRate === null ? MISSING_VALUE : formatPercent(activeLayer.grossMarginRate, { scale: 2, input: 'percent' })}）`,
+            label: `${activeLayer.title}（毛利率 ${activeLayer.grossMarginRate === null ? MISSING_VALUE : formatPercent(activeLayer.grossMarginRate, { scale: 2, input: 'percent' })}）`,
             value: formatCnyOrMissing(activeLayer.grossMarginCny),
             tone: activeLayer.grossMarginCny === null ? 'danger' : 'ok',
             isResult: true,
@@ -693,13 +715,13 @@ export function FlowNodeDrawer({
                   onUpdateState((prevSt) => ({ ...prevSt, topic6: { ...prevSt.topic6, activeLayer: layer } }))
                 }
                 options={[
-                  { value: 'L1', label: 'L1 签约预计' },
-                  { value: 'L2', label: 'L2 履约快照' },
-                  { value: 'L3', label: 'L3 月度核实' },
+                  { value: 'L1', label: '签约预计' },
+                  { value: 'L2', label: '履约快照' },
+                  { value: 'L3', label: '月度核实' },
                 ]}
               />
             </div>
-            <EquationSlip title={activeLayer.title} inlineSummary={t6.globalSummaryCurrencyMode === 'MIXED' ? '多币种分列' : 'CNY'} items={items} />
+            <EquationSlip title={activeLayer.title} inlineSummary={t6.globalSummaryCurrencyMode === 'MIXED' ? '多币种分列' : '单一人民币'} items={items} />
           </>
         )
       }
@@ -761,7 +783,7 @@ export function FlowNodeDrawer({
         return (
           <div className="wf-tuner-grid">
             <NumericField
-              label="本单发货箱数（40箱=1t）"
+              label="本单发货箱数（40箱=1吨）"
               value={String(state.topic1.orderCartons)}
               min={0}
               max={3000}
@@ -786,7 +808,7 @@ export function FlowNodeDrawer({
                 options={[
                   { value: 'direct', label: '直发扣采' },
                   { value: 'inventory_cost_trace', label: '备库出货' },
-                  { value: 'warehouse_pool_mwac', label: '混放MWAC' },
+                  { value: 'warehouse_pool_mwac', label: '冷库加权均价' },
                 ]}
               />
             </div>

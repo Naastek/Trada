@@ -1,28 +1,12 @@
-export type WorkflowAppKey =
-  | 'folio'
-  | 'stoka'
-  | 'calculator'
-  | 'seal'
-  | 'pacta'
-  | 'formdesk'
-  | 'richer'
+export type WorkflowAppKey = 'folio' | 'stoka' | 'pacta' | 'richer'
 
 export type SandboxModuleKey = WorkflowAppKey
 
-export type SandboxSourceApp =
-  | 'overview'
-  | 'pacta'
-  | 'richer'
-  | 'folio'
-  | 'stoka'
-  | 'formdesk'
-  | 'calculator'
-  | 'seal'
+export type SandboxSourceApp = 'overview' | 'pacta' | 'richer' | 'folio' | 'stoka'
 
 export type FlowNodeId =
   | 'N1'
   | 'N2'
-  | 'N3'
   | 'N4'
   | 'N5'
   | 'N6'
@@ -53,9 +37,10 @@ export type EdgeRouteHint =
   | 'straight-v'
   | 'elbow-right-down'
   | 'elbow-down-right'
+  | 'left-rail-drop-right'
+  | 'corridor-up-into-bottom'
+  | 'corridor-over-to-right'
   | 'corridor-up-right'
-  | 'corridor-left-bypass-up'
-  | 'corridor-right-bypass-down'
   | 'elbow-right-drop-top'
   | 'step-right-up'
   | 'step-right-down'

@@ -23,9 +23,10 @@ import {
   resolveSandboxReturnTarget,
   resolveWorkspaceActions,
 } from './sandboxLinks'
+import { NODE_SCENARIO_PRESETS } from './sandboxPresets'
 import type { SandboxModuleKey } from './types'
 
-describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rules & permission-aware links)', () => {
+describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rules & permission-aware links)', () => {
   it('builds canonical /trada/?view=workflow links with allowlisted params and legacy mode=sandbox compatibility', () => {
     expect(buildWorkflowDataflowHref()).toBe('/trada/?view=workflow')
     expect(
@@ -81,7 +82,8 @@ describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rul
     ).toBe(true)
 
     expect(chain.planAmplify.amplifiedDemandTons).toBe(92)
-    expect(chain.planAmplify.netShortfallTons).toBe(49)
+    expect(chain.planAmplify.remainingPlanTons).toBe(67)
+    expect(chain.planAmplify.netShortfallTons).toBe(24)
     expect(chain.topic1.orderCartons).toBe(1000)
     expect(chain.topic1.purchaseRemainingTons).toBe(59)
     expect(chain.topic2.shortageCartons).toBe(0)
@@ -102,6 +104,7 @@ describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rul
       topic1: { ...base.topic1, orderCartons: 1200 },
     })
     expect(expanded.planAmplify.pactaProjectedOrderTons).toBe(30)
+    expect(expanded.planAmplify.remainingPlanTons).toBe(62)
     expect(expanded.topic1.splitPreview.allocatedOnBaseCartons).toBe(1000)
     expect(expanded.topic1.splitPreview.spilledToAddendumCartons).toBe(200)
     expect(expanded.topic2.dispatchedCartons).toBe(1200)
@@ -201,13 +204,13 @@ describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rul
     expect(computeTopic1({ ...base.topic1, addendumMode: 'override' }).frameworkRemainingTons).toBe(30)
 
     const threeWay = allocateCentsByHamilton(10000, [
-      { lineKey: 'line:FL-003', orderCode: 'PD-3', dealLabel: 'C', weightDeciKg: 100000 },
-      { lineKey: 'line:FL-001', orderCode: 'PD-1', dealLabel: 'A', weightDeciKg: 100000 },
-      { lineKey: 'line:FL-002', orderCode: 'PD-2', dealLabel: 'B', weightDeciKg: 100000 },
+      { lineKey: 'line:order-003', orderCode: '演示单-3', dealLabel: 'C', weightDeciKg: 100000 },
+      { lineKey: 'line:order-001', orderCode: '演示单-1', dealLabel: 'A', weightDeciKg: 100000 },
+      { lineKey: 'line:order-002', orderCode: '演示单-2', dealLabel: 'B', weightDeciKg: 100000 },
     ])
-    expect(threeWay.find((r) => r.lineKey === 'line:FL-001')?.allocatedCents).toBe(3334)
-    expect(threeWay.find((r) => r.lineKey === 'line:FL-002')?.allocatedCents).toBe(3333)
-    expect(threeWay.find((r) => r.lineKey === 'line:FL-003')?.allocatedCents).toBe(3333)
+    expect(threeWay.find((r) => r.lineKey === 'line:order-001')?.allocatedCents).toBe(3334)
+    expect(threeWay.find((r) => r.lineKey === 'line:order-002')?.allocatedCents).toBe(3333)
+    expect(threeWay.find((r) => r.lineKey === 'line:order-003')?.allocatedCents).toBe(3333)
 
     const redBlocked = computeTopic4(
       { ...base.topic4, redInvoiceAmountCny: 700000 },
@@ -242,13 +245,12 @@ describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rul
     expect(restored.saleRevenueCny).toBe(0)
   })
 
-  it('builds 12-node 4-lane topology with BFS spotlight reachability and permission-aware workspace actions', () => {
+  it('builds 11-node 4-lane topology with correct Stoka read-only inflows, zero jargon/retired apps, and permission-aware workspace actions', () => {
     const nodes = buildWorkflowNodes(createDefaultSandboxState())
-    expect(nodes).toHaveLength(12)
+    expect(nodes).toHaveLength(11)
     expect(nodes.map((n) => n.id)).toEqual([
       'N1',
       'N2',
-      'N3',
       'N4',
       'N5',
       'N6',
@@ -260,13 +262,52 @@ describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rul
       'N12',
     ])
 
-    // BFS from N7 reaches upstream N1..N6 and downstream N8/N10/N11/N12
+    const nodeById = new Map(nodes.map((n) => [n.id, n]))
+
+    // Stoka (N2) receives read-only inflows from Folio (N1) and Pacta dispatch/order (N6), and NEVER points to Pacta
+    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N2')).toBe(true)
+    expect(WORKFLOW_EDGES.some((e) => e.from === 'N6' && e.to === 'N2')).toBe(true)
+    expect(
+      WORKFLOW_EDGES.some((e) => nodeById.get(e.from)?.appKey === 'stoka' && nodeById.get(e.to)?.appKey === 'pacta'),
+    ).toBe(false)
+    expect(WORKFLOW_EDGES.filter((e) => e.from === 'N2')).toHaveLength(0)
+
+    // Folio (N1) serves Pacta, Stoka, and Richer as master-data foundation
+    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N4')).toBe(true)
+    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N10')).toBe(true)
+
+    // Zero retired apps or internal abbreviations across all user-visible labels, perspectives, actions, edges, and presets
+    const allVisibleStrings: string[] = [
+      ...nodes.flatMap((n) => [
+        n.appBadge,
+        n.title,
+        n.liveValue,
+        n.workspaceNote ?? '',
+        ...n.allPerspective.visibleItems,
+        ...n.allPerspective.maskedItems,
+        ...Object.values(n.perspectives).flatMap((p) => [p.valueText, ...p.visibleItems, ...p.maskedItems]),
+        ...n.actions.flatMap((a) => [a.label, a.href, a.fallbackPactaLabel ?? '', a.fallbackRicherLabel ?? '']),
+      ]),
+      ...WORKFLOW_EDGES.map((e) => e.injectLabel ?? ''),
+      ...Object.values(NODE_SCENARIO_PRESETS).flatMap((list) => (list ?? []).map((p) => p.label)),
+    ]
+    const corpus = allVisibleStrings.join('\n')
+    const forbiddenPattern =
+      /Calculator|Seal|FormDesk|formdesk|calculator|seal|用印|报价测算|利润测算|盈利测算|FE-|FG-|\bFE\b|\bFG\b|\bFC\b|\bFW\b|\bPD\b|\bPV\b|\bBC\b|\bPI\b|MWAC|POD|Hamilton|M:N|M2M|ISO\s*周|\b1B\b/
+    expect(corpus).not.toMatch(forbiddenPattern)
+
+    // BFS from N7 reaches upstream N1/N4/N5/N6 and downstream N8/N10/N11/N12
     const fromN7 = computeReachableSubgraph('N7', WORKFLOW_EDGES)
     expect(fromN7.directUpstream).toContain('N6')
     expect(fromN7.directDownstream).toContain('N8')
     expect(fromN7.directDownstream).toContain('N10')
     expect(fromN7.nodeIds.has('N1')).toBe(true)
     expect(fromN7.nodeIds.has('N12')).toBe(true)
+
+    // BFS from N2 (Stoka) has ONLY N1 and N6 as direct upstream and ZERO direct downstream
+    const fromN2 = computeReachableSubgraph('N2', WORKFLOW_EDGES)
+    expect(fromN2.directUpstream.sort()).toEqual(['N1', 'N6'])
+    expect(fromN2.directDownstream).toEqual([])
 
     // Sales role masks N2, N10, N11, N12 while keeping N9 private-original rule
     const n1 = nodes.find((n) => n.id === 'N1')!
