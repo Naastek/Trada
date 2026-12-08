@@ -14,6 +14,7 @@ import {
 } from '../sandboxEngine'
 import {
   WORKFLOW_DATAFLOW_DISPLAY_NAME,
+  WORKFLOW_DATAFLOW_ENGLISH_NAME,
   resolveSandboxReturnTarget,
 } from '../sandboxLinks'
 import type {
@@ -305,6 +306,7 @@ export function WorkflowDataflowPage({
               <Workflow size={16} />
             </span>
             <h1 className="wf-brand__title">{WORKFLOW_DATAFLOW_DISPLAY_NAME}</h1>
+            <span className="wf-brand__en">{WORKFLOW_DATAFLOW_ENGLISH_NAME}</span>
           </div>
 
           <div className="wf-topbar__actions">
@@ -364,7 +366,7 @@ export function WorkflowDataflowPage({
         <ScrollArea
           className="wf-canvas-scroll"
           viewportClassName="wf-canvas-viewport"
-          viewportProps={{ role: 'region', 'aria-label': '工作流与数据流复合拓扑画布' }}
+          viewportProps={{ role: 'region', 'aria-label': '工作流复合拓扑画布' }}
         >
           <div className="wf-stage" ref={canvasRef}>
             <LineageEdgeLayer

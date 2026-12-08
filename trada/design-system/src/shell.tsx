@@ -8,7 +8,7 @@ import {
   type AppReleaseUpdate,
 } from '@trada/shared/releaseVersions'
 import { normalizeTradaAppUrl, prefetchTradaAppAssets } from '@trada/shared/appPrefetch'
-import { groupAppSwitchOptions, TRADA_OVERVIEW_PATH, type TradaAppSwitchOption } from './appSwitch'
+import { groupAppSwitchOptions, TRADA_APP_CATEGORIES, TRADA_OVERVIEW_PATH, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import {
@@ -266,7 +266,31 @@ function isCurrentOverviewLocation(overviewHref: string): boolean {
   }
 }
 
+function isCurrentWorkflowLocation(overviewHref: string): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const target = new URL(overviewHref, window.location.origin)
+    const current = new URL(window.location.href)
+    const normalizePath = (pathname: string) => (pathname.endsWith('/') ? pathname : `${pathname}/`)
+    if (normalizePath(current.pathname) !== normalizePath(target.pathname)) return false
+    const currentView = current.searchParams.get('view')
+    return currentView === 'workflow' || current.searchParams.get('mode') === 'sandbox'
+  } catch {
+    return false
+  }
+}
+
 const WORKFLOW_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka', 'formdesk', 'calculator', 'seal'])
+const FLOW_SWITCH_CATEGORY_KEY = 'foundation'
+
+type SwitchDisplayOption = {
+  key: string
+  href: string
+  label: string
+  description: string
+  current: boolean
+  prefetchable: boolean
+}
 
 function buildWorkflowSwitchHref(
   overviewHref: string,
@@ -279,6 +303,46 @@ function buildWorkflowSwitchHref(
     params.set('from', currentKey)
   }
   return `${overviewHref}?${params.toString()}`
+}
+
+function buildSwitchMenuGroups(
+  options: readonly AppSwitchMenuOption[],
+  overviewHref: string,
+): Array<{
+  key: string
+  label: string
+  options: SwitchDisplayOption[]
+}> {
+  const workflowCurrent = isCurrentWorkflowLocation(overviewHref)
+  const flowOption: SwitchDisplayOption = {
+    key: 'flow',
+    href: buildWorkflowSwitchHref(overviewHref, options),
+    label: 'Flow',
+    description: '工作流',
+    current: workflowCurrent,
+    prefetchable: false,
+  }
+  const grouped = groupAppSwitchOptions(options).map((group) => ({
+    key: group.key as string,
+    label: group.label,
+    options: group.options.map<SwitchDisplayOption>((option) => ({
+      ...option,
+      current: workflowCurrent ? false : option.current,
+      prefetchable: true,
+    })),
+  }))
+  const targetGroup = grouped.find((group) => group.key === FLOW_SWITCH_CATEGORY_KEY)
+  if (targetGroup) {
+    targetGroup.options.push(flowOption)
+  } else {
+    const foundationCategory = TRADA_APP_CATEGORIES.find((category) => category.key === FLOW_SWITCH_CATEGORY_KEY)
+    grouped.push({
+      key: foundationCategory?.key ?? FLOW_SWITCH_CATEGORY_KEY,
+      label: foundationCategory?.label ?? '基础服务',
+      options: [flowOption],
+    })
+  }
+  return grouped
 }
 
 /** Shared desktop hover & click app-switch menu for expanded and collapsed sidebars. */
@@ -372,9 +436,8 @@ export function AppSwitchMenu({
     }
   }
 
-  const groups = groupAppSwitchOptions(options)
+  const groups = buildSwitchMenuGroups(options, overviewHref)
   const overviewCurrent = isCurrentOverviewLocation(overviewHref)
-  const workflowHref = buildWorkflowSwitchHref(overviewHref, options)
 
   const handleLinkNavigation = (event: ReactMouseEvent<HTMLAnchorElement>, href: string, isCurrent: boolean) => {
     if (isCurrent) {
@@ -457,14 +520,6 @@ export function AppSwitchMenu({
           >
             <span className="sidebar-app-switch__option-name">应用选择</span>
           </a>
-          <a
-            className="sidebar-app-switch__option sidebar-app-switch__overview-option sidebar-app-switch__workflow-option"
-            role="menuitem"
-            href={workflowHref}
-            onClick={(event) => handleLinkNavigation(event, workflowHref, false)}
-          >
-            <span className="sidebar-app-switch__option-name">工作流与数据流</span>
-          </a>
         </div>
         {groups.map((group) => (
           <div aria-label={group.label} className="sidebar-app-switch__group" key={group.key} role="group">
@@ -479,10 +534,10 @@ export function AppSwitchMenu({
                 role="menuitem"
                 href={option.href}
                 key={option.key}
-                onMouseEnter={() => scheduleOptionPrefetch(option.href, option.current)}
+                onMouseEnter={() => { if (option.prefetchable) scheduleOptionPrefetch(option.href, option.current) }}
                 onMouseLeave={cancelOptionPrefetch}
-                onFocus={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
-                onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+                onFocus={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+                onPointerDown={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
                 onClick={(event) => handleLinkNavigation(event, option.href, option.current)}
               >
                 <span className="sidebar-app-switch__option-name">{option.description}</span>
@@ -587,7 +642,7 @@ export function MobileAppSwitch({
   }
 
   const overviewPending = pendingKey === '__overview__'
-  const workflowHref = buildWorkflowSwitchHref(overviewHref, options)
+  const groups = buildSwitchMenuGroups(options, overviewHref)
 
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
     <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>所有应用</h2>
@@ -604,14 +659,7 @@ export function MobileAppSwitch({
       <strong>应用选择</strong>
       {overviewPending ? <span><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</span> : null}
     </a>
-    <a
-      className="mobile-menu__item mobile-app-switch__option mobile-app-switch__overview"
-      href={workflowHref}
-      onClick={(event) => handleNavigationClick(event, '__workflow__', workflowHref, false)}
-    >
-      <strong>工作流与数据流</strong>
-    </a>
-    {groupAppSwitchOptions(options).map((group) => (
+    {groups.map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>
         <h3>{group.label}</h3>
         {group.options.map((option) => {
@@ -620,8 +668,8 @@ export function MobileAppSwitch({
             <a aria-busy={isPending || undefined} aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
               className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}${isPending ? ' mobile-app-switch__option--pending' : ''}`}
               data-navigating={isPending || undefined} href={option.href} key={option.key}
-              onFocus={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
-              onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+              onFocus={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+              onPointerDown={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
               onClick={(event) => handleNavigationClick(event, option.key, option.href, option.current)}>
               <strong>{option.description}</strong>
               <span>{isPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : option.label}</span>

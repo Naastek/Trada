@@ -1074,6 +1074,6 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
     )
 
     await screen.findByRole('button', { name: '刷新' })
-    expect(screen.queryByRole('button', { name: /沙盘|工作流与数据流/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /沙盘|工作流/ })).not.toBeInTheDocument()
   })
 })

@@ -29,7 +29,8 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     )
 
     const root = screen.getByTestId('workflow-dataflow-page')
-    expect(screen.getByRole('heading', { name: '工作流与数据流' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '工作流' })).toBeInTheDocument()
+    expect(within(root).getByText('Flow')).toBeInTheDocument()
 
     // No legacy sandbox noise, retired apps, or internal abbreviations on first screen
     expect(screen.queryByText(/虚构教学演示数据/)).not.toBeInTheDocument()

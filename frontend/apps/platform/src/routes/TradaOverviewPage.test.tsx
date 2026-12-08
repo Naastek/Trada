@@ -28,7 +28,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     document.head.querySelectorAll('link[data-trada-app-prefetch]').forEach((node) => node.remove())
   })
 
-  it('renders clean app launcher with first-class 工作流与数据流 card and no legacy bottom WorkflowCanvas', async () => {
+  it('renders clean app launcher with Flow card in 基础服务 and opens AppShell-wrapped Flow page', async () => {
     const normalAccount = {
       ...adminAccount,
       id: 'user-normal',
@@ -72,9 +72,11 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
     expect(screen.queryByRole('complementary', { name: 'PassAuth 侧边栏' })).not.toBeInTheDocument()
 
-    // Old bottom WorkflowCanvas and legacy sandbox copy must be gone
+    // Old bottom WorkflowCanvas and legacy copy must be gone
     expect(screen.queryByText('跨软件业务流程')).not.toBeInTheDocument()
     expect(screen.queryByText('业财规则沙盘')).not.toBeInTheDocument()
+    expect(screen.queryByText('工作流与数据流')).not.toBeInTheDocument()
+    expect(screen.queryByText('全景与协作')).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '资料建档与合同录入' })).not.toBeInTheDocument()
 
     const launcher = screen.getByRole('region', { name: '所有应用入口' })
@@ -83,16 +85,27 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(formdeskLink).toHaveClass('trada-specular-card')
     expect(within(launcher).getByText('管理会计 · 未开通')).toBeInTheDocument()
 
-    // First-class 工作流与数据流 card visible to all users
-    const workflowCard = within(launcher).getByRole('link', { name: /工作流与数据流/ })
+    // Flow card sits inside 基础服务 with identical Flow / 工作流 styling and is visible to all users
+    const foundationSection = within(launcher).getByRole('region', { name: '基础服务' })
+    const workflowCard = within(foundationSection).getByRole('link', { name: /Flow\s*工作流/i })
     expect(workflowCard).toHaveAttribute('href', '/trada/?view=workflow')
 
-    // Clicking card opens standalone 工作流与数据流 page and returns cleanly
+    // Clicking card opens Flow page with family AppShell brand & active switcher entry, then returns cleanly
     await user.click(workflowCard)
     expect(window.location.pathname).toBe('/trada/')
     expect(window.location.search).toBe('?view=workflow')
     expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
-    expect(document.title).toBe('Trada｜工作流与数据流')
+    expect(document.title).toBe('Flow｜工作流')
+
+    const flowSidebar = screen.getByRole('complementary', { name: 'Flow 侧边栏' })
+    expect(within(flowSidebar).getByText('Flow')).toBeInTheDocument()
+    await user.click(within(flowSidebar).getByRole('button', { name: '所有应用' }))
+    const switchMenu = await screen.findByRole('menu', { name: '所有应用' })
+    const overviewMenuItem = within(switchMenu).getByRole('menuitem', { name: '应用选择' })
+    const flowMenuItem = within(switchMenu).getByRole('menuitem', { name: 'Flow 工作流' })
+    expect(overviewMenuItem).not.toHaveAttribute('aria-current')
+    expect(flowMenuItem).toHaveAttribute('aria-current', 'page')
+    await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('button', { name: '返回所有应用' }))
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
@@ -112,7 +125,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(document.title).toBe('Trada｜所有应用')
   })
 
-  it('smoothly opens 工作流与数据流 for legacy ?mode=sandbox&topic=3 and canonicalizes URL', async () => {
+  it('smoothly opens Flow for legacy ?mode=sandbox&topic=3 and canonicalizes URL', async () => {
     window.history.replaceState(null, '', '/trada/?mode=sandbox&topic=3')
     mockFetchForAdmin()
 
@@ -122,7 +135,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(await screen.findByRole('dialog', { name: '统一业务费用' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/')
     expect(window.location.search).toBe('?view=workflow&node=N8')
-    expect(document.title).toBe('Trada｜工作流与数据流')
+    expect(document.title).toBe('Flow｜工作流')
   })
 
   it('extracts only same-origin /trada/<app>/assets/ scripts and stylesheets and prefetches authorized apps on hover/focus with deduplication', async () => {

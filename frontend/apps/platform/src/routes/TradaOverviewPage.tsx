@@ -25,6 +25,7 @@ import {
 } from '@trada/shared/appPrefetch'
 import {
   WORKFLOW_DATAFLOW_DISPLAY_NAME,
+  WORKFLOW_DATAFLOW_ENGLISH_NAME,
   buildWorkflowDataflowHref,
 } from '../../../../integrations/tradeLineage/sandboxLinks'
 import type { CurrentAccount } from '../api'
@@ -267,29 +268,25 @@ export function TradaOverviewPage({
                       </div>
                     )
                   })}
+                  {group.key === 'foundation' ? (
+                    <a
+                      className="trada-overview-card trada-specular-card"
+                      data-bg-shield="true"
+                      href={WORKFLOW_ENTRY_HREF}
+                      onClick={handleWorkflowCardClick}
+                    >
+                      <span aria-hidden="true" className="trada-overview-card__icon">
+                        <Workflow size={16} strokeWidth={1.6} />
+                      </span>
+                      <span className="trada-overview-card__copy">
+                        <strong className="trada-overview-card__en">{WORKFLOW_DATAFLOW_ENGLISH_NAME}</strong>
+                        <span className="trada-overview-card__cn">{WORKFLOW_DATAFLOW_DISPLAY_NAME}</span>
+                      </span>
+                    </a>
+                  ) : null}
                 </div>
               </section>
             ))}
-
-            <section aria-label="全景与协作" className="trada-overview-group">
-              <h2>全景与协作</h2>
-              <div className="trada-overview-grid">
-                <a
-                  className="trada-overview-card trada-overview-card--workflow trada-specular-card"
-                  data-bg-shield="true"
-                  href={WORKFLOW_ENTRY_HREF}
-                  onClick={handleWorkflowCardClick}
-                >
-                  <span aria-hidden="true" className="trada-overview-card__icon trada-overview-card__icon--workflow">
-                    <Workflow size={16} strokeWidth={1.7} />
-                  </span>
-                  <span className="trada-overview-card__copy">
-                    <strong className="trada-overview-card__en">{WORKFLOW_DATAFLOW_DISPLAY_NAME}</strong>
-                    <span className="trada-overview-card__cn">业务流转、数据汇入与核算规则</span>
-                  </span>
-                </a>
-              </div>
-            </section>
           </div>
         </section>
       </main>

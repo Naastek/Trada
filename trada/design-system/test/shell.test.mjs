@@ -724,3 +724,38 @@ test('AppSwitchMenu notifies onPrefetchApp and dispatches trada:prefetch-app-ent
     dom.window.close()
   }
 })
+
+test('AppSwitchMenu keeps single-row overview header and places Flow inside 基础服务 with accurate active state', async () => {
+  const overviewGroupRule = rule(shellCss, '.sidebar-app-switch__overview-group')
+  assert.equal(overviewGroupRule['grid-template-columns'], undefined)
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.example/trada/?view=workflow', pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: false },
+      { key: 'passauth', href: '/trada/passauth/', label: 'PassAuth', description: '账号', current: false },
+    ]
+    await act(async () => root.render(h(AppSwitchMenu, { options })))
+    await act(async () => document.querySelector('.sidebar-app-switch__summary').click())
+
+    const overviewLinks = [...document.querySelectorAll('.sidebar-app-switch__overview-group a')]
+    assert.equal(overviewLinks.length, 1)
+    assert.equal(overviewLinks[0].textContent.trim(), '应用选择')
+    assert.equal(overviewLinks[0].getAttribute('aria-current'), null)
+
+    const foundationGroup = document.querySelector('.sidebar-app-switch__group[aria-label="基础服务"]')
+    assert.ok(foundationGroup)
+    const flowLink = foundationGroup.querySelector('a[href="/trada/?view=workflow"]')
+    assert.ok(flowLink)
+    assert.equal(flowLink.getAttribute('aria-label'), 'Flow 工作流')
+    assert.equal(flowLink.getAttribute('aria-current'), 'page')
+    assert.equal(flowLink.querySelector('.sidebar-app-switch__option-name')?.textContent, '工作流')
+    assert.equal(flowLink.querySelector('.sidebar-app-switch__action')?.textContent, 'Flow')
+  } finally {
+    await act(async () => root.unmount())
+    dom.window.close()
+  }
+})

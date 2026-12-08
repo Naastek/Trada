@@ -20,7 +20,10 @@ it('keeps every manifest App available in the mobile switcher and marks Label as
   const options = appSwitchOptionsFor('label')
   expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length + 2)
   expect(within(menu as HTMLElement).getByRole('link', { name: /应用选择/ })).toHaveAttribute('href', '/trada/')
-  expect(within(menu as HTMLElement).getByRole('link', { name: /工作流与数据流/ })).toHaveAttribute('href', '/trada/?view=workflow')
+  const flowLink = within(menu as HTMLElement).getByRole('link', { name: 'Flow 工作流' })
+  expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow')
+  expect(flowLink).toHaveTextContent('工作流')
+  expect(flowLink).toHaveTextContent('Flow')
   for (const option of options) {
     const link = within(menu as HTMLElement).getByRole('link', { name: `${option.label} ${option.description}` })
     expect(link).toHaveAttribute('href', option.href)

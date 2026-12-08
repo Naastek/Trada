@@ -1,7 +1,7 @@
-/* 工作流与数据流专页 — Trada 暖沙白纸面与孔雀绿工程拓扑，零硬编码色值、零框套框。 */
+/* 工作流（Flow）专页 — Trada 暖沙白纸面与孔雀绿工程拓扑，零硬编码色值、零框套框。 */
 
 .wf-page {
-  min-height: 100dvh;
+  min-height: 100%;
   background: var(--color-app-bg);
   color: var(--color-text);
   display: flex;
@@ -53,6 +53,13 @@
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--color-text);
+  white-space: nowrap;
+}
+
+.wf-brand__en {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
   white-space: nowrap;
 }
 

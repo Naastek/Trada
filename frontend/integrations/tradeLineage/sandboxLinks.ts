@@ -10,8 +10,9 @@ import type {
   WorkflowStreamFilter,
 } from './types'
 
-export const WORKFLOW_DATAFLOW_DISPLAY_NAME = '工作流与数据流'
-/** 兼容内部引用别名，统一指向正式名称「工作流与数据流」 */
+export const WORKFLOW_DATAFLOW_DISPLAY_NAME = '工作流'
+export const WORKFLOW_DATAFLOW_ENGLISH_NAME = 'Flow'
+/** 兼容内部引用别名，统一指向正式名称「工作流（Flow）」 */
 export const SANDBOX_DISPLAY_NAME = WORKFLOW_DATAFLOW_DISPLAY_NAME
 
 export const VALID_FLOW_NODE_IDS: readonly FlowNodeId[] = [

@@ -13,6 +13,7 @@ import {
   LogOut,
   Network,
   Users,
+  Workflow,
 } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
@@ -23,7 +24,7 @@ import {
   TRADA_PUBLIC_ROOT_WITH_SLASH,
   tradaLoginRedirectPath,
 } from '@trada/shared/runtimeTopology'
-import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { TRADA_APP_SWITCH_OPTIONS, appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
@@ -62,6 +63,8 @@ import { Login } from './routes/Login'
 import { type DrawerTab } from './routes/MemberPermissionDrawer'
 import {
   ALL_SANDBOX_MODULES,
+  WORKFLOW_DATAFLOW_DISPLAY_NAME,
+  WORKFLOW_DATAFLOW_ENGLISH_NAME,
   isWorkflowDataflowSearch,
   legacyTopicToNodeId,
   normalizeFlowNodeId,
@@ -222,6 +225,11 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = MODULE_K
 
 const PLATFORM_BRAND = appBrandFor('passauth')
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
+const WORKFLOW_BRAND = { title: WORKFLOW_DATAFLOW_ENGLISH_NAME, subtitle: WORKFLOW_DATAFLOW_DISPLAY_NAME }
+const WORKFLOW_SWITCH_OPTIONS = TRADA_APP_SWITCH_OPTIONS.map((option) => ({
+  ...option,
+  current: false,
+}))
 
 function accountStatusLabel(status: CurrentAccount['status']) {
   return status === 'active' ? '启用' : '停用'
@@ -662,31 +670,97 @@ function PassAuthWorkspace({
 
   return (
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><TableViewSyncProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT} userLabel={account.displayName || account.username}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
-      {view === 'overview' ? (
+      {view === 'overview' && workflowPageActive ? (
+        <AppShell
+          appSwitchOptions={WORKFLOW_SWITCH_OPTIONS}
+          brand={WORKFLOW_BRAND}
+          brandHiddenWhenCollapsed
+          collapsed={sidebarCollapsed}
+          footer={
+            <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
+              displayName: accountDisplayName(account),
+              username: account.username,
+              role: account.isPlatformAdmin ? '系统管理员' : '普通用户',
+              note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员', '平台管理员', '系统管理员'] : ['standard', '普通账号', '普通用户'])]),
+            }}>
+              <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={() => void requestLogout()} />
+            </SidebarUserMenu>
+          }
+          mobile={{
+            menuOpen: mobileMenuOpen,
+            onToggleMenu: () => setMobileMenuOpen((value) => !value),
+            subtitle: WORKFLOW_DATAFLOW_DISPLAY_NAME,
+            productActions: <FeishuSettingsMobileAction />,
+            menu: (
+              <>
+                <button
+                  aria-current="page"
+                  className="mobile-menu__item mobile-menu__item--active"
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  <Workflow aria-hidden="true" size={16} />
+                  <span>{WORKFLOW_DATAFLOW_DISPLAY_NAME}</span>
+                </button>
+                <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void requestLogout()} />
+              </>
+            ),
+          }}
+          nav={
+            <nav aria-label="Flow 导航" className="nav-list">
+              <button
+                aria-current="page"
+                className="nav-item nav-item--active"
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Workflow aria-hidden="true" size={16} />
+                <span>{WORKFLOW_DATAFLOW_DISPLAY_NAME}</span>
+              </button>
+            </nav>
+          }
+          onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+          overlay={
+            <>
+              {logoutError && !sessionExpired ? (
+                <ErrorState
+                  className="logout-error-banner"
+                  message={logoutError}
+                  action={<Button disabled={loggingOut} onClick={onLogout}>重试退出</Button>}
+                />
+              ) : null}
+              <SessionExpiredDialog
+                open={sessionExpired}
+                loginHref={tradaLoginRedirectPath(currentOverviewLoginNext)}
+              />
+            </>
+          }
+          sidebarLabel="Flow 侧边栏"
+          version={getAppReleaseVersion('passauth')}
+        >
+          <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载工作流…" /></FullscreenState>}>
+            <WorkflowDataflowPage
+              initialRoleLens={workflowLens}
+              initialStream={workflowStream}
+              initialNodeId={workflowNode}
+              fromSource={workflowFrom}
+              authorizedApps={authorizedSandboxApps}
+              onStateSync={syncWorkflowUrlState}
+              onReturn={exitWorkflowPage}
+            />
+          </Suspense>
+        </AppShell>
+      ) : view === 'overview' ? (
         <>
-          {workflowPageActive ? (
-            <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载工作流与数据流…" /></FullscreenState>}>
-              <WorkflowDataflowPage
-                initialRoleLens={workflowLens}
-                initialStream={workflowStream}
-                initialNodeId={workflowNode}
-                fromSource={workflowFrom}
-                authorizedApps={authorizedSandboxApps}
-                onStateSync={syncWorkflowUrlState}
-                onReturn={exitWorkflowPage}
-              />
-            </Suspense>
-          ) : (
-            <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载所有应用…" /></FullscreenState>}>
-              <TradaOverviewPage
-                account={account}
-                loggingOut={loggingOut}
-                onOpenWorkflowPage={openWorkflowPage}
-                onOpenAccountCenter={() => void changeView('account')}
-                onLogout={() => void requestLogout()}
-              />
-            </Suspense>
-          )}
+          <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载所有应用…" /></FullscreenState>}>
+            <TradaOverviewPage
+              account={account}
+              loggingOut={loggingOut}
+              onOpenWorkflowPage={openWorkflowPage}
+              onOpenAccountCenter={() => void changeView('account')}
+              onLogout={() => void requestLogout()}
+            />
+          </Suspense>
           {logoutError && !sessionExpired ? (
             <ErrorState
               className="logout-error-banner"

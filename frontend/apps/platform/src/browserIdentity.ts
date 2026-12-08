@@ -24,7 +24,7 @@ export function syncBrowserIdentity(mode: BrowserIdentityMode) {
   const isPortal = mode === 'overview' || mode === 'workflow' || mode === 'login'
 
   document.title = mode === 'workflow'
-    ? 'Trada｜工作流与数据流'
+    ? 'Flow｜工作流'
     : mode === 'overview'
       ? 'Trada｜所有应用'
       : mode === 'login'
@@ -63,6 +63,6 @@ export function syncBrowserIdentity(mode: BrowserIdentityMode) {
 
   const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]')
   if (appleTitle) {
-    appleTitle.setAttribute('content', isPortal ? 'Trada' : 'PassAuth')
+    appleTitle.setAttribute('content', mode === 'workflow' ? 'Flow' : isPortal ? 'Trada' : 'PassAuth')
   }
 }

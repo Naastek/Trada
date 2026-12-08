@@ -178,11 +178,6 @@
   transition: background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
-.trada-overview-card--workflow {
-  grid-column: span 2;
-  max-width: 430px;
-}
-
 a.trada-overview-card:hover,
 a.trada-overview-card:focus-visible {
   background: var(--color-surface);
@@ -210,11 +205,6 @@ a.trada-overview-card:focus-visible {
   color: var(--color-text-secondary);
   flex-shrink: 0;
   transition: background-color 140ms ease, color 140ms ease;
-}
-
-.trada-overview-card__icon--workflow {
-  background: color-mix(in srgb, var(--color-brand-soft) 72%, transparent);
-  color: var(--color-brand-strong);
 }
 
 a.trada-overview-card:hover .trada-overview-card__icon,
@@ -282,11 +272,6 @@ a.trada-overview-card:focus-visible .trada-overview-card__icon {
 
   .trada-overview-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .trada-overview-card--workflow {
-    grid-column: 1 / -1;
-    max-width: none;
   }
 }
 
