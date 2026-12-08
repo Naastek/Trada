@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+  WORKFLOW_EDGES,
   allocateCentsByHamilton,
-  buildOverviewNodes,
+  buildWorkflowNodes,
+  computeReachableSubgraph,
   computeSandboxChain,
   computeTopic1,
   computeTopic2,
   computeTopic4,
   computeTopic5,
   createDefaultSandboxState,
+  isSandboxStateModified,
 } from './sandboxEngine'
 import {
   ALL_SANDBOX_MODULES,
   buildSandboxHref,
+  buildWorkflowDataflowHref,
+  isWorkflowDataflowSearch,
+  legacyTopicToNodeId,
   normalizeSandboxSourceApp,
   normalizeSandboxTopicId,
   resolveSandboxReturnTarget,
@@ -19,12 +25,25 @@ import {
 } from './sandboxLinks'
 import type { SandboxModuleKey } from './types'
 
-describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)', () => {
-  it('builds canonical sandbox links with safe from allowlist and return targets', () => {
-    expect(buildSandboxHref('overview')).toBe('/trada/?mode=sandbox&topic=overview')
-    expect(buildSandboxHref('3')).toBe('/trada/?mode=sandbox&topic=3')
-    expect(buildSandboxHref('2', { from: 'pacta' })).toBe('/trada/?mode=sandbox&topic=2&from=pacta')
-    expect(buildSandboxHref('5', { from: 'overview' })).toBe('/trada/?mode=sandbox&topic=5')
+describe('tradeLineage workflow-dataflow engine (12-node topology, cascading rules & permission-aware links)', () => {
+  it('builds canonical /trada/?view=workflow links with allowlisted params and legacy mode=sandbox compatibility', () => {
+    expect(buildWorkflowDataflowHref()).toBe('/trada/?view=workflow')
+    expect(
+      buildWorkflowDataflowHref({ lens: 'sales', stream: 'cost_alloc', node: 'N8', from: 'pacta' }),
+    ).toBe('/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta')
+    expect(buildWorkflowDataflowHref({ from: 'overview' })).toBe('/trada/?view=workflow')
+
+    // Legacy topic mapping
+    expect(buildSandboxHref('overview')).toBe('/trada/?view=workflow')
+    expect(buildSandboxHref('3', { from: 'pacta' })).toBe('/trada/?view=workflow&node=N8&from=pacta')
+    expect(legacyTopicToNodeId('1')).toBe('N4')
+    expect(legacyTopicToNodeId('5')).toBe('N11')
+    expect(legacyTopicToNodeId('6')).toBe('N12')
+    expect(legacyTopicToNodeId('overview')).toBeNull()
+    expect(isWorkflowDataflowSearch('?view=workflow')).toBe(true)
+    expect(isWorkflowDataflowSearch('?mode=sandbox&topic=3')).toBe(true)
+    expect(isWorkflowDataflowSearch('?view=account')).toBe(false)
+
     expect(normalizeSandboxTopicId('5')).toBe('5')
     expect(normalizeSandboxTopicId('invalid')).toBe('overview')
 
@@ -49,10 +68,20 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     })
   })
 
-  it('starts from a clean standard order baseline (no shortage, unlocked, no cross-month adjustment)', () => {
+  it('starts from a clean standard order baseline and detects modifications accurately', () => {
     const state = createDefaultSandboxState()
     const chain = computeSandboxChain(state)
 
+    expect(isSandboxStateModified(state)).toBe(false)
+    expect(
+      isSandboxStateModified({
+        ...state,
+        topic1: { ...state.topic1, orderCartons: 1200 },
+      }),
+    ).toBe(true)
+
+    expect(chain.planAmplify.amplifiedDemandTons).toBe(92)
+    expect(chain.planAmplify.netShortfallTons).toBe(49)
     expect(chain.topic1.orderCartons).toBe(1000)
     expect(chain.topic1.purchaseRemainingTons).toBe(59)
     expect(chain.topic2.shortageCartons).toBe(0)
@@ -61,31 +90,29 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(chain.topic3.externalTons).toBe(0)
     expect(chain.topic3.totalMayCrossMonthDeltaCny).toBe(0)
     expect(chain.topic5.isAnyLockActive).toBe(false)
-    expect(chain.topic5.statementTotalCny).toBe(1984000) // 1,200,000 + 784,000
+    expect(chain.topic5.statementTotalCny).toBe(1984000)
     expect(chain.topic6.layers[1]?.grossMarginCny).not.toBeNull()
   })
 
-  it('cascades Topic 1 -> Topic 2 -> Topic 3 -> Topic 4 -> Topic 5 -> Topic 6 from one live order chain', () => {
+  it('cascades Topic 1 -> Topic 2 -> Topic 3 -> Topic 4 -> Topic 5 -> Topic 6 and N2 plan projection', () => {
     const base = createDefaultSandboxState()
 
-    // 1) Change Topic 1 orderCartons from 1000 (25t) -> 1200 (30t)
     const expanded = computeSandboxChain({
       ...base,
       topic1: { ...base.topic1, orderCartons: 1200 },
     })
+    expect(expanded.planAmplify.pactaProjectedOrderTons).toBe(30)
     expect(expanded.topic1.splitPreview.allocatedOnBaseCartons).toBe(1000)
     expect(expanded.topic1.splitPreview.spilledToAddendumCartons).toBe(200)
     expect(expanded.topic2.dispatchedCartons).toBe(1200)
     expect(expanded.topic2.receivedTons).toBe(30)
     expect(expanded.topic2.saleRevenueCny).toBe(1440000)
-    // Topic 3 weights now 30t vs 16t
     expect(expanded.topic3.ledgerRows[0]?.weightTons).toBe(30)
     expect(expanded.topic4.allocations[0]?.settledTaxIncludedCny).toBe(1440000)
     expect(expanded.topic5.alphaOrderAmtCny).toBe(1440000)
     expect(expanded.topic6.layers[1]?.tons).toBe(30)
     expect(expanded.topic6.layers[1]?.revenueCny).toBe(1440000)
 
-    // 2) Topic 2 damaged loss 40 cartons + 25,000 claim cascades to Topic 3, 4, 5, 6
     const damaged = computeSandboxChain({
       ...base,
       topic2: {
@@ -106,16 +133,12 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(damaged.topic2.receivedTons).toBe(24)
     expect(damaged.topic2.purchaseContractDeductedCartons).toBe(1000)
     expect(damaged.topic2.unrecoveredDamageLossCny).toBe(15000)
-    // Topic 3 classic 24t + 16t + 10t external = 50t -> external 2,000, company 8,000 -> reconciled 7,500
     expect(damaged.topic3.externalSharedCny).toBe(2000)
     expect(damaged.topic3.ledgerRows[0]?.aprilSnapshotCny).toBe(4800)
     expect(damaged.topic3.ledgerRows[0]?.mayDeltaCny).toBe(-300)
     expect(damaged.topic3.totalMayCrossMonthDeltaCny).toBe(-500)
-    // Topic 4 & 5 follow 24t * 48,000 = 1,152,000
     expect(damaged.topic4.allocations[0]?.settledTaxIncludedCny).toBe(1152000)
     expect(damaged.topic5.alphaOrderAmtCny).toBe(1152000)
-    // Topic 6 L2 purchase cost = 1,000,000 - 25,000 claim = 975,000; order cost 4,800; cross-month -300; contract-only 1,500
-    // Gross margin = 1,152,000 - 975,000 - 4,800 - (-300) - 1,500 = 171,000
     expect(damaged.topic6.layers[1]?.purchaseCostCny).toBe(975000)
     expect(damaged.topic6.layers[1]?.grossMarginCny).toBe(171000)
     expect(damaged.topic6.layers[2]?.grossMarginCny).toBe(171000)
@@ -124,7 +147,6 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
   it('never coerces null to 0 across unpriced warehouse pool, missing purchase price, or unlocked FX rate', () => {
     const base = createDefaultSandboxState()
 
-    // Unpriced warehouse pool inbound cascades null to Topic 2 & Topic 6
     const unpricedPool = computeSandboxChain({
       ...base,
       topic1: { ...base.topic1, supplyMode: 'warehouse_pool_mwac', mwacHasUnpricedInbound: true },
@@ -135,7 +157,6 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(unpricedPool.topic6.layers[1]?.grossMarginCny).toBeNull()
     expect(unpricedPool.topic6.layers[2]?.grossMarginCny).toBeNull()
 
-    // Missing FX rate melts margin to null (never 0)
     const noFx = computeSandboxChain({
       ...base,
       topic6: { ...base.topic6, purchaseUsdNoFxRate: true },
@@ -144,12 +165,13 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(noFx.topic6.layers[1]?.grossMarginRate).toBeNull()
     expect(noFx.topic6.globalSummaryCurrencyMode).toBe('MIXED')
 
-    // Foreign USD cost stays separate without polluting CNY margin
     const withUsd = computeSandboxChain({
       ...base,
       topic6: { ...base.topic6, includeForeignUsdCost: true },
     })
-    expect(withUsd.topic6.layers[1]?.grossMarginCny).toBe(computeSandboxChain(base).topic6.layers[1]?.grossMarginCny)
+    expect(withUsd.topic6.layers[1]?.grossMarginCny).toBe(
+      computeSandboxChain(base).topic6.layers[1]?.grossMarginCny,
+    )
     expect(withUsd.topic6.layers[1]?.foreignCurrencyCostUsd).toBe(500)
     expect(withUsd.topic6.globalSummaryCurrencyMode).toBe('MIXED')
   })
@@ -187,7 +209,6 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(threeWay.find((r) => r.lineKey === 'line:FL-002')?.allocatedCents).toBe(3333)
     expect(threeWay.find((r) => r.lineKey === 'line:FL-003')?.allocatedCents).toBe(3333)
 
-    // Red invoice pushing net below paid amount is blocked without exposing raw HTTP codes
     const redBlocked = computeTopic4(
       { ...base.topic4, redInvoiceAmountCny: 700000 },
       { alphaSettledCny: 1200000, paidOnInvoiceCny: 600000 },
@@ -196,7 +217,6 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     expect(redBlocked.redInvoiceBlockedReason).not.toContain('409')
     expect(redBlocked.effectiveNetInvoiceCny).toBe(1200000)
 
-    // Dual-path settlement cap + lock guard vs upload_pod allow
     const capped = computeTopic5({
       ...base.topic5,
       statementConfirmed: true,
@@ -217,60 +237,72 @@ describe('tradeLineage sandboxEngine (cascading rules & permission-aware links)'
     })
     expect(uploadPod.pactaActionFeedback?.allowed).toBe(true)
 
-    // Recycle-bin restored batch never revives financial rows
     const restored = computeTopic2({ ...base.topic2, lifecycle: 'restored' })
     expect(restored.financialRowsActive).toBe(false)
     expect(restored.saleRevenueCny).toBe(0)
   })
 
-  it('resolves permission-aware workspace actions for full-access, Pacta-only, and Richer-only accounts without 403 dead links', () => {
-    const nodes = buildOverviewNodes(createDefaultSandboxState())
-    expect(nodes.filter((n) => n.app === 'folio')).toHaveLength(3)
-    expect(nodes.filter((n) => n.app === 'pacta')).toHaveLength(3)
-    expect(nodes.filter((n) => n.app === 'richer')).toHaveLength(3)
+  it('builds 12-node 4-lane topology with BFS spotlight reachability and permission-aware workspace actions', () => {
+    const nodes = buildWorkflowNodes(createDefaultSandboxState())
+    expect(nodes).toHaveLength(12)
+    expect(nodes.map((n) => n.id)).toEqual([
+      'N1',
+      'N2',
+      'N3',
+      'N4',
+      'N5',
+      'N6',
+      'N7',
+      'N8',
+      'N9',
+      'N10',
+      'N11',
+      'N12',
+    ])
 
-    const folioParty = nodes.find((n) => n.id === 'ov-folio-party')!
-    const folioSpec = nodes.find((n) => n.id === 'ov-folio-spec')!
-    const richerSettle = nodes.find((n) => n.id === 'ov-richer-settle')!
-    const pactaDispatch = nodes.find((n) => n.id === 'ov-pacta-dispatch')!
+    // BFS from N7 reaches upstream N1..N6 and downstream N8/N10/N11/N12
+    const fromN7 = computeReachableSubgraph('N7', WORKFLOW_EDGES)
+    expect(fromN7.directUpstream).toContain('N6')
+    expect(fromN7.directDownstream).toContain('N8')
+    expect(fromN7.directDownstream).toContain('N10')
+    expect(fromN7.nodeIds.has('N1')).toBe(true)
+    expect(fromN7.nodeIds.has('N12')).toBe(true)
 
-    // 1) Full-access admin gets exact deep links (no bare /trada/folio/)
+    // Sales role masks N2, N10, N11, N12 while keeping N9 private-original rule
+    const n1 = nodes.find((n) => n.id === 'N1')!
+    const n2 = nodes.find((n) => n.id === 'N2')!
+    const n9 = nodes.find((n) => n.id === 'N9')!
+    const n11 = nodes.find((n) => n.id === 'N11')!
+    expect(n2.perspectives.sales.state).toBe('masked')
+    expect(n11.perspectives.sales.state).toBe('masked')
+    expect(n9.perspectives.sales.valueText).toContain('原件仅本人可见')
+
+    // Permission-aware workspace actions: zero 403 links for Pacta-only / Richer-only users
     const fullAuth = new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)
-    const fullPartyLinks = resolveWorkspaceActions(folioParty.liveLocation.actions, fullAuth)
-    expect(fullPartyLinks).toEqual([
+    const fullN1Links = resolveWorkspaceActions(n1.actions, fullAuth)
+    expect(fullN1Links).toEqual([
       expect.objectContaining({ kind: 'link', href: '/trada/folio/?view=groups', isFallback: false }),
       expect.objectContaining({ kind: 'link', href: '/trada/folio/?view=entities', isFallback: false }),
-    ])
-    const fullSpecLinks = resolveWorkspaceActions(folioSpec.liveLocation.actions, fullAuth)
-    expect(fullSpecLinks).toEqual([
-      expect.objectContaining({ kind: 'link', href: '/trada/folio/?view=products' }),
-      expect.objectContaining({ kind: 'link', href: '/trada/folio/?view=locations' }),
-    ])
-    const fullSettleLinks = resolveWorkspaceActions(richerSettle.liveLocation.actions, fullAuth)
-    expect(fullSettleLinks).toEqual([
-      expect.objectContaining({ kind: 'link', href: '/trada/richer/?view=finance&subview=statements' }),
-      expect.objectContaining({ kind: 'link', href: '/trada/richer/?view=finance&subview=payments' }),
+      expect.objectContaining({ kind: 'link', href: '/trada/folio/?view=products', isFallback: false }),
     ])
 
-    // 2) Pacta-only user: Folio falls back to Pacta catalog; Richer renders readonly owner note (zero 403 links)
     const pactaOnly = new Set<SandboxModuleKey>(['pacta'])
-    const pactaPartyLinks = resolveWorkspaceActions(folioParty.liveLocation.actions, pactaOnly, 'pacta')
-    expect(pactaPartyLinks).toEqual([
-      expect.objectContaining({ kind: 'link', href: '/trada/pacta/?view=folio-groups', isFallback: true, isCurrentApp: true }),
-      expect.objectContaining({ kind: 'link', href: '/trada/pacta/?view=folio-counterparties', isFallback: true, isCurrentApp: true }),
-    ])
-    const pactaOnRicher = resolveWorkspaceActions(richerSettle.liveLocation.actions, pactaOnly, 'pacta')
-    expect(pactaOnRicher.every((item) => item.kind === 'readonly')).toBe(true)
-    expect(pactaOnRicher[0]).toMatchObject({ kind: 'readonly', ownerNote: expect.stringContaining('Richer') })
+    const pactaN1 = resolveWorkspaceActions(n1.actions, pactaOnly, 'pacta')
+    expect(pactaN1[0]).toMatchObject({
+      kind: 'link',
+      href: '/trada/pacta/?view=folio-groups',
+      isFallback: true,
+    })
+    const pactaOnN11 = resolveWorkspaceActions(n11.actions, pactaOnly, 'pacta')
+    expect(pactaOnN11.every((item) => item.kind === 'readonly')).toBe(true)
+    expect(pactaOnN11[0]).toMatchObject({ kind: 'readonly', ownerNote: expect.stringContaining('Richer') })
 
-    // 3) Richer-only user: Folio falls back to Richer catalog; Pacta renders readonly owner note
     const richerOnly = new Set<SandboxModuleKey>(['richer'])
-    const richerPartyLinks = resolveWorkspaceActions(folioParty.liveLocation.actions, richerOnly, 'richer')
-    expect(richerPartyLinks).toEqual([
-      expect.objectContaining({ kind: 'link', href: '/trada/richer/?view=folioGroups', isFallback: true }),
-      expect.objectContaining({ kind: 'link', href: '/trada/richer/?view=folioCounterparties', isFallback: true }),
-    ])
-    const richerOnPacta = resolveWorkspaceActions(pactaDispatch.liveLocation.actions, richerOnly, 'richer')
-    expect(richerOnPacta.every((item) => item.kind === 'readonly')).toBe(true)
+    const richerN1 = resolveWorkspaceActions(n1.actions, richerOnly, 'richer')
+    expect(richerN1[0]).toMatchObject({
+      kind: 'link',
+      href: '/trada/richer/?view=folioGroups',
+      isFallback: true,
+    })
   })
 })

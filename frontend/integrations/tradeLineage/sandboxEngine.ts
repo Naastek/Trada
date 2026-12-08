@@ -1,11 +1,12 @@
 import { formatMoney, formatPercent, formatQuantity, MISSING_VALUE } from '@trada/ui/format'
 import type {
   BusinessCostType,
+  FlowNodeId,
   InvoiceReturnReasonCode,
   LineageEdgeData,
-  LineageNodeData,
   SandboxState,
   SupplyMode,
+  WorkflowNodeData,
 } from './types'
 
 export const UNIT_WEIGHT_KG = 25
@@ -60,6 +61,12 @@ export const CASE_MASTER_DATA = {
  */
 export function createDefaultSandboxState(): SandboxState {
   return {
+    planAmplify: {
+      baseDemandTons: 80,
+      amplifyFactor: 1.15,
+      warehouseStockTons: 28,
+      inTransitTons: 40,
+    },
     topic1: {
       addendumMode: 'incremental',
       retroactiveInTransit: false,
@@ -1250,7 +1257,44 @@ export function computeTopic6(
   }
 }
 
+export interface PlanAmplifyResult {
+  baseDemandTons: number
+  amplifyFactor: number
+  amplifiedDemandTons: number
+  warehouseStockTons: number
+  inTransitTons: number
+  availableSupplyTons: number
+  pactaProjectedOrderTons: number
+  netShortfallTons: number
+}
+
+export function computePlanAmplify(
+  state: SandboxState['planAmplify'],
+  pactaProjectedOrderTons: number,
+): PlanAmplifyResult {
+  const baseDemandTons = Math.max(0, round3(state.baseDemandTons))
+  const amplifyFactor = Math.max(0.5, Math.min(2, round2(state.amplifyFactor)))
+  const amplifiedDemandTons = round3(baseDemandTons * amplifyFactor)
+  const warehouseStockTons = Math.max(0, round3(state.warehouseStockTons))
+  const inTransitTons = Math.max(0, round3(state.inTransitTons))
+  const availableSupplyTons = round3(warehouseStockTons + inTransitTons)
+  const projected = Math.max(0, round3(pactaProjectedOrderTons))
+  const netShortfallTons = round3(Math.max(0, amplifiedDemandTons + projected - availableSupplyTons))
+
+  return {
+    baseDemandTons,
+    amplifyFactor,
+    amplifiedDemandTons,
+    warehouseStockTons,
+    inTransitTons,
+    availableSupplyTons,
+    pactaProjectedOrderTons: projected,
+    netShortfallTons,
+  }
+}
+
 export interface SandboxChainResult {
+  planAmplify: PlanAmplifyResult
   topic1: Topic1Result
   topic2: Topic2Result
   topic3: Topic3Result
@@ -1260,8 +1304,8 @@ export interface SandboxChainResult {
 }
 
 /**
- * 真正贯通 ① → ② → ③ → ⑤ → ④ → ⑥ 的全链路实时推演入口。
- * 任一专题改参数，所有下游专题同步重算，零写死断层。
+ * 真正贯通 N2 计划与 ① → ② → ③ → ⑤ → ④ → ⑥ 的全链路实时推演入口。
+ * 任一节点改参数，所有下游同步重算，零写死断层。
  */
 export function computeSandboxChain(state: SandboxState): SandboxChainResult {
   const topic1 = computeTopic1(state.topic1)
@@ -1281,460 +1325,1078 @@ export function computeSandboxChain(state: SandboxState): SandboxChainResult {
     t3: topic3,
     t3AllocationScope: state.topic3.allocationScope,
   })
+  const planAmplify = computePlanAmplify(state.planAmplify, topic1.orderTons)
 
-  return { topic1, topic2, topic3, topic4, topic5, topic6 }
+  return { planAmplify, topic1, topic2, topic3, topic4, topic5, topic6 }
+}
+
+const DEFAULT_STATE_JSON = JSON.stringify(createDefaultSandboxState())
+
+export function isSandboxStateModified(state: SandboxState): boolean {
+  return JSON.stringify(state) !== DEFAULT_STATE_JSON
 }
 
 /**
- * 总览页三泳道之间的真实业务流向与反向锁账连线。
+ * 12 节点 × 5 条复合数据流的精准避让拓扑边定义。
+ * 每条边均具备专属走廊路由与 ≤8 字的按需注入微标签（默认隐藏，点亮时显）。
  */
-export const OVERVIEW_EDGES: readonly LineageEdgeData[] = [
-  { id: 'e-party-spec', from: 'ov-folio-party', to: 'ov-folio-spec', style: 'solid' },
-  { id: 'e-spec-contract', from: 'ov-folio-spec', to: 'ov-folio-contracts', style: 'solid' },
-  { id: 'e-contract-dispatch', from: 'ov-folio-contracts', to: 'ov-pacta-dispatch', style: 'thick', label: '下单扣额度' },
-  { id: 'e-dispatch-costs', from: 'ov-pacta-dispatch', to: 'ov-pacta-costs', style: 'solid' },
-  { id: 'e-costs-invoice', from: 'ov-pacta-costs', to: 'ov-pacta-invoice', style: 'solid' },
-  { id: 'e-pi-inv', from: 'ov-pacta-invoice', to: 'ov-richer-invoice', style: 'dashed', label: '送财务核票' },
-  { id: 'e-cost-settle', from: 'ov-pacta-costs', to: 'ov-richer-settle', style: 'dashed', label: '费用进对账' },
-  { id: 'e-inv-settle', from: 'ov-richer-invoice', to: 'ov-richer-settle', style: 'solid' },
-  { id: 'e-settle-profit', from: 'ov-richer-settle', to: 'ov-richer-profit', style: 'thick' },
+export const WORKFLOW_EDGES: readonly LineageEdgeData[] = [
   {
-    id: 'e-lock-back',
-    from: 'ov-richer-settle',
-    to: 'ov-pacta-dispatch',
+    id: 'e-n1-n2',
+    from: 'N1',
+    to: 'N2',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota'],
+    style: 'flow',
+    route: 'straight-h',
+    injectLabel: '40箱=1t 整箱折算',
+  },
+  {
+    id: 'e-n1-n4',
+    from: 'N1',
+    to: 'N4',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota', 'docs_invoice'],
+    style: 'flow',
+    route: 'elbow-down-right',
+    injectLabel: 'FE法人主体签约',
+  },
+  {
+    id: 'e-n3-n4',
+    from: 'N3',
+    to: 'N4',
+    primaryStream: 'docs_invoice',
+    streams: ['docs_invoice'],
+    style: 'flow',
+    route: 'straight-h',
+    injectLabel: '测算底价与用印',
+  },
+  {
+    id: 'e-n2-n5',
+    from: 'N2',
+    to: 'N5',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota'],
+    style: 'dashed',
+    route: 'elbow-down-right',
+    injectLabel: '库存船期只读投影',
+  },
+  {
+    id: 'e-n4-n5',
+    from: 'N4',
+    to: 'N5',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota', 'margin'],
+    style: 'thick',
+    route: 'straight-h',
+    injectLabel: '超额顺延增量约',
+  },
+  {
+    id: 'e-n5-n6',
+    from: 'N5',
+    to: 'N6',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota', 'margin'],
+    style: 'thick',
+    route: 'straight-v',
+    injectLabel: '配货扣额下推排车',
+  },
+  {
+    id: 'e-n6-n7',
+    from: 'N6',
+    to: 'N7',
+    primaryStream: 'goods_quota',
+    streams: ['goods_quota', 'margin'],
+    style: 'thick',
+    route: 'straight-h',
+    injectLabel: '好货退/途损锁采',
+  },
+  {
+    id: 'e-n6-n9',
+    from: 'N6',
+    to: 'N9',
+    primaryStream: 'docs_invoice',
+    streams: ['docs_invoice'],
+    style: 'flow',
+    route: 'corridor-up-right',
+    injectLabel: '按单关联交票',
+  },
+  {
+    id: 'e-n7-n8',
+    from: 'N7',
+    to: 'N8',
+    primaryStream: 'cost_alloc',
+    streams: ['cost_alloc', 'margin'],
+    style: 'flow',
+    route: 'corridor-left-bypass-up',
+    injectLabel: '注入实收吨位权重',
+  },
+  {
+    id: 'e-n9-n10',
+    from: 'N9',
+    to: 'N10',
+    primaryStream: 'docs_invoice',
+    streams: ['docs_invoice'],
+    style: 'dashed',
+    route: 'corridor-right-bypass-down',
+    injectLabel: '推8项票头·原件私有',
+  },
+  {
+    id: 'e-n7-n10',
+    from: 'N7',
+    to: 'N10',
+    primaryStream: 'settlement_lock',
+    streams: ['settlement_lock', 'docs_invoice', 'margin'],
+    style: 'flow',
+    route: 'straight-v',
+    laneOffset: -12,
+    injectLabel: '实收额建未票池',
+  },
+  {
+    id: 'e-n8-n11',
+    from: 'N8',
+    to: 'N11',
+    primaryStream: 'cost_alloc',
+    streams: ['cost_alloc', 'settlement_lock', 'margin'],
+    style: 'flow',
+    route: 'elbow-right-drop-top',
+    injectLabel: '整分分摊进对账',
+  },
+  {
+    id: 'e-n10-n11',
+    from: 'N10',
+    to: 'N11',
+    primaryStream: 'docs_invoice',
+    streams: ['docs_invoice', 'settlement_lock'],
+    style: 'flow',
+    route: 'step-right-up',
+    injectLabel: '未票权重拆挂入账',
+  },
+  {
+    id: 'e-n10-n12',
+    from: 'N10',
+    to: 'N12',
+    primaryStream: 'margin',
+    streams: ['margin'],
+    style: 'dashed',
+    route: 'step-right-down',
+    injectLabel: '含税票据与税负',
+  },
+  {
+    id: 'e-n11-n12',
+    from: 'N11',
+    to: 'N12',
+    primaryStream: 'margin',
+    streams: ['margin'],
+    style: 'thick',
+    route: 'straight-v',
+    injectLabel: 'L1→L2→L3分币毛利',
+  },
+  // 反向财务锁与零金额微状态回写总线（走泳道 C-D 走廊与 Col2 空白通道，零穿卡）
+  {
+    id: 'e-lock-n7',
+    from: 'N11',
+    to: 'N7',
+    primaryStream: 'settlement_lock',
+    streams: ['settlement_lock'],
     style: 'lock',
-    label: '对账确认 → 锁死改单',
+    route: 'reverse-lock-bus',
     reverseArrow: true,
+    laneOffset: 14,
+    injectLabel: '5类锁拦改·放行补POD',
+  },
+  {
+    id: 'e-lock-n6',
+    from: 'N11',
+    to: 'N6',
+    primaryStream: 'settlement_lock',
+    streams: ['settlement_lock'],
+    style: 'lock',
+    route: 'reverse-lock-bus',
+    reverseArrow: true,
+    injectLabel: '回写零金额票款状态',
+  },
+  {
+    id: 'e-lock-n4',
+    from: 'N11',
+    to: 'N4',
+    primaryStream: 'settlement_lock',
+    streams: ['settlement_lock'],
+    style: 'lock',
+    route: 'reverse-lock-bus',
+    reverseArrow: true,
+    injectLabel: '锁死上游合同删改',
+  },
+  {
+    id: 'e-lock-n8',
+    from: 'N11',
+    to: 'N8',
+    primaryStream: 'settlement_lock',
+    streams: ['settlement_lock'],
+    style: 'lock',
+    route: 'reverse-lock-up-right',
+    reverseArrow: true,
+    injectLabel: '实绩对账锁费改',
   },
 ] as const
 
-export function buildOverviewNodes(
+export interface ReachableSubgraph {
+  nodeIds: Set<FlowNodeId>
+  edgeIds: Set<string>
+  directUpstream: FlowNodeId[]
+  directDownstream: FlowNodeId[]
+}
+
+/**
+ * 顺逆向 BFS 可达子图追踪：悬停或选中任一节点时点亮完整上下游关联路径。
+ */
+export function computeReachableSubgraph(
+  focusNodeId: FlowNodeId | null,
+  edges: readonly LineageEdgeData[] = WORKFLOW_EDGES,
+): ReachableSubgraph {
+  const nodeIds = new Set<FlowNodeId>()
+  const edgeIds = new Set<string>()
+  const directUpstream: FlowNodeId[] = []
+  const directDownstream: FlowNodeId[] = []
+
+  if (!focusNodeId) {
+    return { nodeIds, edgeIds, directUpstream, directDownstream }
+  }
+
+  nodeIds.add(focusNodeId)
+
+  for (const edge of edges) {
+    if (edge.to === focusNodeId && !directUpstream.includes(edge.from)) {
+      directUpstream.push(edge.from)
+    }
+    if (edge.from === focusNodeId && !directDownstream.includes(edge.to)) {
+      directDownstream.push(edge.to)
+    }
+  }
+
+  // Forward BFS (downstream)
+  const forwardQueue: FlowNodeId[] = [focusNodeId]
+  const forwardVisited = new Set<FlowNodeId>([focusNodeId])
+  while (forwardQueue.length > 0) {
+    const curr = forwardQueue.shift()!
+    for (const edge of edges) {
+      if (edge.from !== curr) continue
+      // 避免顺向走反向锁进入无限环；仅当焦点本身是 N11 或直接连接时点亮锁线
+      if (edge.style === 'lock' && curr !== focusNodeId) continue
+      edgeIds.add(edge.id)
+      nodeIds.add(edge.to)
+      if (!forwardVisited.has(edge.to)) {
+        forwardVisited.add(edge.to)
+        forwardQueue.push(edge.to)
+      }
+    }
+  }
+
+  // Backward BFS (upstream)
+  const backwardQueue: FlowNodeId[] = [focusNodeId]
+  const backwardVisited = new Set<FlowNodeId>([focusNodeId])
+  while (backwardQueue.length > 0) {
+    const curr = backwardQueue.shift()!
+    for (const edge of edges) {
+      if (edge.to !== curr) continue
+      if (edge.style === 'lock' && curr !== focusNodeId) continue
+      edgeIds.add(edge.id)
+      nodeIds.add(edge.from)
+      if (!backwardVisited.has(edge.from)) {
+        backwardVisited.add(edge.from)
+        backwardQueue.push(edge.from)
+      }
+    }
+  }
+
+  return { nodeIds, edgeIds, directUpstream, directDownstream }
+}
+
+function compactWan(amount: number): string {
+  if (Math.abs(amount) >= 10000) {
+    const wan = round2(amount / 10000)
+    return `${wan}万`
+  }
+  return formatMoney(amount, { currency: 'CNY' })
+}
+
+export function buildWorkflowNodes(
   state: SandboxState,
   precomputed?: SandboxChainResult,
-): readonly LineageNodeData[] {
+  baselinePrecomputed?: SandboxChainResult,
+): readonly WorkflowNodeData[] {
   const chain = precomputed ?? computeSandboxChain(state)
-  const { topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
+  const base = baselinePrecomputed ?? computeSandboxChain(createDefaultSandboxState())
+  const { planAmplify: pa, topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
   const l2 = t6.layers[1]!
+  const baseL2 = base.topic6.layers[1]!
+
+  const supplyShortLabel =
+    t1.supplyMode === 'direct'
+      ? '直发'
+      : t1.supplyMode === 'inventory_cost_trace'
+        ? '备库'
+        : t1.mwacUnitCostCny === null
+          ? '混放—'
+          : '混放均价'
+
+  const l2MarginCompact =
+    l2.grossMarginCny === null
+      ? `L2 毛利 ${MISSING_VALUE}`
+      : t6.globalSummaryCurrencyMode === 'MIXED'
+        ? `L2 ${formatMoney(l2.grossMarginCny, { currency: 'CNY', scale: 0 })} + 500 USD`
+        : `L2 ${formatMoney(l2.grossMarginCny, { currency: 'CNY' })}`
+
+  // Delta tags relative to baseline (compact, only when changed)
+  const n2Delta =
+    pa.netShortfallTons !== base.planAmplify.netShortfallTons
+      ? `Δ${pa.netShortfallTons - base.planAmplify.netShortfallTons > 0 ? '+' : ''}${round3(pa.netShortfallTons - base.planAmplify.netShortfallTons)}t`
+      : undefined
+  const n4Delta =
+    t1.directOrderBlockedReason
+      ? '已拦截'
+      : t1.purchaseRemainingTons !== base.topic1.purchaseRemainingTons
+        ? `Δ${round3(t1.purchaseRemainingTons - base.topic1.purchaseRemainingTons)}t`
+        : t1.saleAlphaEffectivePriceCny !== base.topic1.saleAlphaEffectivePriceCny
+          ? '调价'
+          : undefined
+  const n5Delta =
+    t1.mwacUnitCostCny === null
+      ? '缺价—'
+      : t1.splitPreview.spilledToAddendumCartons > 0
+        ? `顺延+${t1.splitPreview.spilledToAddendumCartons}箱`
+        : t1.orderCartons !== base.topic1.orderCartons
+          ? `Δ${t1.orderCartons - base.topic1.orderCartons > 0 ? '+' : ''}${t1.orderCartons - base.topic1.orderCartons}箱`
+          : undefined
+  const n7Delta =
+    !t2.financialRowsActive
+      ? '已撤单'
+      : t2.shortageCartons > 0
+        ? `少收${t2.shortageCartons}箱`
+        : t2.receivedCartons !== base.topic2.receivedCartons
+          ? `Δ${t2.receivedCartons - base.topic2.receivedCartons > 0 ? '+' : ''}${t2.receivedCartons - base.topic2.receivedCartons}箱`
+          : undefined
+  const n8Delta =
+    t3.alphaOrderFullCycleCostCny !== base.topic3.alphaOrderFullCycleCostCny
+      ? `Δ${t3.alphaOrderFullCycleCostCny - base.topic3.alphaOrderFullCycleCostCny > 0 ? '+' : ''}${round2(t3.alphaOrderFullCycleCostCny - base.topic3.alphaOrderFullCycleCostCny)}`
+      : state.topic3.equalThreeWayTest
+        ? '1分尾差'
+        : undefined
+  const n10Delta =
+    t4.redInvoiceBlockedReason
+      ? '拦截红冲'
+      : state.topic4.invoiceVoided
+        ? '已作废'
+        : t4.effectiveNetInvoiceCny !== base.topic4.effectiveNetInvoiceCny
+          ? `Δ${compactWan(t4.effectiveNetInvoiceCny - base.topic4.effectiveNetInvoiceCny)}`
+          : undefined
+  const n11Delta =
+    t5.isAnyLockActive
+      ? `${t5.activeLockSources.length}锁生效`
+      : t5.actualAppliedPaymentCny !== base.topic5.actualAppliedPaymentCny
+        ? `核销${compactWan(t5.actualAppliedPaymentCny)}`
+        : undefined
+  const n12Delta =
+    l2.grossMarginCny === null
+      ? '保护—'
+      : baseL2.grossMarginCny !== null && l2.grossMarginCny !== baseL2.grossMarginCny
+        ? `Δ${l2.grossMarginCny - baseL2.grossMarginCny > 0 ? '+' : ''}${round2(l2.grossMarginCny - baseL2.grossMarginCny)}`
+        : t6.globalSummaryCurrencyMode === 'MIXED'
+          ? '异币分列'
+          : undefined
 
   return [
-    // 泳道 1：Folio 共同资料
     {
-      id: 'ov-folio-party',
-      app: 'folio',
-      domain: 'contract',
-      code: '第 1 步 · 主体建档',
-      title: '往来集团与签约主体',
-      subtitle: '集团用于归总管理，真正签约、开票与收付款必须落到法律主体',
-      statusLabel: '共同资料',
-      statusTone: 'info',
-      roles: ['assistant', 'supply_chain', 'finance'],
-      topicId: '1',
-      rules: [
-        '集团只用于业务归总统计，不直接签约、开票或收付款。',
-        '法律主体支持多选角色（我方 / 客户 / 供应商），选供应商时须标明细分类型。',
-        '建档一次全站复用，历史已出单据自动保留当时的主体名称快照。',
-      ],
-      fullMetrics: [
-        { label: '我方主体', value: CASE_MASTER_DATA.ownEntity.name },
-        { label: '下游集团', value: `${CASE_MASTER_DATA.customerGroup.name}（2 家法人）` },
-      ],
-      zeroAmountMetrics: [
-        { label: '我方主体', value: CASE_MASTER_DATA.ownEntity.name },
-        { label: '下游客户', value: '华东烘焙 / 华南餐饮（演示）' },
-      ],
-      liveLocation: {
-        app: 'folio',
-        appLabel: 'Folio 共同资料',
-        roleSummary: '由资料管理员在 Folio 统一建档；业务员可在 Pacta 内查阅对应目录',
-        pagePath: 'Folio 往来集团 / 往来主体',
-        actions: [
-          {
-            label: '前往真实工作区：Folio 往来集团',
-            app: 'folio',
-            href: '/trada/folio/?view=groups',
-            fallbackPactaHref: '/trada/pacta/?view=folio-groups',
-            fallbackPactaLabel: '前往真实工作区：Pacta 往来集团',
-            fallbackRicherHref: '/trada/richer/?view=folioGroups',
-            fallbackRicherLabel: '前往真实工作区：Richer 往来集团',
-          },
-          {
-            label: '前往真实工作区：Folio 往来主体',
-            app: 'folio',
-            href: '/trada/folio/?view=entities',
-            fallbackPactaHref: '/trada/pacta/?view=folio-counterparties',
-            fallbackPactaLabel: '前往真实工作区：Pacta 往来主体',
-            fallbackRicherHref: '/trada/richer/?view=folioCounterparties',
-            fallbackRicherLabel: '前往真实工作区：Richer 往来主体',
-          },
+      id: 'N1',
+      col: 1,
+      lane: 'laneA',
+      slot: 'single',
+      appBadge: 'Folio',
+      appKey: 'folio',
+      title: '主体规格与仓点',
+      hasFormula: false,
+      liveValue: '40箱/t · 仓点隔离',
+      streams: ['goods_quota', 'docs_invoice'],
+      allPerspective: {
+        visibleItems: [
+          'FE 法人主体签约开票与角色细分',
+          '产品净重 25kg/箱（40箱=1t）全站复用',
+          '企业印章与个人签名一站托管授权',
+        ],
+        maskedItems: [
+          'FG 集团仅管理归总，禁直接签约开票',
+          '物理库存仓与客户收货地点严格隔离',
+          '已出单据冻结主体名称快照，改名不倒流',
         ],
       },
-    },
-    {
-      id: 'ov-folio-spec',
-      app: 'folio',
-      domain: 'contract',
-      code: '第 2 步 · 规格仓点',
-      title: '产品规格与仓点隔离',
-      subtitle: '40 箱 = 1 吨统一换算，库存仓与客户收货地点严格分开',
-      statusLabel: '换算基准',
-      statusTone: 'neutral',
-      roles: ['assistant', 'supply_chain', 'sales'],
-      topicId: '1',
-      rules: [
-        '产品净重（25kg/箱）决定了箱数与吨数的精准换算，下单按整箱取整避免半箱尾差。',
-        '库存仓专管物理存货与发货，客户地点专管客户收货地址，两者严禁混用。',
-        '企业印章与个人签名在 Folio 一站式托管，按授权复用于制单与用印。',
-      ],
-      fullMetrics: [
-        { label: '库存发货仓', value: '上海洋山冷库' },
-        { label: '客户收货点', value: '苏州中心仓 / 广州配送站' },
-      ],
-      zeroAmountMetrics: [
-        { label: '换算标准', value: '25 公斤/箱（40 箱/吨）' },
-        { label: '仓点原则', value: '库存仓与客户地点严格隔离' },
-      ],
-      liveLocation: {
-        app: 'folio',
-        appLabel: 'Folio 共同资料',
-        roleSummary: '由资料管理员维护产品与仓点；业务员可在 Pacta 共同资料内查看',
-        pagePath: 'Folio 产品目录 / 仓库与地点',
-        actions: [
-          {
-            label: '前往真实工作区：Folio 产品目录',
-            app: 'folio',
-            href: '/trada/folio/?view=products',
-            fallbackPactaHref: '/trada/pacta/?view=folio-products',
-            fallbackPactaLabel: '前往真实工作区：Pacta 产品目录',
-            fallbackRicherHref: '/trada/richer/?view=folioProducts',
-            fallbackRicherLabel: '前往真实工作区：Richer 产品目录',
-          },
-          {
-            label: '前往真实工作区：Folio 仓库与地点',
-            app: 'folio',
-            href: '/trada/folio/?view=locations',
-            fallbackPactaHref: '/trada/pacta/?view=folio-locations',
-            fallbackPactaLabel: '前往真实工作区：Pacta 仓库目录',
-          },
-        ],
+      perspectives: {
+        sales: {
+          state: 'readonly',
+          valueText: 'Pacta查目录 · 个人签名',
+          visibleItems: ['Pacta 内查阅授权往来目录', '调用本人签名与授权企业印章', '按 40箱=1t 引用商品规格'],
+          maskedItems: ['无 Folio 独立编辑权（只读引用）', '禁跨集团查看未授权客户档案', '库存仓与收货地点不可混选'],
+        },
+        supply: {
+          state: 'readonly',
+          valueText: '库存仓 ≠ 客户收货点',
+          visibleItems: ['查阅物理库存仓清单与商品净重', '核对供应商细分（货品/物流/仓储）'],
+          maskedItems: ['禁止把客户收货点当物理库存仓', '不可直接删改已引用主档'],
+        },
+        logistics: {
+          state: 'readonly',
+          valueText: '仓点地址 · 授权签章',
+          visibleItems: ['引用发货仓与客户收货地址', '制单调用已授权企业印章/签名'],
+          maskedItems: ['无主档编辑与主体税号维护权', '无任何价格或财务字段'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: 'FE法人签约 · FG禁开票',
+          visibleItems: ['核对 FE 法人税号与开票资质', '区分 FG 归总层与 FE 法律结算层'],
+          maskedItems: ['FG 集团不可作为对账/开票主体', '历史改名不影响已冻结单据'],
+        },
       },
-    },
-    {
-      id: 'ov-folio-contracts',
-      app: 'folio',
-      domain: 'contract',
-      code: '第 3 步 · 合同额度',
-      title: '采购与销售合同及补充协议',
-      subtitle: state.topic1.addendumMode === 'incremental' ? '增量协议追加 20 吨（可自动顺延）' : '调价修订协议（更新单价不重复算量）',
-      statusLabel: state.topic1.addendumMode === 'incremental' ? '增量追加' : '调价修订',
-      statusTone: state.topic1.addendumMode === 'incremental' ? 'info' : 'warning',
-      roles: ['sales', 'supply_chain', 'finance'],
-      topicId: '1',
-      rules: [
-        '年度框架总协议不能直接挂单，必须先拆分正式可执行子合同。',
-        '增量补充协议会增加总数量且允许超量自动顺延；调价修订协议只改条款不重复算额度。',
-        '港口备库出货不再重复扣减采购合同额度，混放冷库缺价时显示 — 不补 0。',
-      ],
-      waterline: {
-        summary: `采购剩余 ${formatQuantity(t1.purchaseRemainingTons, { scale: 3, trimZeros: true, unit: '吨' })} / ${t1.purchaseAgreedTons} 吨`,
-        segments: [
-          { id: 'used', label: '已发运', ratio: Math.min(1, t1.purchaseDispatchedTons / t1.purchaseAgreedTons), tone: 'brand' },
-          { id: 'flex', label: '机动敞口', ratio: t1.purchaseFlexOpenTons / t1.purchaseAgreedTons, tone: 'info' },
-        ],
-      },
-      fullMetrics: [
-        { label: '采购主合同', value: '100 吨 · 40,000 元/吨', isNumeric: true },
+      actions: [
         {
-          label: '本单有效销售',
-          value: `${formatQuantity(t1.saleAlphaEffectiveTons, { scale: 1, unit: '吨' })} · ${formatMoney(t1.saleAlphaEffectivePriceCny, { currency: 'CNY', scale: 0 })}`,
-          isNumeric: true,
+          label: 'Folio 往来集团',
+          app: 'folio',
+          href: '/trada/folio/?view=groups',
+          fallbackPactaHref: '/trada/pacta/?view=folio-groups',
+          fallbackPactaLabel: 'Pacta 往来集团',
+          fallbackRicherHref: '/trada/richer/?view=folioGroups',
+          fallbackRicherLabel: 'Richer 往来集团',
+        },
+        {
+          label: 'Folio 往来主体',
+          app: 'folio',
+          href: '/trada/folio/?view=entities',
+          fallbackPactaHref: '/trada/pacta/?view=folio-counterparties',
+          fallbackPactaLabel: 'Pacta 往来主体',
+          fallbackRicherHref: '/trada/richer/?view=folioCounterparties',
+          fallbackRicherLabel: 'Richer 往来主体',
+        },
+        {
+          label: 'Folio 产品与仓点',
+          app: 'folio',
+          href: '/trada/folio/?view=products',
+          fallbackPactaHref: '/trada/pacta/?view=folio-products',
+          fallbackPactaLabel: 'Pacta 产品目录',
         },
       ],
-      zeroAmountMetrics: [
-        { label: '采购总量', value: '100 吨（4,000 箱）', isNumeric: true },
-        { label: '销售有效量', value: formatQuantity(t1.saleAlphaEffectiveTons, { scale: 1, unit: '吨' }), isNumeric: true },
-      ],
-      liveLocation: {
-        app: 'folio',
-        appLabel: 'Folio / Pacta',
-        roleSummary: '合同原件归档在 Folio，日常合同管理与配货下单在 Pacta 执行',
-        pagePath: 'Folio 合同档案 / Pacta 合同管理',
-        actions: [
-          {
-            label: '前往真实工作区：Pacta 合同管理',
-            app: 'pacta',
-            href: '/trada/pacta/?view=contracts',
-          },
-          {
-            label: '前往真实工作区：Folio 合同档案',
-            app: 'folio',
-            href: '/trada/folio/?view=contracts',
-            fallbackRicherHref: '/trada/richer/?view=folioContracts',
-            fallbackRicherLabel: '前往真实工作区：Richer 合同档案',
-          },
+    },
+    {
+      id: 'N2',
+      col: 2,
+      lane: 'laneA',
+      slot: 'single',
+      appBadge: 'Stoka',
+      appKey: 'stoka',
+      title: '计划放大与船期',
+      hasFormula: true,
+      liveValue: `补采缺口 ${pa.netShortfallTons}t`,
+      deltaTag: n2Delta,
+      deltaTone: pa.netShortfallTons > base.planAmplify.netShortfallTons ? 'warning' : 'ok',
+      streams: ['goods_quota'],
+      allPerspective: {
+        visibleItems: [
+          '库存、周度船期在途与客户计划矩阵',
+          '自动叠入 Pacta 客户订单只读投影',
+          '按 (仓, 产品) 去重汇总物理吨数',
+        ],
+        maskedItems: [
+          'Stoka 库存表物理无单价列',
+          '客户订单仅只读投影，禁 Stoka 写入',
+          '库存估值归 Richer MWAC/备库层',
         ],
       },
+      perspectives: {
+        sales: {
+          state: 'masked',
+          valueText: 'Stoka计划默认隔离',
+          visibleItems: ['在 Pacta 提报客户需求与合同履约'],
+          maskedItems: ['Stoka 全局库存与船期矩阵默认隔离', '不可见全司采购船期与备库池'],
+        },
+        supply: {
+          state: 'operate',
+          valueText: `物理 ${pa.availableSupplyTons}t · 无单价列`,
+          visibleItems: ['维护库存、周度船期与放大系数', '实时查看 Pacta 订单只读投影', '计算净补采缺口（物理吨数）'],
+          maskedItems: ['表内物理无单价列，不涉金额估值', '不可在 Stoka 改写 Pacta 订单'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '计划矩阵隔离',
+          visibleItems: ['按 Pacta 已下达排车指令提货'],
+          maskedItems: ['无 Stoka 计划与船期矩阵访问权'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: '物理吨数 · 估值归Richer',
+          visibleItems: ['读取 (仓, 产品) 去重物理吨数', '衔接 Richer 移动加权均价计算'],
+          maskedItems: ['Stoka 仅存物理量，不存会计单价'],
+        },
+      },
+      actions: [{ label: 'Stoka 计划矩阵', app: 'stoka', href: '/trada/stoka/' }],
     },
-
-    // 泳道 2：Pacta 合同履约
     {
-      id: 'ov-pacta-dispatch',
-      app: 'pacta',
-      domain: 'fulfillment',
-      code: '第 4 步 · 排车签收',
-      title: '排车发运、制单与签收',
-      subtitle: '历史单据冻结原条款；少收时好货退回与在途货损分开算账',
-      statusLabel: !t2.financialRowsActive ? '已撤单停用' : t2.shortageCartons > 0 ? `少收 ${t2.shortageCartons} 箱` : '正常签收',
-      statusTone: !t2.financialRowsActive ? 'danger' : t2.shortageCartons > 0 ? 'warning' : 'ok',
+      id: 'N3',
+      col: 1,
+      lane: 'laneB',
+      slot: 'single',
+      appBadge: 'Calc · Seal',
+      appKey: 'calculator',
+      title: '报价测算与用印',
+      hasFormula: false,
+      liveValue: '签前测算 · 审批盖章',
+      streams: ['docs_invoice'],
+      allPerspective: {
+        visibleItems: [
+          'Calculator 签约前试算报价与预估毛利',
+          'Seal 飞书审批盖章、骑缝章与归档检索',
+        ],
+        maskedItems: [
+          '测算结果属草稿试算，不自动入账',
+          '正式用印受广荟单飞书审批流约束',
+        ],
+      },
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: '签前报价测算 · 发起用印',
+          visibleItems: ['在 Calculator 试算含税报价与运杂', '在 Seal 发起飞书用印审批并盖章'],
+          maskedItems: ['试算表不直接改写正式合同与账本', '印章授权受 Folio 托管控制'],
+        },
+        supply: {
+          state: 'masked',
+          valueText: '报价与用印隔离',
+          visibleItems: ['合同生效后承接配货与排车'],
+          maskedItems: ['报价毛利测算与用印审批默认隔离'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '报价测算隔离',
+          visibleItems: ['制单盖章走 FormDesk/Pacta 授权'],
+          maskedItems: ['不可见报价底价与利润测算'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: '归档合同用印留痕',
+          visibleItems: ['查阅已盖章归档件核对条款'],
+          maskedItems: ['签前报价测算不作为会计确认依据'],
+        },
+      },
+      actions: [
+        { label: 'Calculator 盈利测算', app: 'calculator', href: '/trada/calculator/' },
+        { label: 'Seal 用印审批', app: 'seal', href: '/trada/seal/' },
+      ],
+    },
+    {
+      id: 'N4',
+      col: 2,
+      lane: 'laneB',
+      slot: 'single',
+      appBadge: 'Folio · Pacta',
+      appKey: 'pacta',
+      title: '购销合同与补充',
+      hasFormula: true,
+      liveValue: `采剩 ${t1.purchaseRemainingTons}t · 销 ${t1.saleAlphaEffectiveTons}t`,
+      deltaTag: n4Delta,
+      deltaTone: t1.directOrderBlockedReason ? 'danger' : 'warning',
       locked: t5.isAnyLockActive,
-      lockSource: t5.activeLockSources[0],
-      roles: ['sales', 'assistant', 'supply_chain'],
-      topicId: '2',
-      rules: [
-        '排车导出提货单与送货单后，购方名称与执行单价自动冻结，不受后续改名或调价影响。',
-        '送货单面向客户自动隐藏司机身份证号（显示 /），保护隐私。',
-        '客户少收时：好货退回同步退还采购额度；在途货损锁死采购实提额度，通过物流赔付冲回损失。',
-      ],
-      waterline: {
-        summary: `实收 ${t2.receivedCartons} / 实提 ${t2.dispatchedCartons} 箱`,
-        segments: [
-          { id: 'recv', label: '实收', ratio: t2.dispatchedCartons > 0 ? t2.receivedCartons / t2.dispatchedCartons : 0, tone: 'ok' },
-          { id: 'short', label: '少收', ratio: t2.dispatchedCartons > 0 ? t2.shortageCartons / t2.dispatchedCartons : 0, tone: 'warning' },
+      lockReason: t5.activeLockSources[0],
+      streams: ['goods_quota', 'settlement_lock', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '框架总约拆子合同；增量追加 vs 调价修订',
+          '调价协议自动排除框架池防重复算量',
+          '合同原件归档 Folio，履约管理在 Pacta',
+        ],
+        maskedItems: [
+          '框架总约与调价协议严禁直接挂单发货',
+          '财务锁账后拦截上游合同删除与条款改写',
+          '日常合同管理台对业务员零金额脱敏',
         ],
       },
-      fullMetrics: [
-        { label: '本单实收', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
-        { label: '协同进度', value: `${t5.pactaProjection.statementStatus} · ${t4.pactaZeroAmountStatus.alphaInvoiceStatus}` },
-      ],
-      zeroAmountMetrics: [
-        { label: '本单实收', value: `${formatQuantity(t2.receivedTons, { scale: 3, unit: '吨' })}（${t2.receivedCartons} 箱）`, isNumeric: true },
-        { label: '财务微状态', value: `${t5.pactaProjection.statementStatus} · ${t5.pactaProjection.paymentStatus}` },
-      ],
-      liveLocation: {
-        app: 'pacta',
-        appLabel: 'Pacta 合同履约',
-        roleSummary: '由业务员与供应链在 Pacta 订单管理、制单台完成发运与签收',
-        pagePath: 'Pacta 订单管理 / 制单台 / FormDesk',
-        actions: [
-          { label: '前往真实工作区：Pacta 订单管理', app: 'pacta', href: '/trada/pacta/?view=orders' },
-          { label: '前往真实工作区：Pacta 制单台', app: 'pacta', href: '/trada/pacta/?view=draft' },
-          { label: '前往真实工作区：FormDesk 制单', app: 'formdesk', href: '/trada/formdesk/' },
-        ],
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: '录合同 · 日常台零金额',
+          visibleItems: ['合同录入提交商业条款', '日常合同台跟踪执行进度与剩余吨数', '按集团/汇报树范围查看本组归组'],
+          maskedItems: ['录入进日常合同管理即零单价/零总额', '框架总约禁直提，锁账后禁删合同', '跨未授权客户集团数据隔离'],
+        },
+        supply: {
+          state: 'readonly',
+          valueText: `采剩${t1.purchaseRemainingTons}t · 零金额`,
+          visibleItems: ['查阅采购与销售合同可执行余量', '区分增量补充与调价协议'],
+          maskedItems: ['不展示合同含税单价与总金额', '不可修改商业价格条款'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '合同价税隔离',
+          visibleItems: ['仅按已下达订单编号制单'],
+          maskedItems: ['全部合同价税、补充条款与归组隔离'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: `冻结条款 · ${t1.saleAlphaEffectivePriceCny / 1000}k/t`,
+          visibleItems: ['读取全部含税单价、币种与补充修订', '核验历史锁账批次价格冻结不回溯'],
+          maskedItems: ['合同录入与归组操作归 Pacta 业务侧'],
+        },
       },
+      actions: [
+        { label: 'Pacta 合同管理', app: 'pacta', href: '/trada/pacta/?view=contracts' },
+        {
+          label: 'Folio 合同档案',
+          app: 'folio',
+          href: '/trada/folio/?view=contracts',
+          fallbackRicherHref: '/trada/richer/?view=folioContracts',
+          fallbackRicherLabel: 'Richer 合同档案',
+        },
+      ],
     },
     {
-      id: 'ov-pacta-costs',
-      app: 'pacta',
-      domain: 'cost',
-      code: '第 5 步 · 业务费用',
-      title: '同车运费与业务费用分摊',
-      subtitle: '先切出表外拼车，再按实收吨位精确分摊到分；跨月用差额追平',
-      statusLabel: !t3.includedInCompanyCost ? '非我方承担' : state.topic3.mayReconciled ? '已跨月核平' : '预估分摊中',
-      statusTone: !t3.includedInCompanyCost ? 'neutral' : state.topic3.mayReconciled ? 'ok' : 'info',
+      id: 'N5',
+      col: 3,
+      lane: 'laneB',
+      slot: 'single',
+      appBadge: 'Pacta',
+      appKey: 'pacta',
+      title: '一采多销配货',
+      hasFormula: true,
+      liveValue: `${supplyShortLabel} ${t1.orderCartons}箱(${t1.orderTons}t)`,
+      deltaTag: n5Delta,
+      deltaTone: t1.mwacUnitCostCny === null ? 'danger' : t1.splitPreview.spilledToAddendumCartons > 0 ? 'warning' : 'ok',
+      streams: ['goods_quota', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '整箱向下取整扣单，超额自动顺延增量约',
+          '直发扣采额 / 备库不重复扣采额',
+          '混放池 MWAC 按冷库移动加权算成本',
+        ],
+        maskedItems: [
+          '混放池含未定价入库时成本熔断显 —',
+          '一采多销顺查下游按授权客户集团剪枝',
+        ],
+      },
+      perspectives: {
+        sales: {
+          state: 'readonly',
+          valueText: `零金额配货 · ${t1.orderCartons}箱`,
+          visibleItems: ['查看本集团销售配货余量与顺延提示', '核对整箱换算（40箱=1t）'],
+          maskedItems: ['配货视图零采购价、零 MWAC 成本', '同采购单下他组客户配货自动剪枝'],
+        },
+        supply: {
+          state: 'operate',
+          valueText: `${supplyShortLabel} ${t1.orderCartons}箱 · 零金额`,
+          visibleItems: ['统筹一采多销配货与直发/备库切换', '触发超额顺延增量补充协议'],
+          maskedItems: ['配货台不暴露采购单价与毛利', '混放未定价仅提示需财务补价'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '配货额度隔离',
+          visibleItems: ['等待配货落单后进入排车制单'],
+          maskedItems: ['采购余量、备库溯源与跨合同顺延隔离'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: t1.resolvedPurchaseUnitPriceCny === null ? `成本熔断 ${MISSING_VALUE}` : `溯源 ${t1.resolvedPurchaseUnitPriceCny / 1000}k/t`,
+          visibleItems: ['按直发/备库/混放 MWAC 溯源单位成本', '缺价熔断显 — 绝不补 0 虚增毛利'],
+          maskedItems: ['配货调度操作归供应链/业务侧'],
+        },
+      },
+      actions: [
+        { label: 'Pacta 合同配货', app: 'pacta', href: '/trada/pacta/?view=contracts' },
+        { label: 'Richer 配货毛利', app: 'richer', href: '/trada/richer/?view=allocationMatrix' },
+      ],
+    },
+    {
+      id: 'N6',
+      col: 3,
+      lane: 'laneC',
+      slot: 'single',
+      appBadge: 'Pacta · FormDesk',
+      appKey: 'pacta',
+      title: '排车同源制单',
+      hasFormula: false,
+      liveValue: t2.pdfGenerated ? '双单冻结 · 证件隐 /' : '待排车出单',
+      locked: t5.isAnyLockActive,
+      lockReason: t5.activeLockSources[0],
+      streams: ['goods_quota', 'docs_invoice', 'settlement_lock', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '同源出具提货委托书与送货单 PDF',
+          '出单即冻结购方名称与执行单价快照',
+          '接收财务回写的零金额票款微状态',
+        ],
+        maskedItems: [
+          '送货单面向客户自动隐去司机证件为 /',
+          '回收站恢复撤单不自动复活财务账目',
+          '财务锁账后拦截删单，保留补传 POD',
+        ],
+      },
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: `建单排车 · ${t5.pactaProjection.statementStatus}`,
+          visibleItems: ['发起排车建单并查看零金额票款微状态', '查看锁账原因提示（无金额单号）'],
+          maskedItems: ['履约响应严禁出现单价/总额/毛利', '跨未授权客户集团的同车下游单剪枝'],
+        },
+        supply: {
+          state: 'operate',
+          valueText: '排车调度 · 同源制单',
+          visibleItems: ['安排拼车批次与出库仓调度', '接收财务锁账提示防止误删批次'],
+          maskedItems: ['零金额视图，不展示货款金额'],
+        },
+        logistics: {
+          state: 'operate',
+          valueText: '提货验证件 · 送货隐 /',
+          visibleItems: ['提货委托书含司机证件核验', '送货单自动脱敏司机证件为 /', 'FormDesk 排版叠章导出 A4 PDF'],
+          maskedItems: ['全链路零合同单价与金额', '锁账后不可删改已发运批次'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: `快照冻结 · ${t2.dispatchedCartons}箱`,
+          visibleItems: ['读取冻结主体与执行单价快照', '撤单/回收站停用标记防误入账'],
+          maskedItems: ['排车与 PDF 制单归 Pacta / FormDesk'],
+        },
+      },
+      actions: [
+        { label: 'Pacta 制单台', app: 'pacta', href: '/trada/pacta/?view=draft' },
+        { label: 'FormDesk 制单', app: 'formdesk', href: '/trada/formdesk/' },
+      ],
+    },
+    {
+      id: 'N7',
+      col: 4,
+      lane: 'laneC',
+      slot: 'single',
+      appBadge: 'Pacta',
+      appKey: 'pacta',
+      title: '实收与少收处置',
+      hasFormula: true,
+      liveValue: !t2.financialRowsActive
+        ? '已撤单停用'
+        : t2.shortageCartons > 0
+          ? `实收${t2.receivedCartons}箱·少${t2.shortageCartons}`
+          : `实收 ${t2.receivedCartons}箱(${t2.receivedTons}t)`,
+      deltaTag: n7Delta,
+      deltaTone: !t2.financialRowsActive || t2.shortageCartons > 0 ? 'warning' : 'ok',
+      locked: t5.isAnyLockActive,
+      lockReason: t5.activeLockSources[0],
+      streams: ['goods_quota', 'cost_alloc', 'settlement_lock', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '好货退回同步退还采销售额度',
+          '在途破损锁死采购实提额，赔付冲减损失',
+          '实收吨位实时注入同车运费分摊权重',
+        ],
+        maskedItems: [
+          '财务锁账拦改箱数与删单，唯独补 POD 放行',
+          '作废撤单同步停用财务应收应付行',
+        ],
+      },
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: `实收${t2.receivedCartons}箱 · 零金额`,
+          visibleItems: ['登记客户实收与少收归因处置', '锁账后随时补传签收单 POD', '接收零金额对账/开票微状态'],
+          maskedItems: ['不显示结算营收、货损金额与毛利', '财务锁账后拦截修改箱数或删单'],
+        },
+        supply: {
+          state: 'operate',
+          valueText: `实收${t2.receivedCartons}箱 · 看锁态`,
+          visibleItems: ['跟进少收退补货与在途货损处理', '查看财务锁账状态'],
+          maskedItems: ['不展示采购货款与货损赔付金额'],
+        },
+        logistics: {
+          state: 'operate',
+          valueText: t5.isAnyLockActive ? '锁后放行补传POD' : `实收${t2.receivedCartons}箱 · 补POD`,
+          visibleItems: ['登记签收实收箱数与差异凭证', '财务锁账后补传签收单 POD 绿灯放行'],
+          maskedItems: ['全部价税金额零可见', '锁账后禁止改动已确认实收箱数'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: `营收${compactWan(t2.saleRevenueCny)} · 净损${t2.unrecoveredDamageLossCny === null ? MISSING_VALUE : compactWan(t2.unrecoveredDamageLossCny)}`,
+          visibleItems: ['按实收吨位确认含税应收营收', '途损按实提锁采购成本并抵扣理赔'],
+          maskedItems: ['实收录入与 POD 上传归 Pacta 业务侧'],
+        },
+      },
+      actions: [{ label: 'Pacta 订单管理', app: 'pacta', href: '/trada/pacta/?view=orders' }],
+    },
+    {
+      id: 'N8',
+      col: 4,
+      lane: 'laneB',
+      slot: 'top',
+      appBadge: 'Pacta',
+      appKey: 'pacta',
+      title: '统一业务费用',
+      hasFormula: true,
+      liveValue: `本单摊 ${formatMoney(t3.alphaOrderFullCycleCostCny, { currency: 'CNY' })}`,
+      deltaTag: n8Delta,
+      deltaTone: t3.totalMayCrossMonthDeltaCny !== 0 ? 'warning' : 'ok',
       locked: state.topic5.locks.businessCostReconciled || t5.estimatedFreightLockedOnConfirm,
-      lockSource: '业务费用已实绩对账',
-      roles: ['sales', 'supply_chain', 'finance'],
-      topicId: '3',
-      rules: [
-        '同车拼装表外货时，先把外部吨位对应的运费切出去，绝不让本公司订单多背成本。',
-        '按实收吨位精准分摊到整分，1 分钱尾差按稳定顺序归属，总额严丝合缝。',
-        '上月已锁账时，下月运费实绩变动只补记当月差额，绝不倒改上月历史报表。',
-      ],
-      fullMetrics: [
-        { label: '本司有效费用', value: formatMoney(t3.companyEffectiveCny, { currency: 'CNY' }), isNumeric: true },
-        { label: '本单分摊额', value: formatMoney(t3.alphaOrderFullCycleCostCny, { currency: 'CNY' }), isNumeric: true },
-      ],
-      zeroAmountMetrics: [
-        { label: '费用类型', value: t3.costTypeLabel },
-        { label: '挂靠方式', value: state.topic3.allocationScope === 'order_allocated' ? '按订单分摊' : '仅挂合同' },
-      ],
-      liveLocation: {
-        app: 'pacta',
-        appLabel: 'Pacta / Richer',
-        roleSummary: '业务端在 Pacta 登记费用，财务在 Richer 履约核算完成分摊与对账',
-        pagePath: 'Pacta 业务费用 / Richer 履约核算',
-        actions: [
-          { label: '前往真实工作区：Pacta 业务费用', app: 'pacta', href: '/trada/pacta/?view=costs' },
-          { label: '前往真实工作区：Richer 履约核算', app: 'richer', href: '/trada/richer/?view=fulfillmentCosting' },
+      lockReason: '业务费用已实绩对账',
+      streams: ['cost_alloc', 'settlement_lock', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '同车先切表外拼车，再按实收吨位整分分摊',
+          '1 分尾差按 Hamilton 最大余数稳定归属',
+          '上月锁账后跨月实绩只补记差额不倒流',
+        ],
+        maskedItems: [
+          '跨集团拼车整车总额对业务员遮罩显 — 禁改',
+          '按订单分摊与仅挂合同费用严格隔离防双计',
+          '客户/供应商承担不计入我方经营成本',
         ],
       },
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: `本集团费 · 拼车总额 ${MISSING_VALUE}`,
+          visibleItems: ['登记本集团业务费用 BC-xxxxxx', '选择按订单分摊或仅挂合同'],
+          maskedItems: ['跨集团拼车整车总额强制遮罩显 — 且禁改', '实绩对账锁账后不可改写费用'],
+        },
+        supply: {
+          state: 'readonly',
+          valueText: `${t3.costTypeLabel} · ${state.topic3.allocationScope === 'order_allocated' ? '按单摊' : '挂合同'}`,
+          visibleItems: ['查看同车实收吨位权重与承担方', '核对表外拼车切分吨数'],
+          maskedItems: ['无财务实绩对账解锁权'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '费用总额隔离',
+          visibleItems: ['提供运输单据与签收吨位凭证'],
+          maskedItems: ['运费单价、整车总额与分摊金额全隔离'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: `本司${formatMoney(t3.companyEffectiveCny, { currency: 'CNY', scale: 0 })} · 差${t3.totalMayCrossMonthDeltaCny}`,
+          visibleItems: ['核对整车切分、整分分摊与跨月追平分录', '确认费用实绩后反向锁定 Pacta 改费'],
+          maskedItems: ['预估费用原始录入在 Pacta 业务端'],
+        },
+      },
+      actions: [
+        { label: 'Pacta 业务费用', app: 'pacta', href: '/trada/pacta/?view=costs' },
+        { label: 'Richer 履约核算', app: 'richer', href: '/trada/richer/?view=fulfillmentCosting' },
+      ],
     },
     {
-      id: 'ov-pacta-invoice',
-      app: 'pacta',
-      domain: 'invoice',
-      code: '第 6 步 · 业务交票',
-      title: '按单交票协同（业务零金额）',
-      subtitle: '只识别 8 项票头信息与开票状态，不显示单价、税额与金额',
-      statusLabel: t4.pactaZeroAmountStatus.alphaInvoiceStatus,
-      statusTone: t4.pactaZeroAmountStatus.alphaInvoiceStatus === '已开票' ? 'ok' : 'info',
-      roles: ['sales', 'assistant'],
-      topicId: '4',
-      rules: [
-        '业务端交票界面物理隔离所有金额列，仅展示发票号、购销方等 8 项基础票头。',
-        '发票原件严格按提交人本人私有隔离，其他人（包括直属主管）也无法查看下属原件。',
-        '财务退回发票时只推送标准退回原因，杜绝备注文字里泄露金额。',
-      ],
-      fullMetrics: [
-        { label: '业务侧可见', value: '零金额视图（仅票头与进度）', tone: 'muted' },
-        { label: '本单开票进度', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
-      ],
-      zeroAmountMetrics: [
-        { label: '可见范围', value: '仅 8 项票头 · 本人原件隔离' },
-        { label: '当前进度', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
-      ],
-      liveLocation: {
-        app: 'pacta',
-        appLabel: 'Pacta 合同履约',
-        roleSummary: '由业务员在 Pacta 发票提交页上传发票并跟踪核验状态',
-        pagePath: 'Pacta 发票提交',
-        note: '发票提交列表按提交人本人隔离，打开后仅展示您本人提交的真实记录。',
-        actions: [
-          { label: '前往真实工作区：Pacta 发票提交', app: 'pacta', href: '/trada/pacta/?view=invoices' },
+      id: 'N9',
+      col: 4,
+      lane: 'laneB',
+      slot: 'bottom',
+      appBadge: 'Pacta',
+      appKey: 'pacta',
+      title: '业务按单交票',
+      hasFormula: false,
+      liveValue: `8票头 · ${t4.pactaZeroAmountStatus.alphaInvoiceStatus}`,
+      streams: ['docs_invoice'],
+      allPerspective: {
+        visibleItems: [
+          '仅识别 8 项票头（代码/号码/日期/购销税号）',
+          '实时推送财务待核验队列并回显进度状态',
+          '退回仅传标准原因码，方便业务即时重传',
+        ],
+        maskedItems: [
+          '物理零金额视图（无税额/无含税额/无单价）',
+          '发票原件严格提交人本人私有（主管不可见）',
         ],
       },
-    },
-
-    // 泳道 3：Richer 管理会计
-    {
-      id: 'ov-richer-invoice',
-      app: 'richer',
-      domain: 'invoice',
-      code: '第 7 步 · 财务入票',
-      title: '财务发票账本与多对多拆挂',
-      subtitle: '实时接收业务交票，按未票余额拆分入账，红冲受已收款额保护',
-      statusLabel: t4.redInvoiceBlockedReason ? '红冲已拦截' : state.topic4.invoiceVoided ? '已作废' : state.topic4.financeAction === 'booked' ? '已拆挂入账' : '待财务核验',
-      statusTone: t4.redInvoiceBlockedReason ? 'danger' : state.topic4.financeAction === 'booked' ? 'ok' : 'warning',
-      roles: ['finance'],
-      topicId: '4',
-      rules: [
-        '一张发票可按未开票余额拆挂给多笔订单，也可多张发票对应同一笔订单。',
-        '红字发票冲销不能把蓝票净额冲到低于已核销收款额，防止收款倒挂。',
-        '发票作废后，原本扣减的订单未票余额自动全额回退。',
-      ],
-      waterline: {
-        summary: `已开票 ${formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY', scale: 0 })} / 应结 ${formatMoney(t4.totalRelatedSettledCny, { currency: 'CNY', scale: 0 })}`,
-        segments: [
-          {
-            id: 'invoiced',
-            label: '已开票',
-            ratio: t4.totalRelatedSettledCny > 0 ? Math.min(1, t4.effectiveNetInvoiceCny / t4.totalRelatedSettledCny) : 0,
-            tone: 'info',
-          },
-        ],
+      perspectives: {
+        sales: {
+          state: 'operate',
+          valueText: '8票头 · 原件仅本人可见',
+          visibleItems: ['按单提交 PI-xxxxxx 并核对 8 项票头', '查看未开票/部分/已开票状态与标准退回码'],
+          maskedItems: ['🔒 原件仅提交人本人可见，直属主管亦不可见', '页面与退回原因严禁出现任何金额'],
+        },
+        supply: {
+          state: 'masked',
+          valueText: '他人交票原件不可见',
+          visibleItems: ['仅在订单侧看零金额开票微状态'],
+          maskedItems: ['不可查看他人提交的 PI 原件与票号'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '交票原件隔离',
+          visibleItems: ['提供签收单据作为财务核票依据'],
+          maskedItems: ['无交票列表与发票原件访问权'],
+        },
+        finance: {
+          state: 'readonly',
+          valueText: state.topic4.financeAction === 'returned' ? '已按标准码退回' : '已入待核验队列',
+          visibleItems: ['接收业务交票原件与关联订单进入核验台', '按标准原因码退回不泄露金额'],
+          maskedItems: ['交票发起与重传操作归 Pacta 提交人本人'],
+        },
       },
-      fullMetrics: [
-        { label: '有效净票额', value: formatMoney(t4.effectiveNetInvoiceCny, { currency: 'CNY' }), isNumeric: true },
-        { label: '本单未票余额', value: formatMoney(t4.allocations[0]!.unbilledBalanceCny, { currency: 'CNY' }), isNumeric: true },
-      ],
-      zeroAmountMetrics: [
-        { label: '财务开票状态', value: t4.pactaZeroAmountStatus.alphaInvoiceStatus },
-      ],
-      liveLocation: {
-        app: 'richer',
-        appLabel: 'Richer 管理会计',
-        roleSummary: '由财务团队在 Richer 应收应付 > 发票管理核验与拆挂',
-        pagePath: 'Richer 发票管理',
-        actions: [
-          { label: '前往真实工作区：Richer 发票管理', app: 'richer', href: '/trada/richer/?view=finance&subview=invoices' },
-        ],
-      },
+      actions: [{ label: 'Pacta 发票提交', app: 'pacta', href: '/trada/pacta/?view=invoices' }],
+      workspaceNote: '仅展示提交人本人记录，主管亦不可见下属原件。',
     },
     {
-      id: 'ov-richer-settle',
-      app: 'richer',
-      domain: 'settlement',
-      code: '第 8 步 · 对账锁账',
-      title: '打包对账、核销与反向锁账',
-      subtitle: '确认对账或收款后自动反向锁死业务改单，但始终放行补传签收单',
-      statusLabel: t5.isAnyLockActive ? `已锁账（${t5.activeLockSources.length} 项）` : '未锁账',
-      statusTone: t5.isAnyLockActive ? 'warning' : 'ok',
+      id: 'N10',
+      col: 4,
+      lane: 'laneD',
+      slot: 'single',
+      appBadge: 'Richer',
+      appKey: 'richer',
+      title: '蓝红票拆挂',
+      hasFormula: true,
+      liveValue: state.topic4.invoiceVoided
+        ? '发票已作废回退'
+        : `净票 ${compactWan(t4.effectiveNetInvoiceCny)} · 权重拆挂`,
+      deltaTag: n10Delta,
+      deltaTone: t4.redInvoiceBlockedReason ? 'danger' : 'warning',
+      streams: ['docs_invoice', 'settlement_lock', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '价税分离（含税/未税/税额）完整入账',
+          '支持 M:N 按未票余额权重拆挂到多笔订单',
+          '发票作废全额回退各订单未票余额',
+        ],
+        maskedItems: [
+          '红冲护底：净票额不得低于已核销收款额',
+          '完整含税账本仅财务与授权管理层可见',
+        ],
+      },
+      perspectives: {
+        sales: {
+          state: 'masked',
+          valueText: '财务账本 · 零单价毛利',
+          visibleItems: ['仅在 Pacta 接收回写的零金额开票进度'],
+          maskedItems: ['🔒 财务账本隔离 · 零单价/零税额/零毛利', '不可进入 Richer 发票拆挂与红冲台'],
+        },
+        supply: {
+          state: 'masked',
+          valueText: '含税发票账本隔离',
+          visibleItems: ['仅看履约数量，不涉发票账本'],
+          maskedItems: ['无 Richer 含税发票访问权限'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '零金额隔离',
+          visibleItems: ['无财务票据查看需求'],
+          maskedItems: ['财务泳道全量隔离'],
+        },
+        finance: {
+          state: 'operate',
+          valueText: `净票${compactWan(t4.effectiveNetInvoiceCny)} · 税${compactWan(t4.invoiceTaxCny)}`,
+          visibleItems: ['核验原件并执行 M:N 未票权重拆挂', '红冲校验已收款底线防收款倒挂', '作废自动释放订单未票余额'],
+          maskedItems: ['红冲低于已收款额会被系统强制拦截'],
+        },
+      },
+      actions: [{ label: 'Richer 发票管理', app: 'richer', href: '/trada/richer/?view=finance&subview=invoices' }],
+    },
+    {
+      id: 'N11',
+      col: 5,
+      lane: 'laneD',
+      slot: 'top',
+      appBadge: 'Richer',
+      appKey: 'richer',
+      title: '打包对账与核销',
+      hasFormula: true,
+      liveValue: `${compactWan(t5.statementTotalCny)} · ${t5.isAnyLockActive ? `${t5.activeLockSources.length}锁生效` : '未锁'}`,
+      deltaTag: n11Delta,
+      deltaTone: t5.isAnyLockActive ? 'warning' : 'ok',
       locked: t5.isAnyLockActive,
-      lockSource: '反向保护上游订单不被误改',
-      roles: ['finance', 'sales'],
-      topicId: '5',
-      rules: [
-        '同一往来主体、同一币种的多笔合同货款与费用，可打包进同一张账期对账单。',
-        '无论先收款后开票还是先开票后收款，可核销金额自动封顶防超收。',
-        '触发 5 类财务锁中任意一项，上游业务删改自动拦截，但补传签收单永远绿灯放行。',
-      ],
-      waterline: {
-        summary: `已核销 ${formatMoney(t5.actualAppliedPaymentCny, { currency: 'CNY', scale: 0 })} / 对账 ${formatMoney(t5.statementTotalCny, { currency: 'CNY', scale: 0 })}`,
-        segments: [
-          {
-            id: 'paid',
-            label: '已核销',
-            ratio: t5.statementTotalCny > 0 ? Math.min(1, t5.actualAppliedPaymentCny / t5.statementTotalCny) : 0,
-            tone: 'ok',
-          },
+      lockReason: t5.activeLockSources[0],
+      streams: ['settlement_lock', 'cost_alloc', 'margin'],
+      allPerspective: {
+        visibleItems: [
+          '同法人主体、同 ISO 币种跨合同打包对账',
+          '双路径防超收：无票先收后开票自动封顶',
+          '5 类财务锁实时联动上游保护历史事实',
+        ],
+        maskedItems: [
+          '严禁跨币种直接相加对账或核销',
+          '向 Pacta 仅回写零金额微状态与锁账原因',
+          '锁账拦截改单但永远放行补传签收单 POD',
         ],
       },
-      fullMetrics: [
-        { label: '对账总额', value: formatMoney(t5.statementTotalCny, { currency: 'CNY' }), isNumeric: true },
-        { label: '剩余应收敞口', value: formatMoney(t5.remainingReceivableCny, { currency: 'CNY' }), isNumeric: true },
-      ],
-      zeroAmountMetrics: [
-        { label: '对账状态', value: t5.pactaProjection.statementStatus },
-        { label: '收付状态', value: t5.pactaProjection.paymentStatus },
-      ],
-      liveLocation: {
-        app: 'richer',
-        appLabel: 'Richer 管理会计',
-        roleSummary: '由财务团队在 Richer 完成对账确认与收付款核销',
-        pagePath: 'Richer 账期对账单 / 收付款核销',
-        actions: [
-          { label: '前往真实工作区：Richer 账期对账单', app: 'richer', href: '/trada/richer/?view=finance&subview=statements' },
-          { label: '前往真实工作区：Richer 收付款核销', app: 'richer', href: '/trada/richer/?view=finance&subview=payments' },
-        ],
+      perspectives: {
+        sales: {
+          state: 'masked',
+          valueText: '财务账本 · 零单价毛利',
+          visibleItems: ['仅在 Pacta 订单侧看零金额票款微状态与锁因'],
+          maskedItems: ['🔒 财务账本隔离 · 零单价/零金额/零毛利', '不可进入对账单与收付款核销台'],
+        },
+        supply: {
+          state: 'masked',
+          valueText: '财务对账核销隔离',
+          visibleItems: ['仅在 Pacta 感知锁账状态避免误删批次'],
+          maskedItems: ['对账总额、已收金额与应收敞口隔离'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '零金额隔离',
+          visibleItems: ['锁账后仍可补传签收单 POD'],
+          maskedItems: ['财务对账与核销台全量隔离'],
+        },
+        finance: {
+          state: 'operate',
+          valueText: `对账${compactWan(t5.statementTotalCny)} · 余${compactWan(t5.remainingReceivableCny)}`,
+          visibleItems: ['跨合同同币种打包对账并确认锁账', '双路径封顶核销（含预收池冲抵）', '控制 5 类反向财务锁生效与解锁'],
+          maskedItems: ['异币单据严禁混入同一张对账单'],
+        },
       },
+      actions: [
+        { label: 'Richer 账期对账单', app: 'richer', href: '/trada/richer/?view=finance&subview=statements' },
+        { label: 'Richer 收付款核销', app: 'richer', href: '/trada/richer/?view=finance&subview=payments' },
+      ],
     },
     {
-      id: 'ov-richer-profit',
-      app: 'richer',
-      domain: t6.globalSummaryCurrencyMode === 'MIXED' ? 'currency' : 'settlement',
-      code: '第 9 步 · 经营毛利',
-      title: '三层分币种经营毛利核算',
-      subtitle: '签约预计 → 履约快照 → 月度核实，缺价/未锁汇显 —，异币严禁混加',
-      statusLabel: l2.grossMarginCny === null ? '缺价保护 —' : t6.globalSummaryCurrencyMode === 'MIXED' ? '多币种分列' : '人民币核算',
-      statusTone: l2.grossMarginCny === null ? 'danger' : t6.globalSummaryCurrencyMode === 'MIXED' ? 'warning' : 'ok',
-      currencyTag: t6.globalSummaryCurrencyMode === 'MIXED' ? 'CNY + USD' : 'CNY',
-      roles: ['finance'],
-      topicId: '6',
-      rules: [
-        '按签约预计、履约快照、月度核实三层推进，清晰看懂利润从预估到落袋的变化。',
-        '单笔分摊运费与合同级杂费严格分账，绝不会把同一笔运费扣两次。',
-        '遇到缺采购单价、未定价入库或外币未锁汇时统一显示 —，严禁补 0 虚增利润。',
-      ],
-      fullMetrics: [
-        {
-          label: '履约快照毛利',
-          value: l2.grossMarginCny === null ? MISSING_VALUE : formatMoney(l2.grossMarginCny, { currency: 'CNY' }),
-          tone: l2.grossMarginCny === null ? 'danger' : 'ok',
-          isNumeric: true,
-        },
-        {
-          label: '毛利率 / 异币',
-          value:
-            l2.grossMarginRate === null
-              ? MISSING_VALUE
-              : l2.foreignCurrencyCostUsd
-                ? `${formatPercent(l2.grossMarginRate, { scale: 2, input: 'percent' })} · 另含 500 USD`
-                : formatPercent(l2.grossMarginRate, { scale: 2, input: 'percent' }),
-          isNumeric: true,
-        },
-      ],
-      zeroAmountMetrics: [
-        { label: '查看权限', value: '仅财务与授权管理层可见', tone: 'muted' },
-      ],
-      liveLocation: {
-        app: 'richer',
-        appLabel: 'Richer 管理会计',
-        roleSummary: '由财务与管理层在 Richer 经营透视与配货毛利看板查阅',
-        pagePath: 'Richer 经营透视 / 配货与毛利看板',
-        actions: [
-          { label: '前往真实工作区：Richer 经营透视', app: 'richer', href: '/trada/richer/?view=analysis' },
-          { label: '前往真实工作区：Richer 配货与毛利看板', app: 'richer', href: '/trada/richer/?view=allocationMatrix' },
+      id: 'N12',
+      col: 5,
+      lane: 'laneD',
+      slot: 'bottom',
+      appBadge: 'Richer',
+      appKey: 'richer',
+      title: '三层分币种毛利',
+      hasFormula: true,
+      liveValue: l2MarginCompact,
+      deltaTag: n12Delta,
+      deltaTone: l2.grossMarginCny === null ? 'danger' : 'ok',
+      streams: ['margin'],
+      allPerspective: {
+        visibleItems: [
+          'L1 签约预计 → L2 履约快照 → L3 月度核实',
+          '按单分摊运费与仅挂合同杂费严防双计',
+          '异币费用单独分列（CNY / USD 不混加）',
+        ],
+        maskedItems: [
+          '缺采购单价/未定价池/未锁汇一律显 —',
+          '绝不静默补 0 虚增毛利，禁称净利润',
         ],
       },
+      perspectives: {
+        sales: {
+          state: 'masked',
+          valueText: '财务账本 · 零单价毛利',
+          visibleItems: ['无经营毛利看板访问权'],
+          maskedItems: ['🔒 财务账本隔离 · 零单价/零成本/零毛利'],
+        },
+        supply: {
+          state: 'masked',
+          valueText: '财务毛利账本隔离',
+          visibleItems: ['通过 Stoka 与 Pacta 关注物理履约效率'],
+          maskedItems: ['经营毛利与资金占用严格隔离'],
+        },
+        logistics: {
+          state: 'masked',
+          valueText: '零金额隔离',
+          visibleItems: ['无毛利与成本看板访问权'],
+          maskedItems: ['财务泳道全量隔离'],
+        },
+        finance: {
+          state: 'operate',
+          valueText: l2MarginCompact,
+          visibleItems: ['逐层核对 L1 / L2 / L3 分币种经营毛利', '校验防双计隔离与月度核实封账申报'],
+          maskedItems: ['缺价与未锁汇强制熔断显示 —，禁混币汇总'],
+        },
+      },
+      actions: [
+        { label: 'Richer 经营透视', app: 'richer', href: '/trada/richer/?view=analysis' },
+        { label: 'Richer 配货毛利', app: 'richer', href: '/trada/richer/?view=allocationMatrix' },
+      ],
     },
   ]
 }
+

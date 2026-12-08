@@ -1,39 +1,82 @@
-export type LineageAppSource = 'folio' | 'pacta' | 'richer'
+export type WorkflowAppKey =
+  | 'folio'
+  | 'stoka'
+  | 'calculator'
+  | 'seal'
+  | 'pacta'
+  | 'formdesk'
+  | 'richer'
 
-export type SandboxModuleKey = 'folio' | 'pacta' | 'richer' | 'formdesk' | 'stoka'
+export type SandboxModuleKey = WorkflowAppKey
 
-export type SandboxSourceApp = 'overview' | 'pacta' | 'richer' | 'folio' | 'stoka'
+export type SandboxSourceApp =
+  | 'overview'
+  | 'pacta'
+  | 'richer'
+  | 'folio'
+  | 'stoka'
+  | 'formdesk'
+  | 'calculator'
+  | 'seal'
 
-export type LineageDomainKind =
-  | 'contract'
-  | 'fulfillment'
-  | 'cost'
-  | 'invoice'
-  | 'settlement'
-  | 'lock'
-  | 'currency'
+export type FlowNodeId =
+  | 'N1'
+  | 'N2'
+  | 'N3'
+  | 'N4'
+  | 'N5'
+  | 'N6'
+  | 'N7'
+  | 'N8'
+  | 'N9'
+  | 'N10'
+  | 'N11'
+  | 'N12'
 
-export type LineageDisplayMode = 'full' | 'zero-amount'
+export type WorkflowLaneId = 'laneA' | 'laneB' | 'laneC' | 'laneD'
 
-export type LineageBadgeTone = 'ok' | 'info' | 'warning' | 'danger' | 'neutral'
+export type WorkflowRoleLens = 'all' | 'sales' | 'supply' | 'logistics' | 'finance'
 
-export type SandboxRoleFilter = 'all' | 'sales' | 'assistant' | 'supply_chain' | 'finance'
+export type DataStreamId =
+  | 'goods_quota'
+  | 'docs_invoice'
+  | 'cost_alloc'
+  | 'settlement_lock'
+  | 'margin'
 
-export type SandboxTopicId = 'overview' | '1' | '2' | '3' | '4' | '5' | '6'
+export type WorkflowStreamFilter = 'all' | DataStreamId
 
-export interface LineageWaterlineSegment {
+export type NodeRoleState = 'operate' | 'readonly' | 'masked'
+
+export type EdgeRouteHint =
+  | 'straight-h'
+  | 'straight-v'
+  | 'elbow-right-down'
+  | 'elbow-down-right'
+  | 'corridor-up-right'
+  | 'corridor-left-bypass-up'
+  | 'corridor-right-bypass-down'
+  | 'elbow-right-drop-top'
+  | 'step-right-up'
+  | 'step-right-down'
+  | 'reverse-lock-bus'
+  | 'reverse-lock-up-right'
+
+export type LineageEdgeStyle = 'flow' | 'thick' | 'dashed' | 'lock'
+
+export interface LineageEdgeData {
   id: string
-  label: string
-  ratio: number
-  tone: 'brand' | 'info' | 'ok' | 'warning' | 'danger' | 'neutral'
-}
-
-export interface LineageMetricItem {
-  label: string
-  value: string
-  tone?: 'default' | 'ok' | 'warning' | 'danger' | 'muted'
-  currencyCode?: string
-  isNumeric?: boolean
+  from: FlowNodeId
+  to: FlowNodeId
+  primaryStream: DataStreamId
+  streams: readonly DataStreamId[]
+  style: LineageEdgeStyle
+  route: EdgeRouteHint
+  /** 仅在点亮/聚焦时显现于空白走廊，≤8 字 */
+  injectLabel?: string
+  reverseArrow?: boolean
+  /** 同方向多线并行时的像素错位偏移 */
+  laneOffset?: number
 }
 
 export interface LineageWorkspaceAction {
@@ -46,57 +89,48 @@ export interface LineageWorkspaceAction {
   fallbackRicherLabel?: string
 }
 
-export interface LineageLiveLocation {
-  app: LineageAppSource
-  appLabel: string
-  roleSummary: string
-  pagePath: string
-  actions: readonly LineageWorkspaceAction[]
-  note?: string
+export interface NodeRolePerspective {
+  state: NodeRoleState
+  /** 节点卡片单行实时流转值（≤16 字） */
+  valueText: string
+  /** 抽屉两列真值清单：左侧可见/可操作 */
+  visibleItems: readonly string[]
+  /** 抽屉两列真值清单：右侧遮罩隔离/锁死边界 */
+  maskedItems: readonly string[]
 }
 
-export interface LineageNodeData {
-  id: string
-  app: LineageAppSource
-  domain: LineageDomainKind
-  code: string
+export interface WorkflowNodeData {
+  id: FlowNodeId
+  col: 1 | 2 | 3 | 4 | 5
+  lane: WorkflowLaneId
+  slot?: 'single' | 'top' | 'bottom'
+  /** 应用微标（1~2 个软件简称） */
+  appBadge: string
+  appKey: WorkflowAppKey
+  /** 4~6 字动作名 */
   title: string
-  subtitle?: string
-  statusLabel?: string
-  statusTone?: LineageBadgeTone
+  /** 是否为算法节点（右上角显 ƒ） */
+  hasFormula: boolean
+  /** 当前全局全景核心单行实时值（≤16 字） */
+  liveValue: string
+  /** 试算相对基准变化时的紧凑 Δ 微标（无变化时 undefined） */
+  deltaTag?: string
+  deltaTone?: 'ok' | 'warning' | 'danger'
+  /** 是否命中反向财务锁 */
   locked?: boolean
-  lockSource?: string
-  currencyTag?: string
-  waterline?: {
-    summary: string
-    overflowLabel?: string
-    segments: readonly LineageWaterlineSegment[]
-  }
-  fullMetrics: readonly LineageMetricItem[]
-  zeroAmountMetrics: readonly LineageMetricItem[]
-  roles?: readonly Exclude<SandboxRoleFilter, 'all'>[]
-  topicId?: Exclude<SandboxTopicId, 'overview'>
-  rules?: readonly string[]
-  liveLocation: LineageLiveLocation
+  lockReason?: string
+  /** 关联的数据流 */
+  streams: readonly DataStreamId[]
+  /** 4 种角色的视野真值配置 */
+  perspectives: Record<Exclude<WorkflowRoleLens, 'all'>, NodeRolePerspective>
+  /** 全局全景抽屉中的通用视野摘要 */
+  allPerspective: Pick<NodeRolePerspective, 'visibleItems' | 'maskedItems'>
+  /** 权限感知真实工作区直达 */
+  actions: readonly LineageWorkspaceAction[]
+  workspaceNote?: string
 }
 
-export type LineageEdgeStyle =
-  | 'solid'
-  | 'thick'
-  | 'dashed'
-  | 'dash-dot'
-  | 'dotted'
-  | 'lock'
-  | 'broken'
-
-export interface LineageEdgeData {
-  id: string
-  from: string
-  to: string
-  style: LineageEdgeStyle
-  label?: string
-  reverseArrow?: boolean
-}
+export type SandboxTopicId = 'overview' | '1' | '2' | '3' | '4' | '5' | '6'
 
 export type BusinessCostType =
   | 'freight'
@@ -130,6 +164,13 @@ export type PaymentScenario = 'regular_partial' | 'prepayment_offset' | 'unbille
 export type MarginLayer = 'L1' | 'L2' | 'L3'
 
 export interface SandboxState {
+  /** N2 Stoka 计划放大试算参数 */
+  planAmplify: {
+    baseDemandTons: number
+    amplifyFactor: number
+    warehouseStockTons: number
+    inTransitTons: number
+  }
   topic1: {
     addendumMode: AddendumMode
     retroactiveInTransit: boolean
@@ -195,9 +236,9 @@ export interface SandboxState {
   }
 }
 
-export interface SandboxQuestionPreset {
+export interface NodeScenarioPreset {
   id: string
-  question: string
-  tag?: string
+  /** 4~6 字紧凑情景胶囊标题 */
+  label: string
   apply: (state: SandboxState) => SandboxState
 }

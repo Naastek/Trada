@@ -1,6 +1,6 @@
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 
-export type BrowserIdentityMode = 'overview' | 'login' | 'passauth'
+export type BrowserIdentityMode = 'overview' | 'workflow' | 'login' | 'passauth'
 
 function isTradaPublicPrefix(pathname: string): boolean {
   return pathname === TRADA_PUBLIC_ROOT_PATH || pathname.startsWith(`${TRADA_PUBLIC_ROOT_PATH}/`)
@@ -8,9 +8,12 @@ function isTradaPublicPrefix(pathname: string): boolean {
 
 export function initialBrowserIdentityMode(location: Pick<Location, 'pathname' | 'search'>): BrowserIdentityMode {
   const { pathname, search } = location
+  const params = new URLSearchParams(search)
   if (pathname === TRADA_LOGIN_PATH) return 'login'
-  if (pathname === TRADA_PUBLIC_ROOT_PATH || pathname === `${TRADA_PUBLIC_ROOT_PATH}/`) return 'overview'
-  if (new URLSearchParams(search).get('view') === 'overview') return 'overview'
+  if (pathname === TRADA_PUBLIC_ROOT_PATH || pathname === `${TRADA_PUBLIC_ROOT_PATH}/`) {
+    return params.get('view') === 'workflow' || params.get('mode') === 'sandbox' ? 'workflow' : 'overview'
+  }
+  if (params.get('view') === 'overview') return 'overview'
   return 'passauth'
 }
 
@@ -18,13 +21,15 @@ export function syncBrowserIdentity(mode: BrowserIdentityMode) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
 
   const underTrada = isTradaPublicPrefix(window.location.pathname)
-  const isPortal = mode === 'overview' || mode === 'login'
+  const isPortal = mode === 'overview' || mode === 'workflow' || mode === 'login'
 
-  document.title = mode === 'overview'
-    ? 'Trada｜所有应用'
-    : mode === 'login'
-      ? 'Trada｜登录'
-      : 'PassAuth｜账号'
+  document.title = mode === 'workflow'
+    ? 'Trada｜工作流与数据流'
+    : mode === 'overview'
+      ? 'Trada｜所有应用'
+      : mode === 'login'
+        ? 'Trada｜登录'
+        : 'PassAuth｜账号'
 
   const icon = document.querySelector('link[rel~="icon"]')
   if (icon) {

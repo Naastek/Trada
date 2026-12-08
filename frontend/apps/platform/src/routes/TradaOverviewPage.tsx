@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useRef, type ComponentType } from 'react'
+import { useEffect, useMemo, useRef, type ComponentType, type MouseEvent } from 'react'
 import {
-  ArrowDown,
   Calculator,
-  Compass,
   FileSignature,
   FileText,
   FolderOpen,
@@ -14,45 +12,39 @@ import {
   Tag,
   TrendingUp,
   UserCircle2,
+  Workflow,
 } from 'lucide-react'
 import type { RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import { Button } from '@trada/ui/controls'
 import { CharWaveCanvas, useRimTrace } from '@trada/ui/motion'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import {
   extractAppEntryAssetHints,
   prefetchTradaAppAssets,
   resetTradaAppAssetPrefetchForTest,
   shouldSkipAppAssetPrefetch,
 } from '@trada/shared/appPrefetch'
-import { SANDBOX_DISPLAY_NAME } from '../../../../integrations/tradeLineage/sandboxLinks'
-import type { SandboxTopicId } from '../../../../integrations/tradeLineage/types'
+import {
+  WORKFLOW_DATAFLOW_DISPLAY_NAME,
+  buildWorkflowDataflowHref,
+} from '../../../../integrations/tradeLineage/sandboxLinks'
 import type { CurrentAccount } from '../api'
 import { useDocumentThemeScheme } from '../components/useDocumentThemeScheme'
 import {
-  DEFAULT_WORKFLOW_CHAIN_ID,
   TRADA_APP_ENTRY_BY_KEY,
   TRADA_APP_GROUPS,
-  TRADA_WORKFLOW_CHAINS,
-  TRADA_WORKFLOW_CHAIN_BY_ID,
-  type WorkflowChain,
-  type WorkflowChainId,
-  type WorkflowFlowEdge,
-  type WorkflowFlowNode,
 } from './tradaGuideCatalog'
 
 interface TradaOverviewPageProps {
   account: CurrentAccount
-  selectedFlow: WorkflowChainId | null
   loggingOut: boolean
-  onSelectFlow: (flowId: WorkflowChainId | null) => void
-  onOpenSandboxFullscreen?: (topic: SandboxTopicId) => void
+  onOpenWorkflowPage?: () => void
   onOpenAccountCenter: () => void
   onLogout: () => void
 }
 
 const OVERVIEW_HOVER_PREFETCH_DELAY_MS = 60
 const OVERVIEW_IDLE_PREFETCH_FALLBACK_MS = 600
+const WORKFLOW_ENTRY_HREF = buildWorkflowDataflowHref()
 
 export {
   extractAppEntryAssetHints,
@@ -88,252 +80,10 @@ function canAccessApp(account: CurrentAccount, appKey: RuntimeEnabledAppKey): bo
   return account.grants.some((grant) => grant.moduleKey === appKey && grant.enabled)
 }
 
-interface NodeRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-const NODE_HEIGHT = 92
-const COL_GAP = 64
-const ROW_GAP = 64
-const STAGE_PAD_X = 20
-const STAGE_PAD_Y = 20
-
-function nodeWidthForCols(cols: number): number {
-  return cols >= 4 ? 228 : 264
-}
-
-function buildNodeLayout(chain: WorkflowChain): {
-  width: number
-  height: number
-  rects: Map<string, NodeRect>
-} {
-  const nodeWidth = nodeWidthForCols(chain.cols)
-  const rects = new Map<string, NodeRect>()
-  for (const node of chain.nodes) {
-    rects.set(node.id, {
-      x: STAGE_PAD_X + node.col * (nodeWidth + COL_GAP),
-      y: STAGE_PAD_Y + node.row * (NODE_HEIGHT + ROW_GAP),
-      width: nodeWidth,
-      height: NODE_HEIGHT,
-    })
-  }
-  const width = STAGE_PAD_X * 2 + chain.cols * nodeWidth + Math.max(0, chain.cols - 1) * COL_GAP
-  const height = STAGE_PAD_Y * 2 + chain.rows * NODE_HEIGHT + Math.max(0, chain.rows - 1) * ROW_GAP
-  return { width, height, rects }
-}
-
-function computeEdgeGeometry(from: NodeRect, to: NodeRect): { d: string; labelX: number; labelY: number } {
-  const sameRow = Math.abs(from.y - to.y) < 10
-  if (sameRow) {
-    const goingRight = from.x < to.x
-    const startX = goingRight ? from.x + from.width : from.x
-    const endX = goingRight ? to.x : to.x + to.width
-    const y = from.y + from.height / 2
-    return {
-      d: `M ${startX} ${y} L ${endX} ${y}`,
-      labelX: (startX + endX) / 2,
-      labelY: y - 9,
-    }
-  }
-
-  const sameCol = Math.abs(from.x - to.x) < 10
-  if (sameCol) {
-    const x = from.x + from.width / 2
-    const startY = from.y < to.y ? from.y + from.height : from.y
-    const endY = from.y < to.y ? to.y : to.y + to.height
-    return {
-      d: `M ${x} ${startY} L ${x} ${endY}`,
-      labelX: x + 30,
-      labelY: (startY + endY) / 2 + 4,
-    }
-  }
-
-  // Diagonal step down to another column: smooth cubic curve from bottom edge to top edge.
-  const startX = from.x + from.width * 0.42
-  const startY = from.y + from.height
-  const endX = to.x + to.width * 0.58
-  const endY = to.y
-  const midY = (startY + endY) / 2
-  return {
-    d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
-    labelX: (startX + endX) / 2,
-    labelY: midY - 6,
-  }
-}
-
-function WorkflowCanvas({
-  chain,
-  account,
-  onHoverPrefetch,
-  onCancelHoverPrefetch,
-  onImmediatePrefetch,
-}: {
-  chain: WorkflowChain
-  account: CurrentAccount
-  onHoverPrefetch: (href: string) => void
-  onCancelHoverPrefetch: () => void
-  onImmediatePrefetch: (href: string) => void
-}) {
-  const layout = useMemo(() => buildNodeLayout(chain), [chain])
-  const edgeByFrom = useMemo(() => {
-    const map = new Map<string, WorkflowFlowEdge[]>()
-    for (const edge of chain.edges) {
-      const list = map.get(edge.from) ?? []
-      list.push(edge)
-      map.set(edge.from, list)
-    }
-    return map
-  }, [chain.edges])
-
-  const laneGroups = useMemo(() => {
-    return chain.lanes.map((lane) => ({
-      ...lane,
-      nodes: chain.nodes
-        .filter((node) => node.lane === lane.index)
-        .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col)),
-    }))
-  }, [chain])
-
-  return (
-    <div className="trada-flow-view">
-      {/* Desktop arrow flowchart canvas */}
-      <ScrollArea
-        className="trada-flow-desktop-scroll"
-        viewportClassName="trada-flow-desktop"
-        viewportProps={{ role: 'region', 'aria-label': `${chain.title} 跨软件流程` }}
-      >
-        <div
-          className="trada-flow-stage"
-          style={{ width: `${layout.width}px`, height: `${layout.height}px` }}
-        >
-          <svg
-            aria-hidden="true"
-            className="trada-flow-edges-svg"
-            height={layout.height}
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            width={layout.width}
-          >
-            <defs>
-              <marker
-                id={`trada-flow-arrow-${chain.id}`}
-                markerHeight="7"
-                markerWidth="7"
-                orient="auto"
-                refX="6"
-                refY="3.5"
-              >
-                <path className="trada-flow-arrow-head" d="M 0 0 L 7 3.5 L 0 7 z" />
-              </marker>
-            </defs>
-            {chain.edges.map((edge) => {
-              const fromRect = layout.rects.get(edge.from)
-              const toRect = layout.rects.get(edge.to)
-              if (!fromRect || !toRect) return null
-              const { d, labelX, labelY } = computeEdgeGeometry(fromRect, toRect)
-              return (
-                <g className="trada-flow-edge" key={edge.id}>
-                  <path
-                    d={d}
-                    fill="none"
-                    markerEnd={`url(#trada-flow-arrow-${chain.id})`}
-                  />
-                  {edge.label ? (
-                    <text className="trada-flow-edge-label" textAnchor="middle" x={labelX} y={labelY}>
-                      {edge.label}
-                    </text>
-                  ) : null}
-                </g>
-              )
-            })}
-          </svg>
-
-          {chain.nodes.map((node: WorkflowFlowNode) => {
-            const rect = layout.rects.get(node.id)
-            const app = TRADA_APP_ENTRY_BY_KEY.get(node.appKey)
-            if (!rect || !app) return null
-            const canPrefetch = canAccessApp(account, node.appKey)
-            return (
-              <div
-                className={`trada-flow-node trada-specular-card trada-flow-node--${app.category}`}
-                data-bg-shield="true"
-                key={node.id}
-                style={{
-                  left: `${rect.x}px`,
-                  top: `${rect.y}px`,
-                  width: `${rect.width}px`,
-                  height: `${rect.height}px`,
-                }}
-                onMouseEnter={canPrefetch ? () => onHoverPrefetch(app.href) : undefined}
-                onMouseLeave={canPrefetch ? onCancelHoverPrefetch : undefined}
-                onPointerDown={canPrefetch ? () => onImmediatePrefetch(app.href) : undefined}
-              >
-                <div className="trada-flow-node__app">
-                  <span aria-hidden="true" className="trada-flow-node__icon">
-                    <AppGlyph appKey={node.appKey} size={13} />
-                  </span>
-                  <span className="trada-flow-node__app-en">{app.label}</span>
-                  <span className="trada-flow-node__app-cn">{app.chineseName}</span>
-                </div>
-                <strong className="trada-flow-node__module">{node.module}</strong>
-                <span className="trada-flow-node__action">{node.action}</span>
-              </div>
-            )
-          })}
-        </div>
-      </ScrollArea>
-
-      {/* Mobile vertical arrow flow */}
-      <div className="trada-flow-mobile" role="region" aria-label={`${chain.title} 移动端步骤流`}>
-        {laneGroups.map((lane) => (
-          <div className="trada-flow-mobile-lane" key={lane.index}>
-            {lane.title ? <h3 className="trada-flow-mobile-lane__title">{lane.title}</h3> : null}
-            <ol className="trada-flow-mobile-steps">
-              {lane.nodes.map((node, index) => {
-                const app = TRADA_APP_ENTRY_BY_KEY.get(node.appKey)
-                if (!app) return null
-                const nextNode = lane.nodes[index + 1]
-                const edgeLabel = nextNode
-                  ? edgeByFrom.get(node.id)?.find((edge) => edge.to === nextNode.id)?.label
-                  : undefined
-                return (
-                  <li className="trada-flow-mobile-step" key={node.id}>
-                    <div
-                      className={`trada-flow-node trada-flow-node--mobile trada-flow-node--${app.category}`}
-                      onPointerDown={canAccessApp(account, node.appKey) ? () => onImmediatePrefetch(app.href) : undefined}
-                    >
-                      <div className="trada-flow-node__app">
-                        <span className="trada-flow-node__app-cn">{app.chineseName}</span>
-                        <span className="trada-flow-node__app-en">{app.label}</span>
-                      </div>
-                      <strong className="trada-flow-node__module">{node.module}</strong>
-                      <span className="trada-flow-node__action">{node.action}</span>
-                    </div>
-                    {nextNode ? (
-                      <div aria-hidden="true" className="trada-flow-mobile-connector">
-                        <ArrowDown size={16} />
-                        {edgeLabel ? <span>{edgeLabel}</span> : null}
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ol>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function TradaOverviewPage({
   account,
-  selectedFlow,
   loggingOut,
-  onSelectFlow,
-  onOpenSandboxFullscreen,
+  onOpenWorkflowPage,
   onOpenAccountCenter,
   onLogout,
 }: TradaOverviewPageProps) {
@@ -341,8 +91,6 @@ export function TradaOverviewPage({
   const overviewRef = useRef<HTMLDivElement | null>(null)
   useRimTrace(overviewRef)
 
-  const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow ?? DEFAULT_WORKFLOW_CHAIN_ID)
-    ?? TRADA_WORKFLOW_CHAIN_BY_ID.get(DEFAULT_WORKFLOW_CHAIN_ID)!
   const hoverPrefetchTimerRef = useRef<number | null>(null)
 
   const cancelHoverPrefetch = () => {
@@ -370,16 +118,13 @@ export function TradaOverviewPage({
       seen.add(entry.href)
       ordered.push(entry.href)
     }
-    for (const node of activeChain.nodes) {
-      addKey(node.appKey)
-    }
     for (const group of TRADA_APP_GROUPS) {
       for (const entry of group.apps) {
         addKey(entry.key)
       }
     }
     return ordered
-  }, [account, activeChain])
+  }, [account])
 
   useEffect(() => {
     return () => cancelHoverPrefetch()
@@ -424,6 +169,22 @@ export function TradaOverviewPage({
       ),
     [account],
   )
+
+  const handleWorkflowCardClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      !onOpenWorkflowPage ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    event.preventDefault()
+    onOpenWorkflowPage()
+  }
 
   return (
     <div className="trada-overview-shell" ref={overviewRef}>
@@ -509,53 +270,27 @@ export function TradaOverviewPage({
                 </div>
               </section>
             ))}
-          </div>
-        </section>
 
-        <section aria-label="跨软件业务流程" className="trada-overview-section trada-overview-guide-section">
-          <div className="trada-overview-section__head trada-overview-guide-head">
-            <h2>跨软件业务流程</h2>
-            <div className="trada-overview-guide-controls">
-              <ScrollArea
-                className="trada-overview-scope-scroll"
-                viewportClassName="trada-overview-scope-bar"
-                viewportProps={{ role: 'tablist', 'aria-label': '切换业务链路' }}
-              >
-                {TRADA_WORKFLOW_CHAINS.map((chain) => {
-                  const isActive = chain.id === activeChain.id
-                  return (
-                    <button
-                      aria-selected={isActive}
-                      className={`trada-overview-scope-tab${isActive ? ' is-active' : ''}`}
-                      key={chain.id}
-                      role="tab"
-                      type="button"
-                      onClick={() => onSelectFlow(chain.id)}
-                    >
-                      {chain.title}
-                    </button>
-                  )
-                })}
-              </ScrollArea>
-              {onOpenSandboxFullscreen ? (
-                <Button
-                  icon={<Compass aria-hidden="true" size={14} />}
-                  variant="secondary"
-                  onClick={() => onOpenSandboxFullscreen('overview')}
+            <section aria-label="全景与协作" className="trada-overview-group">
+              <h2>全景与协作</h2>
+              <div className="trada-overview-grid">
+                <a
+                  className="trada-overview-card trada-overview-card--workflow trada-specular-card"
+                  data-bg-shield="true"
+                  href={WORKFLOW_ENTRY_HREF}
+                  onClick={handleWorkflowCardClick}
                 >
-                  {SANDBOX_DISPLAY_NAME}
-                </Button>
-              ) : null}
-            </div>
+                  <span aria-hidden="true" className="trada-overview-card__icon trada-overview-card__icon--workflow">
+                    <Workflow size={16} strokeWidth={1.7} />
+                  </span>
+                  <span className="trada-overview-card__copy">
+                    <strong className="trada-overview-card__en">{WORKFLOW_DATAFLOW_DISPLAY_NAME}</strong>
+                    <span className="trada-overview-card__cn">业务流转、数据汇入与核算规则</span>
+                  </span>
+                </a>
+              </div>
+            </section>
           </div>
-
-          <WorkflowCanvas
-            account={account}
-            chain={activeChain}
-            onCancelHoverPrefetch={cancelHoverPrefetch}
-            onHoverPrefetch={scheduleHoverPrefetch}
-            onImmediatePrefetch={prefetchTradaAppAssets}
-          />
         </section>
       </main>
     </div>

@@ -1052,9 +1052,7 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
     expect(within(viewFooter).queryByRole('button', { name: /保存/ })).not.toBeInTheDocument()
   })
 
-  it('maps CostsVariancesPage sandbox drawer topic dynamically by activeTab (expenses -> 3, claims -> 2) without opening a new tab', async () => {
-    const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+  it('keeps CostsVariancesPage top action bar clean without embedded sandbox entry buttons', async () => {
     vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({ items: [] })
     vi.spyOn(api, 'listVariances').mockResolvedValue({ candidates: [], amountItems: [], contracts: [] })
     vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: sampleContracts })
@@ -1065,7 +1063,7 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
       carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }],
     })
 
-    const { rerender } = render(
+    render(
       <CostsVariancesPage
         actor={fullActor}
         catalog={sampleCatalog}
@@ -1075,24 +1073,7 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
       />,
     )
 
-    await user.click(await screen.findByRole('button', { name: '业财规则沙盘' }))
-    expect(openSpy).not.toHaveBeenCalled()
-    let drawer = await screen.findByRole('dialog', { name: '业财规则沙盘' })
-    expect(within(drawer).getByRole('tab', { name: '③ 同车费用' })).toHaveAttribute('aria-selected', 'true')
-    await user.click(within(drawer).getByRole('button', { name: '关闭抽屉' }))
-
-    rerender(
-      <CostsVariancesPage
-        actor={fullActor}
-        catalog={sampleCatalog}
-        activeTab="claims"
-        onTabChange={vi.fn()}
-        onDataChanged={vi.fn()}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: '业财规则沙盘' }))
-    drawer = await screen.findByRole('dialog', { name: '业财规则沙盘' })
-    expect(within(drawer).getByRole('tab', { name: '② 履约与签收' })).toHaveAttribute('aria-selected', 'true')
+    await screen.findByRole('button', { name: '刷新' })
+    expect(screen.queryByRole('button', { name: /沙盘|工作流与数据流/ })).not.toBeInTheDocument()
   })
 })

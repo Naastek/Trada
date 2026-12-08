@@ -256,23 +256,26 @@ function isCurrentOverviewLocation(overviewHref: string): boolean {
     const normalizePath = (pathname: string) => (pathname.endsWith('/') ? pathname : `${pathname}/`)
     if (normalizePath(current.pathname) !== normalizePath(target.pathname)) return false
     const targetView = target.searchParams.get('view')
-    return targetView === null ? true : current.searchParams.get('view') === targetView
+    const currentView = current.searchParams.get('view')
+    if (targetView === null) {
+      return currentView !== 'workflow' && current.searchParams.get('mode') !== 'sandbox'
+    }
+    return currentView === targetView
   } catch {
     return false
   }
 }
 
-const SANDBOX_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka'])
+const WORKFLOW_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka', 'formdesk', 'calculator', 'seal'])
 
-function buildSandboxSwitchHref(
+function buildWorkflowSwitchHref(
   overviewHref: string,
   options: readonly AppSwitchMenuOption[],
 ): string {
   const params = new URLSearchParams()
-  params.set('mode', 'sandbox')
-  params.set('topic', 'overview')
+  params.set('view', 'workflow')
   const currentKey = options.find((opt) => opt.current)?.key
-  if (currentKey && SANDBOX_RETURN_SOURCES.has(currentKey)) {
+  if (currentKey && WORKFLOW_RETURN_SOURCES.has(currentKey)) {
     params.set('from', currentKey)
   }
   return `${overviewHref}?${params.toString()}`
@@ -371,7 +374,7 @@ export function AppSwitchMenu({
 
   const groups = groupAppSwitchOptions(options)
   const overviewCurrent = isCurrentOverviewLocation(overviewHref)
-  const sandboxHref = buildSandboxSwitchHref(overviewHref, options)
+  const workflowHref = buildWorkflowSwitchHref(overviewHref, options)
 
   const handleLinkNavigation = (event: ReactMouseEvent<HTMLAnchorElement>, href: string, isCurrent: boolean) => {
     if (isCurrent) {
@@ -455,12 +458,12 @@ export function AppSwitchMenu({
             <span className="sidebar-app-switch__option-name">应用选择</span>
           </a>
           <a
-            className="sidebar-app-switch__option sidebar-app-switch__overview-option sidebar-app-switch__sandbox-option"
+            className="sidebar-app-switch__option sidebar-app-switch__overview-option sidebar-app-switch__workflow-option"
             role="menuitem"
-            href={sandboxHref}
-            onClick={(event) => handleLinkNavigation(event, sandboxHref, false)}
+            href={workflowHref}
+            onClick={(event) => handleLinkNavigation(event, workflowHref, false)}
           >
-            <span className="sidebar-app-switch__option-name">业财规则沙盘</span>
+            <span className="sidebar-app-switch__option-name">工作流与数据流</span>
           </a>
         </div>
         {groups.map((group) => (
@@ -584,7 +587,7 @@ export function MobileAppSwitch({
   }
 
   const overviewPending = pendingKey === '__overview__'
-  const sandboxHref = buildSandboxSwitchHref(overviewHref, options)
+  const workflowHref = buildWorkflowSwitchHref(overviewHref, options)
 
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
     <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>所有应用</h2>
@@ -603,10 +606,10 @@ export function MobileAppSwitch({
     </a>
     <a
       className="mobile-menu__item mobile-app-switch__option mobile-app-switch__overview"
-      href={sandboxHref}
-      onClick={(event) => handleNavigationClick(event, '__sandbox__', sandboxHref, false)}
+      href={workflowHref}
+      onClick={(event) => handleNavigationClick(event, '__workflow__', workflowHref, false)}
     >
-      <strong>业财规则沙盘</strong>
+      <strong>工作流与数据流</strong>
     </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>

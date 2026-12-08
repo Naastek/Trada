@@ -4,7 +4,6 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
-import { SandboxEntryButton } from '../../../../integrations/tradeLineage'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
@@ -174,16 +173,9 @@ export function InvoiceSubmissionsPage({
           title="我提交的发票"
           hint={`仅展示本人提交记录 · 共 ${filteredSubmissions.length} 条`}
           actions={
-            <>
-              <SandboxEntryButton
-                topic="4"
-                sourceApp="pacta"
-                isPlatformAdmin={Boolean(actor?.isPlatformAdmin)}
-              />
-              <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadAll()}>
-                刷新
-              </Button>
-            </>
+            <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadAll()}>
+              刷新
+            </Button>
           }
         >
           <TableToolbar

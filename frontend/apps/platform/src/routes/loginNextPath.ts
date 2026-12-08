@@ -131,25 +131,62 @@ export function isLegacyOverviewNextPath(nextPath: string): boolean {
   }
 }
 
-const ALLOWED_SANDBOX_FROM_SOURCES = new Set(['overview', 'pacta', 'richer', 'folio', 'stoka'])
+const ALLOWED_WORKFLOW_FROM_SOURCES = new Set([
+  'overview',
+  'pacta',
+  'richer',
+  'folio',
+  'stoka',
+  'formdesk',
+  'calculator',
+  'seal',
+])
+const ALLOWED_WORKFLOW_LENSES = new Set(['all', 'sales', 'supply', 'logistics', 'finance'])
+const ALLOWED_WORKFLOW_STREAMS = new Set(['all', 'goods_quota', 'docs_invoice', 'cost_alloc', 'settlement_lock', 'margin'])
+const ALLOWED_WORKFLOW_NODES = new Set(['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12'])
+const LEGACY_TOPIC_NODE_MAP: Record<string, string> = {
+  '1': 'N4',
+  '2': 'N7',
+  '3': 'N8',
+  '4': 'N10',
+  '5': 'N11',
+  '6': 'N12',
+}
 
 export function canonicalOverviewPath(sourcePath?: string | null): string {
   if (!sourcePath) return TRADA_PUBLIC_ROOT_WITH_SLASH
   try {
     const sourceUrl = new URL(sourcePath, NEXT_PATH_BASE_URL)
-    const flow = sourceUrl.searchParams.get('flow')
+    const view = sourceUrl.searchParams.get('view')
     const mode = sourceUrl.searchParams.get('mode')
-    const topic = sourceUrl.searchParams.get('topic')
     const from = sourceUrl.searchParams.get('from')
     const nextParams = new URLSearchParams()
-    if (flow) nextParams.set('flow', flow)
-    if (mode === 'sandbox') {
-      nextParams.set('mode', 'sandbox')
-      if (topic) nextParams.set('topic', topic)
-      if (from && ALLOWED_SANDBOX_FROM_SOURCES.has(from) && from !== 'overview') {
+
+    if (view === 'workflow' || mode === 'sandbox') {
+      nextParams.set('view', 'workflow')
+      const lens = sourceUrl.searchParams.get('lens')
+      if (lens && ALLOWED_WORKFLOW_LENSES.has(lens) && lens !== 'all') {
+        nextParams.set('lens', lens)
+      }
+      const stream = sourceUrl.searchParams.get('stream')
+      if (stream && ALLOWED_WORKFLOW_STREAMS.has(stream) && stream !== 'all') {
+        nextParams.set('stream', stream)
+      }
+      const rawNode = sourceUrl.searchParams.get('node')
+      const legacyTopic = sourceUrl.searchParams.get('topic')
+      const mappedNode = rawNode && ALLOWED_WORKFLOW_NODES.has(rawNode)
+        ? rawNode
+        : legacyTopic && LEGACY_TOPIC_NODE_MAP[legacyTopic]
+          ? LEGACY_TOPIC_NODE_MAP[legacyTopic]
+          : null
+      if (mappedNode) {
+        nextParams.set('node', mappedNode)
+      }
+      if (from && ALLOWED_WORKFLOW_FROM_SOURCES.has(from) && from !== 'overview') {
         nextParams.set('from', from)
       }
     }
+
     const search = nextParams.toString()
     return `${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}${sourceUrl.hash}`
   } catch {

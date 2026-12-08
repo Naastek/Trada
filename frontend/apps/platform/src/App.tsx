@@ -60,17 +60,22 @@ import { PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
 import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
 import { type DrawerTab } from './routes/MemberPermissionDrawer'
-import { isWorkflowChainId, type WorkflowChainId } from './routes/tradaGuideCatalog'
 import {
   ALL_SANDBOX_MODULES,
+  isWorkflowDataflowSearch,
+  legacyTopicToNodeId,
+  normalizeFlowNodeId,
   normalizeSandboxSourceApp,
-  normalizeSandboxTopicId,
+  normalizeWorkflowRoleLens,
+  normalizeWorkflowStreamFilter,
   resolveSandboxReturnTarget,
 } from '../../../integrations/tradeLineage/sandboxLinks'
 import type {
+  FlowNodeId,
   SandboxModuleKey,
   SandboxSourceApp,
-  SandboxTopicId,
+  WorkflowRoleLens,
+  WorkflowStreamFilter,
 } from '../../../integrations/tradeLineage/types'
 import {
   canonicalOverviewPath,
@@ -96,9 +101,9 @@ const FeishuIntegration = lazy(loadFeishuIntegration)
 const FeishuAccountPage = lazy(loadFeishuAccountPage)
 const loadTradaOverviewPage = () => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage }))
 const TradaOverviewPage = lazy(loadTradaOverviewPage)
-const loadTradeLineageSandbox = () =>
-  import('../../../integrations/tradeLineage').then((m) => ({ default: m.TradeLineageSandbox }))
-const TradeLineageSandbox = lazy(loadTradeLineageSandbox)
+const loadWorkflowDataflowPage = () =>
+  import('../../../integrations/tradeLineage').then((m) => ({ default: m.WorkflowDataflowPage }))
+const WorkflowDataflowPage = lazy(loadWorkflowDataflowPage)
 
 type PassAuthView = 'account' | 'feishu-account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
 
@@ -129,20 +134,24 @@ function initialPassAuthView(): PassAuthView {
   return parsePassAuthViewForLocation(window.location)
 }
 
-function initialOverviewFlow(): WorkflowChainId | null {
-  const value = new URLSearchParams(window.location.search).get('flow')
-  return isWorkflowChainId(value) ? value : null
+function initialWorkflowPageActive(): boolean {
+  return isWorkflowDataflowSearch(window.location.search)
 }
 
-function initialOverviewSandboxMode(): boolean {
-  return new URLSearchParams(window.location.search).get('mode') === 'sandbox'
+function initialWorkflowLens(): WorkflowRoleLens {
+  return normalizeWorkflowRoleLens(new URLSearchParams(window.location.search).get('lens'))
 }
 
-function initialOverviewSandboxTopic(): SandboxTopicId {
-  return normalizeSandboxTopicId(new URLSearchParams(window.location.search).get('topic'))
+function initialWorkflowStream(): WorkflowStreamFilter {
+  return normalizeWorkflowStreamFilter(new URLSearchParams(window.location.search).get('stream'))
 }
 
-function initialOverviewSandboxFrom(): SandboxSourceApp | null {
+function initialWorkflowNode(): FlowNodeId | null {
+  const params = new URLSearchParams(window.location.search)
+  return normalizeFlowNodeId(params.get('node')) ?? legacyTopicToNodeId(params.get('topic'))
+}
+
+function initialWorkflowFrom(): SandboxSourceApp | null {
   return normalizeSandboxSourceApp(new URLSearchParams(window.location.search).get('from'))
 }
 
@@ -162,15 +171,27 @@ function initialDrawerTabFromUrl(): DrawerTab {
   return 'apps'
 }
 
-function writePassAuthViewToUrl(view: PassAuthView) {
+function writePassAuthViewToUrl(view: PassAuthView, workflowActive = false) {
   const url = new URL(window.location.href)
   if (view === 'overview') {
     url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
-    url.searchParams.delete('view')
     url.searchParams.delete('account')
     url.searchParams.delete('section')
     url.searchParams.delete('app')
     url.searchParams.delete('next')
+    url.searchParams.delete('flow')
+    if (workflowActive) {
+      const canonical = canonicalOverviewPath(`${url.pathname}${url.search}${url.hash}`)
+      window.history.replaceState(window.history.state, '', canonical)
+      return
+    }
+    url.searchParams.delete('view')
+    url.searchParams.delete('mode')
+    url.searchParams.delete('topic')
+    url.searchParams.delete('lens')
+    url.searchParams.delete('stream')
+    url.searchParams.delete('node')
+    url.searchParams.delete('from')
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
     return
   }
@@ -182,6 +203,9 @@ function writePassAuthViewToUrl(view: PassAuthView) {
   url.searchParams.delete('flow')
   url.searchParams.delete('mode')
   url.searchParams.delete('topic')
+  url.searchParams.delete('lens')
+  url.searchParams.delete('stream')
+  url.searchParams.delete('node')
   url.searchParams.delete('from')
   if (view !== 'feishu') {
     url.searchParams.delete('integration')
@@ -348,10 +372,11 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
-  const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId | null>(initialOverviewFlow)
-  const [sandboxFullscreen, setSandboxFullscreen] = useState<boolean>(initialOverviewSandboxMode)
-  const [sandboxTopic, setSandboxTopic] = useState<SandboxTopicId>(initialOverviewSandboxTopic)
-  const [sandboxFrom, setSandboxFrom] = useState<SandboxSourceApp | null>(initialOverviewSandboxFrom)
+  const [workflowPageActive, setWorkflowPageActive] = useState<boolean>(initialWorkflowPageActive)
+  const [workflowLens, setWorkflowLens] = useState<WorkflowRoleLens>(initialWorkflowLens)
+  const [workflowStream, setWorkflowStream] = useState<WorkflowStreamFilter>(initialWorkflowStream)
+  const [workflowNode, setWorkflowNode] = useState<FlowNodeId | null>(initialWorkflowNode)
+  const [workflowFrom, setWorkflowFrom] = useState<SandboxSourceApp | null>(initialWorkflowFrom)
   const [softwareApp, setSoftwareApp] = useState<'matrix' | ModuleKey>(initialSoftwareApp)
   const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = [
@@ -413,9 +438,15 @@ function PassAuthWorkspace({
       setView(view === 'feishu' ? 'feishu-account' : 'account')
       return
     }
-    writePassAuthViewToUrl(view)
-    syncBrowserIdentity(view === 'overview' ? 'overview' : 'passauth')
-  }, [account.isPlatformAdmin, view])
+    writePassAuthViewToUrl(view, workflowPageActive)
+    syncBrowserIdentity(
+      view === 'overview'
+        ? workflowPageActive
+          ? 'workflow'
+          : 'overview'
+        : 'passauth',
+    )
+  }, [account.isPlatformAdmin, view, workflowPageActive])
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -431,10 +462,11 @@ function PassAuthWorkspace({
             ? 'feishu-account'
             : 'account',
       )
-      setOverviewFlow(initialOverviewFlow())
-      setSandboxFullscreen(initialOverviewSandboxMode())
-      setSandboxTopic(initialOverviewSandboxTopic())
-      setSandboxFrom(initialOverviewSandboxFrom())
+      setWorkflowPageActive(initialWorkflowPageActive())
+      setWorkflowLens(initialWorkflowLens())
+      setWorkflowStream(initialWorkflowStream())
+      setWorkflowNode(initialWorkflowNode())
+      setWorkflowFrom(initialWorkflowFrom())
       setSoftwareApp(initialSoftwareApp())
       setDrawerAccountId(initialDrawerAccount())
       setDrawerTab(initialDrawerTabFromUrl())
@@ -493,7 +525,11 @@ function PassAuthWorkspace({
       url.searchParams.delete('flow')
       url.searchParams.delete('mode')
       url.searchParams.delete('topic')
+      url.searchParams.delete('lens')
+      url.searchParams.delete('stream')
+      url.searchParams.delete('node')
       url.searchParams.delete('from')
+      setWorkflowPageActive(false)
     }
     pushPassAuthViewHistory(url)
     setView(nextView)
@@ -510,82 +546,69 @@ function PassAuthWorkspace({
     url.searchParams.delete('flow')
     url.searchParams.delete('mode')
     url.searchParams.delete('topic')
+    url.searchParams.delete('lens')
+    url.searchParams.delete('stream')
+    url.searchParams.delete('node')
     url.searchParams.delete('from')
     url.searchParams.delete('next')
     pushPassAuthViewHistory(url)
+    setWorkflowPageActive(false)
     setDrawerAccountId(accountId)
     setDrawerTab('apps')
     setDrawerExpandedApp(expandedApp)
     setView('users')
   }
 
-  function selectOverviewFlow(nextFlow: WorkflowChainId | null) {
+  function openWorkflowPage() {
     const url = new URL(window.location.href)
     url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
-    url.searchParams.delete('view')
-    url.searchParams.delete('mode')
-    url.searchParams.delete('topic')
-    url.searchParams.delete('from')
-    if (nextFlow) {
-      url.searchParams.set('flow', nextFlow)
-    } else {
-      url.searchParams.delete('flow')
-    }
-    url.searchParams.delete('app')
-    url.searchParams.delete('next')
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-    setSandboxFullscreen(false)
-    setSandboxFrom(null)
-    setOverviewFlow(nextFlow)
-  }
-
-  function openSandboxFullscreen(nextTopic: SandboxTopicId) {
-    const url = new URL(window.location.href)
-    url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
-    url.searchParams.delete('view')
-    url.searchParams.delete('flow')
-    url.searchParams.delete('app')
-    url.searchParams.delete('next')
-    url.searchParams.delete('from')
-    url.searchParams.set('mode', 'sandbox')
-    url.searchParams.set('topic', nextTopic)
+    url.search = ''
+    url.searchParams.set('view', 'workflow')
     pushPassAuthViewHistory(url)
-    setSandboxFrom(null)
-    setSandboxTopic(nextTopic)
-    setSandboxFullscreen(true)
+    setWorkflowFrom(null)
+    setWorkflowLens('all')
+    setWorkflowStream('all')
+    setWorkflowNode(null)
+    setWorkflowPageActive(true)
   }
 
-  function selectSandboxTopic(nextTopic: SandboxTopicId) {
-    if (nextTopic === sandboxTopic) return
-    setSandboxTopic(nextTopic)
-    if (sandboxFullscreen) {
-      const url = new URL(window.location.href)
-      url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
-      url.searchParams.set('mode', 'sandbox')
-      url.searchParams.set('topic', nextTopic)
-      if (sandboxFrom && sandboxFrom !== 'overview') {
-        url.searchParams.set('from', sandboxFrom)
-      } else {
-        url.searchParams.delete('from')
-      }
-      pushPassAuthViewHistory(url)
+  function syncWorkflowUrlState(next: {
+    lens: WorkflowRoleLens
+    stream: WorkflowStreamFilter
+    node: FlowNodeId | null
+  }) {
+    setWorkflowLens(next.lens)
+    setWorkflowStream(next.stream)
+    setWorkflowNode(next.node)
+    if (!workflowPageActive) return
+    const url = new URL(window.location.href)
+    url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
+    url.search = ''
+    url.searchParams.set('view', 'workflow')
+    if (next.lens !== 'all') url.searchParams.set('lens', next.lens)
+    if (next.stream !== 'all') url.searchParams.set('stream', next.stream)
+    if (next.node) url.searchParams.set('node', next.node)
+    if (workflowFrom && workflowFrom !== 'overview') {
+      url.searchParams.set('from', workflowFrom)
     }
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }
 
-  function exitSandboxFullscreen() {
-    const target = resolveSandboxReturnTarget(sandboxFrom)
+  function exitWorkflowPage() {
+    const target = resolveSandboxReturnTarget(workflowFrom)
     if (target.isExternalApp) {
       window.location.assign(target.href)
       return
     }
     const url = new URL(window.location.href)
     url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
-    url.searchParams.delete('mode')
-    url.searchParams.delete('topic')
-    url.searchParams.delete('from')
+    url.search = ''
     pushPassAuthViewHistory(url)
-    setSandboxFrom(null)
-    setSandboxFullscreen(false)
+    setWorkflowFrom(null)
+    setWorkflowLens('all')
+    setWorkflowStream('all')
+    setWorkflowNode(null)
+    setWorkflowPageActive(false)
   }
 
   async function requestLogout() {
@@ -600,8 +623,9 @@ function PassAuthWorkspace({
       url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
     }
     url.searchParams.set('view', 'feishu-account')
-    for (const key of ['account', 'section', 'integration', 'connection', 'integrationPage', 'next', 'flow', 'mode', 'topic', 'from']) url.searchParams.delete(key)
+    for (const key of ['account', 'section', 'integration', 'connection', 'integrationPage', 'next', 'flow', 'mode', 'topic', 'lens', 'stream', 'node', 'from']) url.searchParams.delete(key)
     if (url.href !== window.location.href) pushPassAuthViewHistory(url)
+    setWorkflowPageActive(false)
     setView('feishu-account')
     setMobileMenuOpen(false)
   }
@@ -623,42 +647,41 @@ function PassAuthWorkspace({
 
   const currentOverviewLoginNext = useMemo(() => {
     const params = new URLSearchParams()
-    if (sandboxFullscreen) {
-      params.set('mode', 'sandbox')
-      params.set('topic', sandboxTopic)
-      if (sandboxFrom && sandboxFrom !== 'overview') {
-        params.set('from', sandboxFrom)
+    if (workflowPageActive) {
+      params.set('view', 'workflow')
+      if (workflowLens !== 'all') params.set('lens', workflowLens)
+      if (workflowStream !== 'all') params.set('stream', workflowStream)
+      if (workflowNode) params.set('node', workflowNode)
+      if (workflowFrom && workflowFrom !== 'overview') {
+        params.set('from', workflowFrom)
       }
-    } else if (overviewFlow) {
-      params.set('flow', overviewFlow)
     }
     const search = params.toString()
     return canonicalOverviewPath(`${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}`)
-  }, [overviewFlow, sandboxFrom, sandboxFullscreen, sandboxTopic])
+  }, [workflowFrom, workflowLens, workflowNode, workflowPageActive, workflowStream])
 
   return (
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><TableViewSyncProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT} userLabel={account.displayName || account.username}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
       {view === 'overview' ? (
         <>
-          {sandboxFullscreen ? (
-            <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载业财规则沙盘…" /></FullscreenState>}>
-              <TradeLineageSandbox
-                mode="fullscreen"
-                topic={sandboxTopic}
-                fromSource={sandboxFrom}
+          {workflowPageActive ? (
+            <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载工作流与数据流…" /></FullscreenState>}>
+              <WorkflowDataflowPage
+                initialRoleLens={workflowLens}
+                initialStream={workflowStream}
+                initialNodeId={workflowNode}
+                fromSource={workflowFrom}
                 authorizedApps={authorizedSandboxApps}
-                onTopicChange={selectSandboxTopic}
-                onReturn={exitSandboxFullscreen}
+                onStateSync={syncWorkflowUrlState}
+                onReturn={exitWorkflowPage}
               />
             </Suspense>
           ) : (
             <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载所有应用…" /></FullscreenState>}>
               <TradaOverviewPage
                 account={account}
-                selectedFlow={overviewFlow}
                 loggingOut={loggingOut}
-                onSelectFlow={selectOverviewFlow}
-                onOpenSandboxFullscreen={openSandboxFullscreen}
+                onOpenWorkflowPage={openWorkflowPage}
                 onOpenAccountCenter={() => void changeView('account')}
                 onLogout={() => void requestLogout()}
               />

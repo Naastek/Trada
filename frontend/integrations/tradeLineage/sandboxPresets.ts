@@ -1,24 +1,50 @@
 import { createDefaultSandboxState } from './sandboxEngine'
-import type { SandboxQuestionPreset, SandboxTopicId } from './types'
+import type { FlowNodeId, NodeScenarioPreset } from './types'
 
-export const SANDBOX_QUESTION_PRESETS: Record<
-  Exclude<SandboxTopicId, 'overview'>,
-  readonly SandboxQuestionPreset[]
-> = {
-  '1': [
+/**
+ * 各节点抽屉内的 4~6 字紧凑情景胶囊：一键驱动 sandboxEngine 级联重算。
+ */
+export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScenarioPreset[]>> = {
+  N2: [
     {
-      id: 't1-standard',
-      question: '标准一单怎么扣采购和销售额度？',
-      tag: '基准态',
+      id: 'n2-base',
+      label: '标准基准',
+      apply: (prev) => ({ ...prev, planAmplify: createDefaultSandboxState().planAmplify }),
+    },
+    {
+      id: 'n2-peak',
+      label: '旺季放大1.35x',
       apply: (prev) => ({
         ...prev,
-        topic1: createDefaultSandboxState().topic1,
+        planAmplify: { ...prev.planAmplify, baseDemandTons: 95, amplifyFactor: 1.35 },
       }),
     },
     {
-      id: 't1-override-price',
-      question: '补充协议改成调价后，在途这批货按旧价还是新价？',
-      tag: '调价规则',
+      id: 'n2-delay',
+      label: '船期延迟缺口',
+      apply: (prev) => ({
+        ...prev,
+        planAmplify: { ...prev.planAmplify, inTransitTons: 12, warehouseStockTons: 20 },
+      }),
+    },
+  ],
+  N4: [
+    {
+      id: 'n4-base',
+      label: '标准基准',
+      apply: (prev) => ({ ...prev, topic1: createDefaultSandboxState().topic1 }),
+    },
+    {
+      id: 'n4-framework-block',
+      label: '框架禁直提',
+      apply: (prev) => ({
+        ...prev,
+        topic1: { ...prev.topic1, attemptTarget: 'framework_parent' },
+      }),
+    },
+    {
+      id: 'n4-override',
+      label: '调价不改在途',
       apply: (prev) => ({
         ...prev,
         topic1: {
@@ -26,15 +52,33 @@ export const SANDBOX_QUESTION_PRESETS: Record<
           addendumMode: 'override',
           retroactiveInTransit: false,
           attemptTarget: 'executable_sale',
-          supplyMode: 'direct',
-          mwacHasUnpricedInbound: false,
         },
       }),
     },
     {
-      id: 't1-cross-split',
-      question: '这单发 1,200 箱超出主合同上限，系统怎么自动拆？',
-      tag: '自动顺延',
+      id: 'n4-spill',
+      label: '超额顺延增量',
+      apply: (prev) => ({
+        ...prev,
+        topic1: {
+          ...prev.topic1,
+          addendumMode: 'incremental',
+          attemptTarget: 'executable_sale',
+          orderCartons: 1200,
+          enableCrossContractSplit: true,
+        },
+      }),
+    },
+  ],
+  N5: [
+    {
+      id: 'n5-base',
+      label: '标准直发',
+      apply: (prev) => ({ ...prev, topic1: createDefaultSandboxState().topic1 }),
+    },
+    {
+      id: 'n5-spill',
+      label: '超额顺延200箱',
       apply: (prev) => ({
         ...prev,
         topic1: {
@@ -48,9 +92,21 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't1-unpriced-pool',
-      question: '混放冷库里有未定价入库货，成本怎么算？',
-      tag: '缺价保护',
+      id: 'n5-stock',
+      label: '备库不扣采额',
+      apply: (prev) => ({
+        ...prev,
+        topic1: {
+          ...prev.topic1,
+          attemptTarget: 'executable_sale',
+          supplyMode: 'inventory_cost_trace',
+          mwacHasUnpricedInbound: false,
+        },
+      }),
+    },
+    {
+      id: 'n5-mwac-null',
+      label: '混放缺价熔断',
       apply: (prev) => ({
         ...prev,
         topic1: {
@@ -62,58 +118,15 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
   ],
-  '2': [
+  N6: [
     {
-      id: 't2-standard',
-      question: '全部按时签收（无少收）怎么结算？',
-      tag: '基准态',
-      apply: (prev) => ({
-        ...prev,
-        topic2: createDefaultSandboxState().topic2,
-      }),
+      id: 'n6-base',
+      label: '标准出单',
+      apply: (prev) => ({ ...prev, topic2: createDefaultSandboxState().topic2 }),
     },
     {
-      id: 't2-good-return',
-      question: '客户少收 40 箱好货退回，采购与销售额度怎么变？',
-      tag: '好货退回',
-      apply: (prev) => ({
-        ...prev,
-        topic2: {
-          ...prev.topic2,
-          stage: 'received',
-          shortageCartons: 40,
-          varianceDisposition: 'keep_open',
-          returnDisposition: 'reusable',
-          damageClaimAmountCny: 0,
-          lifecycle: 'active',
-          folioEntityRenamed: false,
-          parentPriceRevised: false,
-        },
-      }),
-    },
-    {
-      id: 't2-damage-loss',
-      question: '货在路上损坏 40 箱，为什么采购额度不退？',
-      tag: '在途货损',
-      apply: (prev) => ({
-        ...prev,
-        topic2: {
-          ...prev.topic2,
-          stage: 'received',
-          shortageCartons: 40,
-          varianceDisposition: 'keep_open',
-          returnDisposition: 'damaged_loss',
-          damageClaimAmountCny: 25000,
-          lifecycle: 'active',
-          folioEntityRenamed: false,
-          parentPriceRevised: false,
-        },
-      }),
-    },
-    {
-      id: 't2-snapshot-freeze',
-      question: '客户改名或合同调价后，已出单的送货单会跟着变吗？',
-      tag: '快照冻结',
+      id: 'n6-freeze',
+      label: '改名调价冻结',
       apply: (prev) => ({
         ...prev,
         topic2: {
@@ -126,21 +139,78 @@ export const SANDBOX_QUESTION_PRESETS: Record<
         },
       }),
     },
-  ],
-  '3': [
     {
-      id: 't3-standard',
-      question: '同车混装两张合同，运费怎么按实收吨位分摊？',
-      tag: '基准态',
+      id: 'n6-restored',
+      label: '回收站防复活',
       apply: (prev) => ({
         ...prev,
-        topic3: createDefaultSandboxState().topic3,
+        topic2: { ...prev.topic2, lifecycle: 'restored' },
+      }),
+    },
+  ],
+  N7: [
+    {
+      id: 'n7-base',
+      label: '标准基准',
+      apply: (prev) => ({ ...prev, topic2: createDefaultSandboxState().topic2 }),
+    },
+    {
+      id: 'n7-good-return',
+      label: '少收40箱退回',
+      apply: (prev) => ({
+        ...prev,
+        topic2: {
+          ...prev.topic2,
+          stage: 'received',
+          shortageCartons: 40,
+          varianceDisposition: 'keep_open',
+          returnDisposition: 'reusable',
+          damageClaimAmountCny: 0,
+          lifecycle: 'active',
+        },
       }),
     },
     {
-      id: 't3-external-carpool',
-      question: '同车拼了 10 吨表外货，怎么先把外部运费切出去？',
-      tag: '表外切分',
+      id: 'n7-damage-loss',
+      label: '在途破损锁采',
+      apply: (prev) => ({
+        ...prev,
+        topic2: {
+          ...prev.topic2,
+          stage: 'received',
+          shortageCartons: 40,
+          varianceDisposition: 'keep_open',
+          returnDisposition: 'damaged_loss',
+          damageClaimAmountCny: 25000,
+          lifecycle: 'active',
+        },
+      }),
+    },
+    {
+      id: 'n7-close-short',
+      label: '少收完结不补',
+      apply: (prev) => ({
+        ...prev,
+        topic2: {
+          ...prev.topic2,
+          stage: 'received',
+          shortageCartons: 40,
+          varianceDisposition: 'close_as_fulfilled',
+          returnDisposition: 'reusable',
+          lifecycle: 'active',
+        },
+      }),
+    },
+  ],
+  N8: [
+    {
+      id: 'n8-base',
+      label: '标准基准',
+      apply: (prev) => ({ ...prev, topic3: createDefaultSandboxState().topic3 }),
+    },
+    {
+      id: 'n8-external',
+      label: '拼10t表外切分',
       apply: (prev) => ({
         ...prev,
         topic3: {
@@ -156,17 +226,11 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't3-cross-month',
-      question: '4 月锁账后 5 月实绩降到 7,500，会改 4 月报表吗？',
-      tag: '跨月追平',
+      id: 'n8-cross-month',
+      label: '锁月跨月追平',
       apply: (prev) => ({
         ...prev,
-        topic2: {
-          ...prev.topic2,
-          stage: 'received',
-          shortageCartons: 40,
-          lifecycle: 'active',
-        },
+        topic2: { ...prev.topic2, stage: 'received', shortageCartons: 40, lifecycle: 'active' },
         topic3: {
           ...prev.topic3,
           borneBy: 'company',
@@ -181,9 +245,8 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't3-three-way-cent',
-      question: '100 元均分 3 张等重订单，多出的 1 分钱尾差归谁？',
-      tag: '精确到分',
+      id: 'n8-cent',
+      label: '100元3单尾差',
       apply: (prev) => ({
         ...prev,
         topic3: {
@@ -195,20 +258,15 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
   ],
-  '4': [
+  N9: [
     {
-      id: 't4-standard',
-      question: '业务交票后，财务怎么按未票余额自动拆给两笔订单？',
-      tag: '基准态',
-      apply: (prev) => ({
-        ...prev,
-        topic4: createDefaultSandboxState().topic4,
-      }),
+      id: 'n9-base',
+      label: '正常交票入账',
+      apply: (prev) => ({ ...prev, topic4: createDefaultSandboxState().topic4 }),
     },
     {
-      id: 't4-returned',
-      question: '票面信息有误被财务退回，业务端能看到金额吗？',
-      tag: '零金额退回',
+      id: 'n9-return',
+      label: '零金额退回',
       apply: (prev) => ({
         ...prev,
         topic4: {
@@ -222,9 +280,23 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't4-red-guard',
-      question: '已收款 60 万，财务想红冲 70 万为什么被系统拦住？',
-      tag: '红冲防倒挂',
+      id: 'n9-pending',
+      label: '待财务核验',
+      apply: (prev) => ({
+        ...prev,
+        topic4: { ...prev.topic4, submittedBySales: true, financeAction: 'pending', invoiceVoided: false },
+      }),
+    },
+  ],
+  N10: [
+    {
+      id: 'n10-base',
+      label: '标准拆挂',
+      apply: (prev) => ({ ...prev, topic4: createDefaultSandboxState().topic4 }),
+    },
+    {
+      id: 'n10-red-guard',
+      label: '红冲护底拦截',
       apply: (prev) => ({
         ...prev,
         topic5: {
@@ -233,10 +305,7 @@ export const SANDBOX_QUESTION_PRESETS: Record<
           includeBetaOrder: true,
           paymentScenario: 'regular_partial',
           paymentAmountCny: 600000,
-          locks: {
-            ...prev.topic5.locks,
-            paymentAllocated: true,
-          },
+          locks: { ...prev.topic5.locks, paymentAllocated: true },
         },
         topic4: {
           ...prev.topic4,
@@ -248,9 +317,8 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't4-void',
-      question: '发票作废后，关联订单的未票余额会怎么变？',
-      tag: '作废回退',
+      id: 'n10-void',
+      label: '作废余额回退',
       apply: (prev) => ({
         ...prev,
         topic4: {
@@ -263,23 +331,18 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
   ],
-  '5': [
+  N11: [
     {
-      id: 't5-unlocked',
-      question: '还没对账收款前，业务能正常修改订单吗？',
-      tag: '未锁可改',
+      id: 'n11-base',
+      label: '未锁可改',
       apply: (prev) => ({
         ...prev,
-        topic5: {
-          ...createDefaultSandboxState().topic5,
-          lastPactaAction: 'edit_qty',
-        },
+        topic5: { ...createDefaultSandboxState().topic5, lastPactaAction: 'edit_qty' },
       }),
     },
     {
-      id: 't5-locked-block',
-      question: '财务对账确认后，业务去改箱数或删单会怎样？',
-      tag: '反向锁账',
+      id: 'n11-lock-block',
+      label: '对账锁死改单',
       apply: (prev) => ({
         ...prev,
         topic5: {
@@ -301,9 +364,8 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't5-upload-pod',
-      question: '财务对账确认锁死后，业务还能补传客户签收单吗？',
-      tag: '补单放行',
+      id: 'n11-pod',
+      label: '锁后放行POD',
       apply: (prev) => ({
         ...prev,
         topic5: {
@@ -320,9 +382,8 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't5-dual-cap',
-      question: '无票先收 40 万后又开票 100 万，最多还能核销多少？',
-      tag: '防超收封顶',
+      id: 'n11-dual-cap',
+      label: '双路径防超收',
       apply: (prev) => ({
         ...prev,
         topic5: {
@@ -335,40 +396,19 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
   ],
-  '6': [
+  N12: [
     {
-      id: 't6-standard',
-      question: '同一单在签约、履约、核实三阶段毛利有什么区别？',
-      tag: '基准态',
+      id: 'n12-base',
+      label: '标准基准',
       apply: (prev) => ({
         ...prev,
-        topic1: {
-          ...prev.topic1,
-          mwacHasUnpricedInbound: false,
-        },
+        topic1: { ...prev.topic1, mwacHasUnpricedInbound: false },
         topic6: createDefaultSandboxState().topic6,
       }),
     },
     {
-      id: 't6-anti-double',
-      question: '单笔运费和合同杂费同时存在，会不会重复扣两次？',
-      tag: '防双计',
-      apply: (prev) => ({
-        ...prev,
-        topic6: {
-          ...prev.topic6,
-          activeLayer: 'L2',
-          highlightAntiDoubleCount: true,
-          includeForeignUsdCost: false,
-          purchaseUsdNoFxRate: false,
-          missingPurchaseUnitPrice: false,
-        },
-      }),
-    },
-    {
-      id: 't6-no-fx',
-      question: '外币采购没锁汇率时，毛利怎么算？',
-      tag: '未锁汇显 —',
+      id: 'n12-no-fx',
+      label: '外币未锁汇',
       apply: (prev) => ({
         ...prev,
         topic6: {
@@ -381,15 +421,29 @@ export const SANDBOX_QUESTION_PRESETS: Record<
       }),
     },
     {
-      id: 't6-mixed-usd',
-      question: '混入 500 美元异币费用，人民币毛利会被污染吗？',
-      tag: '异币分列',
+      id: 'n12-usd',
+      label: '异币500USD',
       apply: (prev) => ({
         ...prev,
         topic6: {
           ...prev.topic6,
           activeLayer: 'L2',
           includeForeignUsdCost: true,
+          purchaseUsdNoFxRate: false,
+          missingPurchaseUnitPrice: false,
+        },
+      }),
+    },
+    {
+      id: 'n12-anti-double',
+      label: '仅挂合同防双计',
+      apply: (prev) => ({
+        ...prev,
+        topic3: { ...prev.topic3, allocationScope: 'contract_only' },
+        topic6: {
+          ...prev.topic6,
+          activeLayer: 'L2',
+          highlightAntiDoubleCount: true,
           purchaseUsdNoFxRate: false,
           missingPurchaseUnitPrice: false,
         },

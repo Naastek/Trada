@@ -22,12 +22,13 @@ describe('TradaOverviewPage integration in PassAuth', () => {
   })
 
   afterEach(() => {
+    window.localStorage?.clear?.()
     vi.unstubAllGlobals()
     resetTradaAppAssetPrefetchForTest()
     document.head.querySelectorAll('link[data-trada-app-prefetch]').forEach((node) => node.remove())
   })
 
-  it('renders standalone 所有应用 page with clean app cards and cross-app business flowcharts without redundant controls', async () => {
+  it('renders clean app launcher with first-class 工作流与数据流 card and no legacy bottom WorkflowCanvas', async () => {
     const normalAccount = {
       ...adminAccount,
       id: 'user-normal',
@@ -71,10 +72,10 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
     expect(screen.queryByRole('complementary', { name: 'PassAuth 侧边栏' })).not.toBeInTheDocument()
 
-    // Ensure zero redundant/jargon elements exist on the page.
-    for (const forbidden of ['流程图', '树状图', '返回全景', '打开应用', '数据边界', '上游依赖', '下游协作']) {
-      expect(screen.queryByText(forbidden)).not.toBeInTheDocument()
-    }
+    // Old bottom WorkflowCanvas and legacy sandbox copy must be gone
+    expect(screen.queryByText('跨软件业务流程')).not.toBeInTheDocument()
+    expect(screen.queryByText('业财规则沙盘')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '资料建档与合同录入' })).not.toBeInTheDocument()
 
     const launcher = screen.getByRole('region', { name: '所有应用入口' })
     const formdeskLink = within(launcher).getByRole('link', { name: /FormDesk\s*制单/i })
@@ -82,54 +83,46 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(formdeskLink).toHaveClass('trada-specular-card')
     expect(within(launcher).getByText('管理会计 · 未开通')).toBeInTheDocument()
 
-    // Default view renders the clean cross-app WorkflowCanvas (not an embedded sandbox).
-    expect(screen.queryByTestId('trade-lineage-sandbox')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '资料建档与合同录入' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('region', { name: '资料建档与合同录入 跨软件流程' })).toBeInTheDocument()
+    // First-class 工作流与数据流 card visible to all users
+    const workflowCard = within(launcher).getByRole('link', { name: /工作流与数据流/ })
+    expect(workflowCard).toHaveAttribute('href', '/trada/?view=workflow')
 
-    // Switch to another workflow chain and verify URL sync.
-    await user.click(screen.getByRole('tab', { name: '发运费用与利润核销' }))
+    // Clicking card opens standalone 工作流与数据流 page and returns cleanly
+    await user.click(workflowCard)
     expect(window.location.pathname).toBe('/trada/')
-    expect(window.location.search).not.toContain('view=overview')
-    expect(window.location.search).toContain('flow=ship-profit-settle')
-    expect(document.title).toBe('Trada｜所有应用')
-    expect(screen.getByRole('region', { name: '发运费用与利润核销 跨软件流程' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=workflow')
+    expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
+    expect(document.title).toBe('Trada｜工作流与数据流')
 
-    // Enter fullscreen 业财规则沙盘 from clean overview button, switch topic with pushState, and return cleanly.
-    await user.click(screen.getByRole('button', { name: '业财规则沙盘' }))
-    expect(window.location.search).toContain('mode=sandbox')
-    expect(await screen.findByRole('button', { name: '返回所有应用' })).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: '② 履约与签收' }))
-    expect(window.location.search).toContain('topic=2')
     await user.click(screen.getByRole('button', { name: '返回所有应用' }))
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
-    expect(screen.queryByTestId('trade-lineage-sandbox')).not.toBeInTheDocument()
+    expect(window.location.search).toBe('')
+    expect(document.title).toBe('Trada｜所有应用')
 
-    // Navigate to account center and verify title & browser back history.
+    // Navigate to account center and verify browser back returns to /trada/
     await user.click(screen.getByRole('button', { name: '账号' }))
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/passauth/')
     expect(window.location.search).toContain('view=account')
-    expect(window.location.search).not.toContain('flow=')
     expect(document.title).toBe('PassAuth｜账号')
 
-    // Browser back returns to /trada/ overview with Trada title.
     window.history.back()
     window.dispatchEvent(new PopStateEvent('popstate'))
     expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
     expect(document.title).toBe('Trada｜所有应用')
   })
 
-  it('canonicalizes legacy /trada/passauth/?view=overview&flow=plan-order-seal to /trada/?flow=plan-order-seal', async () => {
-    window.history.replaceState(null, '', '/trada/passauth/?view=overview&flow=plan-order-seal')
+  it('smoothly opens 工作流与数据流 for legacy ?mode=sandbox&topic=3 and canonicalizes URL', async () => {
+    window.history.replaceState(null, '', '/trada/?mode=sandbox&topic=3')
     mockFetchForAdmin()
 
     render(<App />)
 
-    expect(await screen.findByRole('region', { name: '计划测算与订单制单盖章 跨软件流程' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '计划测算与订单制单盖章' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '统一业务费用' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/')
-    expect(window.location.search).toBe('?flow=plan-order-seal')
+    expect(window.location.search).toBe('?view=workflow&node=N8')
+    expect(document.title).toBe('Trada｜工作流与数据流')
   })
 
   it('extracts only same-origin /trada/<app>/assets/ scripts and stylesheets and prefetches authorized apps on hover/focus with deduplication', async () => {
@@ -191,10 +184,8 @@ describe('TradaOverviewPage integration in PassAuth', () => {
       <TradaOverviewPage
         account={limitedAccount}
         loggingOut={false}
-        selectedFlow="master-contract"
         onLogout={() => {}}
         onOpenAccountCenter={() => {}}
-        onSelectFlow={() => {}}
       />,
     )
 
@@ -211,9 +202,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
       expect(links).toContainEqual({ href: '/trada/formdesk/assets/index-EEE55555.css', as: 'style' })
     })
 
-    // Repeated focus/pointerdown on formdesk only fetched its HTML once.
     expect(fetchedUrls.filter((u) => u.includes('/trada/formdesk/'))).toHaveLength(1)
-    // Unauthorized richer must never be prefetched.
     expect(fetchedUrls.some((u) => u.includes('/trada/richer/'))).toBe(false)
   })
 

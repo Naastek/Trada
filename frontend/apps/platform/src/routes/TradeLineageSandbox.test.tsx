@@ -2,130 +2,141 @@ import '@testing-library/jest-dom/vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useState } from 'react'
 import {
   ALL_SANDBOX_MODULES,
-  SandboxEntryButton,
-  TradeLineageSandbox,
-  computeSandboxChain,
-  createDefaultSandboxState,
+  WorkflowDataflowPage,
   type SandboxModuleKey,
-  type SandboxTopicId,
 } from '../../../../integrations/tradeLineage'
 import { render } from '../App.testHelpers'
 
-function SandboxHarness({
-  initialTopic = 'overview',
-  authorizedApps = new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES),
-}: {
-  initialTopic?: SandboxTopicId
-  authorizedApps?: ReadonlySet<SandboxModuleKey>
-}) {
-  const [topic, setTopic] = useState<SandboxTopicId>(initialTopic)
-  return (
-    <TradeLineageSandbox
-      mode="fullscreen"
-      topic={topic}
-      authorizedApps={authorizedApps}
-      onTopicChange={setTopic}
-      onReturn={() => {}}
-    />
-  )
+function countChineseChars(text: string): number {
+  const matches = text.match(/[\u4e00-\u9fff]/g)
+  return matches ? matches.length : 0
 }
 
-describe('TradeLineageSandbox UI, Q&A presets, delta highlight, drawer, and permission gating', () => {
+describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progressive drawer & permission gating)', () => {
   afterEach(() => {
     window.localStorage?.clear?.()
     vi.restoreAllMocks()
   })
 
-  it('renders clear demo disclaimer, 3-lane overview with inspector panel, and hides 403 Richer links for Pacta-only users', async () => {
-    const user = userEvent.setup()
+  it('renders clean first screen with <= 280 Chinese chars, zero demo yellow banner, zero 7 topic tabs, and 12 nodes', () => {
     render(
-      <SandboxHarness
-        initialTopic="overview"
-        authorizedApps={new Set<SandboxModuleKey>(['pacta'])}
+      <WorkflowDataflowPage
+        authorizedApps={new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)}
+        onReturn={() => {}}
       />,
     )
 
-    expect(screen.getByTestId('sandbox-demo-banner')).toHaveTextContent('虚构教学演示数据')
-    const canvas = screen.getByRole('region', { name: 'Folio Pacta Richer 三泳道业财总览' })
-    expect(canvas).toBeInTheDocument()
+    const root = screen.getByTestId('workflow-dataflow-page')
+    expect(screen.getByRole('heading', { name: '工作流与数据流' })).toBeInTheDocument()
 
-    // Clicking a Richer overview card updates the right-side inspector without rendering a 403 Richer link
-    await user.click(within(canvas).getByRole('button', { name: /打包对账、核销与反向锁账/ }))
-    const inspector = screen.getByTestId('sandbox-overview-inspector')
-    expect(within(inspector).getByRole('heading', { name: '打包对账、核销与反向锁账' })).toBeInTheDocument()
-    expect(within(inspector).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
-    expect(within(inspector).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
+    // No legacy sandbox noise on first screen
+    expect(screen.queryByText(/虚构教学演示数据/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/业财规则沙盘/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/一句话结论/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /① 合同与额度/ })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('workflow-node-drawer')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重置基准' })).not.toBeInTheDocument()
 
-    // Clicking a Folio card falls back cleanly to Pacta catalog link
-    await user.click(within(canvas).getByRole('button', { name: /往来集团与签约主体/ }))
-    expect(within(inspector).getByRole('link', { name: /Pacta 往来集团/ })).toHaveAttribute(
+    // All 12 topology nodes present
+    const nodes = root.querySelectorAll('[data-node-id]')
+    expect(nodes).toHaveLength(12)
+
+    // First-screen visible Chinese characters must stay strictly <= 280
+    const visibleChineseCount = countChineseChars(root.textContent ?? '')
+    expect(visibleChineseCount).toBeLessThanOrEqual(280)
+  })
+
+  it('switches 5 role lenses in place with real masking/readonly states and highlights streams', async () => {
+    const user = userEvent.setup()
+    render(
+      <WorkflowDataflowPage
+        authorizedApps={new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)}
+        onReturn={() => {}}
+      />,
+    )
+
+    // Switch to 业务员 lens
+    await user.click(screen.getByRole('tab', { name: '业务员' }))
+    const n2 = document.querySelector('[data-node-id="N2"]')!
+    const n9 = document.querySelector('[data-node-id="N9"]')!
+    const n10 = document.querySelector('[data-node-id="N10"]')!
+    const n11 = document.querySelector('[data-node-id="N11"]')!
+    const n12 = document.querySelector('[data-node-id="N12"]')!
+
+    expect(n2).toHaveAttribute('data-role-state', 'masked')
+    expect(n9).toHaveAttribute('data-role-state', 'operate')
+    expect(n9).toHaveTextContent('原件仅本人可见')
+    expect(n10).toHaveAttribute('data-role-state', 'masked')
+    expect(n11).toHaveAttribute('data-role-state', 'masked')
+    expect(n12).toHaveAttribute('data-role-state', 'masked')
+
+    // Switch to 制单与物流 lens
+    await user.click(screen.getByRole('tab', { name: '制单与物流' }))
+    expect(document.querySelector('[data-node-id="N6"]')).toHaveAttribute('data-role-state', 'operate')
+    expect(document.querySelector('[data-node-id="N6"]')).toHaveTextContent('送货隐 /')
+    expect(document.querySelector('[data-node-id="N8"]')).toHaveAttribute('data-role-state', 'masked')
+
+    // Stream pill toggle dims unrelated nodes & toggles back on second click
+    const costStreamBtn = screen.getByRole('button', { name: '成本与分摊' })
+    await user.click(costStreamBtn)
+    expect(costStreamBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('[data-node-id="N8"]')).toHaveClass('is-highlighted')
+    expect(document.querySelector('[data-node-id="N3"]')).toHaveClass('is-dimmed')
+
+    await user.click(costStreamBtn)
+    expect(costStreamBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(document.querySelector('[data-node-id="N3"]')).not.toHaveClass('is-dimmed')
+  })
+
+  it('opens on-demand right drawer on node click, cascades scenario presets with delta pills, keeps null as —, and enforces zero-403 links', async () => {
+    const user = userEvent.setup()
+    render(
+      <WorkflowDataflowPage
+        authorizedApps={new Set<SandboxModuleKey>(['pacta'])}
+        onReturn={() => {}}
+      />,
+    )
+
+    // Click N7 -> opens right drawer with visibility checklist, formula slip, scenarios, and collapsed tuner
+    await user.click(screen.getByRole('button', { name: /实收与少收处置/ }))
+    const drawer = await screen.findByTestId('workflow-node-drawer')
+    expect(within(drawer).getByText('✓ 可见 / 可操作')).toBeInTheDocument()
+    expect(within(drawer).getByText('遮罩隔离 / 锁死边界')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: '动手微调参数 · 试算示例值' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    // Click 在途破损锁采 scenario -> cascades delta pill & reveals 重置基准 button
+    await user.click(within(drawer).getByRole('button', { name: '在途破损锁采' }))
+    expect(within(drawer).getAllByTestId('workflow-delta-pill').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '重置基准' })).toBeInTheDocument()
+    expect(document.querySelector('[data-node-id="N7"]')).toHaveTextContent('少40')
+
+    // Hop to N12 via canvas click -> seamlessly updates drawer; test 外币未锁汇 melts to — (never 0)
+    await user.click(screen.getByRole('button', { name: /三层分币种毛利/ }))
+    const updatedDrawer = await screen.findByTestId('workflow-node-drawer')
+    await user.click(within(updatedDrawer).getByRole('button', { name: '外币未锁汇' }))
+    expect(within(updatedDrawer).getByRole('alert')).toHaveTextContent('显示 —')
+    expect(document.querySelector('[data-node-id="N12"]')).toHaveTextContent('—')
+
+    // Pacta-only user sees readonly Richer owner note, zero 403 Richer links
+    const dialog = screen.getByRole('dialog', { name: '三层分币种毛利' })
+    expect(within(dialog).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
+
+    // Clicking N1 falls back to Pacta catalog link cleanly
+    await user.click(screen.getByRole('button', { name: /主体规格与仓点/ }))
+    const n1Dialog = screen.getByRole('dialog', { name: '主体规格与仓点' })
+    expect(within(n1Dialog).getByRole('link', { name: /Pacta 往来集团/ })).toHaveAttribute(
       'href',
       '/trada/pacta/?view=folio-groups',
     )
 
-    // Role perspective switches cards to zero-amount view
-    await user.click(screen.getByRole('tab', { name: '业务员' }))
-    expect(screen.getByText('仅 8 项票头 · 本人原件隔离')).toBeInTheDocument()
-  })
-
-  it('runs one-click business Q&A presets with Before -> After delta pills and cross-topic cascade', async () => {
-    const user = userEvent.setup()
-    render(<SandboxHarness initialTopic="1" />)
-
-    // Topic 1: click cross-contract split Q&A -> updates headline, delta pill, and live thread strip
-    await user.click(screen.getByRole('button', { name: /这单发 1,200 箱超出主合同上限/ }))
-    expect(screen.getByTestId('sandbox-headline')).toHaveTextContent('自动顺延到增量补充协议')
-    expect(screen.getAllByTestId('sandbox-delta-pill').length).toBeGreaterThan(0)
-    expect(screen.getByTestId('sandbox-thread-strip')).toHaveTextContent('1200 箱')
-
-    // Topic 2: damaged loss Q&A cascades shortage into live thread strip
-    await user.click(screen.getByRole('tab', { name: '② 履约与签收' }))
-    await user.click(screen.getByRole('button', { name: /货在路上损坏 40 箱/ }))
-    expect(screen.getByTestId('sandbox-headline')).toHaveTextContent('采购额度不退')
-    expect(screen.getByTestId('sandbox-thread-strip')).toHaveTextContent('1160 箱')
-
-    // Topic 3: 100 CNY 3-way remainder Q&A
-    await user.click(screen.getByRole('tab', { name: '③ 同车费用' }))
-    await user.click(screen.getByRole('button', { name: /100 元均分 3 张等重订单/ }))
-    expect(screen.getAllByText(/33\.34 CNY/).length).toBeGreaterThanOrEqual(1)
-
-    // Topic 4: red-invoice guard Q&A (plain language, no raw 409)
-    await user.click(screen.getByRole('tab', { name: '④ 交票协同' }))
-    await user.click(screen.getByRole('button', { name: /财务想红冲 70 万为什么被系统拦住/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('系统已拦截')
-    expect(screen.getByRole('alert')).not.toHaveTextContent('409')
-
-    // Topic 5: locked edit blocked vs upload POD allowed
-    await user.click(screen.getByRole('tab', { name: '⑤ 对账与锁账' }))
-    await user.click(screen.getByRole('button', { name: /财务对账确认后，业务去改箱数或删单会怎样/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('已被财务锁账拦截')
-    await user.click(screen.getByRole('button', { name: /业务还能补传客户签收单吗/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('允许上传')
-
-    // Topic 6: unlocked FX melts margin to — without coercing to 0
-    await user.click(screen.getByRole('tab', { name: '⑥ 毛利核算' }))
-    await user.click(screen.getByRole('button', { name: /外币采购没锁汇率时/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('显示 —')
-  })
-
-  it('opens an in-place right Drawer from SandboxEntryButton without calling window.open', async () => {
-    const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-
-    render(<SandboxEntryButton topic="3" sourceApp="pacta" isPlatformAdmin={false} />)
-    await user.click(screen.getByRole('button', { name: '业财规则沙盘' }))
-
-    expect(openSpy).not.toHaveBeenCalled()
-    const dialog = await screen.findByRole('dialog', { name: '业财规则沙盘' })
-    expect(within(dialog).getByTestId('sandbox-demo-banner')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '全屏打开完整沙盘' })).toBeInTheDocument()
-    // Non-admin Pacta user never sees 403 Richer links inside drawer
-    expect(within(dialog).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
-
-    // Baseline invariant sanity check
-    expect(computeSandboxChain(createDefaultSandboxState()).topic5.isAnyLockActive).toBe(false)
+    // Reset baseline hides 重置基准 again
+    await user.click(screen.getByRole('button', { name: '重置基准' }))
+    expect(screen.queryByRole('button', { name: '重置基准' })).not.toBeInTheDocument()
   })
 })

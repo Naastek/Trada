@@ -2,8 +2,13 @@ export * from './types'
 export * from './sandboxLinks'
 export * from './sandboxEngine'
 export * from './sandboxPresets'
-export { LineageNodeCard, type LineageNodeCardProps } from './components/LineageNodeCard'
 export { computeLineageEdgePath, type LineageNodeRect } from './edgeGeometry'
+export { FlowNodeCard, type FlowNodeCardProps } from './components/FlowNodeCard'
+export { FlowNodeDrawer, type FlowNodeDrawerProps } from './components/FlowNodeDrawer'
 export { LineageEdgeLayer, type LineageEdgeLayerProps } from './components/LineageEdgeLayer'
-export { SandboxEntryButton, type SandboxEntryButtonProps } from './components/SandboxEntryButton'
-export { TradeLineageSandbox, type TradeLineageSandboxProps } from './components/TradeLineageSandbox'
+export {
+  TradeLineageSandbox,
+  WorkflowDataflowPage,
+  type TradeLineageSandboxProps,
+  type WorkflowDataflowPageProps,
+} from './components/TradeLineageSandbox'

@@ -52,7 +52,7 @@ it('renders fixed category order, omits empty categories, and preserves the perm
   ])
   expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent)).toEqual([
     '应用选择',
-    '业财规则沙盘',
+    '工作流与数据流',
     'Label 标签',
     'Seal 用印',
   ])
@@ -68,9 +68,9 @@ it('keeps keyboard navigation continuous across category boundaries', async () =
   const overviewItem = await screen.findByRole('menuitem', { name: /应用选择/ })
   await waitFor(() => expect(overviewItem).toHaveFocus())
   fireEvent.keyDown(overviewItem, { key: 'ArrowDown' })
-  const sandboxItem = screen.getByRole('menuitem', { name: /业财规则沙盘/ })
-  expect(sandboxItem).toHaveFocus()
-  fireEvent.keyDown(sandboxItem, { key: 'ArrowDown' })
+  const workflowItem = screen.getByRole('menuitem', { name: /工作流与数据流/ })
+  expect(workflowItem).toHaveFocus()
+  fireEvent.keyDown(workflowItem, { key: 'ArrowDown' })
   const formDesk = screen.getByRole('menuitem', { name: 'FormDesk 制单' })
   expect(formDesk).toHaveFocus()
   fireEvent.keyDown(formDesk, { key: 'ArrowDown' })

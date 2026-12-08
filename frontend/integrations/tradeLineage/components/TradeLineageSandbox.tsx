@@ -1,112 +1,156 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Compass,
-  Info,
-  Lock,
-  Maximize2,
-  RotateCcw,
-} from 'lucide-react'
+import { ArrowLeft, Lock, RotateCcw, Workflow } from 'lucide-react'
 import { Button, SegmentedControl } from '@trada/ui/controls'
-import { formatMoney, formatQuantity } from '@trada/ui/format'
-import { StatusBadge } from '@trada/ui/states'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import type { LineageNodeRect } from '../edgeGeometry'
 import {
-  OVERVIEW_EDGES,
-  buildOverviewNodes,
+  WORKFLOW_EDGES,
+  buildWorkflowNodes,
+  computeReachableSubgraph,
   computeSandboxChain,
   createDefaultSandboxState,
+  isSandboxStateModified,
   type SandboxChainResult,
 } from '../sandboxEngine'
 import {
-  SANDBOX_DISPLAY_NAME,
-  SANDBOX_TOPIC_META,
+  WORKFLOW_DATAFLOW_DISPLAY_NAME,
   resolveSandboxReturnTarget,
 } from '../sandboxLinks'
 import type {
-  LineageNodeData,
+  FlowNodeId,
+  NodeScenarioPreset,
   SandboxModuleKey,
-  SandboxQuestionPreset,
-  SandboxRoleFilter,
   SandboxSourceApp,
   SandboxState,
-  SandboxTopicId,
+  WorkflowLaneId,
+  WorkflowRoleLens,
+  WorkflowStreamFilter,
 } from '../types'
+import { FlowNodeCard } from './FlowNodeCard'
+import { FlowNodeDrawer } from './FlowNodeDrawer'
 import { LineageEdgeLayer } from './LineageEdgeLayer'
-import { LineageNodeCard } from './LineageNodeCard'
-import { WorkspaceActionList } from './SandboxPrimitives'
-import { Topic1ContractsView, Topic2FulfillmentView, Topic3CostsView } from './TopicViewsCore'
-import { Topic4InvoiceDualView, Topic5SettlementDualView, Topic6MarginView } from './TopicViewsFinance'
 import '../styles.css'
 
-export interface TradeLineageSandboxProps {
-  mode: 'fullscreen' | 'drawer'
-  topic: SandboxTopicId
-  onTopicChange: (topic: SandboxTopicId) => void
+export interface WorkflowDataflowPageProps {
+  initialRoleLens?: WorkflowRoleLens
+  initialStream?: WorkflowStreamFilter
+  initialNodeId?: FlowNodeId | null
   fromSource?: SandboxSourceApp | null
-  currentApp?: SandboxSourceApp | null
   authorizedApps?: ReadonlySet<SandboxModuleKey> | null
+  onStateSync?: (next: {
+    lens: WorkflowRoleLens
+    stream: WorkflowStreamFilter
+    node: FlowNodeId | null
+  }) => void
   onReturn?: () => void
-  onOpenFullscreen?: (topic: SandboxTopicId) => void
-  onRequestClose?: () => void
 }
 
-const ROLE_OPTIONS: ReadonlyArray<{ value: SandboxRoleFilter; label: string }> = [
-  { value: 'all', label: '全部岗位' },
+export type TradeLineageSandboxProps = WorkflowDataflowPageProps
+
+const ROLE_LENS_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string }> = [
+  { value: 'all', label: '全局全景' },
   { value: 'sales', label: '业务员' },
-  { value: 'assistant', label: '业务助理' },
-  { value: 'supply_chain', label: '供应链' },
+  { value: 'supply', label: '计划与供应链' },
+  { value: 'logistics', label: '制单与物流' },
   { value: 'finance', label: '财务' },
 ]
 
-export function TradeLineageSandbox({
-  mode,
-  topic,
-  onTopicChange,
+const STREAM_FILTER_OPTIONS: ReadonlyArray<{ value: WorkflowStreamFilter; label: string }> = [
+  { value: 'all', label: '全部流向' },
+  { value: 'goods_quota', label: '货物与额度' },
+  { value: 'docs_invoice', label: '单证与票据' },
+  { value: 'cost_alloc', label: '成本与分摊' },
+  { value: 'settlement_lock', label: '对账与反向锁' },
+  { value: 'margin', label: '三层毛利' },
+]
+
+const STAGE_COLUMNS: ReadonlyArray<{ col: 1 | 2 | 3 | 4 | 5; label: string }> = [
+  { col: 1, label: '01 建档与计划' },
+  { col: 2, label: '02 签约与配货' },
+  { col: 3, label: '03 排车与签收' },
+  { col: 4, label: '04 费用与交票' },
+  { col: 5, label: '05 对账锁账与毛利' },
+]
+
+const WORKFLOW_LANES: ReadonlyArray<{
+  id: WorkflowLaneId
+  title: string
+  apps: string
+}> = [
+  { id: 'laneA', title: '资料与计划', apps: 'Folio · Stoka' },
+  { id: 'laneB', title: '业务与交票', apps: 'Calc · Seal · Pacta' },
+  { id: 'laneC', title: '制单与签收', apps: 'Pacta · FormDesk' },
+  { id: 'laneD', title: '财务与核算', apps: 'Richer' },
+]
+
+const BASELINE_CHAIN = computeSandboxChain(createDefaultSandboxState())
+
+export function WorkflowDataflowPage({
+  initialRoleLens = 'all',
+  initialStream = 'all',
+  initialNodeId = null,
   fromSource = null,
-  currentApp = null,
   authorizedApps = null,
+  onStateSync,
   onReturn,
-  onOpenFullscreen,
-  onRequestClose,
-}: TradeLineageSandboxProps) {
-  const [roleFilter, setRoleFilter] = useState<SandboxRoleFilter>('all')
+}: WorkflowDataflowPageProps) {
+  const [roleLens, setRoleLens] = useState<WorkflowRoleLens>(initialRoleLens)
+  const [streamFilter, setStreamFilter] = useState<WorkflowStreamFilter>(initialStream)
+  const [selectedNodeId, setSelectedNodeId] = useState<FlowNodeId | null>(initialNodeId)
+  const [hoveredNodeId, setHoveredNodeId] = useState<FlowNodeId | null>(null)
   const [sandboxState, setSandboxState] = useState<SandboxState>(createDefaultSandboxState)
   const [previousChain, setPreviousChain] = useState<SandboxChainResult | null>(null)
   const [changeTick, setChangeTick] = useState(0)
-  const [activePresetByTopic, setActivePresetByTopic] = useState<Partial<Record<SandboxTopicId, string>>>({})
-  const [selectedNodeByTopic, setSelectedNodeByTopic] = useState<Partial<Record<SandboxTopicId, LineageNodeData>>>({})
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+  const [activePresetByNode, setActivePresetByNode] = useState<Partial<Record<FlowNodeId, string>>>({})
 
-  // Overview SVG edge measurement
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
   const [nodeRects, setNodeRects] = useState<Map<string, LineageNodeRect>>(() => new Map())
 
   const chain = useMemo(() => computeSandboxChain(sandboxState), [sandboxState])
-  const overviewNodes = useMemo(() => buildOverviewNodes(sandboxState, chain), [sandboxState, chain])
-
-  const defaultNodeForTopic = useMemo(() => {
-    if (topic === 'overview') return overviewNodes[3] ?? overviewNodes[0]!
-    return overviewNodes.find((n) => n.topicId === topic) ?? overviewNodes[0]!
-  }, [overviewNodes, topic])
-
-  const activeSelectedNode = useMemo(() => {
-    const picked = selectedNodeByTopic[topic]
-    if (!picked) return defaultNodeForTopic
-    if (topic === 'overview') {
-      return overviewNodes.find((n) => n.id === picked.id) ?? defaultNodeForTopic
-    }
-    return picked
-  }, [defaultNodeForTopic, overviewNodes, selectedNodeByTopic, topic])
-
-  const setSelectedNode = useCallback(
-    (node: LineageNodeData) => {
-      setSelectedNodeByTopic((prev) => ({ ...prev, [topic]: node }))
-    },
-    [topic],
+  const nodes = useMemo(
+    () => buildWorkflowNodes(sandboxState, chain, BASELINE_CHAIN),
+    [sandboxState, chain],
   )
+  const isModified = useMemo(() => isSandboxStateModified(sandboxState), [sandboxState])
+
+  const syncUrlState = useCallback(
+    (nextLens: WorkflowRoleLens, nextStream: WorkflowStreamFilter, nextNode: FlowNodeId | null) => {
+      onStateSync?.({ lens: nextLens, stream: nextStream, node: nextNode })
+    },
+    [onStateSync],
+  )
+
+  const handleRoleLensChange = useCallback(
+    (nextLens: WorkflowRoleLens) => {
+      setRoleLens(nextLens)
+      syncUrlState(nextLens, streamFilter, selectedNodeId)
+    },
+    [selectedNodeId, streamFilter, syncUrlState],
+  )
+
+  const handleStreamClick = useCallback(
+    (target: WorkflowStreamFilter) => {
+      const nextStream: WorkflowStreamFilter =
+        target !== 'all' && streamFilter === target ? 'all' : target
+      setStreamFilter(nextStream)
+      syncUrlState(roleLens, nextStream, selectedNodeId)
+    },
+    [roleLens, selectedNodeId, streamFilter, syncUrlState],
+  )
+
+  const handleSelectNode = useCallback(
+    (nodeId: FlowNodeId) => {
+      setSelectedNodeId(nodeId)
+      syncUrlState(roleLens, streamFilter, nodeId)
+    },
+    [roleLens, streamFilter, syncUrlState],
+  )
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedNodeId(null)
+    syncUrlState(roleLens, streamFilter, null)
+  }, [roleLens, streamFilter, syncUrlState])
 
   const commitStateUpdate = useCallback(
     (updater: (prev: SandboxState) => SandboxState, presetId?: string | null) => {
@@ -116,37 +160,36 @@ export function TradeLineageSandbox({
         setChangeTick((tick) => tick + 1)
         return next
       })
-      if (presetId !== undefined) {
-        setActivePresetByTopic((prev) => ({
+      if (selectedNodeId && presetId !== undefined) {
+        setActivePresetByNode((prev) => ({
           ...prev,
-          [topic]: presetId ?? undefined,
+          [selectedNodeId]: presetId ?? undefined,
         }))
       }
     },
-    [topic],
+    [selectedNodeId],
   )
 
   const handleApplyPreset = useCallback(
-    (preset: SandboxQuestionPreset) => {
+    (preset: NodeScenarioPreset) => {
       commitStateUpdate((prev) => preset.apply(prev), preset.id)
     },
     [commitStateUpdate],
   )
 
-  const handleReset = useCallback(() => {
-    commitStateUpdate(() => createDefaultSandboxState(), null)
-    setRoleFilter('all')
-    setActivePresetByTopic({})
-    setSelectedNodeByTopic({})
-  }, [commitStateUpdate])
+  const handleResetBaseline = useCallback(() => {
+    setSandboxState(createDefaultSandboxState())
+    setPreviousChain(null)
+    setChangeTick((tick) => tick + 1)
+    setActivePresetByNode({})
+  }, [])
 
-  const measureOverviewCanvas = useCallback(() => {
+  const measureCanvas = useCallback(() => {
     const container = canvasRef.current
     if (!container) return
     const containerRect = container.getBoundingClientRect()
     const nextRects = new Map<string, LineageNodeRect>()
-    const cards = container.querySelectorAll<HTMLElement>('[data-node-id]')
-    cards.forEach((el) => {
+    container.querySelectorAll<HTMLElement>('[data-node-id]').forEach((el) => {
       const id = el.dataset.nodeId
       if (!id) return
       const rect = el.getBoundingClientRect()
@@ -165,501 +208,241 @@ export function TradeLineageSandbox({
   }, [])
 
   useLayoutEffect(() => {
-    if (topic !== 'overview') return undefined
-    measureOverviewCanvas()
+    measureCanvas()
     const container = canvasRef.current
     if (!container) return undefined
 
     let rafId = 0
-    const scheduleMeasure = () => {
+    const schedule = () => {
       if (rafId) window.cancelAnimationFrame(rafId)
-      rafId = window.requestAnimationFrame(measureOverviewCanvas)
+      rafId = window.requestAnimationFrame(measureCanvas)
     }
 
     const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
     observer?.observe(container)
-    window.addEventListener('resize', scheduleMeasure)
+    window.addEventListener('resize', schedule)
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId)
       observer?.disconnect()
-      window.removeEventListener('resize', scheduleMeasure)
+      window.removeEventListener('resize', schedule)
     }
-  }, [topic, roleFilter, measureOverviewCanvas, chain])
+  }, [measureCanvas, roleLens, streamFilter, chain])
 
-  const activeTopicMeta = SANDBOX_TOPIC_META.find((item) => item.id === topic) ?? SANDBOX_TOPIC_META[0]!
+  const focusNodeId = hoveredNodeId ?? selectedNodeId
+  const subgraph = useMemo(
+    () => computeReachableSubgraph(focusNodeId, WORKFLOW_EDGES),
+    [focusNodeId],
+  )
+  const selectedSubgraph = useMemo(
+    () => computeReachableSubgraph(selectedNodeId, WORKFLOW_EDGES),
+    [selectedNodeId],
+  )
+
+  const streamNodeIds = useMemo(() => {
+    if (streamFilter === 'all') return null
+    const set = new Set<FlowNodeId>()
+    for (const edge of WORKFLOW_EDGES) {
+      if (edge.streams.includes(streamFilter)) {
+        set.add(edge.from)
+        set.add(edge.to)
+      }
+    }
+    return set
+  }, [streamFilter])
+
+  const hasSpotlight = Boolean(focusNodeId) || streamFilter !== 'all'
+  const selectedNode = useMemo(
+    () => (selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null),
+    [nodes, selectedNodeId],
+  )
   const returnTarget = resolveSandboxReturnTarget(fromSource)
+  const effectiveCurrentApp = fromSource && fromSource !== 'overview' ? fromSource : null
 
-  const folioNodes = overviewNodes.filter((n) => n.app === 'folio')
-  const pactaNodes = overviewNodes.filter((n) => n.app === 'pacta')
-  const richerNodes = overviewNodes.filter((n) => n.app === 'richer')
-
-  const focusNodeId = hoveredNodeId ?? (topic === 'overview' ? activeSelectedNode.id : null)
-  const relatedNodeIds = useMemo(() => {
-    const related = new Set<string>()
-    if (!focusNodeId) return related
-    for (const edge of OVERVIEW_EDGES) {
-      if (edge.from === focusNodeId) related.add(edge.to)
-      if (edge.to === focusNodeId) related.add(edge.from)
+  const renderNodeInCell = (laneId: WorkflowLaneId, col: 1 | 2 | 3 | 4 | 5) => {
+    const cellNodes = nodes.filter((n) => n.lane === laneId && n.col === col)
+    if (cellNodes.length === 0) {
+      return <div className="wf-grid-cell wf-grid-cell--empty" key={`${laneId}-${col}`} aria-hidden="true" />
     }
-    return related
-  }, [focusNodeId])
+    return (
+      <div
+        className={`wf-grid-cell${cellNodes.length > 1 ? ' wf-grid-cell--stacked' : ''}`}
+        key={`${laneId}-${col}`}
+      >
+        {cellNodes.map((node) => {
+          const inFocus = Boolean(focusNodeId && subgraph.nodeIds.has(node.id))
+          const inStream = streamNodeIds ? streamNodeIds.has(node.id) : true
+          const highlighted = focusNodeId
+            ? streamFilter !== 'all'
+              ? inFocus && inStream
+              : inFocus
+            : streamFilter !== 'all' && inStream
+          const dimmed = hasSpotlight && !highlighted
 
-  const upstreamAndDownstream = useMemo(() => {
-    if (topic !== 'overview') return { upstream: [] as LineageNodeData[], downstream: [] as LineageNodeData[] }
-    const byId = new Map(overviewNodes.map((n) => [n.id, n]))
-    const upstream: LineageNodeData[] = []
-    const downstream: LineageNodeData[] = []
-    for (const edge of OVERVIEW_EDGES) {
-      if (edge.to === activeSelectedNode.id) {
-        const node = byId.get(edge.from)
-        if (node) upstream.push(node)
-      }
-      if (edge.from === activeSelectedNode.id) {
-        const node = byId.get(edge.to)
-        if (node) downstream.push(node)
-      }
-    }
-    return { upstream, downstream }
-  }, [activeSelectedNode.id, overviewNodes, topic])
-
-  const isNodeDimmed = (node: LineageNodeData): boolean => {
-    if (roleFilter === 'all') return false
-    return !node.roles?.includes(roleFilter)
+          return (
+            <FlowNodeCard
+              key={node.id}
+              node={node}
+              roleLens={roleLens}
+              selected={selectedNodeId === node.id}
+              highlighted={highlighted}
+              dimmed={dimmed}
+              onSelect={handleSelectNode}
+              onHoverChange={setHoveredNodeId}
+            />
+          )
+        })}
+      </div>
+    )
   }
 
-  const overviewDisplayMode = roleFilter === 'sales' || roleFilter === 'assistant' ? 'zero-amount' : 'full'
-  const effectiveCurrentApp = currentApp ?? (fromSource && fromSource !== 'overview' ? fromSource : null)
-
   return (
-    <div
-      className={`tl-sandbox-root tl-sandbox-root--${mode}`}
-      data-testid="trade-lineage-sandbox"
-    >
-      {mode === 'fullscreen' ? (
-        <header className="tl-sandbox-topbar">
-          <div className="tl-sandbox-topbar__inner">
-            <div className="tl-sandbox-brand">
-              <span aria-hidden="true" className="tl-sandbox-brand__mark">
-                <Compass size={16} />
-              </span>
-              <div className="tl-sandbox-brand__copy">
-                <strong>Trada · {SANDBOX_DISPLAY_NAME}</strong>
-                <span className="tl-demo-banner" data-testid="sandbox-demo-banner">
-                  <Info size={12} aria-hidden="true" />
-                  <span>虚构教学演示数据 · 仅用于理解规则，非公司真实账目</span>
-                </span>
-              </div>
-            </div>
-            <div className="tl-sandbox-topbar__actions">
-              <Button
-                icon={<RotateCcw size={14} aria-hidden="true" />}
-                variant="secondary"
-                onClick={handleReset}
-              >
-                重置为标准一单
-              </Button>
-              {onReturn ? (
-                <Button
-                  icon={<ArrowLeft size={14} aria-hidden="true" />}
-                  variant="secondary"
-                  onClick={onReturn}
-                >
-                  {returnTarget.label}
-                </Button>
-              ) : null}
-            </div>
+    <div className="wf-page" data-testid="workflow-dataflow-page">
+      <header className="wf-topbar">
+        <div className="wf-topbar__inner">
+          <div className="wf-brand">
+            <span className="wf-brand__mark" aria-hidden="true">
+              <Workflow size={16} />
+            </span>
+            <h1 className="wf-brand__title">{WORKFLOW_DATAFLOW_DISPLAY_NAME}</h1>
           </div>
-        </header>
-      ) : (
-        <div className="tl-drawer-header-bar">
-          <span className="tl-demo-banner" data-testid="sandbox-demo-banner">
-            <Info size={12} aria-hidden="true" />
-            <span>虚构教学演示数据 · 仅用于理解规则，非公司真实账目</span>
-          </span>
-          <div className="tl-drawer-header-bar__actions">
-            <Button
-              icon={<RotateCcw size={13} aria-hidden="true" />}
-              variant="secondary"
-              onClick={handleReset}
-            >
-              重置标准一单
-            </Button>
-            {onOpenFullscreen ? (
+
+          <div className="wf-topbar__actions">
+            {isModified ? (
               <Button
-                icon={<Maximize2 size={13} aria-hidden="true" />}
+                icon={<RotateCcw size={13} aria-hidden="true" />}
                 variant="secondary"
-                onClick={() => onOpenFullscreen(topic)}
+                onClick={handleResetBaseline}
               >
-                全屏打开完整沙盘
+                重置基准
+              </Button>
+            ) : null}
+            {onReturn ? (
+              <Button
+                icon={<ArrowLeft size={14} aria-hidden="true" />}
+                variant="secondary"
+                onClick={onReturn}
+              >
+                {returnTarget.label}
               </Button>
             ) : null}
           </div>
         </div>
-      )}
+      </header>
 
-      <div className="tl-sandbox-body">
-        <div className="tl-topic-bar">
-          <div className="tl-topic-tabs" role="tablist" aria-label="业财规则沙盘专题导航">
-            {SANDBOX_TOPIC_META.map((item) => {
-              const active = item.id === topic
+      <main className="wf-main">
+        {/* 单行紧凑控制条：角色视角镜片 + 数据流聚焦胶囊 */}
+        <div className="wf-controlbar" role="toolbar" aria-label="视角与数据流筛选">
+          <div className="wf-controlbar__lens">
+            <SegmentedControl<WorkflowRoleLens>
+              ariaLabel="角色视角镜片"
+              value={roleLens}
+              onChange={handleRoleLensChange}
+              options={ROLE_LENS_OPTIONS}
+            />
+          </div>
+
+          <div className="wf-stream-pills" role="group" aria-label="数据流聚焦">
+            {STREAM_FILTER_OPTIONS.map((item) => {
+              const active = streamFilter === item.value
               return (
                 <button
-                  key={item.id}
+                  key={item.value}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`tl-topic-tab${active ? ' is-active' : ''}`}
-                  onClick={() => onTopicChange(item.id)}
+                  className={`wf-stream-pill wf-stream-pill--${item.value}${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => handleStreamClick(item.value)}
                 >
-                  {item.shortLabel}
+                  {item.label}
                 </button>
               )
             })}
           </div>
         </div>
 
-        {/* 全专题贯通主线实时摘要条 */}
-        <div className="tl-thread-strip" aria-label="当前演示主线贯通数据" data-testid="sandbox-thread-strip">
-          <span className="tl-thread-strip__label">演示主线（安佳黄油一采两销）：</span>
-          <span className="tl-thread-strip__item">
-            发运 <strong>{chain.topic2.dispatchedCartons} 箱</strong>
-            （{formatQuantity(chain.topic2.dispatchedTons, { scale: 3, trimZeros: true, unit: '吨' })}）
-          </span>
-          <span className="tl-thread-strip__sep" aria-hidden="true">→</span>
-          <span className="tl-thread-strip__item">
-            实收 <strong>{chain.topic2.receivedCartons} 箱</strong>
-            （{formatQuantity(chain.topic2.receivedTons, { scale: 3, trimZeros: true, unit: '吨' })}）
-          </span>
-          <span className="tl-thread-strip__sep" aria-hidden="true">→</span>
-          <span className="tl-thread-strip__item">
-            本单分摊费 <strong>{formatMoney(chain.topic3.alphaOrderFullCycleCostCny, { currency: 'CNY' })}</strong>
-          </span>
-          <span className="tl-thread-strip__sep" aria-hidden="true">→</span>
-          <span className="tl-thread-strip__item">
-            锁账：
-            <strong className={chain.topic5.isAnyLockActive ? 'tl-tone-warning' : 'tl-tone-ok'}>
-              {chain.topic5.isAnyLockActive ? `已锁（${chain.topic5.activeLockSources.length} 项）` : '未锁账'}
-            </strong>
-          </span>
-        </div>
-
-        <div className="tl-subbar">
-          <div className="tl-subbar__title">
-            <h3>{activeTopicMeta.title}</h3>
-            <p>{activeTopicMeta.subtitle}</p>
-          </div>
-          {topic === 'overview' ? (
-            <SegmentedControl<SandboxRoleFilter>
-              ariaLabel="按岗位视角过滤"
-              value={roleFilter}
-              onChange={setRoleFilter}
-              options={ROLE_OPTIONS}
+        {/* 二维复合拓扑主画布：<= 1023px 走 ScrollArea 横滑保持 SVG 与二维关系不断裂 */}
+        <ScrollArea
+          className="wf-canvas-scroll"
+          viewportClassName="wf-canvas-viewport"
+          viewportProps={{ role: 'region', 'aria-label': '工作流与数据流复合拓扑画布' }}
+        >
+          <div className="wf-stage" ref={canvasRef}>
+            <LineageEdgeLayer
+              width={canvasSize.width}
+              height={canvasSize.height}
+              edges={WORKFLOW_EDGES}
+              rects={nodeRects}
+              activeNodeId={focusNodeId}
+              highlightedEdgeIds={subgraph.edgeIds}
+              streamFilter={streamFilter}
+              lockActive={chain.topic5.isAnyLockActive}
             />
-          ) : null}
-        </div>
 
-        {topic === 'overview' ? (
-          <div className="tl-overview-layout">
-            <div
-              className="tl-lanes-canvas"
-              ref={canvasRef}
-              role="region"
-              aria-label="Folio Pacta Richer 三泳道业财总览"
-            >
-              <LineageEdgeLayer
-                width={canvasSize.width}
-                height={canvasSize.height}
-                edges={OVERVIEW_EDGES}
-                rects={nodeRects}
-                activeNodeId={focusNodeId}
-                lockActive={chain.topic5.isAnyLockActive}
-              />
-
-              <section className="tl-lane" aria-label="泳道 1 资料建档">
-                <div className="tl-lane__head">
-                  <div className="tl-lane__label">
-                    <span className="tl-app-tag tl-app-tag--folio">Folio</span>
-                    <strong>资料建档 · 主体、产品与合同源头</strong>
-                    <span>建档一次全站复用 · 库存仓与客户收货地点分开管理</span>
+            {/* 顶部 5 阶段列标：与下方泳道 106px + 20px + repeat(5) 像素级中轴对齐 */}
+            <div className="wf-stage-header" aria-hidden="true">
+              <div className="wf-stage-corner" />
+              <div className="wf-stage-cols">
+                {STAGE_COLUMNS.map((stage) => (
+                  <div className="wf-stage-col-label" key={stage.col}>
+                    {stage.label}
                   </div>
-                  <StatusBadge tone="neutral">共同资料</StatusBadge>
-                </div>
-                <div className="tl-lane__cards">
-                  {folioNodes.map((node) => (
-                    <LineageNodeCard
-                      key={node.id}
-                      node={node}
-                      mode={overviewDisplayMode}
-                      selected={activeSelectedNode.id === node.id}
-                      related={relatedNodeIds.has(node.id)}
-                      dimmed={isNodeDimmed(node)}
-                      onSelect={setSelectedNode}
-                      onHoverChange={setHoveredNodeId}
-                      onOpenTopic={(t) => onTopicChange(t)}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              <section className="tl-lane" aria-label="泳道 2 业务履约">
-                <div className="tl-lane__head">
-                  <div className="tl-lane__label">
-                    <span className="tl-app-tag tl-app-tag--pacta">Pacta</span>
-                    <strong>业务履约 · 发运制单、费用与交票</strong>
-                    <span>业务视图不暴露采购价、销售额与毛利，仅回显进度状态</span>
-                  </div>
-                  <StatusBadge tone="info">业务零金额视图</StatusBadge>
-                </div>
-                <div className="tl-lane__cards">
-                  {pactaNodes.map((node) => (
-                    <LineageNodeCard
-                      key={node.id}
-                      node={node}
-                      mode={overviewDisplayMode}
-                      selected={activeSelectedNode.id === node.id}
-                      related={relatedNodeIds.has(node.id)}
-                      dimmed={isNodeDimmed(node)}
-                      onSelect={setSelectedNode}
-                      onHoverChange={setHoveredNodeId}
-                      onOpenTopic={(t) => onTopicChange(t)}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              <section className="tl-lane" aria-label="泳道 3 财务核算">
-                <div className="tl-lane__head">
-                  <div className="tl-lane__label">
-                    <span className="tl-app-tag tl-app-tag--richer">Richer</span>
-                    <strong>财务核算 · 记账、对账锁账与三层毛利</strong>
-                    <span>多对多拆票 · 跨合同对账并反向锁死改单 · 分币种算毛利</span>
-                  </div>
-                  <StatusBadge tone="warning">含税账本与核算</StatusBadge>
-                </div>
-                <div className="tl-lane__cards">
-                  {richerNodes.map((node) => (
-                    <LineageNodeCard
-                      key={node.id}
-                      node={node}
-                      mode={overviewDisplayMode}
-                      selected={activeSelectedNode.id === node.id}
-                      related={relatedNodeIds.has(node.id)}
-                      dimmed={isNodeDimmed(node)}
-                      onSelect={setSelectedNode}
-                      onHoverChange={setHoveredNodeId}
-                      onOpenTopic={(t) => onTopicChange(t)}
-                    />
-                  ))}
-                </div>
-              </section>
+                ))}
+              </div>
             </div>
 
-            {/* 点击任一总览卡片后即时响应的人话详情面板 */}
-            <aside
-              className="tl-inspector-panel"
-              aria-label="环节规则详情面板"
-              data-testid="sandbox-overview-inspector"
-            >
-              <div className="tl-inspector-panel__head">
-                <div className="tl-inspector-panel__tags">
-                  <span className={`tl-app-tag tl-app-tag--${activeSelectedNode.app}`}>
-                    {activeSelectedNode.liveLocation.appLabel}
-                  </span>
-                  {activeSelectedNode.locked ? (
-                    <span className="tl-lock-chip">
-                      <Lock size={11} aria-hidden="true" />
-                      <span>受财务锁保护</span>
-                    </span>
-                  ) : null}
-                </div>
-                <h4 className="tl-inspector-panel__title">{activeSelectedNode.title}</h4>
-                <p className="tl-inspector-panel__role">{activeSelectedNode.liveLocation.roleSummary}</p>
-              </div>
-
-              {activeSelectedNode.topicId ? (
-                <Button
-                  icon={<ArrowRight size={14} aria-hidden="true" />}
-                  variant="primary"
-                  onClick={() => onTopicChange(activeSelectedNode.topicId!)}
+            {/* 纵向 4 角色泳道 */}
+            <div className="wf-lanes">
+              {WORKFLOW_LANES.map((lane) => (
+                <section
+                  key={lane.id}
+                  className={`wf-lane wf-lane--${lane.id}`}
+                  aria-label={`${lane.title}泳道`}
                 >
-                  进入专题推演
-                </Button>
-              ) : null}
-
-              {activeSelectedNode.rules && activeSelectedNode.rules.length > 0 ? (
-                <div className="tl-inspector-section">
-                  <h5>核心业务规则</h5>
-                  <ul className="tl-inspector-rules">
-                    {activeSelectedNode.rules.map((rule) => (
-                      <li key={rule}>{rule}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {upstreamAndDownstream.upstream.length > 0 || upstreamAndDownstream.downstream.length > 0 ? (
-                <div className="tl-inspector-section">
-                  <h5>上下游联动</h5>
-                  <div className="tl-inspector-links">
-                    {upstreamAndDownstream.upstream.map((up) => (
-                      <button
-                        key={`up-${up.id}`}
-                        type="button"
-                        className="tl-relation-chip"
-                        onClick={() => setSelectedNode(up)}
-                      >
-                        <span className="tl-relation-chip__dir">上游</span>
-                        <span>{up.title}</span>
-                      </button>
-                    ))}
-                    {upstreamAndDownstream.downstream.map((down) => (
-                      <button
-                        key={`down-${down.id}`}
-                        type="button"
-                        className="tl-relation-chip"
-                        onClick={() => setSelectedNode(down)}
-                      >
-                        <span className="tl-relation-chip__dir">下游</span>
-                        <span>{down.title}</span>
-                      </button>
-                    ))}
+                  <div className="wf-lane-rail">
+                    <strong className="wf-lane-rail__title">{lane.title}</strong>
+                    <span className="wf-lane-rail__apps">{lane.apps}</span>
                   </div>
-                </div>
-              ) : null}
-
-              <div className="tl-inspector-section">
-                <h5>真实工作区入口</h5>
-                {activeSelectedNode.liveLocation.note ? (
-                  <p className="tl-inspector-note">{activeSelectedNode.liveLocation.note}</p>
-                ) : null}
-                <WorkspaceActionList
-                  actions={activeSelectedNode.liveLocation.actions}
-                  authorizedApps={authorizedApps}
-                  currentApp={effectiveCurrentApp}
-                  onCloseDrawer={mode === 'drawer' ? onRequestClose : undefined}
-                />
-              </div>
-            </aside>
-          </div>
-        ) : null}
-
-        {topic === '1' ? (
-          <Topic1ContractsView
-            state={sandboxState.topic1}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['1'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic1: { ...prev.topic1, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {topic === '2' ? (
-          <Topic2FulfillmentView
-            state={sandboxState.topic2}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['2'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic2: { ...prev.topic2, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {topic === '3' ? (
-          <Topic3CostsView
-            state={sandboxState.topic3}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['3'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic3: { ...prev.topic3, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {topic === '4' ? (
-          <Topic4InvoiceDualView
-            state={sandboxState.topic4}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['4'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic4: { ...prev.topic4, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {topic === '5' ? (
-          <Topic5SettlementDualView
-            state={sandboxState.topic5}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['5'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic5: { ...prev.topic5, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {topic === '6' ? (
-          <Topic6MarginView
-            state={sandboxState.topic6}
-            chain={chain}
-            previousChain={previousChain}
-            changeTick={changeTick}
-            activePresetId={activePresetByTopic['6'] ?? null}
-            selectedNodeId={activeSelectedNode.id}
-            onSelectNode={setSelectedNode}
-            onSelectPreset={handleApplyPreset}
-            onChange={(patch) =>
-              commitStateUpdate((prev) => ({ ...prev, topic6: { ...prev.topic6, ...patch } }), null)
-            }
-          />
-        ) : null}
-
-        {/* 专题页底部：权限感知的真实工作区导航条（无技术表名） */}
-        {topic !== 'overview' ? (
-          <footer className="tl-live-bar" aria-label="真实工作区入口">
-            <div className="tl-live-bar__meta">
-              <span className={`tl-app-tag tl-app-tag--${activeSelectedNode.liveLocation.app}`}>
-                {activeSelectedNode.liveLocation.appLabel}
-              </span>
-              <strong>{activeSelectedNode.title}</strong>
-              <span className="tl-live-bar__role">{activeSelectedNode.liveLocation.roleSummary}</span>
+                  <div className="wf-lane-cols">
+                    {STAGE_COLUMNS.map((stage) => renderNodeInCell(lane.id, stage.col))}
+                  </div>
+                </section>
+              ))}
             </div>
-            <WorkspaceActionList
-              actions={activeSelectedNode.liveLocation.actions}
-              authorizedApps={authorizedApps}
-              currentApp={effectiveCurrentApp}
-              onCloseDrawer={mode === 'drawer' ? onRequestClose : undefined}
-              compact
-            />
-          </footer>
-        ) : null}
-      </div>
+
+            {/* 角落单行三态微图例 */}
+            <div className="wf-canvas-legend" aria-label="视角三态图例">
+              <span className="wf-legend-item wf-legend-item--operate">● 本岗操作</span>
+              <span className="wf-legend-item wf-legend-item--readonly">◐ 协同只读</span>
+              <span className="wf-legend-item wf-legend-item--masked">
+                <Lock size={11} aria-hidden="true" />
+                <span>遮罩隔离</span>
+              </span>
+            </div>
+          </div>
+        </ScrollArea>
+      </main>
+
+      {/* L3 右侧按需滑出：角色视野与数据流算法抽屉 */}
+      <FlowNodeDrawer
+        node={selectedNode}
+        allNodes={nodes}
+        directUpstream={selectedSubgraph.directUpstream}
+        directDownstream={selectedSubgraph.directDownstream}
+        roleLens={roleLens}
+        state={sandboxState}
+        chain={chain}
+        previousChain={previousChain}
+        changeTick={changeTick}
+        activePresetId={selectedNodeId ? activePresetByNode[selectedNodeId] ?? null : null}
+        authorizedApps={authorizedApps}
+        currentApp={effectiveCurrentApp}
+        onClose={handleCloseDrawer}
+        onSelectNode={handleSelectNode}
+        onApplyPreset={handleApplyPreset}
+        onUpdateState={(updater) => commitStateUpdate(updater, null)}
+      />
     </div>
   )
 }
+
+export const TradeLineageSandbox = WorkflowDataflowPage

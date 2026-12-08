@@ -94,13 +94,16 @@ describe('login destination paths', () => {
     }
 
     expect(isLegacyOverviewNextPath('/trada/passauth/?view=overview&flow=plan-order-seal')).toBe(true)
-    expect(canonicalOverviewPath('/trada/passauth/?view=overview&flow=plan-order-seal#top')).toBe('/trada/?flow=plan-order-seal#top')
-    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3')).toBe('/trada/?mode=sandbox&topic=3')
-    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=pacta')).toBe('/trada/?mode=sandbox&topic=3&from=pacta')
-    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=https://evil.example')).toBe('/trada/?mode=sandbox&topic=3')
+    expect(canonicalOverviewPath('/trada/passauth/?view=overview#top')).toBe('/trada/#top')
+    expect(canonicalOverviewPath('/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta')).toBe(
+      '/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta',
+    )
+    expect(canonicalOverviewPath('/trada/?view=workflow&from=https://evil.example')).toBe('/trada/?view=workflow')
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=pacta')).toBe('/trada/?view=workflow&node=N8&from=pacta')
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=https://evil.example')).toBe('/trada/?view=workflow&node=N8')
     expect(resolvePostLoginDestination(operator, '/trada/?mode=sandbox&topic=5&from=richer')).toEqual({
       kind: 'overview',
-      url: '/trada/?mode=sandbox&topic=5&from=richer',
+      url: '/trada/?view=workflow&node=N11&from=richer',
     })
 
     expect(resolvePostLoginDestination(operator, null, { pathname: '/trada/login', search: '', hash: '' })).toEqual({
@@ -111,9 +114,9 @@ describe('login destination paths', () => {
       kind: 'overview',
       url: '/trada/',
     })
-    expect(resolvePostLoginDestination(operator, '/trada/passauth/?view=overview&flow=ship-profit-settle')).toEqual({
+    expect(resolvePostLoginDestination(operator, '/trada/passauth/?view=overview')).toEqual({
       kind: 'overview',
-      url: '/trada/?flow=ship-profit-settle',
+      url: '/trada/',
     })
     expect(resolvePostLoginDestination(operator, '/trada/formdesk/?view=orders')).toEqual({
       kind: 'external',
