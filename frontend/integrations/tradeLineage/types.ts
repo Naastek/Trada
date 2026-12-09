@@ -37,8 +37,7 @@ export type EdgeRouteHint =
   | 'straight-v'
   | 'elbow-right-down'
   | 'elbow-down-right'
-  | 'left-rail-drop-right'
-  | 'corridor-up-into-bottom'
+  | 'bottom-rail-up-into-bottom'
   | 'corridor-over-to-right'
   | 'corridor-up-right'
   | 'elbow-right-drop-top'
@@ -62,6 +61,8 @@ export interface LineageEdgeData {
   reverseArrow?: boolean
   /** 同方向多线并行时的像素错位偏移 */
   laneOffset?: number
+  /** 目标端口沿目标边宽度的比例（0~1），用于多条入边精确错位 */
+  targetPortRatio?: number
 }
 
 export interface LineageWorkspaceAction {
@@ -92,8 +93,12 @@ export interface WorkflowNodeData {
   /** 应用微标（1~2 个软件简称） */
   appBadge: string
   appKey: WorkflowAppKey
-  /** 4~6 字动作名 */
+  /** 4~7 字动作名 */
   title: string
+  /** 分合数量关系微标（1→N 拆出/分发，N→1 归拢/汇总） */
+  scaleBadge?: '1→N' | 'N→1'
+  /** 抽屉头部展示的单行「拆分 → 归拢路径」大白话说明 */
+  rollupPath: string
   /** 是否为算法节点（右上角显 ƒ） */
   hasFormula: boolean
   /** 当前全局全景核心单行实时值（≤16 字） */

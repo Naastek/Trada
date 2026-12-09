@@ -65,10 +65,14 @@ export interface ComputeEdgeOptions {
   route?: EdgeRouteHint
   isReverseLock?: boolean
   laneOffset?: number
-  /** 泳道 B 与泳道 C 之间的水平走廊中心 Y 坐标 */
+  /** 目标端口沿目标边宽度的比例（0~1） */
+  targetPortRatio?: number
+  /** 泳道 A 与泳道 B 之间的水平走廊中心 Y 坐标 */
+  corridorABY?: number
+  /** 泳道 B 与泳道 C 之间的水平走廊中心 Y 坐标（反向锁总线） */
   corridorBCY?: number
-  /** 泳道 C 与泳道 D 之间的水平走廊中心 Y 坐标 */
-  corridorCDY?: number
+  /** 底层泳道 D 下沿水平托轨 Y 坐标 */
+  corridorBottomY?: number
 }
 
 export function computeLineageEdgePath(
@@ -90,11 +94,12 @@ export function computeLineageEdgePath(
     const endX = goingRight ? to.x - pad : to.x + to.width + pad
     const y = Math.round((from.y + from.height / 2 + to.y + to.height / 2) / 2 + offset)
     const span = Math.abs(endX - startX)
-    // 跨空列长直线（如 Folio -> Stoka）标签居中于线正上方；相邻短直线按 offset 错开放置在卡片上下空白走廊
+    // 跨空列长直线标签居中于线正上方；顶行或正偏移短直线放卡片下方走廊，其余放卡片上方净空
+    const placeBelow = offset > 0 || from.y < 105
     const labelY =
       span > 120
         ? Math.round(y - 13)
-        : offset > 0
+        : placeBelow
           ? Math.round(Math.max(from.y + from.height, to.y + to.height) + 14)
           : Math.round(Math.min(from.y, to.y) - 14)
     return {
@@ -122,75 +127,53 @@ export function computeLineageEdgePath(
     }
   }
 
-  if (route === 'left-rail-drop-right') {
-    // Folio(Col1,A) -> Richer(Col4,D)：沿 Col1 左侧空白走廊下至泳道 D 偏下，穿越空白的 Col1..3 直入 N10 左下
-    const startX = from.x - pad
-    const startY = Math.round(from.y + from.height * 0.68)
-    const railX = Math.round(from.x - 14 + offset)
-    const endX = to.x - pad
-    const endY = Math.round(to.y + to.height * 0.72)
-    return {
-      d: buildRoundedOrthogonalPath([
-        { x: startX, y: startY },
-        { x: railX, y: startY },
-        { x: railX, y: endY },
-        { x: endX, y: endY },
-      ]),
-      labelX: Math.round(from.x + (to.x - from.x) * 0.42),
-      labelY: Math.round(endY - 13),
-    }
-  }
-
-  if (route === 'corridor-up-into-bottom') {
-    // Pacta排车订单(Col2,C) -> Stoka库存计划(Col3,A)：
-    // 从 N6 右偏上出 -> Col2-Col3 走廊左道上行至空白的 (Col3,B) -> 右折至 N2 正中 -> 垂直入 N2 底边
-    const startX = from.x + from.width + pad
-    const startY = Math.round(from.y + from.height * 0.24)
-    const corridorX = Math.round(from.x + from.width + 14 + offset)
+  if (route === 'bottom-rail-up-into-bottom') {
+    // Folio(D,1) -> Richer(C,4)：从 N1 底偏右进入底座下沿水平托轨，越过 N2 下方净空至 Col4，穿过全空 [D,4] 垂直上入 N10 底中
+    const startX = Math.round(from.x + from.width * 0.68 + offset)
+    const startY = from.y + from.height + pad
+    const railY = Math.round(options?.corridorBottomY ?? from.y + from.height + 14)
     const endX = Math.round(to.x + to.width * 0.5)
     const endY = to.y + to.height + pad
-    const midY = Math.round(endY + (from.y - endY) * 0.34)
     return {
       d: buildRoundedOrthogonalPath([
         { x: startX, y: startY },
-        { x: corridorX, y: startY },
-        { x: corridorX, y: midY },
-        { x: endX, y: midY },
+        { x: startX, y: railY },
+        { x: endX, y: railY },
         { x: endX, y: endY },
       ]),
-      labelX: Math.round((corridorX + endX) / 2),
-      labelY: Math.round(midY - 12),
+      labelX: endX,
+      labelY: Math.round((endY + railY) / 2),
     }
   }
 
   if (route === 'corridor-over-to-right') {
-    // Pacta排车订单(Col2,C) -> 业务按单交票(Col4,B-bot)：
-    // 从 N6 右中出 -> Col2-Col3 走廊右道上至 B-C 走廊 -> 越过 N7 顶空白区 -> 上折入 N9 左偏下
+    // 订单下达与排车(B,2) -> 业务按订单交票(B,4)：
+    // 从 N6 右偏上出 -> Col2-3 走廊上升至 A-B 走廊（上方 [A,3] 全空）-> 越过 N7 顶 -> 下折入 N9 左偏下
     const startX = from.x + from.width + pad
-    const startY = Math.round(from.y + from.height * 0.48)
-    const corridor1X = Math.round(from.x + from.width + 28 + offset)
-    const corridorBCY = Math.round(options?.corridorBCY ?? from.y - 16)
-    const corridor2X = Math.round(to.x - 16)
+    const startY = Math.round(from.y + from.height * 0.28)
+    const corridor1X = Math.round(from.x + from.width + 18 + offset)
+    const corridorABY = Math.round(options?.corridorABY ?? from.y - 18)
+    const corridor2X = Math.round(to.x - 18)
     const endX = to.x - pad
     const endY = Math.round(to.y + to.height * 0.66)
     return {
       d: buildRoundedOrthogonalPath([
         { x: startX, y: startY },
         { x: corridor1X, y: startY },
-        { x: corridor1X, y: corridorBCY },
-        { x: corridor2X, y: corridorBCY },
+        { x: corridor1X, y: corridorABY },
+        { x: corridor2X, y: corridorABY },
         { x: corridor2X, y: endY },
         { x: endX, y: endY },
       ]),
       labelX: Math.round(corridor1X + (corridor2X - corridor1X) * 0.34),
-      labelY: Math.round(corridorBCY - 12),
+      labelY: Math.round(corridorABY - 13),
     }
   }
 
   if (route === 'corridor-up-right') {
-    // 实收与少收(Col3,C) -> 统一业务费用(Col4,B-top)：
-    // 从 N7 顶偏右垂直穿越空白的 (Col3,B) -> 右折进入 N8 左中，微标签落于空白区上方
-    const startX = Math.round(from.x + from.width * 0.68 + offset)
+    // 订单实收归拢(B,3) -> 订单与合同费用(A,4)：
+    // 从 N7 顶偏右垂直穿越全空 [A,3] -> 右折入 N8 左中，微标签落于 [A,3] 净空处
+    const startX = Math.round(from.x + from.width * 0.72 + offset)
     const startY = from.y - pad
     const endX = to.x - pad
     const endY = Math.round(to.y + to.height * 0.5)
@@ -206,8 +189,8 @@ export function computeLineageEdgePath(
   }
 
   if (route === 'elbow-down-right') {
-    // 实收与少收(Col3,C) -> 发票核验拆挂(Col4,D)：
-    // 从 N7 底偏右下行至 N10 左偏上 -> 水平进入 N10 左上，与 N1->N10(左下) 零交叉
+    // 订单实收归拢(B,3) -> 发票拆挂与归拢(C,4)：
+    // 从 N7 底偏右 (0.72) 垂直穿过全空 [C,3] -> 右折入 N10 左偏上
     const startX = Math.round(from.x + from.width * 0.72 + offset)
     const startY = from.y + from.height + pad
     const endX = to.x - pad
@@ -240,10 +223,10 @@ export function computeLineageEdgePath(
   }
 
   if (route === 'elbow-right-drop-top') {
-    // 统一业务费用(Col4,B-top) -> 打包对账核销(Col5,D-top)：横穿 Col5 全空区后垂直落入 N11 顶偏右
+    // 订单与合同费用(A,4) -> 跨单打包对账单(C,5-top)：从 N8 右偏上横跨全空 [A,5]、[B,5] 垂直落入 N11 顶偏右 (0.72)
     const startX = from.x + from.width + pad
-    const startY = Math.round(from.y + from.height * 0.45)
-    const endX = Math.round(to.x + to.width * 0.68 + offset)
+    const startY = Math.round(from.y + from.height * 0.34)
+    const endX = Math.round(to.x + to.width * (options?.targetPortRatio ?? 0.72) + offset)
     const endY = to.y - pad
     return {
       d: buildRoundedOrthogonalPath([
@@ -251,17 +234,17 @@ export function computeLineageEdgePath(
         { x: endX, y: startY },
         { x: endX, y: endY },
       ]),
-      labelX: Math.round(endX),
-      labelY: Math.round(startY + (endY - startY) * 0.42),
+      labelX: Math.round(to.x + to.width * 0.56),
+      labelY: Math.round(startY - 13),
     }
   }
 
   if (route === 'step-right-up') {
-    // N10(Col4,D) -> N11(Col5,D-top)
+    // N10(C,4) -> N11(C,5-top)：微标签落于 N10 右上方与 N11 左侧之间的开阔净空区，零压 N10/N11
     const startX = from.x + from.width + pad
-    const startY = Math.round(from.y + from.height * 0.4)
+    const startY = Math.round(from.y + from.height * 0.38)
     const endX = to.x - pad
-    const endY = Math.round(to.y + to.height * 0.54)
+    const endY = Math.round(to.y + to.height * 0.52)
     const midX = Math.round((startX + endX) / 2 + offset)
     return {
       d: buildRoundedOrthogonalPath([
@@ -270,13 +253,13 @@ export function computeLineageEdgePath(
         { x: midX, y: endY },
         { x: endX, y: endY },
       ]),
-      labelX: midX,
-      labelY: Math.round(endY - 13),
+      labelX: Math.round(from.x + from.width - 8),
+      labelY: Math.round(from.y - 16),
     }
   }
 
   if (route === 'step-right-down') {
-    // N10(Col4,D) -> N12(Col5,D-bot)
+    // N10(C,4) -> N12(C,5-bot)：微标签落于 N10 右下方与 N12 左侧之间的开阔净空区，零压 N10/N12
     const startX = from.x + from.width + pad
     const startY = Math.round(from.y + from.height * 0.68)
     const endX = to.x - pad
@@ -289,39 +272,37 @@ export function computeLineageEdgePath(
         { x: midX, y: endY },
         { x: endX, y: endY },
       ]),
-      labelX: midX,
-      labelY: Math.round(endY + 14),
+      labelX: Math.round(from.x + from.width - 8),
+      labelY: Math.round(from.y + from.height + 16),
     }
   }
 
   if (route === 'reverse-lock-up-right') {
-    // 反向锁到 N8：从 N11 顶中出 -> 走泳道 C-D 走廊 -> 沿 Col4-Col5 走廊绕开 N9 右侧上行 -> 左折入 N8 右下端口
-    const startX = Math.round(from.x + from.width * 0.44)
+    // 反向锁到 N8：从 N11 顶中部 (0.44) 向上穿过全空 [B,5] 左折入 N8 右偏下（嵌套在 e-n8-n11 内圈，0 穿 N9、0 交叉）
+    const startX = Math.round(from.x + from.width * 0.44 + offset)
     const startY = from.y - pad
     const endX = to.x + to.width + pad
-    const endY = Math.round(to.y + to.height * 0.76)
-    const corridorX = Math.round(to.x + to.width + 26 + offset)
-    const busY = Math.round(options?.corridorCDY ?? from.y - 18)
+    const endY = Math.round(to.y + to.height * 0.72)
     return {
       d: buildRoundedOrthogonalPath([
         { x: startX, y: startY },
-        { x: startX, y: busY },
-        { x: corridorX, y: busY },
-        { x: corridorX, y: endY },
+        { x: startX, y: endY },
         { x: endX, y: endY },
       ]),
-      labelX: Math.round(corridorX + 46),
-      labelY: Math.round(endY + 18),
+      labelX: startX,
+      labelY: Math.round(endY + (startY - endY) * 0.56),
     }
   }
 
   if (route === 'reverse-lock-bus' || options?.isReverseLock) {
-    // 反向财务锁总线：从 N11 顶偏左出 -> 走泳道 C-D 水平走廊 -> 垂直向上进入 N7 / N6 / N4 底边（Col1 泳道 C 全空零穿卡）
-    const startX = Math.round(from.x + from.width * 0.24)
+    // 反向财务锁总线：从 N11 顶偏左 (0.22) 经泳道 B-C 水平走廊向左，按各自端口比例上入 N7(0.36) / N6(0.72) / N4(0.68)
+    const startX = Math.round(from.x + from.width * 0.22)
     const startY = from.y - pad
-    const endX = Math.round(to.x + to.width * 0.44 + offset)
+    const portRatio = options?.targetPortRatio ?? 0.5
+    const endX = Math.round(to.x + to.width * portRatio + offset)
     const endY = to.y + to.height + pad
-    const busY = Math.round(options?.corridorCDY ?? from.y - 18)
+    const busY = Math.round(options?.corridorBCY ?? from.y - 18)
+    const isLongVerticalClimb = busY - endY > 60
     return {
       d: buildRoundedOrthogonalPath([
         { x: startX, y: startY },
@@ -329,8 +310,8 @@ export function computeLineageEdgePath(
         { x: endX, y: busY },
         { x: endX, y: endY },
       ]),
-      labelX: Math.round((startX + endX) / 2),
-      labelY: busY - 12,
+      labelX: endX,
+      labelY: isLongVerticalClimb ? Math.round((endY + busY) / 2) : Math.round(busY + 14),
     }
   }
 

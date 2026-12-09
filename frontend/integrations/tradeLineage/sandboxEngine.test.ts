@@ -264,23 +264,43 @@ describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rul
 
     const nodeById = new Map(nodes.map((n) => [n.id, n]))
 
-    // Stoka (N2) receives read-only inflows from Folio (N1) and Pacta dispatch/order (N6), and NEVER points to Pacta
-    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N2')).toBe(true)
-    expect(WORKFLOW_EDGES.some((e) => e.from === 'N6' && e.to === 'N2')).toBe(true)
+    // 4-lane vertical hierarchy: laneA(合同与费用) -> laneB(订单与交票) -> laneC(财务与归拢) -> laneD(资料与库存底座)
+    expect(nodeById.get('N4')).toMatchObject({ lane: 'laneA', col: 1, slot: 'single', scaleBadge: '1→N' })
+    expect(nodeById.get('N5')).toMatchObject({ lane: 'laneA', col: 2, slot: 'single', scaleBadge: '1→N' })
+    expect(nodeById.get('N8')).toMatchObject({ lane: 'laneA', col: 4, slot: 'single', scaleBadge: '1→N' })
+    expect(nodeById.get('N6')).toMatchObject({ lane: 'laneB', col: 2, slot: 'single', scaleBadge: '1→N' })
+    expect(nodeById.get('N7')).toMatchObject({ lane: 'laneB', col: 3, slot: 'single', scaleBadge: 'N→1' })
+    expect(nodeById.get('N9')).toMatchObject({ lane: 'laneB', col: 4, slot: 'single' })
+    expect(nodeById.get('N10')).toMatchObject({ lane: 'laneC', col: 4, slot: 'single', scaleBadge: 'N→1' })
+    expect(nodeById.get('N11')).toMatchObject({ lane: 'laneC', col: 5, slot: 'top', scaleBadge: 'N→1' })
+    expect(nodeById.get('N12')).toMatchObject({ lane: 'laneC', col: 5, slot: 'bottom', scaleBadge: 'N→1' })
+    expect(nodeById.get('N1')).toMatchObject({ lane: 'laneD', col: 1, slot: 'single', appKey: 'folio' })
+    expect(nodeById.get('N2')).toMatchObject({ lane: 'laneD', col: 2, slot: 'single', appKey: 'stoka', scaleBadge: 'N→1' })
+    expect(nodes.every((n) => n.rollupPath.length > 10)).toBe(true)
+
+    // 19 zero-crossing edges; Stoka (N2) receives read-only inflows ONLY from Folio (N1) and Pacta dispatch/order (N6), with out-degree 0
+    expect(WORKFLOW_EDGES).toHaveLength(19)
+    expect(WORKFLOW_EDGES.filter((e) => e.to === 'N2').map((e) => e.from).sort()).toEqual(['N1', 'N6'])
     expect(
       WORKFLOW_EDGES.some((e) => nodeById.get(e.from)?.appKey === 'stoka' && nodeById.get(e.to)?.appKey === 'pacta'),
     ).toBe(false)
     expect(WORKFLOW_EDGES.filter((e) => e.from === 'N2')).toHaveLength(0)
 
-    // Folio (N1) serves Pacta, Stoka, and Richer as master-data foundation
+    // Folio (N1) serves Pacta, Stoka, and Richer from bottom foundation laneD
     expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N4')).toBe(true)
-    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N10')).toBe(true)
+    expect(WORKFLOW_EDGES.find((e) => e.id === 'e-n1-n10')).toMatchObject({
+      from: 'N1',
+      to: 'N10',
+      route: 'bottom-rail-up-into-bottom',
+    })
 
-    // Zero retired apps or internal abbreviations across all user-visible labels, perspectives, actions, edges, and presets
+    // Zero retired apps or internal abbreviations across all user-visible labels, perspectives, rollup paths, actions, edges, and presets
     const allVisibleStrings: string[] = [
       ...nodes.flatMap((n) => [
         n.appBadge,
         n.title,
+        n.scaleBadge ?? '',
+        n.rollupPath,
         n.liveValue,
         n.workspaceNote ?? '',
         ...n.allPerspective.visibleItems,

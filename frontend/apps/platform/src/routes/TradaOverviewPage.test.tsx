@@ -132,7 +132,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     render(<App />)
 
     expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: '统一业务费用' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '订单与合同费用' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/')
     expect(window.location.search).toBe('?view=workflow&node=N8')
     expect(document.title).toBe('Flow｜工作流')

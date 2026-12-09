@@ -59,6 +59,15 @@ export function FlowNodeCard({
               {node.deltaTag}
             </span>
           ) : null}
+          {node.scaleBadge ? (
+            <span
+              className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
+              data-testid="workflow-node-scale-badge"
+              title={node.scaleBadge === '1→N' ? '一拆多分发节点' : '多归拢汇总节点'}
+            >
+              {node.scaleBadge}
+            </span>
+          ) : null}
           {node.hasFormula ? (
             <span className="wf-node__formula" title="含可试算规则公式" aria-label="含公式">
               ƒ

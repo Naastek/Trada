@@ -44,43 +44,60 @@ export function LineageEdgeLayer({
 }: LineageEdgeLayerProps) {
   if (width <= 0 || height <= 0) return null
 
-  // 计算泳道 B-C（N5/N9 与 N6/N7 之间）及泳道 C-D（N6/N7 与 N10/N11 之间）的水平走廊中线
+  // 动态实测 3 条走廊坐标：
+  // 1) corridorABY：泳道 A 底部与泳道 B 顶部之间的水平中线
+  // 2) corridorBCY：泳道 B 底部与泳道 C 顶部之间的水平中线（承载反向锁总线）
+  // 3) corridorBottomY：底座泳道 D（N1/N2）下沿水平托轨
+  const n1Rect = rects.get('N1')
+  const n2Rect = rects.get('N2')
+  const n4Rect = rects.get('N4')
   const n5Rect = rects.get('N5')
   const n6Rect = rects.get('N6')
   const n7Rect = rects.get('N7')
+  const n8Rect = rects.get('N8')
   const n9Rect = rects.get('N9')
   const n10Rect = rects.get('N10')
   const n11Rect = rects.get('N11')
 
-  const laneBBottom = Math.max(
+  const laneABottom = Math.max(
+    n4Rect ? n4Rect.y + n4Rect.height : 0,
     n5Rect ? n5Rect.y + n5Rect.height : 0,
+    n8Rect ? n8Rect.y + n8Rect.height : 0,
+  )
+  const laneBTop = Math.min(
+    n6Rect ? n6Rect.y : Number.POSITIVE_INFINITY,
+    n7Rect ? n7Rect.y : Number.POSITIVE_INFINITY,
+    n9Rect ? n9Rect.y : Number.POSITIVE_INFINITY,
+  )
+  const corridorABY =
+    laneABottom > 0 && Number.isFinite(laneBTop)
+      ? Math.round((laneABottom + laneBTop) / 2)
+      : n7Rect
+        ? Math.round(n7Rect.y - 18)
+        : undefined
+
+  const laneBBottom = Math.max(
+    n6Rect ? n6Rect.y + n6Rect.height : 0,
+    n7Rect ? n7Rect.y + n7Rect.height : 0,
     n9Rect ? n9Rect.y + n9Rect.height : 0,
   )
   const laneCTop = Math.min(
-    n6Rect ? n6Rect.y : Number.POSITIVE_INFINITY,
-    n7Rect ? n7Rect.y : Number.POSITIVE_INFINITY,
+    n10Rect ? n10Rect.y : Number.POSITIVE_INFINITY,
+    n11Rect ? n11Rect.y : Number.POSITIVE_INFINITY,
   )
   const corridorBCY =
     laneBBottom > 0 && Number.isFinite(laneCTop)
       ? Math.round((laneBBottom + laneCTop) / 2)
-      : n7Rect
-        ? Math.round(n7Rect.y - 16)
-        : undefined
-
-  const laneCBottom = Math.max(
-    n6Rect ? n6Rect.y + n6Rect.height : 0,
-    n7Rect ? n7Rect.y + n7Rect.height : 0,
-  )
-  const laneDTop = Math.min(
-    n10Rect ? n10Rect.y : Number.POSITIVE_INFINITY,
-    n11Rect ? n11Rect.y : Number.POSITIVE_INFINITY,
-  )
-  const corridorCDY =
-    laneCBottom > 0 && Number.isFinite(laneDTop)
-      ? Math.round((laneCBottom + laneDTop) / 2)
       : n11Rect
         ? Math.round(n11Rect.y - 18)
         : undefined
+
+  const laneDBottom = Math.max(
+    n1Rect ? n1Rect.y + n1Rect.height : 0,
+    n2Rect ? n2Rect.y + n2Rect.height : 0,
+  )
+  const corridorBottomY = laneDBottom > 0 ? Math.round(laneDBottom + 14) : undefined
+  const svgHeight = Math.max(height, corridorBottomY ? corridorBottomY + 12 : 0)
 
   const hasSpotlight = Boolean(activeNodeId) || streamFilter !== 'all'
   const computed: ComputedEdge[] = []
@@ -94,8 +111,10 @@ export function LineageEdgeLayer({
       route: edge.route,
       isReverseLock: edge.style === 'lock' || Boolean(edge.reverseArrow),
       laneOffset: edge.laneOffset,
+      targetPortRatio: edge.targetPortRatio,
+      corridorABY,
       corridorBCY,
-      corridorCDY,
+      corridorBottomY,
     })
 
     const matchesStream = streamFilter === 'all' ? false : edge.streams.includes(streamFilter)
@@ -140,8 +159,8 @@ export function LineageEdgeLayer({
       className="wf-edge-svg"
       data-testid="workflow-edge-layer"
       width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
+      height={svgHeight}
+      viewBox={`0 0 ${width} ${svgHeight}`}
     >
       <defs>
         {(['default', 'goods', 'docs', 'cost', 'lock', 'lock-active', 'margin'] as const).map((variant) => (
@@ -209,7 +228,7 @@ export function LineageEdgeLayer({
             ),
           )
           const clampedX = Math.max(estWidth / 2 + 4, Math.min(width - estWidth / 2 - 4, labelX))
-          const clampedY = Math.max(12, Math.min(height - 12, labelY))
+          const clampedY = Math.max(12, Math.min(svgHeight - 12, labelY))
           const isLock = edge.style === 'lock'
 
           return (

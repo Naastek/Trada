@@ -709,15 +709,15 @@ export function FlowNodeDrawer({
             ) : null}
             <div className="wf-layer-switch">
               <SegmentedControl<'L1' | 'L2' | 'L3'>
-                ariaLabel="切换毛利层级"
+                ariaLabel="切换三级毛利口径"
                 value={state.topic6.activeLayer}
                 onChange={(layer) =>
                   onUpdateState((prevSt) => ({ ...prevSt, topic6: { ...prevSt.topic6, activeLayer: layer } }))
                 }
                 options={[
-                  { value: 'L1', label: '签约预计' },
-                  { value: 'L2', label: '履约快照' },
-                  { value: 'L3', label: '月度核实' },
+                  { value: 'L1', label: '签约预计（合同组）' },
+                  { value: 'L2', label: '订单→归组毛利' },
+                  { value: 'L3', label: '月度核实总毛利' },
                 ]}
               />
             </div>
@@ -1122,10 +1122,17 @@ export function FlowNodeDrawer({
     >
       {node && activeVisibility ? (
         <div className="wf-drawer-body" data-testid="workflow-node-drawer">
-          {/* 1. 头部归属 + 上下游可点击跳转芯片 */}
+          {/* 1. 头部归属 + 归拢与拆分路径条 + 上下游可点击跳转芯片 */}
           <div className="wf-drawer-head">
             <div className="wf-drawer-head__badges">
               <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
+              {node.scaleBadge ? (
+                <span
+                  className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
+                >
+                  {node.scaleBadge}
+                </span>
+              ) : null}
               {node.hasFormula ? <span className="wf-drawer-formula-pill">ƒ 含规则算式</span> : null}
               {node.locked ? (
                 <span className="wf-drawer-lock-pill">
@@ -1133,6 +1140,10 @@ export function FlowNodeDrawer({
                   <span>{node.lockReason ?? '受财务锁保护'}</span>
                 </span>
               ) : null}
+            </div>
+            <div className="wf-rollup-bar" data-testid="workflow-rollup-path">
+              <span className="wf-rollup-bar__label">归拢与拆分路径</span>
+              <span className="wf-rollup-bar__text">{node.rollupPath}</span>
             </div>
             {(directUpstream.length > 0 || directDownstream.length > 0) ? (
               <div className="wf-drawer-hops" aria-label="上下游跳转">

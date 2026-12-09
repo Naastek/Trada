@@ -217,8 +217,16 @@
   background: color-mix(in srgb, var(--color-surface-subtle) 65%, transparent);
 }
 
-.wf-lane--laneD {
+.wf-lane--laneC {
   background: color-mix(in srgb, var(--color-warning-surface) 42%, var(--color-surface-subtle));
+}
+
+.wf-lane--laneD {
+  margin-top: 2px;
+  padding: 12px 6px 28px;
+  border-top: 1px dashed var(--color-border-hairline);
+  border-radius: 6px 6px 10px 10px;
+  background: color-mix(in srgb, var(--color-surface-muted) 54%, var(--color-surface-subtle));
 }
 
 .wf-lane-rail {
@@ -261,7 +269,7 @@
 }
 
 .wf-grid-cell--stacked {
-  gap: 18px;
+  gap: 26px;
 }
 
 .wf-grid-cell--empty {
@@ -278,7 +286,7 @@
   font: inherit;
   border: 0;
   border-radius: 9px;
-  padding: 9px 11px 10px;
+  padding: 9px 10px 10px;
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow:
@@ -357,7 +365,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -391,8 +399,32 @@
 .wf-node__badges {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
+}
+
+.wf-node__scale {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.wf-node__scale--split {
+  background: color-mix(in srgb, var(--color-brand-soft) 78%, var(--color-surface));
+  color: var(--color-brand-strong);
+}
+
+.wf-node__scale--rollup {
+  background: color-mix(in srgb, var(--color-warning-soft) 84%, var(--color-surface));
+  color: var(--color-warning);
 }
 
 .wf-node__formula {
@@ -420,9 +452,9 @@
 }
 
 .wf-node__delta {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -720,6 +752,28 @@
   border-radius: 4px;
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+.wf-rollup-bar {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-brand-soft) 44%, var(--color-surface-subtle));
+}
+
+.wf-rollup-bar__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-brand-strong);
+}
+
+.wf-rollup-bar__text {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--color-text);
 }
 
 .wf-drawer-hops {

@@ -48,6 +48,26 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     expect(nodes).toHaveLength(11)
     expect(document.querySelector('[data-node-id="N3"]')).toBeNull()
 
+    // 4 lanes top-to-bottom: 合同与费用 -> 订单与交票 -> 财务与归拢 -> 资料与库存 (Folio & Stoka at bottom laneD)
+    const lanes = Array.from(root.querySelectorAll<HTMLElement>('[data-lane-id]'))
+    expect(lanes.map((lane) => lane.dataset.laneId)).toEqual(['laneA', 'laneB', 'laneC', 'laneD'])
+    expect(lanes.map((lane) => lane.querySelector('.wf-lane-rail__title')?.textContent)).toEqual([
+      '合同与费用',
+      '订单与交票',
+      '财务与归拢',
+      '资料与库存',
+    ])
+    const bottomLane = lanes[3]!
+    expect(bottomLane.querySelector('[data-node-id="N1"]')).not.toBeNull()
+    expect(bottomLane.querySelector('[data-node-id="N2"]')).not.toBeNull()
+
+    // Scale badges (1→N / N→1) render cleanly on split and rollup nodes
+    const scaleBadges = Array.from(root.querySelectorAll('[data-testid="workflow-node-scale-badge"]')).map(
+      (el) => el.textContent,
+    )
+    expect(scaleBadges).toContain('1→N')
+    expect(scaleBadges).toContain('N→1')
+
     // First-screen visible Chinese characters must stay strictly <= 260
     const visibleChineseCount = countChineseChars(firstScreenText)
     expect(visibleChineseCount).toBeLessThanOrEqual(260)
@@ -84,7 +104,7 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     expect(document.querySelector('[data-node-id="N8"]')).toHaveAttribute('data-role-state', 'masked')
 
     // Stream pill toggle dims unrelated nodes & toggles back on second click
-    const costStreamBtn = screen.getByRole('button', { name: '成本与分摊' })
+    const costStreamBtn = screen.getByRole('button', { name: '费用与分摊' })
     await user.click(costStreamBtn)
     expect(costStreamBtn).toHaveAttribute('aria-pressed', 'true')
     expect(document.querySelector('[data-node-id="N8"]')).toHaveClass('is-highlighted')
@@ -104,9 +124,10 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
       />,
     )
 
-    // Click N7 -> opens right drawer with visibility checklist, formula slip, scenarios, and collapsed tuner
-    await user.click(screen.getByRole('button', { name: /实收与少收处置/ }))
+    // Click N7 -> opens right drawer with rollup path bar, visibility checklist, formula slip, scenarios, and collapsed tuner
+    await user.click(screen.getByRole('button', { name: /订单实收归拢/ }))
     const drawer = await screen.findByTestId('workflow-node-drawer')
+    expect(within(drawer).getByTestId('workflow-rollup-path')).toHaveTextContent('签收归拢')
     expect(within(drawer).getByText('✓ 可见 / 可操作')).toBeInTheDocument()
     expect(within(drawer).getByText('遮罩隔离 / 锁死边界')).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: '动手微调参数 · 试算示例值' })).toHaveAttribute(
@@ -120,15 +141,19 @@ describe('WorkflowDataflowPage (minimal composite topology, 5 role lenses, progr
     expect(screen.getByRole('button', { name: '重置基准' })).toBeInTheDocument()
     expect(document.querySelector('[data-node-id="N7"]')).toHaveTextContent('少40')
 
-    // Hop to N12 via canvas click -> seamlessly updates drawer; test 外币未锁汇 melts to — (never 0)
-    await user.click(screen.getByRole('button', { name: /三层分币种毛利/ }))
+    // Hop to N12 via canvas click -> seamlessly updates drawer; verify 3-level rollup & 外币未锁汇 melts to — (never 0)
+    await user.click(screen.getByRole('button', { name: /三级毛利总归拢/ }))
     const updatedDrawer = await screen.findByTestId('workflow-node-drawer')
+    expect(within(updatedDrawer).getByTestId('workflow-rollup-path')).toHaveTextContent('单笔订单毛利')
+    expect(within(updatedDrawer).getByRole('tab', { name: '签约预计（合同组）' })).toBeInTheDocument()
+    expect(within(updatedDrawer).getByRole('tab', { name: '订单→归组毛利' })).toBeInTheDocument()
+    expect(within(updatedDrawer).getByRole('tab', { name: '月度核实总毛利' })).toBeInTheDocument()
     await user.click(within(updatedDrawer).getByRole('button', { name: '外币未锁汇' }))
     expect(within(updatedDrawer).getByRole('alert')).toHaveTextContent('显示 —')
     expect(document.querySelector('[data-node-id="N12"]')).toHaveTextContent('—')
 
     // Pacta-only user sees readonly Richer owner note, zero 403 Richer links
-    const dialog = screen.getByRole('dialog', { name: '三层分币种毛利' })
+    const dialog = screen.getByRole('dialog', { name: '三级毛利总归拢' })
     expect(within(dialog).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
     expect(within(dialog).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
 

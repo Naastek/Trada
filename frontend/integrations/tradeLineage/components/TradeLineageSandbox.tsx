@@ -58,18 +58,18 @@ const ROLE_LENS_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string 
 
 const STREAM_FILTER_OPTIONS: ReadonlyArray<{ value: WorkflowStreamFilter; label: string }> = [
   { value: 'all', label: '全部流向' },
-  { value: 'goods_quota', label: '货物与额度' },
-  { value: 'docs_invoice', label: '单证与票据' },
-  { value: 'cost_alloc', label: '成本与分摊' },
-  { value: 'settlement_lock', label: '对账与反向锁' },
-  { value: 'margin', label: '三层毛利' },
+  { value: 'goods_quota', label: '拆单与额度' },
+  { value: 'docs_invoice', label: '交票与拆挂' },
+  { value: 'cost_alloc', label: '费用与分摊' },
+  { value: 'settlement_lock', label: '对账与锁单' },
+  { value: 'margin', label: '三级毛利' },
 ]
 
 const STAGE_COLUMNS: ReadonlyArray<{ col: 1 | 2 | 3 | 4 | 5; label: string }> = [
-  { col: 1, label: '01 资料与签约' },
-  { col: 2, label: '02 配货与排车' },
-  { col: 3, label: '03 签收与库存' },
-  { col: 4, label: '04 费用与票据' },
+  { col: 1, label: '01 合同与归组' },
+  { col: 2, label: '02 配货拆订单' },
+  { col: 3, label: '03 订单与实收' },
+  { col: 4, label: '04 费用与发票' },
   { col: 5, label: '05 对账与毛利' },
 ]
 
@@ -78,10 +78,10 @@ const WORKFLOW_LANES: ReadonlyArray<{
   title: string
   apps: string
 }> = [
-  { id: 'laneA', title: '资料与库存', apps: 'Folio · Stoka' },
-  { id: 'laneB', title: '合同与协同', apps: 'Pacta' },
-  { id: 'laneC', title: '排车与签收', apps: 'Pacta' },
-  { id: 'laneD', title: '财务与核算', apps: 'Richer' },
+  { id: 'laneA', title: '合同与费用', apps: 'Pacta' },
+  { id: 'laneB', title: '订单与交票', apps: 'Pacta' },
+  { id: 'laneC', title: '财务与归拢', apps: 'Richer' },
+  { id: 'laneD', title: '资料与库存', apps: 'Folio · Stoka' },
 ]
 
 const BASELINE_CHAIN = computeSandboxChain(createDefaultSandboxState())
@@ -398,6 +398,7 @@ export function WorkflowDataflowPage({
                 <section
                   key={lane.id}
                   className={`wf-lane wf-lane--${lane.id}`}
+                  data-lane-id={lane.id}
                   aria-label={`${lane.title}泳道`}
                 >
                   <div className="wf-lane-rail">
