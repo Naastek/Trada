@@ -349,4 +349,80 @@ describe('InventoryPage web matrix workspace', () => {
     expect(mobileWarehousePos).toBeGreaterThan(desktopWarehousePos)
     expect(inventoryMatrixCss.slice(mobileWarehousePos)).toMatch(/max-width:\s*136px/)
   })
+
+  it('applies unified MatrixTable column dividers and cross-year strong boundaries consistently across every planning product', async () => {
+    const user = userEvent.setup()
+    const multiProductPayload: InventoryMatrixPayload = {
+      ...matrixPayload,
+      products: [
+        matrixPayload.products[0],
+        {
+          ...matrixPayload.products[0],
+          productId: 'SKU-002',
+          productCode: 'SKU-002',
+          productName: '紫维艺起酥油',
+          rows: [
+            {
+              warehouseId: 'WH-001',
+              warehouseCode: '02-SH',
+              warehouseName: '上海仓',
+              portName: '上海',
+              sortOrder: 0,
+              onHandQtyTon: '520.000',
+              transitByWeek: { '2026-W49': '242.000' },
+              delayByWeek: {},
+            },
+          ],
+        },
+      ],
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/inventory-matrix') {
+        return new Response(JSON.stringify(multiProductPayload), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<InventoryPage data={appData} reload={async () => undefined} canEdit canEditTransit />)
+
+    const assertMatrixDividers = (table: HTMLElement) => {
+      expect(table).toHaveClass('trada-matrix-table', 'trada-data-table--column-dividers')
+      expect(table).toHaveAttribute('data-column-dividers', 'true')
+
+      // Strong dividers align vertically across thead, tbody rows, add-row placeholder, and tfoot
+      const headerWarehouse = table.querySelector('thead .inventory-matrix-th--warehouse')
+      const headerInventory = table.querySelector('thead .inventory-matrix-th--num:not(.inventory-matrix-th--summary)')
+      const yearHeaders = [...table.querySelectorAll('thead .inventory-matrix-th--year')]
+      const weekHeaders = [...table.querySelectorAll('thead .inventory-matrix-th--week')]
+      expect(headerWarehouse).toHaveAttribute('data-col-divider', 'strong')
+      expect(headerInventory).toHaveAttribute('data-col-divider', 'strong')
+      expect(yearHeaders.length).toBeGreaterThanOrEqual(2)
+      for (const yh of yearHeaders) expect(yh).toHaveAttribute('data-col-divider', 'strong')
+
+      const strongWeekIndexes = weekHeaders
+        .map((el, idx) => (el.getAttribute('data-col-divider') === 'strong' ? idx : -1))
+        .filter((idx) => idx >= 0)
+      // Year boundary (last week of 2026) + trailing week before summary column
+      expect(strongWeekIndexes.length).toBeGreaterThanOrEqual(2)
+      expect(strongWeekIndexes[strongWeekIndexes.length - 1]).toBe(weekHeaders.length - 1)
+
+      for (const tr of [...table.querySelectorAll('tbody tr'), ...table.querySelectorAll('tfoot tr')]) {
+        const cells = [...tr.children]
+        expect(cells[0]).toHaveAttribute('data-col-divider', 'strong')
+        expect(cells[1]).toHaveAttribute('data-col-divider', 'strong')
+        for (const weekIdx of strongWeekIndexes) {
+          expect(cells[2 + weekIdx]).toHaveAttribute('data-col-divider', 'strong')
+        }
+      }
+    }
+
+    const firstTable = await screen.findByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
+    assertMatrixDividers(firstTable)
+
+    await user.click(screen.getByRole('tab', { name: '紫维艺起酥油' }))
+    const secondTable = await screen.findByRole('table', { name: '紫维艺起酥油库存与船期录入表' })
+    assertMatrixDividers(secondTable)
+  })
 })

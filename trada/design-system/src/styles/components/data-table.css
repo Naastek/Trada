@@ -764,6 +764,51 @@ button.trada-table-state-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Unified vertical column dividers for 2D matrices (MatrixTable defaults to on)
+   and opt-in cross-tab DataTables. Ordinary single-layer DataTables retain zero
+   vertical borders. Single-sided right borders guarantee 1px continuous seams
+   without 2px doubling under border-collapse: separate and sticky columns. */
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: var(--trada-table-col-divider, var(--color-border-medium));
+}
+
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > :is(thead, tbody, tfoot) > tr > :is(th, td)[data-col-divider="strong"],
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > :is(thead, tbody, tfoot) > tr > :is(.trada-data-table__cell--frozen-edge, [data-frozen-edge="true"]),
+:is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"]).trada-data-table--column-dividers
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell) {
+  border-right-color: var(--trada-table-col-divider-strong, var(--color-border-strong));
+}
+
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > :is(tbody, tfoot) > tr > :is(th, td):last-child,
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > thead > tr:first-child > :is(th, td):last-child {
+  border-right: 0;
+}
+
+/* Multi-row thead without a row-spanning trailing summary column also drops its
+   sub-row trailing border so it never doubles against the outer table frame. */
+:is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  > thead:not(:has(> tr:first-child > :is(th, td):last-child[rowspan]:not([rowspan="1"]))) > tr > :is(th, td):last-child {
+  border-right: 0;
+}
+
+/* When a sticky frozen column already owns a right column divider, avoid stacking
+   an extra inset 1px line inside the border on horizontal scroll. */
+.table-viewport[data-scrolled-x="true"]
+  :is(.trada-data-table.trada-matrix-table:not([data-column-dividers="false"]), .trada-data-table--column-dividers)
+  :is(.trada-data-table__cell--frozen-edge, [data-frozen-edge="true"]),
+.table-viewport[data-scrolled-x="true"]
+  :is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"]).trada-data-table--column-dividers
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell) {
+  box-shadow: 6px 0 12px -6px color-mix(in srgb, var(--color-text) 20%, transparent);
+}
+
 .trada-truncated-cell {
   display: block;
   min-width: 0;

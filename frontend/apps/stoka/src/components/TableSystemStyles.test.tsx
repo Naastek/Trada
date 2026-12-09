@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { DataTable } from './TableSystem'
+import { DataTable, MatrixTable } from './TableSystem'
 import { readStokaRedesignCss } from '../../tests/fixtures/stokaCssSources'
 
 function loadUnifiedTableCss(extraFiles: string[] = []): string {
@@ -145,6 +145,100 @@ it('enables readable auto min-width and sticky first column by default when no c
     const firstCell = within(table).getByRole('cell', { name: '客户甲' })
     expect(getComputedStyle(firstHeader).position).toBe('sticky')
     expect(getComputedStyle(firstCell).position).toBe('sticky')
+  } finally {
+    style.remove()
+  }
+})
+
+it('renders continuous 1px vertical column dividers across thead/tbody/tfoot in MatrixTable and opt-in columnDividers DataTable without affecting ordinary DataTable', () => {
+  const style = document.createElement('style')
+  style.textContent = loadUnifiedTableCss()
+  document.head.append(style)
+  try {
+    render(
+      <>
+        <MatrixTable ariaLabel="矩阵竖线回归">
+          <thead>
+            <tr>
+              <th data-col-divider="strong" rowSpan={2}>仓库</th>
+              <th data-col-divider="strong" colSpan={2}>未来在途</th>
+              <th rowSpan={2}>在途小计</th>
+            </tr>
+            <tr>
+              <th>W50</th>
+              <th data-col-divider="strong">W51</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" data-col-divider="strong">上海仓</th>
+              <td>100</td>
+              <td data-col-divider="strong">200</td>
+              <td>300</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" data-col-divider="strong">合计</th>
+              <td>100</td>
+              <td data-col-divider="strong">200</td>
+              <td>300</td>
+            </tr>
+          </tfoot>
+        </MatrixTable>
+        <MatrixTable ariaLabel="无竖线卡片矩阵回归" columnDividers={false}>
+          <thead>
+            <tr>
+              <th>仓库</th>
+              <th>W50</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">上海仓</th>
+              <td>100</td>
+            </tr>
+          </tbody>
+        </MatrixTable>
+        <DataTable
+          ariaLabel="交叉透视竖线回归"
+          columnDividers
+          rows={[{ id: '1', name: '客户甲', qty: '120' }]}
+          columns={[
+            { key: 'name', title: '客户', width: 'identity', render: (row) => String(row.name) },
+            { key: 'qty', title: '数量', width: 'quantity', render: (row) => String(row.qty) },
+          ]}
+        />
+      </>,
+    )
+
+    const matrix = screen.getByRole('table', { name: '矩阵竖线回归' })
+    const matrixWhHeader = within(matrix).getByRole('columnheader', { name: '仓库' })
+    const matrixW50Header = within(matrix).getByRole('columnheader', { name: 'W50' })
+    const matrixW51Header = within(matrix).getByRole('columnheader', { name: 'W51' })
+    const matrixSummaryHeader = within(matrix).getByRole('columnheader', { name: '在途小计' })
+    const matrixBodyCells = matrix.querySelectorAll('tbody tr > *')
+    const matrixFootCells = matrix.querySelectorAll('tfoot tr > *')
+
+    expect(getComputedStyle(matrixWhHeader).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixW50Header).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixW51Header).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixSummaryHeader).borderRightWidth).toBe('0px')
+    expect(getComputedStyle(matrixBodyCells[0]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixBodyCells[1]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixBodyCells[2]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixBodyCells[3]).borderRightWidth).toBe('0px')
+    expect(getComputedStyle(matrixFootCells[0]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixFootCells[1]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixFootCells[2]).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(matrixFootCells[3]).borderRightWidth).toBe('0px')
+
+    const cardMatrix = screen.getByRole('table', { name: '无竖线卡片矩阵回归' })
+    expect(getComputedStyle(within(cardMatrix).getByRole('columnheader', { name: '仓库' })).borderRightWidth).toBe('0px')
+
+    const pivot = screen.getByRole('table', { name: '交叉透视竖线回归' })
+    expect(getComputedStyle(within(pivot).getByRole('columnheader', { name: '客户' })).borderRightWidth).toBe('1px')
+    expect(getComputedStyle(within(pivot).getByRole('columnheader', { name: '数量' })).borderRightWidth).toBe('0px')
   } finally {
     style.remove()
   }

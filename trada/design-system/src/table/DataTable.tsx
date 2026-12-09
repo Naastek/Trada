@@ -255,6 +255,8 @@ export interface DataTableProps<Row = Record<string, unknown>> {
   enableHeaderDrag?: boolean
   /** Enable Bitable-style header quick menu `▾` (defaults to true when viewMode !== 'off'). */
   enableHeaderMenu?: boolean
+  /** Show vertical column dividers for multi-column cross-tab / pivot matrices (defaults to false for ordinary ledgers). */
+  columnDividers?: boolean
   /** Show subtle header interaction hint in full-mode ribbon (defaults to true). */
   showViewHint?: boolean
 }
@@ -318,6 +320,7 @@ export function DataTable<Row = Record<string, unknown>>({
   loading = false,
   loadingMessage = '正在加载…',
   compact = true,
+  columnDividers = false,
   sort,
   onSort,
   controlsPosition = 'top',
@@ -832,10 +835,12 @@ export function DataTable<Row = Record<string, unknown>>({
           className={[
             'trada-data-table',
             compact ? 'trada-data-table--compact' : undefined,
+            columnDividers ? 'trada-data-table--column-dividers' : undefined,
             fixedGeometry ? 'trada-data-table--fixed-geometry' : undefined,
             useStickyFirstColumn ? 'trada-data-table--sticky-first-col' : undefined,
             tableClassName,
           ].filter(Boolean).join(' ')}
+          data-column-dividers={columnDividers ? 'true' : undefined}
           data-sticky-first-col={useStickyFirstColumn ? 'true' : undefined}
           ref={(element) => {
             internalTableRef.current = element
@@ -1342,6 +1347,8 @@ export function DataTable<Row = Record<string, unknown>>({
 export interface MatrixTableProps {
   ariaLabel?: string
   children: ReactNode
+  /** Show vertical column dividers across thead/tbody/tfoot (defaults to true for 2D matrices). */
+  columnDividers?: boolean
   tableClassName?: string
   wrapClassName?: string
 }
@@ -1350,6 +1357,7 @@ export interface MatrixTableProps {
 export function MatrixTable({
   ariaLabel,
   children,
+  columnDividers = true,
   tableClassName,
   wrapClassName,
 }: MatrixTableProps) {
@@ -1360,7 +1368,14 @@ export function MatrixTable({
     >
       <table
         aria-label={ariaLabel}
-        className={['trada-data-table', 'trada-matrix-table', 'trada-table-own-sticky-header', tableClassName].filter(Boolean).join(' ')}
+        className={[
+          'trada-data-table',
+          'trada-matrix-table',
+          columnDividers ? 'trada-data-table--column-dividers' : undefined,
+          'trada-table-own-sticky-header',
+          tableClassName,
+        ].filter(Boolean).join(' ')}
+        data-column-dividers={columnDividers ? 'true' : 'false'}
       >
         {children}
       </table>

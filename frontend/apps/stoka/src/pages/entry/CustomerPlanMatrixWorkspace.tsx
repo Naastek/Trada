@@ -903,14 +903,15 @@ export function CustomerPlanMatrixWorkspace({
             <thead>
               {spansMultipleYears ? (
                 <tr className="inventory-matrix-year-row">
-                  <th className="inventory-matrix-th inventory-matrix-th--warehouse" rowSpan={headerRowSpan}>
+                  <th className="inventory-matrix-th inventory-matrix-th--warehouse" data-col-divider="strong" rowSpan={headerRowSpan}>
                     {renderWarehouseHeader()}
                   </th>
-                  {yearGroups.map((group, idx) => (
+                  {yearGroups.map((group) => (
                     <th
                       key={group.year}
                       colSpan={group.count}
-                      className={idx > 0 ? 'inventory-matrix-th inventory-matrix-th--year inventory-matrix-th--year-split' : 'inventory-matrix-th inventory-matrix-th--year'}
+                      className="inventory-matrix-th inventory-matrix-th--year"
+                      data-col-divider="strong"
                     >
                       {group.year}年
                     </th>
@@ -922,7 +923,7 @@ export function CustomerPlanMatrixWorkspace({
               ) : null}
               <tr>
                 {!spansMultipleYears ? (
-                  <th className="inventory-matrix-th inventory-matrix-th--warehouse">
+                  <th className="inventory-matrix-th inventory-matrix-th--warehouse" data-col-divider="strong">
                     {renderWarehouseHeader()}
                   </th>
                 ) : null}
@@ -931,17 +932,18 @@ export function CustomerPlanMatrixWorkspace({
                   const isCurrent = month.key === currentMonth
                   const isHistorical = month.key < currentMonth
                   const lockInfo = draft.lockedMonths[month.key]
-                  const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
+                  const isYearEnd = spansMultipleYears && idx < visibleMonths.length - 1 && month.year !== visibleMonths[idx + 1].year
+                  const isLastMonth = idx === visibleMonths.length - 1
                   return (
                     <th
                       key={month.key}
                       data-month-key={month.key}
                       data-historical={isHistorical ? 'true' : 'false'}
+                      data-col-divider={isYearEnd || isLastMonth ? 'strong' : undefined}
                       className={[
                         'inventory-matrix-th inventory-matrix-th--week plan-matrix-th-month',
                         isCurrent ? 'inventory-matrix-th--current-week' : '',
                         isHistorical ? 'plan-matrix-th-month--historical' : '',
-                        isYearSplit ? 'inventory-matrix-th--year-split' : '',
                       ].filter(Boolean).join(' ')}
                       title={
                         isHistorical
@@ -976,7 +978,7 @@ export function CustomerPlanMatrixWorkspace({
                   : (totals?.rowBoxTotals[row.warehouseId] ?? 0).toLocaleString('zh-CN')
                 return (
                   <tr key={row.warehouseId} className="inventory-matrix-row">
-                    <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                    <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse" data-col-divider="strong">
                       <div className="inventory-matrix-warehouse-cell">
                         <span className="inventory-matrix-warehouse-name" title={row.warehouseName}>
                           {row.warehouseName}
@@ -991,16 +993,17 @@ export function CustomerPlanMatrixWorkspace({
                       const cellError = cellErrors.get(cellKey)
                       const value = row.cellsByMonth[month.key]?.rawText ?? ''
                       const cellEditable = effectiveCanWrite && !isHistorical && !lockInfo
-                      const isYearSplit = spansMultipleYears && monthIndex > 0 && month.year !== visibleMonths[monthIndex - 1].year
+                      const isYearEnd = spansMultipleYears && monthIndex < visibleMonths.length - 1 && month.year !== visibleMonths[monthIndex + 1].year
+                      const isLastMonth = monthIndex === visibleMonths.length - 1
                       return (
                         <td
                           key={month.key}
                           data-month-key={month.key}
                           data-historical={isHistorical ? 'true' : 'false'}
+                          data-col-divider={isYearEnd || isLastMonth ? 'strong' : undefined}
                           className={[
                             'inventory-matrix-td inventory-matrix-td--cell',
                             isHistorical ? 'plan-matrix-td--historical' : '',
-                            isYearSplit ? 'inventory-matrix-td--year-split' : '',
                             cellError ? 'inventory-matrix-td--error' : '',
                             pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                             ...(cellEditable ? cellSelectionClasses(rowIndex, monthIndex) : []),
@@ -1048,7 +1051,7 @@ export function CustomerPlanMatrixWorkspace({
 
               {effectiveCanWrite ? (
                 <tr className="inventory-matrix-add-row">
-                  <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse inventory-matrix-td--add-row">
+                  <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse inventory-matrix-td--add-row" data-col-divider="strong">
                     <button
                       ref={addTriggerRef}
                       type="button"
@@ -1067,14 +1070,15 @@ export function CustomerPlanMatrixWorkspace({
                   </th>
                   {visibleMonths.map((month, idx) => {
                     const isHistorical = month.key < currentMonth
-                    const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
+                    const isYearEnd = spansMultipleYears && idx < visibleMonths.length - 1 && month.year !== visibleMonths[idx + 1].year
+                    const isLastMonth = idx === visibleMonths.length - 1
                     return (
                       <td
                         key={month.key}
+                        data-col-divider={isYearEnd || isLastMonth ? 'strong' : undefined}
                         className={[
                           'inventory-matrix-td inventory-matrix-td--placeholder',
                           isHistorical ? 'plan-matrix-td--historical' : '',
-                          isYearSplit ? 'inventory-matrix-td--year-split' : '',
                         ].filter(Boolean).join(' ')}
                       >
                         —
@@ -1088,22 +1092,23 @@ export function CustomerPlanMatrixWorkspace({
 
             <tfoot>
               <tr className="inventory-matrix-total-row">
-                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse" data-col-divider="strong">
                   合计（{unitLabel}）
                 </th>
                 {visibleMonths.map((month, idx) => {
                   const isHistorical = month.key < currentMonth
-                  const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
+                  const isYearEnd = spansMultipleYears && idx < visibleMonths.length - 1 && month.year !== visibleMonths[idx + 1].year
+                  const isLastMonth = idx === visibleMonths.length - 1
                   const colTotal = unit === 'ton'
                     ? (totals?.monthTonTotals[month.key] ?? '0')
                     : (totals?.monthBoxTotals[month.key] ?? 0).toLocaleString('zh-CN')
                   return (
                     <td
                       key={month.key}
+                      data-col-divider={isYearEnd || isLastMonth ? 'strong' : undefined}
                       className={[
                         'inventory-matrix-td inventory-matrix-td--total-num',
                         isHistorical ? 'plan-matrix-td--historical' : '',
-                        isYearSplit ? 'inventory-matrix-td--year-split' : '',
                       ].filter(Boolean).join(' ')}
                     >
                       {colTotal}

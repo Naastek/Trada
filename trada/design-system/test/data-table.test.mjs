@@ -711,3 +711,62 @@ test('DataTable row context menu triggers on TruncatedCell and buttons while pre
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }
 })
+
+test('MatrixTable enables column dividers by default with opt-out, while DataTable enables them opt-in', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.local/' })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => root.render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(
+          MatrixTable,
+          { ariaLabel: '默认矩阵表' },
+          React.createElement('thead', null, React.createElement('tr', null, React.createElement('th', null, '仓库'), React.createElement('th', null, 'W50'))),
+          React.createElement('tbody', null, React.createElement('tr', null, React.createElement('th', { scope: 'row' }, '上海仓'), React.createElement('td', null, '100'))),
+        ),
+        React.createElement(
+          MatrixTable,
+          { ariaLabel: '卡片矩阵表', columnDividers: false },
+          React.createElement('thead', null, React.createElement('tr', null, React.createElement('th', null, '仓库'), React.createElement('th', null, 'W50'))),
+          React.createElement('tbody', null, React.createElement('tr', null, React.createElement('th', { scope: 'row' }, '上海仓'), React.createElement('td', null, '100'))),
+        ),
+        React.createElement(DataTable, {
+          ariaLabel: '普通台账表',
+          rows: [{ id: '1', name: '甲' }],
+          columns: [{ key: 'name', title: '名称', width: 'identity', render: (r) => r.name }],
+        }),
+        React.createElement(DataTable, {
+          ariaLabel: '交叉透视表',
+          columnDividers: true,
+          rows: [{ id: '1', name: '甲' }],
+          columns: [{ key: 'name', title: '名称', width: 'identity', render: (r) => r.name }],
+        }),
+      ),
+    ))
+
+    const defaultMatrix = document.querySelector('table[aria-label="默认矩阵表"]')
+    const cardMatrix = document.querySelector('table[aria-label="卡片矩阵表"]')
+    const ledgerTable = document.querySelector('table[aria-label="普通台账表"]')
+    const pivotTable = document.querySelector('table[aria-label="交叉透视表"]')
+
+    assert.ok(defaultMatrix.classList.contains('trada-matrix-table'))
+    assert.ok(defaultMatrix.classList.contains('trada-data-table--column-dividers'))
+    assert.equal(defaultMatrix.getAttribute('data-column-dividers'), 'true')
+
+    assert.ok(cardMatrix.classList.contains('trada-matrix-table'))
+    assert.ok(!cardMatrix.classList.contains('trada-data-table--column-dividers'))
+    assert.equal(cardMatrix.getAttribute('data-column-dividers'), 'false')
+
+    assert.ok(!ledgerTable.classList.contains('trada-data-table--column-dividers'))
+    assert.equal(ledgerTable.getAttribute('data-column-dividers'), null)
+
+    assert.ok(pivotTable.classList.contains('trada-data-table--column-dividers'))
+    assert.equal(pivotTable.getAttribute('data-column-dividers'), 'true')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})

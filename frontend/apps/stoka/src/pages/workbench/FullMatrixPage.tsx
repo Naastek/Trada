@@ -644,7 +644,7 @@ export function FullMatrixPage({
               showHint={false}
               visibleColumns={matrixViewColumns}
             />
-            <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
+            <MatrixTable columnDividers={false} wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
               <colgroup>
                 <col style={{ width: 164 }} />
                 {periods.map((period) => <col key={period.key} />)}

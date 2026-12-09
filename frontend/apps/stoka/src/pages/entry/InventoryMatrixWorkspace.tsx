@@ -971,7 +971,7 @@ export function InventoryMatrixWorkspace({
           >
             <thead>
               <tr>
-                <th className="inventory-matrix-th inventory-matrix-th--warehouse" rowSpan={headerRowSpan}>
+                <th className="inventory-matrix-th inventory-matrix-th--warehouse" data-col-divider="strong" rowSpan={headerRowSpan}>
                   <div className="inventory-matrix-th-warehouse">
                     <div className="inventory-matrix-th-warehouse__top">
                       <span>仓库</span>
@@ -998,13 +998,21 @@ export function InventoryMatrixWorkspace({
                   </div>
                 </th>
                 {effectiveCanReadInventory ? (
-                  <th className="inventory-matrix-th inventory-matrix-th--num" rowSpan={headerRowSpan}>
+                  <th
+                    className="inventory-matrix-th inventory-matrix-th--num"
+                    data-col-divider={effectiveCanReadTransit ? 'strong' : undefined}
+                    rowSpan={headerRowSpan}
+                  >
                     当前库存
                   </th>
                 ) : null}
                 {effectiveCanReadTransit ? (
                   <>
-                    <th className="inventory-matrix-th inventory-matrix-th--transit-group" colSpan={visibleWeeks.length}>
+                    <th
+                      className="inventory-matrix-th inventory-matrix-th--transit-group"
+                      data-col-divider="strong"
+                      colSpan={visibleWeeks.length}
+                    >
                       未来在途
                     </th>
                     <th className="inventory-matrix-th inventory-matrix-th--num inventory-matrix-th--summary" rowSpan={headerRowSpan}>
@@ -1015,11 +1023,12 @@ export function InventoryMatrixWorkspace({
               </tr>
               {effectiveCanReadTransit && spansMultipleYears ? (
                 <tr className="inventory-matrix-year-row">
-                  {yearGroups.map((group, groupIndex) => (
+                  {yearGroups.map((group) => (
                     <th
                       key={group.year}
                       colSpan={group.count}
-                      className={groupIndex > 0 ? 'inventory-matrix-th inventory-matrix-th--year inventory-matrix-th--year-split' : 'inventory-matrix-th inventory-matrix-th--year'}
+                      className="inventory-matrix-th inventory-matrix-th--year"
+                      data-col-divider="strong"
                     >
                       {group.year}年
                     </th>
@@ -1030,15 +1039,16 @@ export function InventoryMatrixWorkspace({
                 <tr>
                   {visibleWeeks.map((week, idx) => {
                     const isCurrentWeek = week.year === currentIsoWeek.year && week.week === currentIsoWeek.week
-                    const isYearSplit = spansMultipleYears && idx > 0 && week.year !== visibleWeeks[idx - 1].year
+                    const isYearEnd = spansMultipleYears && idx < visibleWeeks.length - 1 && week.year !== visibleWeeks[idx + 1].year
+                    const isLastWeek = idx === visibleWeeks.length - 1
                     return (
                       <th
                         key={week.key}
                         className={[
                           'inventory-matrix-th inventory-matrix-th--week',
                           isCurrentWeek ? 'inventory-matrix-th--current-week' : '',
-                          isYearSplit ? 'inventory-matrix-th--year-split' : '',
                         ].filter(Boolean).join(' ')}
+                        data-col-divider={isYearEnd || isLastWeek ? 'strong' : undefined}
                         title={`${week.year} 年第 ${week.week} 周（周日 ${week.availableDate} 可入仓）`}
                       >
                         <span className="inventory-matrix-week-num">W{week.week}</span>
@@ -1075,7 +1085,7 @@ export function InventoryMatrixWorkspace({
                       isDropTarget ? 'inventory-matrix-row--drop-target' : '',
                     ].filter(Boolean).join(' ')}
                   >
-                    <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                    <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse" data-col-divider="strong">
                       <div className="inventory-matrix-warehouse-cell">
                         {canEditAny ? (
                           <span
@@ -1101,6 +1111,7 @@ export function InventoryMatrixWorkspace({
                           pastedCells.has(`${row.warehouseId}::inventory`) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                           ...(effectiveCanWriteInventory ? cellSelectionClasses(rowIndex, 0) : []),
                         ].filter(Boolean).join(' ')}
+                        data-col-divider={effectiveCanReadTransit ? 'strong' : undefined}
                         title={invError ?? undefined}
                         onMouseDown={effectiveCanWriteInventory ? (event) => handleCellMouseDown(event, rowIndex, 0) : undefined}
                         onMouseEnter={effectiveCanWriteInventory ? () => handleCellMouseEnter(rowIndex, 0) : undefined}
@@ -1138,17 +1149,18 @@ export function InventoryMatrixWorkspace({
                           const delay = row.delayByWeek[week.key]
                           const value = row.transitByWeek[week.key] ?? ''
                           const colIndex = (effectiveCanWriteInventory ? 1 : 0) + weekIndex
-                          const isYearSplit = spansMultipleYears && weekIndex > 0 && week.year !== visibleWeeks[weekIndex - 1].year
+                          const isYearEnd = spansMultipleYears && weekIndex < visibleWeeks.length - 1 && week.year !== visibleWeeks[weekIndex + 1].year
+                          const isLastWeek = weekIndex === visibleWeeks.length - 1
                           return (
                             <td
                               key={week.key}
                               className={[
                                 'inventory-matrix-td inventory-matrix-td--cell',
-                                isYearSplit ? 'inventory-matrix-td--year-split' : '',
                                 cellError ? 'inventory-matrix-td--error' : '',
                                 pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                                 ...(effectiveCanWriteTransit ? cellSelectionClasses(rowIndex, colIndex) : []),
                               ].filter(Boolean).join(' ')}
+                              data-col-divider={isYearEnd || isLastWeek ? 'strong' : undefined}
                               title={cellError ?? (delay?.delayDays ? `已设延迟 +${delay.delayDays} 天，可入仓日 ${delay.availableDate}` : undefined)}
                               onMouseDown={effectiveCanWriteTransit ? (event) => handleCellMouseDown(event, rowIndex, colIndex) : undefined}
                               onMouseEnter={effectiveCanWriteTransit ? () => handleCellMouseEnter(rowIndex, colIndex) : undefined}
@@ -1194,7 +1206,7 @@ export function InventoryMatrixWorkspace({
 
               {canEditAny ? (
                 <tr className="inventory-matrix-add-row">
-                  <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse inventory-matrix-td--add-row">
+                  <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse inventory-matrix-td--add-row" data-col-divider="strong">
                     <button
                       ref={addTriggerRef}
                       type="button"
@@ -1212,16 +1224,23 @@ export function InventoryMatrixWorkspace({
                     </button>
                   </th>
                   {effectiveCanReadInventory ? (
-                    <td className="inventory-matrix-td inventory-matrix-td--placeholder">—</td>
+                    <td
+                      className="inventory-matrix-td inventory-matrix-td--placeholder"
+                      data-col-divider={effectiveCanReadTransit ? 'strong' : undefined}
+                    >
+                      —
+                    </td>
                   ) : null}
                   {effectiveCanReadTransit ? (
                     <>
                       {visibleWeeks.map((week, weekIndex) => {
-                        const isYearSplit = spansMultipleYears && weekIndex > 0 && week.year !== visibleWeeks[weekIndex - 1].year
+                        const isYearEnd = spansMultipleYears && weekIndex < visibleWeeks.length - 1 && week.year !== visibleWeeks[weekIndex + 1].year
+                        const isLastWeek = weekIndex === visibleWeeks.length - 1
                         return (
                           <td
                             key={week.key}
-                            className={isYearSplit ? 'inventory-matrix-td inventory-matrix-td--placeholder inventory-matrix-td--year-split' : 'inventory-matrix-td inventory-matrix-td--placeholder'}
+                            className="inventory-matrix-td inventory-matrix-td--placeholder"
+                            data-col-divider={isYearEnd || isLastWeek ? 'strong' : undefined}
                           >
                             —
                           </td>
@@ -1236,22 +1255,28 @@ export function InventoryMatrixWorkspace({
 
             <tfoot>
               <tr className="inventory-matrix-total-row">
-                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse" data-col-divider="strong">
                   合计
                 </th>
                 {effectiveCanReadInventory ? (
-                  <td className="inventory-matrix-td inventory-matrix-td--total-num" data-testid="matrix-inventory-total">
+                  <td
+                    className="inventory-matrix-td inventory-matrix-td--total-num"
+                    data-col-divider={effectiveCanReadTransit ? 'strong' : undefined}
+                    data-testid="matrix-inventory-total"
+                  >
                     {formatTotalMillis(totals?.inventoryMillis ?? 0)}
                   </td>
                 ) : null}
                 {effectiveCanReadTransit ? (
                   <>
                     {visibleWeeks.map((week, weekIndex) => {
-                      const isYearSplit = spansMultipleYears && weekIndex > 0 && week.year !== visibleWeeks[weekIndex - 1].year
+                      const isYearEnd = spansMultipleYears && weekIndex < visibleWeeks.length - 1 && week.year !== visibleWeeks[weekIndex + 1].year
+                      const isLastWeek = weekIndex === visibleWeeks.length - 1
                       return (
                         <td
                           key={week.key}
-                          className={isYearSplit ? 'inventory-matrix-td inventory-matrix-td--total-num inventory-matrix-td--year-split' : 'inventory-matrix-td inventory-matrix-td--total-num'}
+                          className="inventory-matrix-td inventory-matrix-td--total-num"
+                          data-col-divider={isYearEnd || isLastWeek ? 'strong' : undefined}
                         >
                           {formatTotalMillis(totals?.weekTotalsMillis[week.key] ?? 0)}
                         </td>
