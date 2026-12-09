@@ -60,20 +60,21 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     )
   })
 
-  it('requires target username confirmation before disabling an account', async () => {
+  it('requires target username confirmation inline before disabling an account', async () => {
     const user = userEvent.setup()
     const fetchMock = mockFetchForAdmin()
 
     render(<App />)
     await openPermissionManagement(user)
-    const drawer = await openAccountDetail(user, 'operator', 'profile')
+    const memberModal = await openAccountDetail(user, 'operator', 'profile')
 
-    await user.click(within(drawer).getByRole('button', { name: '停用账号' }))
-    const confirmDialog = await screen.findByRole('dialog', { name: '停用账号' })
-    const confirmBtn = within(confirmDialog).getByRole('button', { name: '确认停用' })
+    await user.click(within(memberModal).getByRole('button', { name: '停用账号' }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const confirmRegion = await within(memberModal).findByRole('region', { name: '停用账号' })
+    const confirmBtn = within(confirmRegion).getByRole('button', { name: '确认停用' })
     expect(confirmBtn).toBeDisabled()
 
-    await user.type(within(confirmDialog).getByRole('textbox'), 'operator')
+    await user.type(within(confirmRegion).getByRole('textbox'), 'operator')
     expect(confirmBtn).toBeEnabled()
     await user.click(confirmBtn)
 
@@ -84,24 +85,42 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
         body: JSON.stringify({ status: 'disabled', confirmation: 'operator' }),
       }),
     )
+    await waitFor(() => {
+      expect(within(memberModal).queryByRole('region', { name: '停用账号' })).not.toBeInTheDocument()
+    })
   })
 
-  it('supports generating a one-time temporary password from the profile tab', async () => {
+  it('generates a one-time temporary password inline inside the centered member modal without nested dialogs', async () => {
     const user = userEvent.setup()
     const fetchMock = mockFetchForAdmin()
 
     render(<App />)
     await openPermissionManagement(user)
-    const drawer = await openAccountDetail(user, 'operator', 'profile')
+    const memberModal = await openAccountDetail(user, 'operator', 'profile')
+    expect(memberModal).toHaveClass('pa-member-modal')
+    expect(memberModal.closest('.modal-backdrop')?.parentElement).toBe(document.body)
 
-    await user.click(within(drawer).getByRole('button', { name: '生成一次性临时密码' }))
-    const credDialog = await screen.findByRole('dialog', { name: '一次性临时密码已生成' })
-    expect(within(credDialog).getByRole('button', { name: '复制' })).toHaveClass('trada-copy-button')
-    expect(within(credDialog).getByText('operator')).toBeInTheDocument()
+    await user.click(within(memberModal).getByRole('button', { name: '生成一次性临时密码' }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const credRegion = await within(memberModal).findByRole('region', { name: '一次性临时密码已生成' })
+    expect(within(credRegion).getByRole('button', { name: '复制' })).toHaveClass('trada-copy-button')
+    expect(within(credRegion).getByText('operator')).toBeInTheDocument()
+    expect(credRegion.querySelector('code')).not.toBeNull()
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/temporary-password',
       expect.objectContaining({ method: 'POST' }),
     )
+
+    // Dragging text selection from code onto backdrop must not close the centered member modal
+    const modalBackdrop = memberModal.closest('.modal-backdrop')!
+    fireEvent.pointerDown(credRegion.querySelector('code')!)
+    fireEvent.click(modalBackdrop)
+    expect(screen.getByRole('dialog', { name: /运营账号/ })).toBeInTheDocument()
+
+    // Clicking "我已保存" collapses only the inline credential card while keeping the member modal open
+    await user.click(within(credRegion).getByRole('button', { name: '我已保存' }))
+    expect(within(memberModal).queryByRole('region', { name: '一次性临时密码已生成' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /运营账号/ })).toBeInTheDocument()
   })
 
   it('maps legacy view=permission-debug URL cleanly to the Login & Diagnostics view', async () => {
@@ -113,68 +132,40 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     expect(window.location.search).toBe('?view=audit')
   })
 
-  it('provides revealable password toggle and hold-confirm reset in member permission drawer', async () => {
+  it('expands reset-password inline inside the member modal and transitions into the inline credential card on reset', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
     render(<App />)
     await openPermissionManagement(user)
-    const drawer = await openAccountDetail(user, 'operator', 'profile')
+    const memberModal = await openAccountDetail(user, 'operator', 'profile')
 
-    await user.click(within(drawer).getByRole('button', { name: '重置密码' }))
-    const resetDialog = await screen.findByRole('dialog', { name: /重置.*密码/ })
-    const passwordInput = within(resetDialog).getByLabelText(/新密码/) as HTMLInputElement
+    await user.click(within(memberModal).getByRole('button', { name: '重置密码' }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const resetRegion = await within(memberModal).findByRole('region', { name: /重置.*密码/ })
+    const passwordInput = within(resetRegion).getByLabelText(/新密码/) as HTMLInputElement
     expect(passwordInput.type).toBe('password')
 
-    await user.click(within(resetDialog).getByRole('button', { name: '显示密码' }))
+    await user.click(within(resetRegion).getByRole('button', { name: '显示密码' }))
     expect(passwordInput.type).toBe('text')
-    expect(within(resetDialog).getByRole('button', { name: '确认重置' })).toHaveClass('trada-hold-button')
-  })
+    const holdBtn = within(resetRegion).getByRole('button', { name: '确认重置' })
+    expect(holdBtn).toHaveClass('trada-hold-button')
+    expect(holdBtn).toBeDisabled()
 
-  it('portals temporary password modal above member drawer, clears prior reset modal, and keeps drawer open on dismiss', async () => {
-    const user = userEvent.setup()
-    mockFetchForAdmin()
+    await user.type(passwordInput, 'ResetPass2026!')
+    await user.type(within(resetRegion).getByLabelText(/请输入目标用户名/), 'operator')
+    expect(holdBtn).toBeEnabled()
 
-    render(<App />)
-    await openPermissionManagement(user)
-    const drawer = await openAccountDetail(user, 'operator', 'profile')
-    const drawerBackdrop = drawer.closest('.drawer-backdrop')
-    expect(drawerBackdrop?.parentElement).toBe(document.body)
+    // Triggering temporary password replaces the inline reset form cleanly without stacking two cards
+    await user.click(within(memberModal).getByRole('button', { name: '生成一次性临时密码' }))
+    const credRegion = await within(memberModal).findByRole('region', { name: '一次性临时密码已生成' })
+    expect(within(memberModal).queryByRole('region', { name: /重置.*密码/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
 
-    // Open manual reset modal first, then trigger generating a one-time password
-    await user.click(within(drawer).getByRole('button', { name: '重置密码' }))
-    const resetDialog = await screen.findByRole('dialog', { name: /重置.*密码/ })
-    const resetBackdrop = resetDialog.closest('.modal-backdrop')
-    expect(resetBackdrop?.parentElement).toBe(document.body)
-    expect(
-      Boolean(drawerBackdrop && resetBackdrop && (drawerBackdrop.compareDocumentPosition(resetBackdrop) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    ).toBe(true)
-
-    // Triggering temporary password closes the previous reset modal instead of stacking two dialogs
-    fireEvent.click(within(drawer).getByRole('button', { name: '生成一次性临时密码' }))
-    const credDialog = await screen.findByRole('dialog', { name: '一次性临时密码已生成' })
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /重置.*密码/ })).not.toBeInTheDocument()
-    })
-
-    const credBackdrop = credDialog.closest('.modal-backdrop')
-    expect(credBackdrop?.parentElement).toBe(document.body)
-    expect(
-      Boolean(drawerBackdrop && credBackdrop && (drawerBackdrop.compareDocumentPosition(credBackdrop) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    ).toBe(true)
-
-    // Dragging text selection from the password code element onto the backdrop must not close the dialog
-    const passwordCode = credDialog.querySelector('code')
-    expect(passwordCode).not.toBeNull()
-    fireEvent.pointerDown(passwordCode!)
-    fireEvent.click(credBackdrop!)
-    expect(screen.getByRole('dialog', { name: '一次性临时密码已生成' })).toBeInTheDocument()
-
-    // Dismissing the credential modal via Escape leaves the member drawer open
-    await user.keyboard('{Escape}')
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: '一次性临时密码已生成' })).not.toBeInTheDocument()
-    })
-    expect(screen.getByRole('dialog', { name: /运营账号/ })).toBeInTheDocument()
+    // Switching tabs clears sensitive inline credential state
+    await user.click(within(memberModal).getByRole('tab', { name: /软件权限/ }))
+    await user.click(within(memberModal).getByRole('tab', { name: '账号与归属' }))
+    expect(within(memberModal).queryByRole('region', { name: '一次性临时密码已生成' })).not.toBeInTheDocument()
+    expect(credRegion).not.toBeInTheDocument()
   })
 })

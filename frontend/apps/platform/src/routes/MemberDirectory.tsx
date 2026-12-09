@@ -697,74 +697,87 @@ export function MemberDirectory({
         onReloadAccounts={loadData}
       />
 
-      <Modal open={createOpen} title="新增账号" onClose={() => setCreateOpen(false)}>
-        <div className="stack">
-          <Field
-            label="用户名（登录账号）"
-            placeholder="如：zhangsan"
-            value={newUsername}
-            onChange={setNewUsername}
-          />
-          <Field
-            label="显示姓名"
-            placeholder="如：张三"
-            value={newDisplayName}
-            onChange={setNewDisplayName}
-          />
-          <FieldFrame label="系统身份">
-            <ChoiceSelectControl
-              label="系统身份"
-              options={[
-                { value: 'standard', label: '普通用户' },
-                { value: 'platform_admin', label: '系统管理员' },
-              ]}
-              selectedValues={[newAccountType]}
-              showEmptyOption={false}
-              sortOptions={false}
-              onSelectedValuesChange={(values) => {
-                if (values[0]) setNewAccountType(values[0] as AccountType)
-              }}
-            />
-          </FieldFrame>
-          {newAccountType === 'standard' && templates.length > 0 ? (
-            <FieldFrame label="初始人员角色（可选）">
-              <ChoiceSelectControl
-                allLabel="暂不绑定（按人单配）"
-                label="人员角色"
-                options={templates.map((t) => ({ value: t.id, label: `${t.name}（${t.moduleKeys.length} 款）` }))}
-                selectedValues={newRoleTemplateId ? [newRoleTemplateId] : []}
-                onSelectedValuesChange={(values) => setNewRoleTemplateId(values[0] ?? '')}
-              />
-            </FieldFrame>
-          ) : null}
-          <ModalActions>
-            <Button onClick={() => setCreateOpen(false)}>取消</Button>
-            <Button
-              disabled={newUsername.trim().length < 2}
-              loading={creating}
-              variant="primary"
-              onClick={() => void handleCreateAccount()}
-            >
-              创建并生成临时密码
-            </Button>
-          </ModalActions>
-        </div>
-      </Modal>
-
-      <Modal open={Boolean(createdCredential)} title="新账号已创建" onClose={() => setCreatedCredential(null)}>
+      <Modal
+        open={createOpen || Boolean(createdCredential)}
+        title={createdCredential ? '新账号已创建' : '新增账号'}
+        onClose={() => {
+          setCreateOpen(false)
+          setCreatedCredential(null)
+        }}
+      >
         {createdCredential ? (
           <div className="stack">
             <p className="pa-muted-note">请将以下初始凭证交给成员，首次登录后系统会要求修改密码。</p>
             <div className="pa-credential-box">
               <div><span>用户名</span><strong>{createdCredential.username}</strong></div>
-              <div><span>初始临时密码</span><code>{createdCredential.password}</code></div>
+              <div><span>初始临时密码</span><code className="pa-credential-code">{createdCredential.password}</code></div>
             </div>
             <ModalActions>
               <CopyButton value={`用户名：${createdCredential.username}\n初始密码：${createdCredential.password}`} />
-              <Button variant="primary" onClick={() => setCreatedCredential(null)}>完成</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setCreateOpen(false)
+                  setCreatedCredential(null)
+                }}
+              >
+                完成
+              </Button>
             </ModalActions>
           </div>
-        ) : null}
+        ) : (
+          <div className="stack">
+            <Field
+              label="用户名（登录账号）"
+              placeholder="如：zhangsan"
+              value={newUsername}
+              onChange={setNewUsername}
+            />
+            <Field
+              label="显示姓名"
+              placeholder="如：张三"
+              value={newDisplayName}
+              onChange={setNewDisplayName}
+            />
+            <FieldFrame label="系统身份">
+              <ChoiceSelectControl
+                label="系统身份"
+                options={[
+                  { value: 'standard', label: '普通用户' },
+                  { value: 'platform_admin', label: '系统管理员' },
+                ]}
+                selectedValues={[newAccountType]}
+                showEmptyOption={false}
+                sortOptions={false}
+                onSelectedValuesChange={(values) => {
+                  if (values[0]) setNewAccountType(values[0] as AccountType)
+                }}
+              />
+            </FieldFrame>
+            {newAccountType === 'standard' && templates.length > 0 ? (
+              <FieldFrame label="初始人员角色（可选）">
+                <ChoiceSelectControl
+                  allLabel="暂不绑定（按人单配）"
+                  label="人员角色"
+                  options={templates.map((t) => ({ value: t.id, label: `${t.name}（${t.moduleKeys.length} 款）` }))}
+                  selectedValues={newRoleTemplateId ? [newRoleTemplateId] : []}
+                  onSelectedValuesChange={(values) => setNewRoleTemplateId(values[0] ?? '')}
+                />
+              </FieldFrame>
+            ) : null}
+            <ModalActions>
+              <Button onClick={() => setCreateOpen(false)}>取消</Button>
+              <Button
+                disabled={newUsername.trim().length < 2}
+                loading={creating}
+                variant="primary"
+                onClick={() => void handleCreateAccount()}
+              >
+                创建并生成临时密码
+              </Button>
+            </ModalActions>
+          </div>
+        )}
       </Modal>
     </Page>
   )

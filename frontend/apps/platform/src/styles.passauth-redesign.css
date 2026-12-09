@@ -276,7 +276,12 @@
   transform: translateX(14px);
 }
 
-/* Member Permission Drawer */
+/* Member Permission Centered Modal */
+.pa-member-modal {
+  width: min(780px, calc(100vw - 40px));
+  height: min(680px, calc(100dvh - 56px));
+}
+
 .pa-drawer-top {
   display: flex;
   align-items: center;
@@ -493,6 +498,7 @@
 .pa-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
 }
 
@@ -528,6 +534,41 @@
 .pa-danger-zone__actions {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pa-inline-security-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.pa-inline-security-card--credential {
+  background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface-subtle));
+}
+
+.pa-inline-security-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pa-inline-security-card__head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.pa-inline-security-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -592,10 +633,25 @@
   font-size: 13px;
 }
 
+.pa-credential-box--inline {
+  background: var(--surface-layer-1, var(--color-surface));
+  padding: 10px 12px;
+}
+
 .pa-credential-box > div {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+}
+
+.pa-credential-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-heading);
+  user-select: text;
 }
 
 /* Shared View Topbar (Roles, Audit) */
@@ -1003,6 +1059,11 @@
 }
 
 @media (max-width: 767px) {
+  .pa-member-modal {
+    width: 100%;
+    height: auto;
+  }
+
   .pa-form-grid,
   .pa-check-grid,
   .pa-audit-summary {

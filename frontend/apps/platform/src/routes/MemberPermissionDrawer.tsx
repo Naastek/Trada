@@ -16,7 +16,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, HoldConfirmButton, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FieldFrame } from '@trada/ui/form'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
-import { Drawer, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
+import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import {
   assignAccountRoleTemplate,
   createPermissionDebugLaunch,
@@ -74,6 +74,12 @@ import {
 } from './passAuthModel'
 
 export type DrawerTab = 'apps' | 'profile' | 'audit'
+
+type InlineSecurityPanel =
+  | { kind: 'none' }
+  | { kind: 'reset-password' }
+  | { kind: 'toggle-status'; nextStatus: 'active' | 'disabled' }
+  | { kind: 'temp-password'; credential: TemporaryPasswordCredential; source: 'generated' | 'manual-reset' }
 
 interface MemberPermissionDrawerProps {
   open: boolean
@@ -141,38 +147,44 @@ export function MemberPermissionDrawer({
   const [accountTypeDraft, setAccountTypeDraft] = useState<AccountType>('standard')
   const [phoneDraft, setPhoneDraft] = useState('')
   const [phoneLoaded, setPhoneLoaded] = useState(false)
-  const [resetPasswordOpen, setResetPasswordOpen] = useState(false)
+  const [securityPanel, setSecurityPanel] = useState<InlineSecurityPanel>({ kind: 'none' })
   const [newPasswordDraft, setNewPasswordDraft] = useState('')
   const [resetConfirmation, setResetConfirmation] = useState('')
   const [resetMustChange, setResetMustChange] = useState(true)
-  const [tempCredential, setTempCredential] = useState<TemporaryPasswordCredential | null>(null)
+  const [statusConfirmation, setStatusConfirmation] = useState('')
 
   const accountId = account?.id ?? null
   const isSelf = account?.id === currentAccount.id
 
-  const closeResetPasswordModal = useCallback(() => {
-    setResetPasswordOpen(false)
+  const clearSecurityPanel = useCallback(() => {
+    setSecurityPanel({ kind: 'none' })
     setNewPasswordDraft('')
     setResetConfirmation('')
     setResetMustChange(true)
+    setStatusConfirmation('')
   }, [])
 
-  const openResetPasswordModal = useCallback(() => {
-    setTempCredential(null)
+  const openInlineResetPassword = useCallback(() => {
     setNewPasswordDraft('')
     setResetConfirmation('')
     setResetMustChange(true)
-    setResetPasswordOpen(true)
+    setStatusConfirmation('')
+    setSecurityPanel({ kind: 'reset-password' })
+  }, [])
+
+  const openInlineToggleStatus = useCallback((nextStatus: 'active' | 'disabled') => {
+    setNewPasswordDraft('')
+    setResetConfirmation('')
+    setStatusConfirmation('')
+    setSecurityPanel({ kind: 'toggle-status', nextStatus })
   }, [])
 
   useEffect(() => {
     if (!open || !account) {
-      closeResetPasswordModal()
-      setTempCredential(null)
+      clearSecurityPanel()
       return
     }
-    closeResetPasswordModal()
-    setTempCredential(null)
+    clearSecurityPanel()
     setTab(initialTab)
     setExpandedApp(initialExpandedApp)
     setBusinessPerms({})
@@ -186,7 +198,13 @@ export function MemberPermissionDrawer({
     setAccountTypeDraft(account.isPlatformAdmin ? 'platform_admin' : 'standard')
     setPhoneDraft('')
     setPhoneLoaded(false)
-  }, [open, accountId, initialTab, initialExpandedApp, closeResetPasswordModal])
+  }, [open, accountId, initialTab, initialExpandedApp, clearSecurityPanel])
+
+  useEffect(() => {
+    if (tab !== 'profile') {
+      clearSecurityPanel()
+    }
+  }, [tab, clearSecurityPanel])
 
   const loadModuleDetail = useCallback(
     async (targetId: string, moduleKey: ModuleKey) => {
@@ -458,25 +476,14 @@ export function MemberPermissionDrawer({
     }
   }
 
-  async function handleToggleAccountStatus() {
+  async function handleConfirmToggleAccountStatus(nextStatus: 'active' | 'disabled') {
     if (!account || isSelf) return
-    const nextStatus = account.status === 'active' ? 'disabled' : 'active'
-    const ok = await confirm({
-      title: nextStatus === 'disabled' ? '停用账号' : '重新启用账号',
-      message:
-        nextStatus === 'disabled'
-          ? `停用后，${accountDisplayName(account)} 将立即下线且无法登录任何 Trada 软件。`
-          : `启用后，${accountDisplayName(account)} 将恢复登录与已有授权。`,
-      requiredText: account.username,
-      confirmLabel: nextStatus === 'disabled' ? '确认停用' : '确认启用',
-      confirmVariant: nextStatus === 'disabled' ? 'danger' : 'primary',
-    })
-    if (!ok) return
     setSavingKey('status')
     try {
-      const { account: updated } = await setAccountStatus(account.id, nextStatus, account.username)
+      const { account: updated } = await setAccountStatus(account.id, nextStatus, statusConfirmation.trim())
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
+      clearSecurityPanel()
       emitPassAuthToast(nextStatus === 'disabled' ? '账号已停用' : '账号已启用', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '更新账号状态失败'), 'error')
@@ -487,14 +494,15 @@ export function MemberPermissionDrawer({
 
   async function handleGenerateTempPassword() {
     if (!account || isSelf) return
-    closeResetPasswordModal()
     setSavingKey('temp-password')
     try {
       const { account: updated, credential } = await generateAccountTemporaryPassword(account.id)
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
-      closeResetPasswordModal()
-      setTempCredential(credential)
+      setNewPasswordDraft('')
+      setResetConfirmation('')
+      setStatusConfirmation('')
+      setSecurityPanel({ kind: 'temp-password', credential, source: 'generated' })
       emitPassAuthToast('已生成一次性临时密码', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '生成临时密码失败'), 'error')
@@ -505,17 +513,26 @@ export function MemberPermissionDrawer({
 
   async function handleManualResetPassword() {
     if (!account || isSelf) return
+    const submittedPassword = newPasswordDraft
     setSavingKey('reset-password')
     try {
       const { account: updated } = await resetAccountPassword(
         account.id,
-        newPasswordDraft,
+        submittedPassword,
         resetConfirmation.trim(),
         resetMustChange,
       )
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
-      closeResetPasswordModal()
+      setNewPasswordDraft('')
+      setResetConfirmation('')
+      setResetMustChange(true)
+      setStatusConfirmation('')
+      setSecurityPanel({
+        kind: 'temp-password',
+        credential: { username: account.username, password: submittedPassword },
+        source: 'manual-reset',
+      })
       emitPassAuthToast('密码已重置', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '重置密码失败'), 'error')
@@ -1189,13 +1206,11 @@ export function MemberPermissionDrawer({
 
   return (
     <>
-      <Drawer
-        className="pa-member-drawer"
-        mobilePlacement="bottom"
+      <Modal
+        className="pa-member-modal"
+        mobilePresentation="sheet"
         open={open}
-        side="right"
         title={`${accountDisplayName(account)}`}
-        width={680}
         onClose={onClose}
       >
         <div className="pa-drawer-top">
@@ -1389,25 +1404,144 @@ export function MemberPermissionDrawer({
               {isSelf ? (
                 <p className="pa-muted-note">当前登录管理员不能在这里修改自己的账号状态或重置自己的密码。</p>
               ) : (
-                <div className="pa-danger-zone__actions">
-                  <Button
-                    icon={<KeyRound aria-hidden="true" size={14} />}
-                    loading={savingKey === 'temp-password'}
-                    onClick={() => void handleGenerateTempPassword()}
-                  >
-                    生成一次性临时密码
-                  </Button>
-                  <Button variant="danger-subtle" onClick={openResetPasswordModal}>
-                    重置密码
-                  </Button>
-                  <Button
-                    loading={savingKey === 'status'}
-                    variant={account.status === 'active' ? 'danger-subtle' : 'secondary'}
-                    onClick={() => void handleToggleAccountStatus()}
-                  >
-                    {account.status === 'active' ? '停用账号' : '启用账号'}
-                  </Button>
-                </div>
+                <>
+                  <div className="pa-danger-zone__actions">
+                    <Button
+                      icon={<KeyRound aria-hidden="true" size={14} />}
+                      loading={savingKey === 'temp-password'}
+                      onClick={() => void handleGenerateTempPassword()}
+                    >
+                      生成一次性临时密码
+                    </Button>
+                    <Button
+                      aria-expanded={securityPanel.kind === 'reset-password'}
+                      variant="danger-subtle"
+                      onClick={() => {
+                        if (securityPanel.kind === 'reset-password') clearSecurityPanel()
+                        else openInlineResetPassword()
+                      }}
+                    >
+                      重置密码
+                    </Button>
+                    <Button
+                      aria-expanded={securityPanel.kind === 'toggle-status'}
+                      loading={savingKey === 'status'}
+                      variant={account.status === 'active' ? 'danger-subtle' : 'secondary'}
+                      onClick={() => {
+                        const nextStatus = account.status === 'active' ? 'disabled' : 'active'
+                        if (securityPanel.kind === 'toggle-status') clearSecurityPanel()
+                        else openInlineToggleStatus(nextStatus)
+                      }}
+                    >
+                      {account.status === 'active' ? '停用账号' : '启用账号'}
+                    </Button>
+                  </div>
+
+                  {securityPanel.kind === 'reset-password' ? (
+                    <section
+                      aria-label={`重置 ${accountDisplayName(account)} 的密码`}
+                      className="pa-inline-security-card"
+                    >
+                      <div className="pa-inline-security-card__head">
+                        <strong>重置 {accountDisplayName(account)} 的密码</strong>
+                      </div>
+                      <div className="pa-form-grid">
+                        <Field
+                          autoComplete="new-password"
+                          label="新密码（至少 10 位，含字母与数字）"
+                          revealable
+                          showStrength
+                          type="password"
+                          value={newPasswordDraft}
+                          onChange={setNewPasswordDraft}
+                        />
+                        <Field
+                          label={`请输入目标用户名「${account.username}」确认`}
+                          value={resetConfirmation}
+                          onChange={setResetConfirmation}
+                        />
+                      </div>
+                      <Checkbox checked={resetMustChange} onCheckedChange={setResetMustChange}>
+                        <span>下次登录强制修改密码</span>
+                      </Checkbox>
+                      <div className="pa-inline-security-card__actions">
+                        <Button onClick={clearSecurityPanel}>取消</Button>
+                        <HoldConfirmButton
+                          disabled={resetConfirmation.trim() !== account.username || newPasswordDraft.length < 10}
+                          loading={savingKey === 'reset-password'}
+                          variant="danger"
+                          onConfirm={() => void handleManualResetPassword()}
+                        >
+                          确认重置
+                        </HoldConfirmButton>
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {securityPanel.kind === 'toggle-status' ? (
+                    <section
+                      aria-label={securityPanel.nextStatus === 'disabled' ? '停用账号' : '重新启用账号'}
+                      className="pa-inline-security-card"
+                    >
+                      <div className="pa-inline-security-card__head">
+                        <strong>{securityPanel.nextStatus === 'disabled' ? '停用账号' : '重新启用账号'}</strong>
+                      </div>
+                      <p className="pa-muted-note">
+                        {securityPanel.nextStatus === 'disabled'
+                          ? `停用后，${accountDisplayName(account)} 将立即下线且无法登录任何 Trada 软件。`
+                          : `启用后，${accountDisplayName(account)} 将恢复登录与已有授权。`}
+                      </p>
+                      <Field
+                        label={`请输入目标用户名「${account.username}」确认`}
+                        value={statusConfirmation}
+                        onChange={setStatusConfirmation}
+                      />
+                      <div className="pa-inline-security-card__actions">
+                        <Button onClick={clearSecurityPanel}>取消</Button>
+                        <Button
+                          disabled={statusConfirmation.trim() !== account.username}
+                          loading={savingKey === 'status'}
+                          variant={securityPanel.nextStatus === 'disabled' ? 'danger' : 'secondary'}
+                          onClick={() => void handleConfirmToggleAccountStatus(securityPanel.nextStatus)}
+                        >
+                          {securityPanel.nextStatus === 'disabled' ? '确认停用' : '确认启用'}
+                        </Button>
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {securityPanel.kind === 'temp-password' ? (
+                    <section
+                      aria-label="一次性临时密码已生成"
+                      className="pa-inline-security-card pa-inline-security-card--credential"
+                    >
+                      <div className="pa-inline-security-card__head">
+                        <strong>一次性临时密码已生成</strong>
+                        <span className="pa-muted-note">
+                          {securityPanel.source === 'manual-reset'
+                            ? '密码已重置，请将以下凭证安全交付给成员。'
+                            : '请将以下临时凭证安全交付给成员，对方首次登录后必须修改密码。'}
+                        </span>
+                      </div>
+                      <div className="pa-credential-box pa-credential-box--inline">
+                        <div>
+                          <span>用户名</span>
+                          <strong>{securityPanel.credential.username}</strong>
+                        </div>
+                        <div>
+                          <span>临时密码</span>
+                          <code className="pa-credential-code">{securityPanel.credential.password}</code>
+                        </div>
+                      </div>
+                      <div className="pa-inline-security-card__actions">
+                        <CopyButton
+                          value={`用户名：${securityPanel.credential.username}\n临时密码：${securityPanel.credential.password}`}
+                        />
+                        <Button onClick={clearSecurityPanel}>我已保存</Button>
+                      </div>
+                    </section>
+                  ) : null}
+                </>
               )}
             </div>
           </div>
@@ -1492,63 +1626,6 @@ export function MemberPermissionDrawer({
                 </div>
               </>
             )}
-          </div>
-        ) : null}
-      </Drawer>
-
-      <Modal
-        open={resetPasswordOpen}
-        title={`重置 ${accountDisplayName(account)} 的密码`}
-        onClose={closeResetPasswordModal}
-      >
-        <div className="stack">
-          <Field
-            autoComplete="new-password"
-            label="新密码（至少 10 位，含字母与数字）"
-            revealable
-            showStrength
-            type="password"
-            value={newPasswordDraft}
-            onChange={setNewPasswordDraft}
-          />
-          <Field
-            label={`请输入目标用户名「${account.username}」确认`}
-            value={resetConfirmation}
-            onChange={setResetConfirmation}
-          />
-          <Checkbox checked={resetMustChange} onCheckedChange={setResetMustChange}>
-            <span>下次登录强制修改密码</span>
-          </Checkbox>
-          <ModalActions>
-            <Button onClick={closeResetPasswordModal}>取消</Button>
-            <HoldConfirmButton
-              disabled={resetConfirmation.trim() !== account.username || newPasswordDraft.length < 10}
-              loading={savingKey === 'reset-password'}
-              variant="danger"
-              onConfirm={() => void handleManualResetPassword()}
-            >
-              确认重置
-            </HoldConfirmButton>
-          </ModalActions>
-        </div>
-      </Modal>
-
-      <Modal
-        open={Boolean(tempCredential)}
-        title="一次性临时密码已生成"
-        onClose={() => setTempCredential(null)}
-      >
-        {tempCredential ? (
-          <div className="stack">
-            <p className="pa-muted-note">请将以下临时凭证安全交付给成员，对方首次登录后必须修改密码。</p>
-            <div className="pa-credential-box">
-              <div><span>用户名</span><strong>{tempCredential.username}</strong></div>
-              <div><span>临时密码</span><code>{tempCredential.password}</code></div>
-            </div>
-            <ModalActions>
-              <CopyButton value={`用户名：${tempCredential.username}\n临时密码：${tempCredential.password}`} />
-              <Button variant="primary" onClick={() => setTempCredential(null)}>我已保存</Button>
-            </ModalActions>
           </div>
         ) : null}
       </Modal>
