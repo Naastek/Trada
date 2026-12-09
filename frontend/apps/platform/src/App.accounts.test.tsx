@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
@@ -129,5 +129,52 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     await user.click(within(resetDialog).getByRole('button', { name: '显示密码' }))
     expect(passwordInput.type).toBe('text')
     expect(within(resetDialog).getByRole('button', { name: '确认重置' })).toHaveClass('trada-hold-button')
+  })
+
+  it('portals temporary password modal above member drawer, clears prior reset modal, and keeps drawer open on dismiss', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+    await openPermissionManagement(user)
+    const drawer = await openAccountDetail(user, 'operator', 'profile')
+    const drawerBackdrop = drawer.closest('.drawer-backdrop')
+    expect(drawerBackdrop?.parentElement).toBe(document.body)
+
+    // Open manual reset modal first, then trigger generating a one-time password
+    await user.click(within(drawer).getByRole('button', { name: '重置密码' }))
+    const resetDialog = await screen.findByRole('dialog', { name: /重置.*密码/ })
+    const resetBackdrop = resetDialog.closest('.modal-backdrop')
+    expect(resetBackdrop?.parentElement).toBe(document.body)
+    expect(
+      Boolean(drawerBackdrop && resetBackdrop && (drawerBackdrop.compareDocumentPosition(resetBackdrop) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    ).toBe(true)
+
+    // Triggering temporary password closes the previous reset modal instead of stacking two dialogs
+    fireEvent.click(within(drawer).getByRole('button', { name: '生成一次性临时密码' }))
+    const credDialog = await screen.findByRole('dialog', { name: '一次性临时密码已生成' })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /重置.*密码/ })).not.toBeInTheDocument()
+    })
+
+    const credBackdrop = credDialog.closest('.modal-backdrop')
+    expect(credBackdrop?.parentElement).toBe(document.body)
+    expect(
+      Boolean(drawerBackdrop && credBackdrop && (drawerBackdrop.compareDocumentPosition(credBackdrop) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    ).toBe(true)
+
+    // Dragging text selection from the password code element onto the backdrop must not close the dialog
+    const passwordCode = credDialog.querySelector('code')
+    expect(passwordCode).not.toBeNull()
+    fireEvent.pointerDown(passwordCode!)
+    fireEvent.click(credBackdrop!)
+    expect(screen.getByRole('dialog', { name: '一次性临时密码已生成' })).toBeInTheDocument()
+
+    // Dismissing the credential modal via Escape leaves the member drawer open
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '一次性临时密码已生成' })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('dialog', { name: /运营账号/ })).toBeInTheDocument()
   })
 })

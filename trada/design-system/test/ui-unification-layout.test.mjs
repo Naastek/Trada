@@ -103,8 +103,10 @@ test('shared modal z-index sits above the mobile header but below the popover la
   assert.ok(modal, 'foundation.css must define --trada-z-modal')
   assert.ok(mobileHeader, 'foundation.css must define --trada-z-mobile-header')
 
-  // .modal-backdrop must consume the modal token (not a hardcoded z-index).
+  // .modal-backdrop must consume the modal token (not a hardcoded z-index),
+  // and .drawer-backdrop must sit below .modal-backdrop so drawer-launched modals stay on top.
   assert.equal(declaration(components, '.modal-backdrop', 'z-index'), 'var(--trada-z-modal)')
+  assert.equal(declaration(components, '.drawer-backdrop', 'z-index'), 'calc(var(--trada-z-modal) - 2)')
 
   const mobileHeaderValue = declaration(shell, '.mobile-header', 'z-index')
   assert.ok(mobileHeaderValue, 'shell.css .mobile-header z-index expected')

@@ -1,4 +1,4 @@
-import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Info, X } from 'lucide-react'
@@ -20,6 +20,8 @@ import {
   type OverlayCloseSource,
 } from './floating'
 import { ScrollArea } from './scrollArea'
+
+const NestedDialogDepthContext = createContext(0)
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
@@ -487,6 +489,7 @@ export function Modal({
   mobilePresentation = 'dialog',
   backdropProps,
 }: ModalProps) {
+  const overlayDepth = useContext(NestedDialogDepthContext)
   const { containerRef: backdropRef, handleDialogKeyDown, overlayId, requestClose } = useDialogFocusLifecycle<HTMLDivElement>({
     open,
     onClose,
@@ -500,6 +503,7 @@ export function Modal({
   const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, mobilePresentation })
   const panelRef = useRef<HTMLElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const pointerDownOnBackdropRef = useRef<boolean | null>(null)
   const [scrollEdge, setScrollEdge] = useState({ top: false, bottom: false })
   const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
     open,
@@ -536,12 +540,21 @@ export function Modal({
 
   const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, mobilePresentation } : lastVisual
   const { bodyChildren, footerContent } = splitModalChildren(visual.children, visual.footer)
-  if (!present) return null
-  return (
+  if (!present || typeof document === 'undefined') return null
+  const isSessionGate = Boolean(visual.backdropClassName?.includes('session-expired-backdrop'))
+  const nestedZStyle: CSSProperties | undefined = overlayDepth > 0 && !isSessionGate
+    ? { zIndex: `calc(var(--trada-z-modal) + ${overlayDepth})` }
+    : undefined
+  const mergedBackdropStyle: CSSProperties | undefined = nestedZStyle || backdropProps?.style
+    ? { ...nestedZStyle, ...backdropProps?.style }
+    : undefined
+  return createPortal(
+    <NestedDialogDepthContext.Provider value={overlayDepth + 1}>
     <OverlayLayerScope id={overlayId}>
     <FloatingInteractionScope active={open}>
     <div
       {...backdropProps}
+      style={mergedBackdropStyle}
       data-mobile-presentation={visual.mobilePresentation}
       data-sheet-dragging={sheetDragging ? 'true' : undefined}
       data-sheet-settling={sheetSettling ? 'true' : undefined}
@@ -551,9 +564,15 @@ export function Modal({
       className={classNames(['modal-backdrop', visual.mobilePresentation === 'sheet' && 'modal-backdrop--mobile-sheet', visual.backdropClassName])}
       ref={backdropRef}
       role="presentation"
+      onPointerDown={(event) => {
+        backdropProps?.onPointerDown?.(event)
+        pointerDownOnBackdropRef.current = event.target === event.currentTarget
+      }}
       onClick={(event) => {
+        const startedOnBackdrop = pointerDownOnBackdropRef.current
+        pointerDownOnBackdropRef.current = null
         backdropProps?.onClick?.(event)
-        if (!event.defaultPrevented && closeOnBackdrop && event.target === event.currentTarget) {
+        if (!event.defaultPrevented && closeOnBackdrop && event.target === event.currentTarget && startedOnBackdrop !== false) {
           requestClose('backdrop-press', 'pointer', event)
         }
       }}
@@ -602,6 +621,8 @@ export function Modal({
     </div>
     </FloatingInteractionScope>
     </OverlayLayerScope>
+    </NestedDialogDepthContext.Provider>,
+    document.body,
   )
 }
 
@@ -645,8 +666,10 @@ export function Drawer({
   initialFocusRef,
   backdropClassName,
 }: DrawerProps) {
+  const overlayDepth = useContext(NestedDialogDepthContext)
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const drawerPanelRef = useRef<HTMLElement | null>(null)
+  const pointerDownOnBackdropRef = useRef<boolean | null>(null)
   const { containerRef: backdropRef, handleDialogKeyDown, overlayId, requestClose } = useDialogFocusLifecycle<HTMLDivElement>({
     open,
     onClose,
@@ -680,6 +703,7 @@ export function Drawer({
     : undefined
 
   return createPortal(
+    <NestedDialogDepthContext.Provider value={overlayDepth + 1}>
     <OverlayLayerScope id={overlayId}>
     <FloatingInteractionScope active={open}>
       <div
@@ -698,8 +722,13 @@ export function Drawer({
         inert={!open || undefined}
         ref={backdropRef}
         role="presentation"
+        onPointerDown={(event) => {
+          pointerDownOnBackdropRef.current = event.target === event.currentTarget
+        }}
         onClick={(event) => {
-          if (closeOnBackdrop && event.target === event.currentTarget) {
+          const startedOnBackdrop = pointerDownOnBackdropRef.current
+          pointerDownOnBackdropRef.current = null
+          if (closeOnBackdrop && event.target === event.currentTarget && startedOnBackdrop !== false) {
             requestClose('backdrop-press', 'pointer', event)
           }
         }}
@@ -737,7 +766,8 @@ export function Drawer({
         </section>
       </div>
     </FloatingInteractionScope>
-    </OverlayLayerScope>,
+    </OverlayLayerScope>
+    </NestedDialogDepthContext.Provider>,
     document.body,
   )
 }

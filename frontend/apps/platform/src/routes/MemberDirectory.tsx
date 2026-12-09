@@ -445,7 +445,7 @@ export function MemberDirectory({
       <TableToolbar
         activeFilters={activeFilters}
         actions={
-          <Button icon={<Plus aria-hidden="true" size={15} />} variant="primary" onClick={() => setCreateOpen(true)}>
+          <Button icon={<Plus aria-hidden="true" size={15} />} variant="primary" onClick={() => { setCreatedCredential(null); setCreateOpen(true) }}>
             新增账号
           </Button>
         }

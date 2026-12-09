@@ -413,3 +413,71 @@ test('checkPattern and assertPattern validate real @trada/ui components and flag
   assert.ok(brokenResult.violations.some((v) => v.rule === 'dialog.aria-modal'))
   assert.throws(() => assertPattern(broken, 'dialog'), /Pattern "dialog" failed/)
 })
+
+test('Modal portals to document.body above sibling Drawer, layers nested Modals, and ignores text-selection drags onto backdrop', async () => {
+  function DrawerAndModalDemo() {
+    const [drawerOpen, setDrawerOpen] = useState(true)
+    const [modalOpen, setModalOpen] = useState(false)
+    const [nestedOpen, setNestedOpen] = useState(false)
+    return h(React.Fragment, null,
+      h(Drawer, {
+        open: drawerOpen,
+        title: '成员详情抽屉',
+        onClose: () => setDrawerOpen(false),
+      }, h('button', { type: 'button', id: 'open-modal-btn', onClick: () => setModalOpen(true) }, '打开弹窗')),
+      h(Modal, {
+        open: modalOpen,
+        title: '一次性临时密码已生成',
+        onClose: () => setModalOpen(false),
+      },
+        h('code', { id: 'temp-pwd-code' }, 'Aa1-temp-secret'),
+        h('button', { type: 'button', id: 'open-nested-btn', onClick: () => setNestedOpen(true) }, '打开内层'),
+        h(Modal, {
+          open: nestedOpen,
+          title: '二级确认',
+          onClose: () => setNestedOpen(false),
+        }, h('p', null, '二级内容')),
+      ),
+    )
+  }
+
+  await act(async () => root.render(h(DrawerAndModalDemo)))
+  const drawerBackdrop = document.body.querySelector('.drawer-backdrop')
+  assert.equal(drawerBackdrop?.parentElement, document.body)
+
+  await act(async () => { document.getElementById('open-modal-btn').click() })
+  const modalBackdrop = document.body.querySelector('.modal-backdrop')
+  assert.equal(modalBackdrop?.parentElement, document.body, 'Modal must portal to document.body rather than staying inside #root')
+  assert.equal(document.getElementById('root').querySelector('.modal-backdrop'), null)
+  assert.ok(
+    Boolean(drawerBackdrop.compareDocumentPosition(modalBackdrop) & window.Node.DOCUMENT_POSITION_FOLLOWING),
+    'Modal opened after Drawer must follow Drawer in document.body',
+  )
+
+  // Dragging text selection from inside the modal panel onto the backdrop must not dismiss the modal
+  const codeNode = document.getElementById('temp-pwd-code')
+  await act(async () => {
+    codeNode.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
+    modalBackdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  })
+  assert.ok(document.querySelector('[role="dialog"][aria-label="一次性临时密码已生成"]'), 'selection drag ending on backdrop must keep modal open')
+
+  // Nested modal gets elevated z-index over outer modal
+  await act(async () => { document.getElementById('open-nested-btn').click() })
+  const nestedBackdrop = document.querySelector('[role="dialog"][aria-label="二级确认"]')?.closest('.modal-backdrop')
+  assert.equal(nestedBackdrop?.parentElement, document.body)
+  assert.equal(nestedBackdrop?.style.zIndex, 'calc(var(--trada-z-modal) + 1)')
+
+  // Escape unwinds strictly top-most: nested -> outer modal -> drawer
+  await act(async () => { document.dispatchEvent(makeKeyEvent('Escape')) })
+  assert.equal(document.querySelector('[role="dialog"][aria-label="二级确认"]'), null)
+  assert.ok(document.querySelector('[role="dialog"][aria-label="一次性临时密码已生成"]'))
+  assert.ok(document.querySelector('[role="dialog"][aria-label="成员详情抽屉"]'))
+
+  await act(async () => { document.dispatchEvent(makeKeyEvent('Escape')) })
+  assert.equal(document.querySelector('[role="dialog"][aria-label="一次性临时密码已生成"]'), null)
+  assert.ok(document.querySelector('[role="dialog"][aria-label="成员详情抽屉"]'), 'closing Modal must not close underlying Drawer')
+
+  await act(async () => { document.dispatchEvent(makeKeyEvent('Escape')) })
+  assert.equal(document.querySelector('[role="dialog"][aria-label="成员详情抽屉"]'), null)
+})

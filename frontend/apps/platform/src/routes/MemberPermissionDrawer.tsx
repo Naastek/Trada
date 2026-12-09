@@ -150,8 +150,29 @@ export function MemberPermissionDrawer({
   const accountId = account?.id ?? null
   const isSelf = account?.id === currentAccount.id
 
+  const closeResetPasswordModal = useCallback(() => {
+    setResetPasswordOpen(false)
+    setNewPasswordDraft('')
+    setResetConfirmation('')
+    setResetMustChange(true)
+  }, [])
+
+  const openResetPasswordModal = useCallback(() => {
+    setTempCredential(null)
+    setNewPasswordDraft('')
+    setResetConfirmation('')
+    setResetMustChange(true)
+    setResetPasswordOpen(true)
+  }, [])
+
   useEffect(() => {
-    if (!open || !account) return
+    if (!open || !account) {
+      closeResetPasswordModal()
+      setTempCredential(null)
+      return
+    }
+    closeResetPasswordModal()
+    setTempCredential(null)
     setTab(initialTab)
     setExpandedApp(initialExpandedApp)
     setBusinessPerms({})
@@ -165,7 +186,7 @@ export function MemberPermissionDrawer({
     setAccountTypeDraft(account.isPlatformAdmin ? 'platform_admin' : 'standard')
     setPhoneDraft('')
     setPhoneLoaded(false)
-  }, [open, accountId, initialTab, initialExpandedApp])
+  }, [open, accountId, initialTab, initialExpandedApp, closeResetPasswordModal])
 
   const loadModuleDetail = useCallback(
     async (targetId: string, moduleKey: ModuleKey) => {
@@ -466,11 +487,13 @@ export function MemberPermissionDrawer({
 
   async function handleGenerateTempPassword() {
     if (!account || isSelf) return
+    closeResetPasswordModal()
     setSavingKey('temp-password')
     try {
       const { account: updated, credential } = await generateAccountTemporaryPassword(account.id)
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
+      closeResetPasswordModal()
       setTempCredential(credential)
       emitPassAuthToast('已生成一次性临时密码', 'success')
     } catch (error) {
@@ -492,9 +515,7 @@ export function MemberPermissionDrawer({
       )
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
-      setResetPasswordOpen(false)
-      setNewPasswordDraft('')
-      setResetConfirmation('')
+      closeResetPasswordModal()
       emitPassAuthToast('密码已重置', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '重置密码失败'), 'error')
@@ -1376,7 +1397,7 @@ export function MemberPermissionDrawer({
                   >
                     生成一次性临时密码
                   </Button>
-                  <Button variant="danger-subtle" onClick={() => setResetPasswordOpen(true)}>
+                  <Button variant="danger-subtle" onClick={openResetPasswordModal}>
                     重置密码
                   </Button>
                   <Button
@@ -1478,7 +1499,7 @@ export function MemberPermissionDrawer({
       <Modal
         open={resetPasswordOpen}
         title={`重置 ${accountDisplayName(account)} 的密码`}
-        onClose={() => setResetPasswordOpen(false)}
+        onClose={closeResetPasswordModal}
       >
         <div className="stack">
           <Field
@@ -1499,7 +1520,7 @@ export function MemberPermissionDrawer({
             <span>下次登录强制修改密码</span>
           </Checkbox>
           <ModalActions>
-            <Button onClick={() => setResetPasswordOpen(false)}>取消</Button>
+            <Button onClick={closeResetPasswordModal}>取消</Button>
             <HoldConfirmButton
               disabled={resetConfirmation.trim() !== account.username || newPasswordDraft.length < 10}
               loading={savingKey === 'reset-password'}

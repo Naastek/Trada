@@ -279,7 +279,7 @@
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--trada-z-modal);
+  z-index: calc(var(--trada-z-modal) - 2);
   display: flex;
   justify-content: flex-end;
   overflow: hidden;
