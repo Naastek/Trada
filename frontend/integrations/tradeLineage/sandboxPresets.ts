@@ -1,10 +1,10 @@
 import { createDefaultSandboxState } from './sandboxEngine'
-import type { FlowNodeId, NodeScenarioPreset } from './types'
+import type { EngineNodeKey, NodeScenarioPreset } from './types'
 
 /**
  * 各节点抽屉内的 4~6 字紧凑情景胶囊：一键驱动 sandboxEngine 级联重算。
  */
-export const NODE_SCENARIO_PRESETS: Partial<Record<FlowNodeId, readonly NodeScenarioPreset[]>> = {
+export const NODE_SCENARIO_PRESETS: Partial<Record<EngineNodeKey, readonly NodeScenarioPreset[]>> = {
   N2: [
     {
       id: 'n2-base',

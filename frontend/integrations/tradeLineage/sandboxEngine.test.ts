@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  WORKFLOW_EDGES,
   allocateCentsByHamilton,
-  buildWorkflowNodes,
+  buildEngineNodes,
   computeReachableSubgraph,
   computeSandboxChain,
   computeTopic1,
@@ -14,34 +13,64 @@ import {
 } from './sandboxEngine'
 import {
   ALL_SANDBOX_MODULES,
+  VALID_WORKFLOW_IDS,
   buildSandboxHref,
   buildWorkflowDataflowHref,
   isWorkflowDataflowSearch,
   legacyTopicToNodeId,
+  normalizeFlowNodeId,
   normalizeSandboxSourceApp,
   normalizeSandboxTopicId,
+  normalizeWorkflowId,
   resolveSandboxReturnTarget,
   resolveWorkspaceActions,
 } from './sandboxLinks'
 import { NODE_SCENARIO_PRESETS } from './sandboxPresets'
+import {
+  WORKFLOW_APP_LABELS,
+  WORKFLOW_DEFINITIONS,
+  WORKFLOW_NAV_GROUPS,
+  buildWorkflowNodesForFlow,
+  getWorkflowDefinition,
+} from './workflowCatalog'
 import type { SandboxModuleKey } from './types'
 
-describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rules & permission-aware links)', () => {
-  it('builds canonical /trada/?view=workflow links with allowlisted params and legacy mode=sandbox compatibility', () => {
+const FORBIDDEN_JARGON_PATTERN =
+  /Calculator|Seal|FormDesk|formdesk|calculator|seal|用印|报价测算|利润测算|盈利测算|FE-|FG-|BC-|\bFE\b|\bFG\b|\bFC\b|\bFW\b|\bPD\b|\bPV\b|\bBC\b|\bPI\b|MWAC|POD|Hamilton|M:N|M2M|ISO\s*周|\b1B\b/
+
+describe('tradeLineage multi-workflow engine (6 workflows, clean DAG, cascading rules & permission-aware links)', () => {
+  it('builds canonical /trada/?view=workflow links with flow allowlist and legacy param compatibility', () => {
     expect(buildWorkflowDataflowHref()).toBe('/trada/?view=workflow')
+    expect(buildWorkflowDataflowHref({ flow: 'global' })).toBe('/trada/?view=workflow')
     expect(
-      buildWorkflowDataflowHref({ lens: 'sales', stream: 'cost_alloc', node: 'N8', from: 'pacta' }),
-    ).toBe('/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta')
+      buildWorkflowDataflowHref({
+        flow: 'cost_alloc',
+        lens: 'finance',
+        node: 'E3',
+        from: 'pacta',
+      }),
+    ).toBe('/trada/?view=workflow&flow=cost_alloc&lens=finance&node=E3&from=pacta')
     expect(buildWorkflowDataflowHref({ from: 'overview' })).toBe('/trada/?view=workflow')
 
-    // Legacy topic mapping
+    // Legacy stream -> flow smooth mapping
+    expect(normalizeWorkflowId(null, 'cost_alloc')).toBe('cost_alloc')
+    expect(normalizeWorkflowId(null, 'goods_quota')).toBe('contract_alloc')
+    expect(normalizeWorkflowId(null, 'margin')).toBe('invoice_settle_margin')
+    expect(normalizeWorkflowId('invalid')).toBe('global')
+
+    // Legacy node & topic mapping
     expect(buildSandboxHref('overview')).toBe('/trada/?view=workflow')
-    expect(buildSandboxHref('3', { from: 'pacta' })).toBe('/trada/?view=workflow&node=N8&from=pacta')
-    expect(legacyTopicToNodeId('1')).toBe('N4')
-    expect(legacyTopicToNodeId('5')).toBe('N11')
-    expect(legacyTopicToNodeId('6')).toBe('N12')
+    expect(buildSandboxHref('3', { from: 'pacta' })).toBe('/trada/?view=workflow&node=G7&from=pacta')
+    expect(legacyTopicToNodeId('1')).toBe('G2')
+    expect(legacyTopicToNodeId('5')).toBe('G10')
+    expect(legacyTopicToNodeId('6')).toBe('G11')
     expect(legacyTopicToNodeId('overview')).toBeNull()
+    expect(normalizeFlowNodeId('N8', 'global')).toBe('G7')
+    expect(normalizeFlowNodeId('E2', 'cost_alloc')).toBe('E2')
+    expect(normalizeFlowNodeId('E2', 'global')).toBeNull()
+
     expect(isWorkflowDataflowSearch('?view=workflow')).toBe(true)
+    expect(isWorkflowDataflowSearch('?view=workflow&flow=plan_supply')).toBe(true)
     expect(isWorkflowDataflowSearch('?mode=sandbox&topic=3')).toBe(true)
     expect(isWorkflowDataflowSearch('?view=account')).toBe(false)
 
@@ -96,7 +125,7 @@ describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rul
     expect(chain.topic6.layers[1]?.grossMarginCny).not.toBeNull()
   })
 
-  it('cascades Topic 1 -> Topic 2 -> Topic 3 -> Topic 4 -> Topic 5 -> Topic 6 and N2 plan projection', () => {
+  it('cascades Topic 1 -> Topic 2 -> Topic 3 -> Topic 4 -> Topic 5 -> Topic 6 and Stoka plan projection', () => {
     const base = createDefaultSandboxState()
 
     const expanded = computeSandboxChain({
@@ -197,7 +226,7 @@ describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rul
     expect(contractOnly.topic6.layers[1]?.contractOnlyCostCny).toBe(11500)
   })
 
-  it('preserves core formula invariants: framework/override blocks, Hamilton 1-cent tie-break, red-invoice guard, and lock rules', () => {
+  it('preserves core formula invariants: framework/override blocks, 1-cent tie-break, red-invoice guard, and lock rules', () => {
     const base = createDefaultSandboxState()
     expect(computeTopic1({ ...base.topic1, attemptTarget: 'framework_parent' }).directOrderBlockedReason).toContain('拦截')
     expect(computeTopic1({ ...base.topic1, attemptTarget: 'override_addendum' }).directOrderBlockedReason).toContain('拦截')
@@ -245,100 +274,103 @@ describe('tradeLineage workflow-dataflow engine (11-node topology, cascading rul
     expect(restored.saleRevenueCny).toBe(0)
   })
 
-  it('builds 11-node 4-lane topology with correct Stoka read-only inflows, zero jargon/retired apps, and permission-aware workspace actions', () => {
-    const nodes = buildWorkflowNodes(createDefaultSandboxState())
-    expect(nodes).toHaveLength(11)
-    expect(nodes.map((n) => n.id)).toEqual([
-      'N1',
-      'N2',
-      'N4',
-      'N5',
-      'N6',
-      'N7',
-      'N8',
-      'N9',
-      'N10',
-      'N11',
-      'N12',
-    ])
+  it('defines 1 global + 5 specialized workflows with strict app scoping, clean DAG topology, and zero forbidden jargon', () => {
+    expect(WORKFLOW_NAV_GROUPS.map((g) => g.label)).toEqual(['全景总览', '专项工作流'])
+    expect(WORKFLOW_NAV_GROUPS.flatMap((g) => g.flowIds)).toEqual([...VALID_WORKFLOW_IDS])
 
-    const nodeById = new Map(nodes.map((n) => [n.id, n]))
-
-    // 4-lane vertical hierarchy: laneA(合同与费用) -> laneB(订单与交票) -> laneC(财务与归拢) -> laneD(资料与库存底座)
-    expect(nodeById.get('N4')).toMatchObject({ lane: 'laneA', col: 1, slot: 'single', scaleBadge: '1→N' })
-    expect(nodeById.get('N5')).toMatchObject({ lane: 'laneA', col: 2, slot: 'single', scaleBadge: '1→N' })
-    expect(nodeById.get('N8')).toMatchObject({ lane: 'laneA', col: 4, slot: 'single', scaleBadge: '1→N' })
-    expect(nodeById.get('N6')).toMatchObject({ lane: 'laneB', col: 2, slot: 'single', scaleBadge: '1→N' })
-    expect(nodeById.get('N7')).toMatchObject({ lane: 'laneB', col: 3, slot: 'single', scaleBadge: 'N→1' })
-    expect(nodeById.get('N9')).toMatchObject({ lane: 'laneB', col: 4, slot: 'single' })
-    expect(nodeById.get('N10')).toMatchObject({ lane: 'laneC', col: 4, slot: 'single', scaleBadge: 'N→1' })
-    expect(nodeById.get('N11')).toMatchObject({ lane: 'laneC', col: 5, slot: 'top', scaleBadge: 'N→1' })
-    expect(nodeById.get('N12')).toMatchObject({ lane: 'laneC', col: 5, slot: 'bottom', scaleBadge: 'N→1' })
-    expect(nodeById.get('N1')).toMatchObject({ lane: 'laneD', col: 1, slot: 'single', appKey: 'folio' })
-    expect(nodeById.get('N2')).toMatchObject({ lane: 'laneD', col: 2, slot: 'single', appKey: 'stoka', scaleBadge: 'N→1' })
-    expect(nodes.every((n) => n.rollupPath.length > 10)).toBe(true)
-
-    // 19 zero-crossing edges; Stoka (N2) receives read-only inflows ONLY from Folio (N1) and Pacta dispatch/order (N6), with out-degree 0
-    expect(WORKFLOW_EDGES).toHaveLength(19)
-    expect(WORKFLOW_EDGES.filter((e) => e.to === 'N2').map((e) => e.from).sort()).toEqual(['N1', 'N6'])
-    expect(
-      WORKFLOW_EDGES.some((e) => nodeById.get(e.from)?.appKey === 'stoka' && nodeById.get(e.to)?.appKey === 'pacta'),
-    ).toBe(false)
-    expect(WORKFLOW_EDGES.filter((e) => e.from === 'N2')).toHaveLength(0)
-
-    // Folio (N1) serves Pacta, Stoka, and Richer from bottom foundation laneD
-    expect(WORKFLOW_EDGES.some((e) => e.from === 'N1' && e.to === 'N4')).toBe(true)
-    expect(WORKFLOW_EDGES.find((e) => e.id === 'e-n1-n10')).toMatchObject({
-      from: 'N1',
-      to: 'N10',
-      route: 'bottom-rail-up-into-bottom',
-    })
-
-    // Zero retired apps or internal abbreviations across all user-visible labels, perspectives, rollup paths, actions, edges, and presets
+    const state = createDefaultSandboxState()
     const allVisibleStrings: string[] = [
-      ...nodes.flatMap((n) => [
-        n.appBadge,
-        n.title,
-        n.scaleBadge ?? '',
-        n.rollupPath,
-        n.liveValue,
-        n.workspaceNote ?? '',
-        ...n.allPerspective.visibleItems,
-        ...n.allPerspective.maskedItems,
-        ...Object.values(n.perspectives).flatMap((p) => [p.valueText, ...p.visibleItems, ...p.maskedItems]),
-        ...n.actions.flatMap((a) => [a.label, a.href, a.fallbackPactaLabel ?? '', a.fallbackRicherLabel ?? '']),
-      ]),
-      ...WORKFLOW_EDGES.map((e) => e.injectLabel ?? ''),
+      ...Object.values(WORKFLOW_APP_LABELS),
       ...Object.values(NODE_SCENARIO_PRESETS).flatMap((list) => (list ?? []).map((p) => p.label)),
     ]
+
+    // Strict app scoping per workflow
+    expect(WORKFLOW_DEFINITIONS.global.apps).toEqual(['folio', 'pacta', 'stoka', 'richer'])
+    expect(WORKFLOW_DEFINITIONS.plan_supply.apps).toEqual(['folio', 'stoka', 'pacta'])
+    expect(WORKFLOW_DEFINITIONS.contract_alloc.apps).toEqual(['folio', 'pacta', 'richer'])
+    expect(WORKFLOW_DEFINITIONS.dispatch_receipt.apps).toEqual(['folio', 'pacta', 'richer'])
+    expect(WORKFLOW_DEFINITIONS.cost_alloc.apps).toEqual(['pacta', 'richer'])
+    expect(WORKFLOW_DEFINITIONS.invoice_settle_margin.apps).toEqual(['folio', 'pacta', 'richer'])
+
+    for (const flowId of VALID_WORKFLOW_IDS) {
+      const def = getWorkflowDefinition(flowId)
+      const nodes = buildWorkflowNodesForFlow(flowId, state)
+      const nodeIds = new Set(nodes.map((n) => n.id))
+      const allowedApps = new Set(def.apps)
+
+      // Every node belongs strictly to declared workflow apps and has all 4-layer guidance fields
+      for (const node of nodes) {
+        expect(allowedApps.has(node.appKey), `${flowId}:${node.id} app ${node.appKey}`).toBe(true)
+        expect(node.modulePath.length).toBeGreaterThan(0)
+        expect(node.actorRole.length).toBeGreaterThan(0)
+        expect(node.workAction.length).toBeGreaterThanOrEqual(8)
+        expect(node.liveValue.length).toBeGreaterThan(0)
+        expect(node.actions.every((a) => allowedApps.has(a.app))).toBe(true)
+      }
+
+      // Every edge connects valid nodes in the same workflow
+      for (const edge of def.edges) {
+        expect(nodeIds.has(edge.from), `${flowId}:${edge.id} from`).toBe(true)
+        expect(nodeIds.has(edge.to), `${flowId}:${edge.id} to`).toBe(true)
+      }
+
+      // Collect all user-visible text across all 6 workflows for zero-jargon verification
+      allVisibleStrings.push(
+        def.navLabel,
+        def.title,
+        ...def.stages.map((s) => s.label),
+        ...def.edges.map((e) => e.injectLabel ?? ''),
+        ...nodes.flatMap((n) => [
+          n.appBadge,
+          n.modulePath,
+          n.actorRole,
+          n.workAction,
+          n.title,
+          n.scaleBadge ?? '',
+          n.rollupPath,
+          n.liveValue,
+          n.workspaceNote ?? '',
+          ...n.allPerspective.visibleItems,
+          ...n.allPerspective.maskedItems,
+          ...Object.values(n.perspectives).flatMap((p) => [
+            p.valueText,
+            p.maskBadge ?? '',
+            ...p.visibleItems,
+            ...p.maskedItems,
+          ]),
+          ...n.actions.flatMap((a) => [a.label, a.href, a.fallbackPactaLabel ?? '', a.fallbackRicherLabel ?? '']),
+        ]),
+      )
+    }
+
     const corpus = allVisibleStrings.join('\n')
-    const forbiddenPattern =
-      /Calculator|Seal|FormDesk|formdesk|calculator|seal|用印|报价测算|利润测算|盈利测算|FE-|FG-|\bFE\b|\bFG\b|\bFC\b|\bFW\b|\bPD\b|\bPV\b|\bBC\b|\bPI\b|MWAC|POD|Hamilton|M:N|M2M|ISO\s*周|\b1B\b/
-    expect(corpus).not.toMatch(forbiddenPattern)
+    expect(corpus).not.toMatch(FORBIDDEN_JARGON_PATTERN)
 
-    // BFS from N7 reaches upstream N1/N4/N5/N6 and downstream N8/N10/N11/N12
-    const fromN7 = computeReachableSubgraph('N7', WORKFLOW_EDGES)
-    expect(fromN7.directUpstream).toContain('N6')
-    expect(fromN7.directDownstream).toContain('N8')
-    expect(fromN7.directDownstream).toContain('N10')
-    expect(fromN7.nodeIds.has('N1')).toBe(true)
-    expect(fromN7.nodeIds.has('N12')).toBe(true)
+    // Global workflow specifics: 11 nodes, 19 edges, Stoka (G5) read-only sink (in-edges G1 & G4, out-degree 0)
+    const globalDef = getWorkflowDefinition('global')
+    const globalNodes = buildWorkflowNodesForFlow('global', state)
+    expect(globalNodes).toHaveLength(11)
+    expect(globalDef.edges).toHaveLength(19)
+    expect(globalDef.edges.filter((e) => e.to === 'G5').map((e) => e.from).sort()).toEqual(['G1', 'G4'])
+    expect(globalDef.edges.filter((e) => e.from === 'G5')).toHaveLength(0)
 
-    // BFS from N2 (Stoka) has ONLY N1 and N6 as direct upstream and ZERO direct downstream
-    const fromN2 = computeReachableSubgraph('N2', WORKFLOW_EDGES)
-    expect(fromN2.directUpstream.sort()).toEqual(['N1', 'N6'])
-    expect(fromN2.directDownstream).toEqual([])
+    const fromG6 = computeReachableSubgraph('G6', globalDef.edges)
+    expect(fromG6.directUpstream).toContain('G4')
+    expect(fromG6.directDownstream).toContain('G7')
+    expect(fromG6.directDownstream).toContain('G9')
+    expect(fromG6.nodeIds.has('G1')).toBe(true)
+    expect(fromG6.nodeIds.has('G11')).toBe(true)
 
-    // Sales role masks N2, N10, N11, N12 while keeping N9 private-original rule
-    const n1 = nodes.find((n) => n.id === 'N1')!
-    const n2 = nodes.find((n) => n.id === 'N2')!
-    const n9 = nodes.find((n) => n.id === 'N9')!
-    const n11 = nodes.find((n) => n.id === 'N11')!
-    expect(n2.perspectives.sales.state).toBe('masked')
-    expect(n11.perspectives.sales.state).toBe('masked')
-    expect(n9.perspectives.sales.valueText).toContain('原件仅本人可见')
+    // contract_alloc dynamically omits unused upper track
+    const contractNodes = buildWorkflowNodesForFlow('contract_alloc', state)
+    expect(contractNodes.some((n) => n.trackRow === 'upper')).toBe(false)
+    expect(contractNodes.some((n) => n.trackRow === 'main')).toBe(true)
+    expect(contractNodes.some((n) => n.trackRow === 'lower')).toBe(true)
 
     // Permission-aware workspace actions: zero 403 links for Pacta-only / Richer-only users
+    const engineNodes = buildEngineNodes(state)
+    const n1 = engineNodes.find((n) => n.id === 'N1')!
+    const n11 = engineNodes.find((n) => n.id === 'N11')!
     const fullAuth = new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)
     const fullN1Links = resolveWorkspaceActions(n1.actions, fullAuth)
     expect(fullN1Links).toEqual([

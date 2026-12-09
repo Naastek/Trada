@@ -1,12 +1,12 @@
 import { formatMoney, formatPercent, formatQuantity, MISSING_VALUE } from '@trada/ui/format'
 import type {
   BusinessCostType,
+  EngineNodeData,
   FlowNodeId,
   InvoiceReturnReasonCode,
   LineageEdgeData,
   SandboxState,
   SupplyMode,
-  WorkflowNodeData,
 } from './types'
 
 export const UNIT_WEIGHT_KG = 25
@@ -1341,215 +1341,6 @@ export function isSandboxStateModified(state: SandboxState): boolean {
   return JSON.stringify(state) !== DEFAULT_STATE_JSON
 }
 
-/**
- * 11 节点 × 5 条复合数据流的零穿卡走廊拓扑边定义（仅保留 Folio / Stoka / Pacta / Richer 四大主干系统）。
- * 纵向 4 泳道从上到下：合同与费用(A) → 订单与交票(B) → 财务与归拢(C) → 资料与库存(D底座)。
- * Stoka 严格只接收来自 Folio 基础资料与 Pacta 订单发运的只读汇入，绝不指向 Pacta。
- */
-export const WORKFLOW_EDGES: readonly LineageEdgeData[] = [
-  {
-    id: 'e-n1-n2',
-    from: 'N1',
-    to: 'N2',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota'],
-    style: 'dashed',
-    route: 'straight-h',
-    injectLabel: '读取产品与仓库',
-  },
-  {
-    id: 'e-n1-n4',
-    from: 'N1',
-    to: 'N4',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota', 'docs_invoice'],
-    style: 'flow',
-    route: 'straight-v',
-    laneOffset: -14,
-    injectLabel: '读取公司与签章',
-  },
-  {
-    id: 'e-n1-n10',
-    from: 'N1',
-    to: 'N10',
-    primaryStream: 'docs_invoice',
-    streams: ['docs_invoice', 'settlement_lock'],
-    style: 'dashed',
-    route: 'bottom-rail-up-into-bottom',
-    injectLabel: '读取公司与税号',
-  },
-  {
-    id: 'e-n4-n5',
-    from: 'N4',
-    to: 'N5',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota', 'margin'],
-    style: 'thick',
-    route: 'straight-h',
-    injectLabel: '归组配货顺延',
-  },
-  {
-    id: 'e-n5-n6',
-    from: 'N5',
-    to: 'N6',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota', 'margin'],
-    style: 'thick',
-    route: 'straight-v',
-    injectLabel: '1→N 拆出订单',
-  },
-  {
-    id: 'e-n6-n2',
-    from: 'N6',
-    to: 'N2',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota'],
-    style: 'dashed',
-    route: 'straight-v',
-    injectLabel: '订单自动扣计划',
-  },
-  {
-    id: 'e-n6-n7',
-    from: 'N6',
-    to: 'N7',
-    primaryStream: 'goods_quota',
-    streams: ['goods_quota', 'margin'],
-    style: 'thick',
-    route: 'straight-h',
-    laneOffset: 8,
-    injectLabel: '分车发运待签收',
-  },
-  {
-    id: 'e-n6-n9',
-    from: 'N6',
-    to: 'N9',
-    primaryStream: 'docs_invoice',
-    streams: ['docs_invoice'],
-    style: 'flow',
-    route: 'corridor-over-to-right',
-    injectLabel: '按订单关联交票',
-  },
-  {
-    id: 'e-n7-n8',
-    from: 'N7',
-    to: 'N8',
-    primaryStream: 'cost_alloc',
-    streams: ['cost_alloc', 'margin'],
-    style: 'flow',
-    route: 'corridor-up-right',
-    injectLabel: '实收吨位拆运费',
-  },
-  {
-    id: 'e-n7-n10',
-    from: 'N7',
-    to: 'N10',
-    primaryStream: 'settlement_lock',
-    streams: ['settlement_lock', 'docs_invoice', 'margin'],
-    style: 'flow',
-    route: 'elbow-down-right',
-    injectLabel: '订单实收待票款',
-  },
-  {
-    id: 'e-n9-n10',
-    from: 'N9',
-    to: 'N10',
-    primaryStream: 'docs_invoice',
-    streams: ['docs_invoice'],
-    style: 'dashed',
-    route: 'straight-v',
-    injectLabel: '推8票头·原件私',
-  },
-  {
-    id: 'e-n8-n11',
-    from: 'N8',
-    to: 'N11',
-    primaryStream: 'cost_alloc',
-    streams: ['cost_alloc', 'settlement_lock', 'margin'],
-    style: 'flow',
-    route: 'elbow-right-drop-top',
-    targetPortRatio: 0.72,
-    injectLabel: '订单与合同费入账',
-  },
-  {
-    id: 'e-n10-n11',
-    from: 'N10',
-    to: 'N11',
-    primaryStream: 'docs_invoice',
-    streams: ['docs_invoice', 'settlement_lock'],
-    style: 'flow',
-    route: 'step-right-up',
-    injectLabel: '跨合同多单打包',
-  },
-  {
-    id: 'e-n10-n12',
-    from: 'N10',
-    to: 'N12',
-    primaryStream: 'margin',
-    streams: ['margin'],
-    style: 'dashed',
-    route: 'step-right-down',
-    injectLabel: '价税与未票口径',
-  },
-  {
-    id: 'e-n11-n12',
-    from: 'N11',
-    to: 'N12',
-    primaryStream: 'margin',
-    streams: ['margin'],
-    style: 'thick',
-    route: 'straight-v',
-    injectLabel: '订单→归组→月度',
-  },
-  // 反向财务锁与零金额微状态回写总线（走泳道 B-C 走廊与 Col1/Col5 全空净空通道，零穿卡、零交叉）
-  {
-    id: 'e-lock-n8',
-    from: 'N11',
-    to: 'N8',
-    primaryStream: 'settlement_lock',
-    streams: ['settlement_lock'],
-    style: 'lock',
-    route: 'reverse-lock-up-right',
-    reverseArrow: true,
-    injectLabel: '对账锁死改费',
-  },
-  {
-    id: 'e-lock-n7',
-    from: 'N11',
-    to: 'N7',
-    primaryStream: 'settlement_lock',
-    streams: ['settlement_lock'],
-    style: 'lock',
-    route: 'reverse-lock-bus',
-    reverseArrow: true,
-    targetPortRatio: 0.36,
-    injectLabel: '锁箱数·放行签收',
-  },
-  {
-    id: 'e-lock-n6',
-    from: 'N11',
-    to: 'N6',
-    primaryStream: 'settlement_lock',
-    streams: ['settlement_lock'],
-    style: 'lock',
-    route: 'reverse-lock-bus',
-    reverseArrow: true,
-    targetPortRatio: 0.72,
-    injectLabel: '锁订单·回写状态',
-  },
-  {
-    id: 'e-lock-n4',
-    from: 'N11',
-    to: 'N4',
-    primaryStream: 'settlement_lock',
-    streams: ['settlement_lock'],
-    style: 'lock',
-    route: 'reverse-lock-bus',
-    reverseArrow: true,
-    targetPortRatio: 0.68,
-    injectLabel: '锁死上游合同',
-  },
-] as const
-
 export interface ReachableSubgraph {
   nodeIds: Set<FlowNodeId>
   edgeIds: Set<string>
@@ -1562,7 +1353,7 @@ export interface ReachableSubgraph {
  */
 export function computeReachableSubgraph(
   focusNodeId: FlowNodeId | null,
-  edges: readonly LineageEdgeData[] = WORKFLOW_EDGES,
+  edges: readonly LineageEdgeData[],
 ): ReachableSubgraph {
   const nodeIds = new Set<FlowNodeId>()
   const edgeIds = new Set<string>()
@@ -1630,11 +1421,11 @@ function compactWan(amount: number): string {
   return formatMoney(amount, { currency: 'CNY' })
 }
 
-export function buildWorkflowNodes(
+export function buildEngineNodes(
   state: SandboxState,
   precomputed?: SandboxChainResult,
   baselinePrecomputed?: SandboxChainResult,
-): readonly WorkflowNodeData[] {
+): readonly EngineNodeData[] {
   const chain = precomputed ?? computeSandboxChain(state)
   const base = baselinePrecomputed ?? computeSandboxChain(createDefaultSandboxState())
   const { planAmplify: pa, topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
@@ -1729,16 +1520,12 @@ export function buildWorkflowNodes(
   return [
     {
       id: 'N1',
-      col: 1,
-      lane: 'laneD',
-      slot: 'single',
       appBadge: 'Folio',
       appKey: 'folio',
       title: '基础资料基座',
       rollupPath: ROLLUP_PATHS.master,
       hasFormula: false,
       liveValue: '统一维护 · 全站只读',
-      streams: ['goods_quota', 'docs_invoice', 'settlement_lock'],
       allPerspective: {
         visibleItems: [
           '新增与维护客户、供应商、我方公司基础资料',
@@ -1833,9 +1620,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N2',
-      col: 2,
-      lane: 'laneD',
-      slot: 'single',
       appBadge: 'Stoka',
       appKey: 'stoka',
       title: '库存船期与计划',
@@ -1845,7 +1629,6 @@ export function buildWorkflowNodes(
       liveValue: `扣单余${pa.remainingPlanTons}吨 · 缺${pa.netShortfallTons}吨`,
       deltaTag: n2Delta,
       deltaTone: pa.netShortfallTons > base.planAmplify.netShortfallTons ? 'warning' : 'ok',
-      streams: ['goods_quota'],
       allPerspective: {
         visibleItems: [
           '只读读取 Folio 产品规格与物理库存仓库',
@@ -1898,10 +1681,7 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N4',
-      col: 1,
-      lane: 'laneA',
-      slot: 'single',
-      appBadge: 'Folio · Pacta',
+      appBadge: 'Pacta',
       appKey: 'pacta',
       title: '合同与采销归组',
       scaleBadge: '1→N',
@@ -1912,7 +1692,6 @@ export function buildWorkflowNodes(
       deltaTone: t1.directOrderBlockedReason ? 'danger' : 'warning',
       locked: t5.isAnyLockActive,
       lockReason: t5.activeLockSources[0],
-      streams: ['goods_quota', 'settlement_lock', 'margin'],
       allPerspective: {
         visibleItems: [
           '框架总合同拆正式子合同，按采销归组承接下游 1→N 拆单',
@@ -1972,9 +1751,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N5',
-      col: 2,
-      lane: 'laneA',
-      slot: 'single',
       appBadge: 'Pacta',
       appKey: 'pacta',
       title: '一采多销拆订单',
@@ -1984,7 +1760,6 @@ export function buildWorkflowNodes(
       liveValue: `${supplyShortLabel}拆 ${t1.orderCartons}箱(${t1.orderTons}吨)`,
       deltaTag: n5Delta,
       deltaTone: t1.mwacUnitCostCny === null ? 'danger' : t1.splitPreview.spilledToAddendumCartons > 0 ? 'warning' : 'ok',
-      streams: ['goods_quota', 'margin'],
       allPerspective: {
         visibleItems: [
           '1 份采购合同 1→N 配货拆出多笔销售订单，整箱向下取整顺延增量协议',
@@ -2032,9 +1807,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N6',
-      col: 2,
-      lane: 'laneB',
-      slot: 'single',
       appBadge: 'Pacta',
       appKey: 'pacta',
       title: '订单下达与排车',
@@ -2044,7 +1816,6 @@ export function buildWorkflowNodes(
       liveValue: t2.pdfGenerated ? '双单冻结 · 证件隐 /' : '待排车出单',
       locked: t5.isAnyLockActive,
       lockReason: t5.activeLockSources[0],
-      streams: ['goods_quota', 'docs_invoice', 'settlement_lock', 'margin'],
       allPerspective: {
         visibleItems: [
           '以订单为核心 1→N 分车调度，同源出具提货委托书与送货单',
@@ -2094,9 +1865,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N7',
-      col: 3,
-      lane: 'laneB',
-      slot: 'single',
       appBadge: 'Pacta',
       appKey: 'pacta',
       title: '订单实收归拢',
@@ -2112,7 +1880,6 @@ export function buildWorkflowNodes(
       deltaTone: !t2.financialRowsActive || t2.shortageCartons > 0 ? 'warning' : 'ok',
       locked: t5.isAnyLockActive,
       lockReason: t5.activeLockSources[0],
-      streams: ['goods_quota', 'cost_alloc', 'settlement_lock', 'margin'],
       allPerspective: {
         visibleItems: [
           '多车签收 N→1 归拢为订单最终实收，回冲采销合同额度',
@@ -2154,9 +1921,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N8',
-      col: 4,
-      lane: 'laneA',
-      slot: 'single',
       appBadge: 'Pacta',
       appKey: 'pacta',
       title: '订单与合同费用',
@@ -2168,7 +1932,6 @@ export function buildWorkflowNodes(
       deltaTone: t3.totalMayCrossMonthDeltaCny !== 0 ? 'warning' : 'ok',
       locked: state.topic5.locks.businessCostReconciled || t5.estimatedFreightLockedOnConfirm,
       lockReason: '业务费用已实绩对账',
-      streams: ['cost_alloc', 'settlement_lock', 'margin'],
       allPerspective: {
         visibleItems: [
           '同车运杂费先切表外拼车，再 1→N 按实收吨位拆入订单到分',
@@ -2214,16 +1977,12 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N9',
-      col: 4,
-      lane: 'laneB',
-      slot: 'single',
       appBadge: 'Pacta',
       appKey: 'pacta',
       title: '业务按订单交票',
       rollupPath: ROLLUP_PATHS.invoice,
       hasFormula: false,
       liveValue: `8票头 · ${t4.pactaZeroAmountStatus.alphaInvoiceStatus}`,
-      streams: ['docs_invoice'],
       allPerspective: {
         visibleItems: [
           '业务按订单交票，自动识票仅提 8 项票头（代码、号码、日期、购销税号）',
@@ -2266,9 +2025,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N10',
-      col: 4,
-      lane: 'laneC',
-      slot: 'single',
       appBadge: 'Richer',
       appKey: 'richer',
       title: '发票拆挂与归拢',
@@ -2280,7 +2036,6 @@ export function buildWorkflowNodes(
         : `净票 ${compactWan(t4.effectiveNetInvoiceCny)} · 多单挂`,
       deltaTag: n10Delta,
       deltaTone: t4.redInvoiceBlockedReason ? 'danger' : 'warning',
-      streams: ['docs_invoice', 'settlement_lock', 'margin'],
       allPerspective: {
         visibleItems: [
           '多张发票×多笔订单交叉拆挂，按未票余额权重 N→1 归拢订单与合同已票额',
@@ -2309,7 +2064,7 @@ export function buildWorkflowNodes(
           state: 'masked',
           valueText: '零金额隔离',
           visibleItems: ['无财务票据查看需求'],
-          maskedItems: ['财务泳道全量隔离'],
+          maskedItems: ['财务模块全量隔离'],
         },
         finance: {
           state: 'operate',
@@ -2322,9 +2077,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N11',
-      col: 5,
-      lane: 'laneC',
-      slot: 'top',
       appBadge: 'Richer',
       appKey: 'richer',
       title: '跨单打包对账单',
@@ -2336,7 +2088,6 @@ export function buildWorkflowNodes(
       deltaTone: t5.isAnyLockActive ? 'warning' : 'ok',
       locked: t5.isAnyLockActive,
       lockReason: t5.activeLockSources[0],
-      streams: ['settlement_lock', 'cost_alloc', 'margin'],
       allPerspective: {
         visibleItems: [
           '同签约公司、同币种跨多份合同 N→1 打包【订单货款 + 费用】成 1 张对账单',
@@ -2382,9 +2133,6 @@ export function buildWorkflowNodes(
     },
     {
       id: 'N12',
-      col: 5,
-      lane: 'laneC',
-      slot: 'bottom',
       appBadge: 'Richer',
       appKey: 'richer',
       title: '三级毛利总归拢',
@@ -2394,7 +2142,6 @@ export function buildWorkflowNodes(
       liveValue: l2MarginCompact,
       deltaTag: n12Delta,
       deltaTone: l2.grossMarginCny === null ? 'danger' : 'ok',
-      streams: ['margin'],
       allPerspective: {
         visibleItems: [
           '① 单笔订单毛利 → ② 采销归组毛利 → ③ 月度分币种总毛利逐级归拢',
@@ -2423,7 +2170,7 @@ export function buildWorkflowNodes(
           state: 'masked',
           valueText: '零金额隔离',
           visibleItems: ['无毛利与成本看板访问权限'],
-          maskedItems: ['财务泳道全量隔离'],
+          maskedItems: ['财务模块全量隔离'],
         },
         finance: {
           state: 'operate',

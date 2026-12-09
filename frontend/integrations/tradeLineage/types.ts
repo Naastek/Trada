@@ -4,7 +4,19 @@ export type SandboxModuleKey = WorkflowAppKey
 
 export type SandboxSourceApp = 'overview' | 'pacta' | 'richer' | 'folio' | 'stoka'
 
-export type FlowNodeId =
+export type WorkflowId =
+  | 'global'
+  | 'plan_supply'
+  | 'contract_alloc'
+  | 'dispatch_receipt'
+  | 'cost_alloc'
+  | 'invoice_settle_margin'
+
+export type WorkflowGroupId = 'overview' | 'specialized'
+
+export type WorkflowTrackRow = 'upper' | 'main' | 'lower'
+
+export type EngineNodeKey =
   | 'N1'
   | 'N2'
   | 'N4'
@@ -17,7 +29,36 @@ export type FlowNodeId =
   | 'N11'
   | 'N12'
 
-export type WorkflowLaneId = 'laneA' | 'laneB' | 'laneC' | 'laneD'
+export type GlobalNodeId =
+  | 'G1'
+  | 'G2'
+  | 'G3'
+  | 'G4'
+  | 'G5'
+  | 'G6'
+  | 'G7'
+  | 'G8'
+  | 'G9'
+  | 'G10'
+  | 'G11'
+
+export type PlanSupplyNodeId = 'P1' | 'P2' | 'P3' | 'P4' | 'P5'
+
+export type ContractAllocNodeId = 'C0' | 'C1' | 'C2' | 'C3' | 'C4'
+
+export type DispatchReceiptNodeId = 'D0' | 'D1' | 'D2' | 'D3' | 'D4'
+
+export type CostAllocNodeId = 'E1' | 'E2' | 'E3' | 'E4' | 'E5'
+
+export type InvoiceSettleMarginNodeId = 'F0' | 'F1' | 'F2' | 'F3' | 'F4' | 'F5'
+
+export type FlowNodeId =
+  | GlobalNodeId
+  | PlanSupplyNodeId
+  | ContractAllocNodeId
+  | DispatchReceiptNodeId
+  | CostAllocNodeId
+  | InvoiceSettleMarginNodeId
 
 export type WorkflowRoleLens = 'all' | 'sales' | 'supply' | 'logistics' | 'finance'
 
@@ -28,23 +69,20 @@ export type DataStreamId =
   | 'settlement_lock'
   | 'margin'
 
-export type WorkflowStreamFilter = 'all' | DataStreamId
-
 export type NodeRoleState = 'operate' | 'readonly' | 'masked'
 
 export type EdgeRouteHint =
   | 'straight-h'
   | 'straight-v'
   | 'elbow-right-down'
-  | 'elbow-down-right'
-  | 'bottom-rail-up-into-bottom'
-  | 'corridor-over-to-right'
+  | 'elbow-right-up'
   | 'corridor-up-right'
-  | 'elbow-right-drop-top'
-  | 'step-right-up'
-  | 'step-right-down'
-  | 'reverse-lock-bus'
-  | 'reverse-lock-up-right'
+  | 'elbow-down-right'
+  | 'step-col-up'
+  | 'over-upper-main-corridor'
+  | 'bottom-rail-up-into-bottom'
+  | 'top-rail-down-into-top'
+  | 'reverse-lock-main-lower-bus'
 
 export type LineageEdgeStyle = 'flow' | 'thick' | 'dashed' | 'lock'
 
@@ -53,7 +91,6 @@ export interface LineageEdgeData {
   from: FlowNodeId
   to: FlowNodeId
   primaryStream: DataStreamId
-  streams: readonly DataStreamId[]
   style: LineageEdgeStyle
   route: EdgeRouteHint
   /** 仅在点亮/聚焦时显现于空白走廊，≤8 字 */
@@ -61,7 +98,9 @@ export interface LineageEdgeData {
   reverseArrow?: boolean
   /** 同方向多线并行时的像素错位偏移 */
   laneOffset?: number
-  /** 目标端口沿目标边宽度的比例（0~1），用于多条入边精确错位 */
+  /** 源端口沿起始边宽/高的比例（0~1） */
+  sourcePortRatio?: number
+  /** 目标端口沿目标边宽/高的比例（0~1），用于多条入边精确错位 */
   targetPortRatio?: number
 }
 
@@ -77,23 +116,52 @@ export interface LineageWorkspaceAction {
 
 export interface NodeRolePerspective {
   state: NodeRoleState
-  /** 节点卡片单行实时流转值（≤16 字） */
+  /** 节点卡片第 4 行实时流转值 */
   valueText: string
+  /** 遮罩隔离态第 2 行右侧短标（默认按模块区分「零金额隔离」或「无权限」） */
+  maskBadge?: string
   /** 抽屉两列真值清单：左侧可见/可操作 */
   visibleItems: readonly string[]
   /** 抽屉两列真值清单：右侧遮罩隔离/锁死边界 */
   maskedItems: readonly string[]
 }
 
-export interface WorkflowNodeData {
-  id: FlowNodeId
-  col: 1 | 2 | 3 | 4 | 5
-  lane: WorkflowLaneId
-  slot?: 'single' | 'top' | 'bottom'
-  /** 应用微标（1~2 个软件简称） */
+export interface EngineNodeData {
+  id: EngineNodeKey
   appBadge: string
   appKey: WorkflowAppKey
-  /** 4~7 字动作名 */
+  title: string
+  scaleBadge?: '1→N' | 'N→1'
+  rollupPath: string
+  hasFormula: boolean
+  liveValue: string
+  deltaTag?: string
+  deltaTone?: 'ok' | 'warning' | 'danger'
+  locked?: boolean
+  lockReason?: string
+  perspectives: Record<Exclude<WorkflowRoleLens, 'all'>, NodeRolePerspective>
+  allPerspective: Pick<NodeRolePerspective, 'visibleItems' | 'maskedItems'>
+  actions: readonly LineageWorkspaceAction[]
+  workspaceNote?: string
+}
+
+export interface WorkflowNodeData {
+  id: FlowNodeId
+  engineNodeKey: EngineNodeKey
+  col: 1 | 2 | 3 | 4 | 5
+  trackRow: WorkflowTrackRow
+  /** 底层资料读取或只读投影支撑节点（按需就近出现在 lower 槽位，微虚线描边） */
+  isSupport?: boolean
+  /** 应用彩色微标（如 Folio / Pacta / Stoka / Richer / Pacta ⇢ Stoka） */
+  appBadge: string
+  appKey: WorkflowAppKey
+  /** 第 1 行：100% 对应软件源码真实菜单的模块路径 */
+  modulePath: string
+  /** 第 2 行：负责该环节的接棒岗位 */
+  actorRole: string
+  /** 第 3 行：12~20 字直白动词短语 */
+  workAction: string
+  /** 抽屉标题与上下游跳转芯片短名 */
   title: string
   /** 分合数量关系微标（1→N 拆出/分发，N→1 归拢/汇总） */
   scaleBadge?: '1→N' | 'N→1'
@@ -101,7 +169,7 @@ export interface WorkflowNodeData {
   rollupPath: string
   /** 是否为算法节点（右上角显 ƒ） */
   hasFormula: boolean
-  /** 当前全局全景核心单行实时值（≤16 字） */
+  /** 第 4 行：当前实时算出的流转结果 */
   liveValue: string
   /** 试算相对基准变化时的紧凑 Δ 微标（无变化时 undefined） */
   deltaTag?: string
@@ -109,15 +177,29 @@ export interface WorkflowNodeData {
   /** 是否命中反向财务锁 */
   locked?: boolean
   lockReason?: string
-  /** 关联的数据流 */
-  streams: readonly DataStreamId[]
   /** 4 种角色的视野真值配置 */
   perspectives: Record<Exclude<WorkflowRoleLens, 'all'>, NodeRolePerspective>
-  /** 全局全景抽屉中的通用视野摘要 */
+  /** 全部岗位抽屉中的通用视野摘要 */
   allPerspective: Pick<NodeRolePerspective, 'visibleItems' | 'maskedItems'>
   /** 权限感知真实工作区直达 */
   actions: readonly LineageWorkspaceAction[]
   workspaceNote?: string
+}
+
+export interface WorkflowStageColumn {
+  col: 1 | 2 | 3 | 4 | 5
+  label: string
+}
+
+export interface WorkflowDefinitionMeta {
+  id: WorkflowId
+  group: WorkflowGroupId
+  navLabel: string
+  title: string
+  apps: readonly WorkflowAppKey[]
+  stages: readonly WorkflowStageColumn[]
+  edges: readonly LineageEdgeData[]
+  hasTopRail?: boolean
 }
 
 export type SandboxTopicId = 'overview' | '1' | '2' | '3' | '4' | '5' | '6'

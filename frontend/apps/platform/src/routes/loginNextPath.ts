@@ -138,16 +138,50 @@ const ALLOWED_WORKFLOW_FROM_SOURCES = new Set([
   'folio',
   'stoka',
 ])
+const ALLOWED_WORKFLOW_FLOWS = new Set([
+  'global',
+  'plan_supply',
+  'contract_alloc',
+  'dispatch_receipt',
+  'cost_alloc',
+  'invoice_settle_margin',
+])
+const LEGACY_STREAM_FLOW_MAP: Record<string, string> = {
+  goods_quota: 'contract_alloc',
+  docs_invoice: 'invoice_settle_margin',
+  cost_alloc: 'cost_alloc',
+  settlement_lock: 'invoice_settle_margin',
+  margin: 'invoice_settle_margin',
+}
 const ALLOWED_WORKFLOW_LENSES = new Set(['all', 'sales', 'supply', 'logistics', 'finance'])
-const ALLOWED_WORKFLOW_STREAMS = new Set(['all', 'goods_quota', 'docs_invoice', 'cost_alloc', 'settlement_lock', 'margin'])
-const ALLOWED_WORKFLOW_NODES = new Set(['N1', 'N2', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12'])
+const ALLOWED_WORKFLOW_NODES_BY_FLOW: Record<string, ReadonlySet<string>> = {
+  global: new Set(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11']),
+  plan_supply: new Set(['P1', 'P2', 'P3', 'P4', 'P5']),
+  contract_alloc: new Set(['C0', 'C1', 'C2', 'C3', 'C4']),
+  dispatch_receipt: new Set(['D0', 'D1', 'D2', 'D3', 'D4']),
+  cost_alloc: new Set(['E1', 'E2', 'E3', 'E4', 'E5']),
+  invoice_settle_margin: new Set(['F0', 'F1', 'F2', 'F3', 'F4', 'F5']),
+}
+const LEGACY_ENGINE_NODE_MAP: Record<string, string> = {
+  N1: 'G1',
+  N2: 'G5',
+  N4: 'G2',
+  N5: 'G3',
+  N6: 'G4',
+  N7: 'G6',
+  N8: 'G7',
+  N9: 'G8',
+  N10: 'G9',
+  N11: 'G10',
+  N12: 'G11',
+}
 const LEGACY_TOPIC_NODE_MAP: Record<string, string> = {
-  '1': 'N4',
-  '2': 'N7',
-  '3': 'N8',
-  '4': 'N10',
-  '5': 'N11',
-  '6': 'N12',
+  '1': 'G2',
+  '2': 'G6',
+  '3': 'G7',
+  '4': 'G9',
+  '5': 'G10',
+  '6': 'G11',
 }
 
 export function canonicalOverviewPath(sourcePath?: string | null): string {
@@ -161,23 +195,32 @@ export function canonicalOverviewPath(sourcePath?: string | null): string {
 
     if (view === 'workflow' || mode === 'sandbox') {
       nextParams.set('view', 'workflow')
+      const rawFlow = sourceUrl.searchParams.get('flow')
+      const legacyStream = sourceUrl.searchParams.get('stream')
+      const resolvedFlow = rawFlow && ALLOWED_WORKFLOW_FLOWS.has(rawFlow)
+        ? rawFlow
+        : legacyStream && LEGACY_STREAM_FLOW_MAP[legacyStream]
+          ? LEGACY_STREAM_FLOW_MAP[legacyStream]!
+          : 'global'
+      if (resolvedFlow !== 'global') {
+        nextParams.set('flow', resolvedFlow)
+      }
       const lens = sourceUrl.searchParams.get('lens')
       if (lens && ALLOWED_WORKFLOW_LENSES.has(lens) && lens !== 'all') {
         nextParams.set('lens', lens)
       }
-      const stream = sourceUrl.searchParams.get('stream')
-      if (stream && ALLOWED_WORKFLOW_STREAMS.has(stream) && stream !== 'all') {
-        nextParams.set('stream', stream)
-      }
       const rawNode = sourceUrl.searchParams.get('node')
       const legacyTopic = sourceUrl.searchParams.get('topic')
-      const mappedNode = rawNode && ALLOWED_WORKFLOW_NODES.has(rawNode)
-        ? rawNode
+      const allowedNodes = ALLOWED_WORKFLOW_NODES_BY_FLOW[resolvedFlow] ?? ALLOWED_WORKFLOW_NODES_BY_FLOW.global!
+      const candidateNode = rawNode
+        ? allowedNodes.has(rawNode)
+          ? rawNode
+          : LEGACY_ENGINE_NODE_MAP[rawNode] ?? null
         : legacyTopic && LEGACY_TOPIC_NODE_MAP[legacyTopic]
           ? LEGACY_TOPIC_NODE_MAP[legacyTopic]
           : null
-      if (mappedNode) {
-        nextParams.set('node', mappedNode)
+      if (candidateNode && allowedNodes.has(candidateNode)) {
+        nextParams.set('node', candidateNode)
       }
       if (from && ALLOWED_WORKFLOW_FROM_SOURCES.has(from) && from !== 'overview') {
         nextParams.set('from', from)

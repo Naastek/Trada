@@ -95,15 +95,33 @@ describe('login destination paths', () => {
 
     expect(isLegacyOverviewNextPath('/trada/passauth/?view=overview&flow=plan-order-seal')).toBe(true)
     expect(canonicalOverviewPath('/trada/passauth/?view=overview#top')).toBe('/trada/#top')
-    expect(canonicalOverviewPath('/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta')).toBe(
-      '/trada/?view=workflow&lens=sales&stream=cost_alloc&node=N8&from=pacta',
+    expect(canonicalOverviewPath('/trada/?view=workflow&flow=global&lens=sales&node=G7&from=pacta')).toBe(
+      '/trada/?view=workflow&lens=sales&node=G7&from=pacta',
+    )
+    expect(canonicalOverviewPath('/trada/?view=workflow&flow=cost_alloc&lens=finance&node=E3&from=pacta')).toBe(
+      '/trada/?view=workflow&flow=cost_alloc&lens=finance&node=E3&from=pacta',
+    )
+    expect(canonicalOverviewPath('/trada/?view=workflow&flow=plan_supply&node=P5')).toBe(
+      '/trada/?view=workflow&flow=plan_supply&node=P5',
+    )
+    expect(canonicalOverviewPath('/trada/?view=workflow&flow=invalid&node=E3')).toBe('/trada/?view=workflow')
+    // Legacy stream smooth maps to flow, and legacy N8 maps to G7 on global flow
+    expect(canonicalOverviewPath('/trada/?view=workflow&lens=sales&stream=cost_alloc&from=pacta')).toBe(
+      '/trada/?view=workflow&flow=cost_alloc&lens=sales&from=pacta',
+    )
+    expect(canonicalOverviewPath('/trada/?view=workflow&node=N8&from=pacta')).toBe(
+      '/trada/?view=workflow&node=G7&from=pacta',
     )
     expect(canonicalOverviewPath('/trada/?view=workflow&from=https://evil.example')).toBe('/trada/?view=workflow')
-    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=pacta')).toBe('/trada/?view=workflow&node=N8&from=pacta')
-    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=https://evil.example')).toBe('/trada/?view=workflow&node=N8')
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=pacta')).toBe('/trada/?view=workflow&node=G7&from=pacta')
+    expect(canonicalOverviewPath('/trada/?mode=sandbox&topic=3&from=https://evil.example')).toBe('/trada/?view=workflow&node=G7')
     expect(resolvePostLoginDestination(operator, '/trada/?mode=sandbox&topic=5&from=richer')).toEqual({
       kind: 'overview',
-      url: '/trada/?view=workflow&node=N11&from=richer',
+      url: '/trada/?view=workflow&node=G10&from=richer',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/?view=workflow&flow=dispatch_receipt&node=D2')).toEqual({
+      kind: 'overview',
+      url: '/trada/?view=workflow&flow=dispatch_receipt&node=D2',
     })
 
     expect(resolvePostLoginDestination(operator, null, { pathname: '/trada/login', search: '', hash: '' })).toEqual({

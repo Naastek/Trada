@@ -43,7 +43,7 @@ export interface FlowNodeDrawerProps {
 }
 
 const DRAWER_ROLE_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string }> = [
-  { value: 'all', label: '全局' },
+  { value: 'all', label: '全部岗位' },
   { value: 'sales', label: '业务员' },
   { value: 'supply', label: '计划供应链' },
   { value: 'logistics', label: '制单物流' },
@@ -92,7 +92,7 @@ export function FlowNodeDrawer({
   }, [roleLens, node?.id])
 
   const nodeById = new Map(allNodes.map((n) => [n.id, n]))
-  const presets = node ? NODE_SCENARIO_PRESETS[node.id] ?? [] : []
+  const presets = node ? NODE_SCENARIO_PRESETS[node.engineNodeKey] ?? [] : []
 
   const activeVisibility = node
     ? inspectLens === 'all'
@@ -104,7 +104,7 @@ export function FlowNodeDrawer({
     const { planAmplify: pa, topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
     const prev = previousChain
 
-    switch (activeNode.id) {
+    switch (activeNode.engineNodeKey) {
       case 'N1':
         return (
           <EquationSlip
@@ -729,7 +729,7 @@ export function FlowNodeDrawer({
   }
 
   const renderTunerControls = (activeNode: WorkflowNodeData) => {
-    switch (activeNode.id) {
+    switch (activeNode.engineNodeKey) {
       case 'N2':
         return (
           <div className="wf-tuner-grid">
@@ -1122,10 +1122,11 @@ export function FlowNodeDrawer({
     >
       {node && activeVisibility ? (
         <div className="wf-drawer-body" data-testid="workflow-node-drawer">
-          {/* 1. 头部归属 + 归拢与拆分路径条 + 上下游可点击跳转芯片 */}
+          {/* 1. 头部归属（在哪儿 · 谁来做 · 干什么）+ 归拢与拆分路径条 + 上下游可点击跳转芯片 */}
           <div className="wf-drawer-head">
             <div className="wf-drawer-head__badges">
               <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
+              <span className="wf-drawer-module-path">{node.modulePath}</span>
               {node.scaleBadge ? (
                 <span
                   className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
@@ -1140,6 +1141,11 @@ export function FlowNodeDrawer({
                   <span>{node.lockReason ?? '受财务锁保护'}</span>
                 </span>
               ) : null}
+            </div>
+            <div className="wf-drawer-guide">
+              <span className="wf-drawer-guide__actor">{node.actorRole}</span>
+              <span className="wf-drawer-guide__sep" aria-hidden="true">·</span>
+              <span className="wf-drawer-guide__action">{node.workAction}</span>
             </div>
             <div className="wf-rollup-bar" data-testid="workflow-rollup-path">
               <span className="wf-rollup-bar__label">归拢与拆分路径</span>

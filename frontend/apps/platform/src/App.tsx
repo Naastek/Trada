@@ -7,11 +7,16 @@ import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPrelo
 import {
   Activity,
   Briefcase,
+  FileSignature,
   Home,
   LayoutGrid,
   Link2,
   LogOut,
   Network,
+  PackageSearch,
+  ReceiptText,
+  TrendingUp,
+  Truck,
   Users,
   Workflow,
 } from 'lucide-react'
@@ -33,6 +38,7 @@ import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import {
   AppShell,
   MobileMenuLogoutAction,
+  MobileMenuSection,
   SidebarNavGroup,
   SidebarUserMenu,
   SidebarUserMenuAction,
@@ -65,20 +71,25 @@ import {
   ALL_SANDBOX_MODULES,
   WORKFLOW_DATAFLOW_DISPLAY_NAME,
   WORKFLOW_DATAFLOW_ENGLISH_NAME,
+  isNodeInWorkflow,
   isWorkflowDataflowSearch,
   legacyTopicToNodeId,
   normalizeFlowNodeId,
   normalizeSandboxSourceApp,
+  normalizeWorkflowId,
   normalizeWorkflowRoleLens,
-  normalizeWorkflowStreamFilter,
   resolveSandboxReturnTarget,
 } from '../../../integrations/tradeLineage/sandboxLinks'
+import {
+  WORKFLOW_DEFINITIONS,
+  WORKFLOW_NAV_GROUPS,
+} from '../../../integrations/tradeLineage/workflowCatalog'
 import type {
   FlowNodeId,
   SandboxModuleKey,
   SandboxSourceApp,
+  WorkflowId,
   WorkflowRoleLens,
-  WorkflowStreamFilter,
 } from '../../../integrations/tradeLineage/types'
 import {
   canonicalOverviewPath,
@@ -141,17 +152,21 @@ function initialWorkflowPageActive(): boolean {
   return isWorkflowDataflowSearch(window.location.search)
 }
 
+function initialWorkflowFlow(): WorkflowId {
+  const params = new URLSearchParams(window.location.search)
+  return normalizeWorkflowId(params.get('flow'), params.get('stream'))
+}
+
 function initialWorkflowLens(): WorkflowRoleLens {
   return normalizeWorkflowRoleLens(new URLSearchParams(window.location.search).get('lens'))
 }
 
-function initialWorkflowStream(): WorkflowStreamFilter {
-  return normalizeWorkflowStreamFilter(new URLSearchParams(window.location.search).get('stream'))
-}
-
-function initialWorkflowNode(): FlowNodeId | null {
+function initialWorkflowNode(flowId: WorkflowId = initialWorkflowFlow()): FlowNodeId | null {
   const params = new URLSearchParams(window.location.search)
-  return normalizeFlowNodeId(params.get('node')) ?? legacyTopicToNodeId(params.get('topic'))
+  return (
+    normalizeFlowNodeId(params.get('node'), flowId) ??
+    normalizeFlowNodeId(legacyTopicToNodeId(params.get('topic')), flowId)
+  )
 }
 
 function initialWorkflowFrom(): SandboxSourceApp | null {
@@ -182,12 +197,12 @@ function writePassAuthViewToUrl(view: PassAuthView, workflowActive = false) {
     url.searchParams.delete('section')
     url.searchParams.delete('app')
     url.searchParams.delete('next')
-    url.searchParams.delete('flow')
     if (workflowActive) {
       const canonical = canonicalOverviewPath(`${url.pathname}${url.search}${url.hash}`)
       window.history.replaceState(window.history.state, '', canonical)
       return
     }
+    url.searchParams.delete('flow')
     url.searchParams.delete('view')
     url.searchParams.delete('mode')
     url.searchParams.delete('topic')
@@ -230,6 +245,14 @@ const WORKFLOW_SWITCH_OPTIONS = TRADA_APP_SWITCH_OPTIONS.map((option) => ({
   ...option,
   current: false,
 }))
+const WORKFLOW_NAV_ICON_BY_ID: Record<WorkflowId, typeof Workflow> = {
+  global: Workflow,
+  plan_supply: PackageSearch,
+  contract_alloc: FileSignature,
+  dispatch_receipt: Truck,
+  cost_alloc: ReceiptText,
+  invoice_settle_margin: TrendingUp,
+}
 
 function accountStatusLabel(status: CurrentAccount['status']) {
   return status === 'active' ? '启用' : '停用'
@@ -381,9 +404,11 @@ function PassAuthWorkspace({
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [workflowPageActive, setWorkflowPageActive] = useState<boolean>(initialWorkflowPageActive)
+  const [workflowFlow, setWorkflowFlow] = useState<WorkflowId>(initialWorkflowFlow)
   const [workflowLens, setWorkflowLens] = useState<WorkflowRoleLens>(initialWorkflowLens)
-  const [workflowStream, setWorkflowStream] = useState<WorkflowStreamFilter>(initialWorkflowStream)
-  const [workflowNode, setWorkflowNode] = useState<FlowNodeId | null>(initialWorkflowNode)
+  const [workflowNode, setWorkflowNode] = useState<FlowNodeId | null>(() =>
+    initialWorkflowNode(initialWorkflowFlow()),
+  )
   const [workflowFrom, setWorkflowFrom] = useState<SandboxSourceApp | null>(initialWorkflowFrom)
   const [softwareApp, setSoftwareApp] = useState<'matrix' | ModuleKey>(initialSoftwareApp)
   const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
@@ -471,9 +496,10 @@ function PassAuthWorkspace({
             : 'account',
       )
       setWorkflowPageActive(initialWorkflowPageActive())
+      const nextFlow = initialWorkflowFlow()
+      setWorkflowFlow(nextFlow)
       setWorkflowLens(initialWorkflowLens())
-      setWorkflowStream(initialWorkflowStream())
-      setWorkflowNode(initialWorkflowNode())
+      setWorkflowNode(initialWorkflowNode(nextFlow))
       setWorkflowFrom(initialWorkflowFrom())
       setSoftwareApp(initialSoftwareApp())
       setDrawerAccountId(initialDrawerAccount())
@@ -567,34 +593,54 @@ function PassAuthWorkspace({
     setView('users')
   }
 
-  function openWorkflowPage() {
+  function openWorkflowPage(nextFlow: WorkflowId = 'global') {
     const url = new URL(window.location.href)
     url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
     url.search = ''
     url.searchParams.set('view', 'workflow')
+    if (nextFlow !== 'global') url.searchParams.set('flow', nextFlow)
     pushPassAuthViewHistory(url)
     setWorkflowFrom(null)
+    setWorkflowFlow(nextFlow)
     setWorkflowLens('all')
-    setWorkflowStream('all')
     setWorkflowNode(null)
     setWorkflowPageActive(true)
   }
 
+  function selectWorkflowFlow(nextFlow: WorkflowId) {
+    setMobileMenuOpen(false)
+    if (nextFlow === workflowFlow) return
+    const nextNode = workflowNode && isNodeInWorkflow(nextFlow, workflowNode) ? workflowNode : null
+    setWorkflowFlow(nextFlow)
+    setWorkflowNode(nextNode)
+    const url = new URL(window.location.href)
+    url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
+    url.search = ''
+    url.searchParams.set('view', 'workflow')
+    if (nextFlow !== 'global') url.searchParams.set('flow', nextFlow)
+    if (workflowLens !== 'all') url.searchParams.set('lens', workflowLens)
+    if (nextNode) url.searchParams.set('node', nextNode)
+    if (workflowFrom && workflowFrom !== 'overview') {
+      url.searchParams.set('from', workflowFrom)
+    }
+    pushPassAuthViewHistory(url)
+  }
+
   function syncWorkflowUrlState(next: {
+    flow: WorkflowId
     lens: WorkflowRoleLens
-    stream: WorkflowStreamFilter
     node: FlowNodeId | null
   }) {
+    setWorkflowFlow(next.flow)
     setWorkflowLens(next.lens)
-    setWorkflowStream(next.stream)
     setWorkflowNode(next.node)
     if (!workflowPageActive) return
     const url = new URL(window.location.href)
     url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
     url.search = ''
     url.searchParams.set('view', 'workflow')
+    if (next.flow !== 'global') url.searchParams.set('flow', next.flow)
     if (next.lens !== 'all') url.searchParams.set('lens', next.lens)
-    if (next.stream !== 'all') url.searchParams.set('stream', next.stream)
     if (next.node) url.searchParams.set('node', next.node)
     if (workflowFrom && workflowFrom !== 'overview') {
       url.searchParams.set('from', workflowFrom)
@@ -613,8 +659,8 @@ function PassAuthWorkspace({
     url.search = ''
     pushPassAuthViewHistory(url)
     setWorkflowFrom(null)
+    setWorkflowFlow('global')
     setWorkflowLens('all')
-    setWorkflowStream('all')
     setWorkflowNode(null)
     setWorkflowPageActive(false)
   }
@@ -657,8 +703,8 @@ function PassAuthWorkspace({
     const params = new URLSearchParams()
     if (workflowPageActive) {
       params.set('view', 'workflow')
+      if (workflowFlow !== 'global') params.set('flow', workflowFlow)
       if (workflowLens !== 'all') params.set('lens', workflowLens)
-      if (workflowStream !== 'all') params.set('stream', workflowStream)
       if (workflowNode) params.set('node', workflowNode)
       if (workflowFrom && workflowFrom !== 'overview') {
         params.set('from', workflowFrom)
@@ -666,7 +712,7 @@ function PassAuthWorkspace({
     }
     const search = params.toString()
     return canonicalOverviewPath(`${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}`)
-  }, [workflowFrom, workflowLens, workflowNode, workflowPageActive, workflowStream])
+  }, [workflowFlow, workflowFrom, workflowLens, workflowNode, workflowPageActive])
 
   return (
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><TableViewSyncProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT} userLabel={account.displayName || account.username}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
@@ -689,34 +735,60 @@ function PassAuthWorkspace({
           mobile={{
             menuOpen: mobileMenuOpen,
             onToggleMenu: () => setMobileMenuOpen((value) => !value),
-            subtitle: WORKFLOW_DATAFLOW_DISPLAY_NAME,
+            subtitle: WORKFLOW_DEFINITIONS[workflowFlow].navLabel,
             productActions: <FeishuSettingsMobileAction />,
             menu: (
               <>
-                <button
-                  aria-current="page"
-                  className="mobile-menu__item mobile-menu__item--active"
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  <Workflow aria-hidden="true" size={16} />
-                  <span>{WORKFLOW_DATAFLOW_DISPLAY_NAME}</span>
-                </button>
+                {WORKFLOW_NAV_GROUPS.map((group) => (
+                  <MobileMenuSection key={group.id} label={group.label}>
+                    {group.flowIds.map((flowId) => {
+                      const def = WORKFLOW_DEFINITIONS[flowId]
+                      const Icon = WORKFLOW_NAV_ICON_BY_ID[flowId]
+                      const active = workflowFlow === flowId
+                      return (
+                        <button
+                          key={flowId}
+                          aria-current={active ? 'page' : undefined}
+                          className={`mobile-menu__item${active ? ' mobile-menu__item--active' : ''}`}
+                          type="button"
+                          onClick={() => selectWorkflowFlow(flowId)}
+                        >
+                          <Icon aria-hidden="true" size={16} />
+                          <span>{def.navLabel}</span>
+                        </button>
+                      )
+                    })}
+                  </MobileMenuSection>
+                ))}
                 <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void requestLogout()} />
               </>
             ),
           }}
           nav={
-            <nav aria-label="Flow 导航" className="nav-list">
-              <button
-                aria-current="page"
-                className="nav-item nav-item--active"
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <Workflow aria-hidden="true" size={16} />
-                <span>{WORKFLOW_DATAFLOW_DISPLAY_NAME}</span>
-              </button>
+            <nav aria-label="Flow 导航" className="nav-list wf-sidebar-nav">
+              {WORKFLOW_NAV_GROUPS.map((group) => (
+                <SidebarNavGroup key={group.id} label={group.label}>
+                  {group.flowIds.map((flowId) => {
+                    const def = WORKFLOW_DEFINITIONS[flowId]
+                    const Icon = WORKFLOW_NAV_ICON_BY_ID[flowId]
+                    const active = workflowFlow === flowId
+                    return (
+                      <button
+                        key={flowId}
+                        aria-current={active ? 'page' : undefined}
+                        aria-label={def.navLabel}
+                        className={`nav-item${active ? ' nav-item--active' : ''}`}
+                        title={def.navLabel}
+                        type="button"
+                        onClick={() => selectWorkflowFlow(flowId)}
+                      >
+                        <Icon aria-hidden="true" size={16} />
+                        <span>{def.navLabel}</span>
+                      </button>
+                    )
+                  })}
+                </SidebarNavGroup>
+              ))}
             </nav>
           }
           onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -740,8 +812,8 @@ function PassAuthWorkspace({
         >
           <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载工作流…" /></FullscreenState>}>
             <WorkflowDataflowPage
+              flowId={workflowFlow}
               initialRoleLens={workflowLens}
-              initialStream={workflowStream}
               initialNodeId={workflowNode}
               fromSource={workflowFrom}
               authorizedApps={authorizedSandboxApps}

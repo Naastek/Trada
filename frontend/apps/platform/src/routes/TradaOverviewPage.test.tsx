@@ -99,6 +99,27 @@ describe('TradaOverviewPage integration in PassAuth', () => {
 
     const flowSidebar = screen.getByRole('complementary', { name: 'Flow 侧边栏' })
     expect(within(flowSidebar).getByText('Flow')).toBeInTheDocument()
+    // Sidebar renders 2 groups (全景总览 + 专项工作流) with 6 workflows
+    const flowNav = within(flowSidebar).getByRole('navigation', { name: 'Flow 导航' })
+    expect(within(flowNav).getByRole('region', { name: '全景总览' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('region', { name: '专项工作流' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('button', { name: '全局业务总流程' })).toHaveAttribute('aria-current', 'page')
+    expect(within(flowNav).getByRole('button', { name: '库存计划与补采测算' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('button', { name: '签约归组与配货拆单' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('button', { name: '排车发运、签收与货损' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
+    expect(within(flowNav).getByRole('button', { name: '交票核销、锁单与毛利' })).toBeInTheDocument()
+
+    // Switching to a specialized workflow updates URL (?view=workflow&flow=cost_alloc) & clears unrelated drawer
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G7"]')!)
+    expect(await screen.findByTestId('workflow-node-drawer')).toBeInTheDocument()
+    await user.click(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' }))
+    expect(window.location.search).toBe('?view=workflow&flow=cost_alloc')
+    expect(await screen.findByRole('heading', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByTestId('workflow-node-drawer')).not.toBeInTheDocument()
+    })
+
     await user.click(within(flowSidebar).getByRole('button', { name: '所有应用' }))
     const switchMenu = await screen.findByRole('menu', { name: '所有应用' })
     const overviewMenuItem = within(switchMenu).getByRole('menuitem', { name: '应用选择' })
@@ -125,17 +146,26 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(document.title).toBe('Trada｜所有应用')
   })
 
-  it('smoothly opens Flow for legacy ?mode=sandbox&topic=3 and canonicalizes URL', async () => {
+  it('smoothly opens Flow for legacy ?mode=sandbox&topic=3 and preserves ?view=workflow&flow=<id> on direct load', async () => {
     window.history.replaceState(null, '', '/trada/?mode=sandbox&topic=3')
     mockFetchForAdmin()
 
-    render(<App />)
+    const { unmount } = render(<App />)
 
     expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: '订单与合同费用' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '业务费用登记' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/')
-    expect(window.location.search).toBe('?view=workflow&node=N8')
+    expect(window.location.search).toBe('?view=workflow&node=G7')
     expect(document.title).toBe('Flow｜工作流')
+    unmount()
+
+    // Direct entry with ?view=workflow&flow=cost_alloc&node=E2 must NOT strip flow param
+    window.history.replaceState(null, '', '/trada/?view=workflow&flow=cost_alloc&node=E2')
+    mockFetchForAdmin()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '业务费用登记' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=workflow&flow=cost_alloc&node=E2')
   })
 
   it('extracts only same-origin /trada/<app>/assets/ scripts and stylesheets and prefetches authorized apps on hover/focus with deduplication', async () => {
