@@ -27,6 +27,7 @@
 | `@trada/ui/toast` | `ToastProvider`, `useToast` | Single app-level transient feedback |
 | `@trada/ui/shell` | `AppShell`, `SidebarUserMenu` | Shared app navigation shell & mobile menu |
 | `@trada/ui/workspaceTabs` | `WorkspaceTabsPage` | Sticky horizontally scrollable workspace tabs |
+| `@trada/ui/visualManual` | `VisualManualPage`, `ManualFlowDiagram`, `ManualUiAnatomy`, `ManualStepStrip`, `ManualFormulaBar`, `ManualRuleContrast` | Site-wide "操作指南" visual manual tabs, clickable SVG flowcharts, interactive vector UI anatomy schematics, formula bars & do/don't rules |
 | `@trada/ui/scrollArea` | `ScrollArea` | Shared scrollbars + horizontal sticky-column scroll state |
 | `@trada/ui/theme` | `ThemeProvider`, `useTheme`, `ThemeSelector` | 4 controlled brand presets (`turquoise`, `indigo`, `terracotta`, `graphite`) |
 | `@trada/ui/evidence` | `EvidenceMarker`, `FieldProvenance`, `DocumentViewportToolbar`, `useEvidenceSync`, `useDocumentTouchZoom` | Document/image evidence review |

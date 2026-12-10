@@ -415,6 +415,20 @@ const SCOPED_SHARED_MODULE_SPECS = [
     scope: 'apps',
     reason: 'shared-ui-frontend-source',
   },
+  {
+    path: 'trada/design-system/src/visualManual.tsx',
+    packageName: '@trada/ui',
+    exportSubpath: '@trada/ui/visualManual',
+    scope: 'apps',
+    reason: 'shared-ui-frontend-source',
+  },
+  {
+    path: 'trada/design-system/src/styles/visualManual.css',
+    packageName: '@trada/ui',
+    exportSubpath: '@trada/ui/visualManual',
+    scope: 'apps',
+    reason: 'shared-ui-frontend-source',
+  },
 ]
 
 function walkRuntimeSources(repoRoot, dir, out = []) {

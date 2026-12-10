@@ -2199,6 +2199,67 @@
           "status": "inspected"
         }
       ]
+    },
+    {
+      "entry": "./visualManual",
+      "source": "trada/design-system/src/visualManual.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "candidate",
+      "invariant": "业务无关的操作指南可视化原语：页签骨架、SVG有向可跳页流程图、矢量界面解剖双向联动与算式/红线对比",
+      "excludes": [
+        "业务数据与权限",
+        "业务API与写入流程",
+        "具体AppKey硬编码"
+      ],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": [
+            "ManualAnatomyAnnotation",
+            "ManualAnatomyPreset",
+            "ManualDefaultTabKey",
+            "ManualFlowColumn",
+            "ManualFlowDiagram",
+            "ManualFlowDiagramProps",
+            "ManualFlowEdge",
+            "ManualFlowEdgeTone",
+            "ManualFlowNode",
+            "ManualFlowNodeKind",
+            "ManualFormulaBar",
+            "ManualFormulaBarProps",
+            "ManualFormulaToken",
+            "ManualFormulaTokenKind",
+            "ManualFormulaTokenTone",
+            "ManualRuleContrast",
+            "ManualRuleContrastItem",
+            "ManualRuleContrastProps",
+            "ManualSplitCanvasDecoration",
+            "ManualStepItem",
+            "ManualStepStrip",
+            "ManualStepStripProps",
+            "ManualUiAnatomy",
+            "ManualUiAnatomyProps",
+            "VisualManualPage",
+            "VisualManualPageProps",
+            "VisualManualTab"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": false,
+      "adapters": [],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/visualManual.tsx",
+          "status": "inspected"
+        },
+        {
+          "kind": "behavior",
+          "path": "trada/design-system/test/visual-manual.test.mjs",
+          "status": "pass"
+        }
+      ]
     }
   ],
   "modules": {
@@ -2488,6 +2549,10 @@
       "layer": "pattern",
       "owner": "@trada/ui"
     },
+    "trada/design-system/src/styles/visualManual.css": {
+      "layer": "pattern",
+      "owner": "@trada/ui"
+    },
     "trada/design-system/src/summaryModel.ts": {
       "layer": "pattern",
       "owner": "@trada/ui"
@@ -2517,6 +2582,10 @@
       "owner": "@trada/ui"
     },
     "trada/design-system/src/workspaceTabs.tsx": {
+      "layer": "pattern",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/visualManual.tsx": {
       "layer": "pattern",
       "owner": "@trada/ui"
     },
