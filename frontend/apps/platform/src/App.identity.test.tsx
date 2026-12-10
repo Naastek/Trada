@@ -51,7 +51,7 @@ describe('PassAuth UI', () => {
     const drawer = await screen.findByRole('dialog')
     await user.click(within(drawer).getByRole('tab', { name: '生效核查' }))
 
-    expect(await within(drawer).findByText('10 款业务软件生效状态核查')).toBeInTheDocument()
+    expect(await within(drawer).findByText('8 款业务软件生效状态核查')).toBeInTheDocument()
     expect(await within(drawer).findByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
 
     expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/login', expect.anything())

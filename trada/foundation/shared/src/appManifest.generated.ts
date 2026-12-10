@@ -170,33 +170,6 @@ export const RAW_TRADA_APP_MANIFEST = {
       }
     },
     {
-      "key": "calculator",
-      "technicalKey": "calculator",
-      "label": "Calculator",
-      "chineseName": "盈利测算",
-      "kind": "business-app",
-      "lifecycle": "active",
-      "runtimeEnabled": true,
-      "grantable": true,
-      "localPort": 8796,
-      "publicBasePath": "/trada/calculator/",
-      "apiBasePath": "/trada/calculator/api",
-      "frontend": {
-        "workspace": "frontend/apps/calculator",
-        "packageName": "@trada/calculator-web",
-        "sourceRoots": [
-          "src"
-        ]
-      },
-      "backend": {
-        "workspace": "backend/apps/calculator",
-        "packageName": "@trada/calculator-api",
-        "sourceRoots": [
-          "server"
-        ]
-      }
-    },
-    {
       "key": "folio",
       "technicalKey": "folio",
       "label": "Folio",

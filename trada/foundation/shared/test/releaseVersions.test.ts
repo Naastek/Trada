@@ -112,7 +112,7 @@ it('uses the highest bump level across merged branch commits and ignores docs, t
   identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
   expect(identity.trada.version).toBe('1.3.0')
   expect(identity.apps.stoka.version).toBe('1.1.0')
-  expect(identity.apps.calculator.version).toBe('1.0.0')
+  expect(identity.apps.expenses.version).toBe('1.0.0')
 })
 
 it('links shared modules only to their actual consumer apps without bumping unrelated apps', () => {
@@ -124,7 +124,7 @@ it('links shared modules only to their actual consumer apps without bumping unre
   for (const consumer of ['folio', 'formdesk', 'richer', 'stoka', 'label'] as const) {
     expect(identity.apps[consumer].version).toBe('1.1.0')
   }
-  for (const unrelated of ['passauth', 'seal', 'expenses', 'calculator'] as const) {
+  for (const unrelated of ['passauth', 'seal', 'expenses'] as const) {
     expect(identity.apps[unrelated].version).toBe('1.0.0')
   }
 })

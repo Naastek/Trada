@@ -161,28 +161,6 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly sourceRoots: readonly ["server"];
     };
 }, {
-    readonly key: "calculator";
-    readonly technicalKey: "calculator";
-    readonly label: "Calculator";
-    readonly chineseName: "盈利测算";
-    readonly kind: "business-app";
-    readonly lifecycle: "active";
-    readonly runtimeEnabled: true;
-    readonly grantable: true;
-    readonly localPort: 8796;
-    readonly publicBasePath: "/trada/calculator/";
-    readonly apiBasePath: "/trada/calculator/api";
-    readonly frontend: {
-        readonly workspace: "frontend/apps/calculator";
-        readonly packageName: "@trada/calculator-web";
-        readonly sourceRoots: readonly ["src"];
-    };
-    readonly backend: {
-        readonly workspace: "backend/apps/calculator";
-        readonly packageName: "@trada/calculator-api";
-        readonly sourceRoots: readonly ["server"];
-    };
-}, {
     readonly key: "folio";
     readonly technicalKey: "folio";
     readonly label: "Folio";

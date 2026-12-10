@@ -82,14 +82,6 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     dataBoundaryHint: '报销批次严格按本人隔离，系统管理员亦不可查看他人私人报销草稿；规则配置仅系统管理员可改。',
   },
   {
-    key: 'calculator',
-    label: getTradaApp('calculator').label,
-    cn: '盈利测算',
-    paradigm: 'capability',
-    category: '效率工具',
-    dataBoundaryHint: '测算记录严格按本人隔离，系统管理员亦不读取他人私人测算记录。',
-  },
-  {
     key: 'label',
     label: getTradaApp('label').label,
     cn: '标签',
@@ -113,7 +105,6 @@ export const SOFTWARE_CATEGORIES: readonly SoftwareCategory[] = [
 export const CAPABILITY_APP_KEYS: readonly CapabilityApp[] = [
   'folio',
   'expenses',
-  'calculator',
   'label',
 ]
 

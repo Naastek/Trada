@@ -12,7 +12,7 @@ test('backs up grants and audit before deleting only the disabled target, anonym
   platform.exec("create table shared_accounts(id text primary key,status text); insert into shared_accounts values('member','active')")
   const dbs = []
   try {
-    for (const app of ['folio', 'expenses', 'calculator', 'label']) {
+    for (const app of ['folio', 'expenses', 'label']) {
       options[`${app}Sqlite`] = path.join(root, `${app}.sqlite`)
       const db = new DatabaseSync(options[`${app}Sqlite`]); dbs.push(db)
       db.exec(`create table ${app}_capability_overrides(auth_user_id text primary key,denied_keys_json text,version integer,updated_at text); create table ${app}_capability_audit(id text primary key,actor_auth_user_id text,target_auth_user_id text,action text,version integer,created_at text); insert into ${app}_capability_overrides values('other','[]',1,'now'); insert into ${app}_capability_audit values('event','member','member','update_capabilities',1,'now')`)
@@ -22,7 +22,7 @@ test('backs up grants and audit before deleting only the disabled target, anonym
     assert.throws(() => eraseAccountCapabilities(options, true), /disabled first/)
     platform.exec("update shared_accounts set status='disabled'")
     eraseAccountCapabilities(options, true)
-    for (const [index, app] of ['folio', 'expenses', 'calculator', 'label'].entries()) {
+    for (const [index, app] of ['folio', 'expenses', 'label'].entries()) {
       const db = dbs[index]
       assert.equal(db.prepare(`select count(*) as n from ${app}_capability_overrides`).get().n, 1)
       const audit = db.prepare(`select * from ${app}_capability_audit`).get()

@@ -3,7 +3,7 @@
  * Single-pass consistent database snapshot backup for Trada deployments.
  * - frontend mode: 0 backups
  * - app mode: only affected app SQLite(s) and/or a single Core PG dump
- * - full mode: all 7 SQLite databases via node:sqlite online backup() + 1 Core PG pg_dump -Fc
+ * - full mode: all 6 SQLite databases via node:sqlite online backup() + 1 Core PG pg_dump -Fc
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -32,7 +32,6 @@ export function defaultSqlitePaths(env = process.env) {
     formdesk: env.TRADA_FORMDESK_SQLITE_PATH || env.FORMDESK_SQLITE_PATH || '/var/lib/formdesk/formdesk.sqlite',
     seal: env.TRADA_SEAL_SQLITE_PATH || '/var/lib/seal/seal.sqlite',
     expenses: env.TRADA_EXPENSES_SQLITE_PATH || '/var/lib/expenses/expenses.sqlite',
-    calculator: env.TRADA_CALCULATOR_SQLITE_PATH || '/var/lib/calculator/calculator.sqlite',
     label: env.TRADA_LABEL_SQLITE_PATH || '/var/lib/label/label.sqlite',
   }
 }
@@ -200,7 +199,7 @@ export async function createDeployBackup({
     }
 
     const manifest = {
-      schemaVersion: 4,
+      schemaVersion: 5,
       operation: mode === 'full' ? `production-deploy:${releaseId}` : `app-deploy:${releaseId}`,
       createdAt: new Date().toISOString(),
       artifacts,

@@ -102,16 +102,6 @@ describe('PassAuth module-access request seam', () => {
     })
   })
 
-  it('verifies Calculator through the activated manifest grant', async () => {
-    const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-user-4', moduleKey: 'calculator' as const }))
-    const access = await authenticatePassAuthModuleRequest({
-      cookieHeader: 'passauth_session=session-calculator', moduleKey: 'calculator', platformAuthMode: 'required', verifyPlatformAccess,
-      createHttpError: (status, message) => new HttpError(status, message), appLabel: 'Calculator 计算',
-    })
-    expect(access).toMatchObject({ accountId: 'auth-user-4', moduleKey: 'calculator' })
-    expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'calculator', sessionToken: 'session-calculator', debugToken: undefined })
-  })
-
   it('verifies Folio through its explicit manifest grant', async () => {
     const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-user-5', moduleKey: 'folio' as const }))
     const access = await authenticatePassAuthModuleRequest({

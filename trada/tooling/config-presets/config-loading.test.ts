@@ -39,7 +39,7 @@ async function loadRuntimeApps(): Promise<AppManifestEntry[]> {
     await readFile(resolve(repositoryRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'),
   ) as { apps: AppManifestEntry[] }
   const runtimeApps = manifest.apps.filter((app) => app.runtimeEnabled)
-  assert.ok(runtimeApps.length >= 10, `expected at least 10 runtimeEnabled apps in manifest, got ${runtimeApps.length}`)
+  assert.ok(runtimeApps.length >= 9, `expected at least 9 runtimeEnabled apps in manifest, got ${runtimeApps.length}`)
   return runtimeApps
 }
 

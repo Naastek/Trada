@@ -687,7 +687,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
         <FixedCapabilityConditions selectedModule={selectedModule} />
       </fieldset>
       {([
-        ['expenses', 'Expenses'], ['calculator', 'Calculator'], ['folio', FOLIO_BRAND],
+        ['expenses', 'Expenses'], ['folio', FOLIO_BRAND],
         ['label', 'Label'],
       ] as const).map(([key, label]) => <CapabilityPermissionEditor key={`${account.id}:${account.isPlatformAdmin}:${key}`} account={account} app={key} label={label}
         active={!selectedModule || selectedModule === key} onChange={updateCapabilityEditor} />)}

@@ -1,10 +1,10 @@
 # Trada 业务词典（CONTEXT.md）
 
-沉淀 Trada 10 款运行中应用的唯一业务定名、模块边界与禁用旧词；应用端口与状态以 `trada/foundation/shared/src/app-manifest.json` 为准。
+沉淀 Trada 9 款运行中应用的唯一业务定名、模块边界与禁用旧词；应用端口与状态以 `trada/foundation/shared/src/app-manifest.json` 为准。
 
-## 10 款运行中应用定名与导航文案
+## 9 款运行中应用定名与导航文案
 
-- **效率工具**：`FormDesk`（制单）、`Calculator`（盈利测算）、`Label`（标签）
+- **效率工具**：`FormDesk`（制单）、`Label`（标签）
 - **流程办理**：`Expenses`（报销）、`Seal`（用印）
 - **业务管理**：`Stoka`（计划）、`Pacta`（合同履约）、`Richer`（管理会计）
 - **基础服务**：`Folio`（资料）、`PassAuth`（账号）

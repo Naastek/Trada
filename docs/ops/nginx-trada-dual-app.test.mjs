@@ -113,7 +113,6 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/stoka/'), /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
   assert.match(locationBlock('/trada/seal/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/richer/'), /add_header\s+Cache-Control\s+"no-cache";/)
-  assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/label/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/pacta/'), /add_header\s+Cache-Control\s+"no-cache";/)
@@ -163,7 +162,6 @@ test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/formdesk/'), /try_files\s+\/formdesk\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/seal/'), /try_files\s+\/seal\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/richer/'), /try_files\s+\/richer\/index\.html\s+=404;/)
-  assert.match(locationBlock('/trada/calculator/'), /try_files\s+\/calculator\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/label/'), /try_files\s+\/label\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/pacta/'), /try_files\s+\/pacta\/index\.html\s+=404;/)
 })
@@ -183,7 +181,6 @@ test('Trada public routes are isolated under the /trada shared-server prefix', (
   assert.match(locationBlock('/trada/stoka'), /return\s+308\s+\/trada\/stoka\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/seal'), /return\s+308\s+\/trada\/seal\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/richer'), /return\s+308\s+\/trada\/richer\/\$is_args\$args;/)
-  assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/label'), /return\s+308\s+\/trada\/label\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/pacta'), /return\s+308\s+\/trada\/pacta\/\$is_args\$args;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
@@ -328,22 +325,6 @@ test('Richer routes proxy the dedicated API and serve the independent static SPA
   assert.match(shell, /try_files\s+\/richer\/index\.html\s+=404;/)
 })
 
-test('Calculator routes proxy the dedicated API and serve the independent static SPA', () => {
-  assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
-
-  const api = locationBlock('/trada/calculator/api/')
-  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8796\/api\//)
-  assert.ok(api.indexOf('proxy_cookie_path /calculator /trada/calculator;') < api.indexOf('proxy_cookie_path / /trada/calculator;'))
-
-  const assets = locationBlock('/trada/calculator/assets/')
-  assert.match(assets, /rewrite\s+\^\/trada\/calculator\/\(assets\/\.\*\)\$\s+\/calculator\/\$1\s+break;/)
-  assert.match(assets, /Cache-Control\s+"public, max-age=31536000, immutable";/)
-
-  const shell = locationBlock('/trada/calculator/')
-  assert.match(shell, /Cache-Control\s+"no-cache";/)
-  assert.match(shell, /try_files\s+\/calculator\/index\.html\s+=404;/)
-})
-
 test('Folio routes proxy its dedicated API and serve independent static identity', () => {
   assert.match(locationBlock('/trada/folio'), /return\s+308\s+\/trada\/folio\/\$is_args\$args;/)
   const api = locationBlock('/trada/folio/api/')
@@ -374,6 +355,8 @@ test('Label routes proxy only its public API and reject internal paths', () => {
 test('retired application paths are absent so requests fall through to /trada/ 404', () => {
   assert.doesNotMatch(config, /\/trada\/buttercheck/)
   assert.doesNotMatch(config, /127\.0\.0\.1:8798/)
+  assert.doesNotMatch(config, /\/trada\/calculator/)
+  assert.doesNotMatch(config, /127\.0\.0\.1:8796/)
   const fallback = config.match(/location \/trada\/ \{[^}]*\}/)?.[0]
   assert.ok(fallback)
   assert.match(fallback, /return\s+404;/)
@@ -406,7 +389,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/', '/trada/label/', '/trada/pacta/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/folio/', '/trada/label/', '/trada/pacta/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

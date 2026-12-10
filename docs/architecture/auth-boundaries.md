@@ -2,11 +2,11 @@
 
 ## 1. 两档系统身份、岗位模板与权限归属
 
-全站 10 款运行中应用统一采用 **两档系统身份（`系统管理员` / `普通用户`）+ 跨软件岗位模板 + 各应用细分权限**（已彻底取消子软件固定角色单选）：
+全站 9 款运行中应用统一采用 **两档系统身份（`系统管理员` / `普通用户`）+ 跨软件岗位模板 + 各应用细分权限**（已彻底取消子软件固定角色单选）：
 
 - `系统管理员` 免单应用 grant 并按各应用最高权限生效（停用、改密与会话门禁仍适用）；`普通用户` 须在 PassAuth `module_grants` 显式开通目标应用，并受各应用细分 capability 与数据范围约束。
 - PassAuth 维护跨软件岗位模板（`platform_role_templates`）与组织汇报树（`manager_account_id`），经 `/internal/passauth/module-access/:moduleKey` 返回递归下属 `subordinateAccountIds`。
-- **持久化严格隔离**：PassAuth 绝不存子应用业务数据或细分权限副本（由 `backend/apps/platform/server/db/schemaWhitelist.test.ts` 锁死）；各应用细分权限与范围独立留归自有库（无本地 profile 的 Expenses / Calculator / Folio / Label 通过受 `TRADA_INTERNAL_TOKEN` 保护的内部接口由 PassAuth 读写能力覆盖，**开通 Folio 不等于拥有编辑权**）。
+- **持久化严格隔离**：PassAuth 绝不存子应用业务数据或细分权限副本（由 `backend/apps/platform/server/db/schemaWhitelist.test.ts` 锁死）；各应用细分权限与范围独立留归自有库（无本地 profile 的 Expenses / Folio / Label 通过受 `TRADA_INTERNAL_TOKEN` 保护的内部接口由 PassAuth 读写能力覆盖，**开通 Folio 不等于拥有编辑权**）。
 
 ## 2. 跨进程线性化锁与账号擦除
 

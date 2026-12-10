@@ -40,7 +40,7 @@ test('deploy-backup skips backup in frontend mode', async () => {
   assert.equal(result.skipped, true)
 })
 
-test('deploy-backup creates verified v4 single-app SQLite backup compatible with verify-backup-manifest.mjs', async () => {
+test('deploy-backup creates verified v5 single-app SQLite backup compatible with verify-backup-manifest.mjs', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-app-'))
   try {
     const srcDb = path.join(tmp, 'expenses.sqlite')
@@ -57,7 +57,7 @@ test('deploy-backup creates verified v4 single-app SQLite backup compatible with
     })
 
     assert.equal(res.skipped, false)
-    assert.equal(res.manifest.schemaVersion, 4)
+    assert.equal(res.manifest.schemaVersion, 5)
     assert.equal(res.manifest.artifacts.expenses.quickCheck, 'ok')
     assert.equal(statSync(path.join(res.backupDir, 'expenses.sqlite')).mode & 0o777, 0o600)
 
@@ -69,10 +69,10 @@ test('deploy-backup creates verified v4 single-app SQLite backup compatible with
   }
 })
 
-test('deploy-backup creates verified v4 full unified backup accepted as unified-complete and rejects missing FormDesk as incomplete', async () => {
+test('deploy-backup creates verified v5 full unified backup accepted as unified-complete and rejects missing FormDesk as incomplete', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-full-'))
   try {
-    const requiredSqliteKeys = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label']
+    const requiredSqliteKeys = ['passauth', 'formdesk', 'seal', 'expenses', 'label']
     const sqlitePaths = {}
     for (const key of requiredSqliteKeys) {
       sqlitePaths[key] = path.join(tmp, `${key}.sqlite`)
@@ -153,7 +153,7 @@ test('verifyPgDumpArchive passes file descriptor so early-exit pg_restore --list
   }
 })
 
-function buildDailyV6Fixture(rootDir, { date = '20261204', includeButtercheck = false } = {}) {
+function buildDailyV6Fixture(rootDir, { date = '20261210', includeButtercheck = false, includeCalculator = false } = {}) {
   const backupDir = path.join(rootDir, `daily-${date}-v6`)
   const richerName = `trada-richer-daily-${date}`
   const richerDir = path.join(backupDir, richerName)
@@ -166,14 +166,16 @@ function buildDailyV6Fixture(rootDir, { date = '20261204', includeButtercheck = 
   }
   const components = includeButtercheck
     ? 'passauth,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
-    : 'passauth,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+    : includeCalculator
+      ? 'passauth,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+      : 'passauth,formdesk,seal,expenses,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
   const metadata = [
     'policy_version=6',
     'project=trada',
     'kind=daily',
     `retention_key=trada:daily:${date}`,
-    'created_at=2026-12-04T03:30:00+08:00',
-    'source_release=abcdef123456-20261204T010000Z-101',
+    'created_at=2026-12-10T03:30:00+08:00',
+    'source_release=abcdef123456-20261210T010000Z-101',
     `components=${components}`,
     'feishu_identity_state=disabled-uninitialized',
     'expenses_attachments=excluded',
@@ -183,7 +185,7 @@ function buildDailyV6Fixture(rootDir, { date = '20261204', includeButtercheck = 
     ['formdesk.sqlite', 'sqlite-formdesk'],
     ['seal.sqlite', 'sqlite-seal'],
     ['expenses.sqlite', 'sqlite-expenses'],
-    ['calculator.sqlite', 'sqlite-calculator'],
+    ...(includeCalculator || includeButtercheck ? [['calculator.sqlite', 'sqlite-calculator']] : []),
     ['label.sqlite', 'sqlite-label'],
     ...(includeButtercheck ? [['buttercheck.sqlite', 'sqlite-buttercheck']] : []),
     ['folio-attachments.tar.gz', 'folio-tar-gz'],
@@ -199,7 +201,7 @@ function buildDailyV6Fixture(rootDir, { date = '20261204', includeButtercheck = 
   return backupDir
 }
 
-function buildV3FullCheckpoint(backupRoot, releaseId, sqliteKeys) {
+function buildVersionedFullCheckpoint(backupRoot, releaseId, schemaVersion, sqliteKeys) {
   const backupDir = path.join(backupRoot, releaseId)
   mkdirSync(backupDir, { recursive: true, mode: 0o700 })
   const artifacts = {}
@@ -227,7 +229,7 @@ function buildV3FullCheckpoint(backupRoot, releaseId, sqliteKeys) {
     sha256: pgMeta.sha256,
   }
   const manifest = {
-    schemaVersion: 3,
+    schemaVersion,
     operation: `production-deploy:${releaseId}`,
     createdAt: '2026-12-03T01:00:00.000Z',
     artifacts,
@@ -238,25 +240,28 @@ function buildV3FullCheckpoint(backupRoot, releaseId, sqliteKeys) {
   return backupDir
 }
 
-test('verify-backup-manifest enforces versioned completeness for historical v3 vs post-retirement v4 checkpoints and v6 daily backups', async () => {
+test('verify-backup-manifest enforces versioned completeness for historical v3/v4 vs post-retirement v5 checkpoints and v6 daily backups', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-backup-dual-state-'))
   try {
     const v3Root = path.join(tmp, 'v3-backups')
+    const v4Root = path.join(tmp, 'v4-backups')
 
-    // 1. Historical pre-retirement v3 checkpoint WITH buttercheck.sqlite verifies as unified-complete
-    const v3CompleteDir = buildV3FullCheckpoint(
+    // 1. Historical pre-ButterCheck-retirement v3 checkpoint WITH buttercheck & calculator verifies as unified-complete
+    const v3CompleteDir = buildVersionedFullCheckpoint(
       v3Root,
       'abcdef123456-20261203T010000Z-104',
+      3,
       ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label'],
     )
     const verifyHistoricalV3 = spawnSync('node', [HOST_VERIFIER, 'trada', v3CompleteDir], { encoding: 'utf8' })
     assert.equal(verifyHistoricalV3.status, 0, verifyHistoricalV3.stderr)
     assert.match(verifyHistoricalV3.stdout, /verified\|trada\|.*\|full\|.*buttercheck.*\|clean\|unified-complete/)
 
-    // 2. Historical pre-retirement v3 checkpoint MISSING buttercheck.sqlite MUST fail completeness (identity-incomplete, NEVER unified-complete)
-    const v3MissingButtercheckDir = buildV3FullCheckpoint(
+    // 2. Historical v3 checkpoint MISSING buttercheck MUST be identity-incomplete
+    const v3MissingButtercheckDir = buildVersionedFullCheckpoint(
       v3Root,
       'abcdef123456-20261203T010100Z-105',
+      3,
       ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label'],
     )
     const verifyMissingButtercheckV3 = spawnSync('node', [HOST_VERIFIER, 'trada', v3MissingButtercheckDir], { encoding: 'utf8' })
@@ -264,46 +269,75 @@ test('verify-backup-manifest enforces versioned completeness for historical v3 v
     assert.match(verifyMissingButtercheckV3.stdout, /verified\|trada\|.*\|full\|.*\|clean\|identity-incomplete/)
     assert.doesNotMatch(verifyMissingButtercheckV3.stdout, /unified-complete/)
 
-    // 3. Post-retirement v4 checkpoint rejects stray retired buttercheck artifact
-    const v4WithStrayButtercheck = await createDeployBackup({
+    // 3. Historical v4 checkpoint WITH calculator (and no buttercheck) verifies as unified-complete
+    const v4CompleteDir = buildVersionedFullCheckpoint(
+      v4Root,
+      'abcdef123456-20261205T010000Z-106',
+      4,
+      ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label'],
+    )
+    const verifyHistoricalV4 = spawnSync('node', [HOST_VERIFIER, 'trada', v4CompleteDir], { encoding: 'utf8' })
+    assert.equal(verifyHistoricalV4.status, 0, verifyHistoricalV4.stderr)
+    assert.match(verifyHistoricalV4.stdout, /verified\|trada\|.*\|full\|.*calculator.*\|clean\|unified-complete/)
+
+    // 4. Historical v4 checkpoint MISSING calculator MUST be identity-incomplete (NEVER unified-complete)
+    const v4MissingCalculatorDir = buildVersionedFullCheckpoint(
+      v4Root,
+      'abcdef123456-20261205T010100Z-107',
+      4,
+      ['passauth', 'formdesk', 'seal', 'expenses', 'label'],
+    )
+    const verifyMissingCalcV4 = spawnSync('node', [HOST_VERIFIER, 'trada', v4MissingCalculatorDir], { encoding: 'utf8' })
+    assert.equal(verifyMissingCalcV4.status, 0, verifyMissingCalcV4.stderr)
+    assert.match(verifyMissingCalcV4.stdout, /verified\|trada\|.*\|full\|.*\|clean\|identity-incomplete/)
+    assert.doesNotMatch(verifyMissingCalcV4.stdout, /unified-complete/)
+
+    // 5. Post-retirement v5 checkpoint rejects stray retired calculator artifact
+    const v5WithStrayCalculator = await createDeployBackup({
       mode: 'full',
-      releaseId: 'abcdef123456-20261204T010200Z-106',
-      backupRoot: path.join(tmp, 'v4-stray'),
+      releaseId: 'abcdef123456-20261210T010200Z-108',
+      backupRoot: path.join(tmp, 'v5-stray'),
       sqlitePaths: Object.fromEntries(
-        ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'buttercheck'].map((k) => {
-          const p = path.join(tmp, `v4-${k}.sqlite`)
+        ['passauth', 'formdesk', 'seal', 'expenses', 'label', 'calculator'].map((k) => {
+          const p = path.join(tmp, `v5-${k}.sqlite`)
           createTempSqlite(p)
           return [k, p]
         }),
       ),
       pgBackupRunner: (targetPath) => fakePgBackup(targetPath),
     })
-    const verifyStrayV4 = spawnSync('node', [HOST_VERIFIER, 'trada', v4WithStrayButtercheck.backupDir], { encoding: 'utf8' })
-    assert.notEqual(verifyStrayV4.status, 0)
-    assert.match(verifyStrayV4.stderr, /unsupported artifacts: buttercheck/)
+    const verifyStrayV5 = spawnSync('node', [HOST_VERIFIER, 'trada', v5WithStrayCalculator.backupDir], { encoding: 'utf8' })
+    assert.notEqual(verifyStrayV5.status, 0)
+    assert.match(verifyStrayV5.stderr, /unsupported artifacts: calculator/)
 
-    // 4. Historical v6 daily backup WITH buttercheck.sqlite passes
-    const legacyDaily = buildDailyV6Fixture(path.join(tmp, 'legacy'), { date: '20261203', includeButtercheck: true })
-    const verifyLegacyV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyDaily], { encoding: 'utf8' })
-    assert.equal(verifyLegacyV6.status, 0, verifyLegacyV6.stderr)
-    assert.match(verifyLegacyV6.stdout, /^verified\|trada-daily\|20261203\|v6\|disabled-uninitialized\n$/)
+    // 6. Historical v6 daily backup WITH buttercheck + calculator passes
+    const legacyButtercheckDaily = buildDailyV6Fixture(path.join(tmp, 'legacy-bc'), { date: '20261203', includeButtercheck: true, includeCalculator: true })
+    const verifyLegacyBcV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyButtercheckDaily], { encoding: 'utf8' })
+    assert.equal(verifyLegacyBcV6.status, 0, verifyLegacyBcV6.stderr)
+    assert.match(verifyLegacyBcV6.stdout, /^verified\|trada-daily\|20261203\|v6\|disabled-uninitialized\n$/)
 
-    // 5. Post-retirement v6 daily backup WITHOUT buttercheck.sqlite passes
-    const currentDaily = buildDailyV6Fixture(path.join(tmp, 'current'), { date: '20261204', includeButtercheck: false })
+    // 7. Historical v6 daily backup WITH calculator (post-ButterCheck, pre-Calculator retirement) passes
+    const legacyCalcDaily = buildDailyV6Fixture(path.join(tmp, 'legacy-calc'), { date: '20261209', includeButtercheck: false, includeCalculator: true })
+    const verifyLegacyCalcV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyCalcDaily], { encoding: 'utf8' })
+    assert.equal(verifyLegacyCalcV6.status, 0, verifyLegacyCalcV6.stderr)
+    assert.match(verifyLegacyCalcV6.stdout, /^verified\|trada-daily\|20261209\|v6\|disabled-uninitialized\n$/)
+
+    // 8. Post-retirement v6 daily backup WITHOUT calculator.sqlite passes
+    const currentDaily = buildDailyV6Fixture(path.join(tmp, 'current'), { date: '20261210', includeButtercheck: false, includeCalculator: false })
     const verifyCurrentV6 = spawnSync('node', [HOST_VERIFIER, 'daily-trada', currentDaily], { encoding: 'utf8' })
     assert.equal(verifyCurrentV6.status, 0, verifyCurrentV6.stderr)
-    assert.match(verifyCurrentV6.stdout, /^verified\|trada-daily\|20261204\|v6\|disabled-uninitialized\n$/)
+    assert.match(verifyCurrentV6.stdout, /^verified\|trada-daily\|20261210\|v6\|disabled-uninitialized\n$/)
 
-    // 6. Negative: legacy v6 metadata missing buttercheck.sqlite fails
-    rmSync(path.join(legacyDaily, 'buttercheck.sqlite'))
-    const verifyMissingLegacy = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyDaily], { encoding: 'utf8' })
-    assert.notEqual(verifyMissingLegacy.status, 0)
+    // 9. Negative: legacy v6 metadata declaring calculator but missing calculator.sqlite fails
+    rmSync(path.join(legacyCalcDaily, 'calculator.sqlite'))
+    const verifyMissingLegacyCalc = spawnSync('node', [HOST_VERIFIER, 'daily-trada', legacyCalcDaily], { encoding: 'utf8' })
+    assert.notEqual(verifyMissingLegacyCalc.status, 0)
 
-    // 7. Negative: post-retirement v6 daily with stray buttercheck.sqlite or tampered file fails
-    writeFileSync(path.join(currentDaily, 'buttercheck.sqlite'), 'stray', { mode: 0o600 })
+    // 10. Negative: post-retirement v6 daily with stray calculator.sqlite or tampered file fails
+    writeFileSync(path.join(currentDaily, 'calculator.sqlite'), 'stray', { mode: 0o600 })
     const verifyStrayCurrent = spawnSync('node', [HOST_VERIFIER, 'daily-trada', currentDaily], { encoding: 'utf8' })
     assert.notEqual(verifyStrayCurrent.status, 0)
-    rmSync(path.join(currentDaily, 'buttercheck.sqlite'))
+    rmSync(path.join(currentDaily, 'calculator.sqlite'))
     writeFileSync(path.join(currentDaily, 'label.sqlite'), 'tampered-label-data', { mode: 0o600 })
     const verifyTampered = spawnSync('node', [HOST_VERIFIER, 'daily-trada', currentDaily], { encoding: 'utf8' })
     assert.notEqual(verifyTampered.status, 0)

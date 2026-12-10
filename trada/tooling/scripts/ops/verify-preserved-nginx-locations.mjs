@@ -296,15 +296,15 @@ function isAllowedHttp2ListenUpgrade(liveNode, candidateNode) {
     arraysEqual(liveNode.headerTokens, candidateWithoutHttp2)
 }
 
-// Temporary allowlist strictly scoped to retiring the 6 ButterCheck routes (TRADA-6).
-// Retirement condition: remove this allowlist after ButterCheck routes are removed from production Nginx.
+// Temporary allowlist strictly scoped to retiring the 6 Calculator routes (Item 11).
+// Retirement condition: remove this allowlist after Calculator routes are removed from production Nginx.
 const RETIRED_TRADA_LOCATION_HEADERS = new Set([
-  ['location', '=', '/trada/buttercheck'].join('\u001f'),
-  ['location', '/trada/buttercheck/api/'].join('\u001f'),
-  ['location', '~', '^/trada/buttercheck/assets/.*\\.mjs$'].join('\u001f'),
-  ['location', '/trada/buttercheck/assets/'].join('\u001f'),
-  ['location', '=', '/trada/buttercheck/release-metadata.json'].join('\u001f'),
-  ['location', '/trada/buttercheck/'].join('\u001f'),
+  ['location', '=', '/trada/calculator'].join('\u001f'),
+  ['location', '/trada/calculator/api/'].join('\u001f'),
+  ['location', '~', '^/trada/calculator/assets/.*\\.mjs$'].join('\u001f'),
+  ['location', '/trada/calculator/assets/'].join('\u001f'),
+  ['location', '=', '/trada/calculator/release-metadata.json'].join('\u001f'),
+  ['location', '/trada/calculator/'].join('\u001f'),
 ])
 
 function isTerminal404Leaf(node) {
@@ -336,7 +336,7 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
 
   for (const liveNode of liveNodes) {
     const liveManaged = isManagedLocationNode(liveNode)
-    // Only terminal 404 public leaves or the explicitly retired ButterCheck routes
+    // Only terminal 404 public leaves or the explicitly retired Calculator routes
     // may be removed, and only when the terminal /trada/ 404 fallback remains intact.
     if (!preserveExisting && allowAdditionsHere && liveManaged &&
       isAllowedRetiredTradaLeaf(liveNode, candidateNodes)) continue

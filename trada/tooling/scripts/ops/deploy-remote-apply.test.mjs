@@ -631,38 +631,38 @@ function setupRealNginxHarness(tmp) {
   const postRetireConf = readFileSync('docs/ops/nginx-trada-dual-app.conf', 'utf8')
   const preRetireConf = postRetireConf.replace(
     '    location /trada/ {',
-    `    location = /trada/buttercheck {
-        return 308 /trada/buttercheck/$is_args$args;
+    `    location = /trada/calculator {
+        return 308 /trada/calculator/$is_args$args;
     }
 
-    location /trada/buttercheck/api/ {
-        proxy_pass http://127.0.0.1:8798/api/;
+    location /trada/calculator/api/ {
+        proxy_pass http://127.0.0.1:8796/api/;
     }
 
-    location ~ ^/trada/buttercheck/assets/.*\\.mjs$ {
+    location ~ ^/trada/calculator/assets/.*\\.mjs$ {
         root /path/to/trada-web-roots;
         try_files $uri =404;
     }
 
-    location /trada/buttercheck/assets/ {
+    location /trada/calculator/assets/ {
         root /path/to/trada-web-roots;
         try_files $uri =404;
     }
 
-    location = /trada/buttercheck/release-metadata.json {
+    location = /trada/calculator/release-metadata.json {
         root /path/to/trada-web-roots;
-        try_files /buttercheck/release-metadata.json =404;
+        try_files /calculator/release-metadata.json =404;
     }
 
-    location /trada/buttercheck/ {
+    location /trada/calculator/ {
         root /path/to/trada-web-roots;
-        try_files /buttercheck/index.html =404;
+        try_files /calculator/index.html =404;
     }
 
     location /trada/ {`,
   )
-  assert.ok(preRetireConf.includes('/trada/buttercheck/api/'))
-  assert.ok(!postRetireConf.includes('/trada/buttercheck'))
+  assert.ok(preRetireConf.includes('/trada/calculator/api/'))
+  assert.ok(!postRetireConf.includes('/trada/calculator'))
 
   const runRealNginxInstall = (candidate, liveSite, backupPath, options = false) => {
     const args = [path.join(opsDir, 'install-nginx-config.sh'), candidate, liveSite, backupPath]
@@ -708,12 +708,12 @@ test('full retirement cutover restores archived pre-deploy Nginx or 503 maintena
         fullBaselineCommit: COMMIT_A,
         apps: {
           pacta: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
-          buttercheck: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
+          calculator: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
         },
       }
       const initialOwnAssets = {
         pacta: ['pacta-old.js'],
-        buttercheck: ['bc-old.js'],
+        calculator: ['calc-old.js'],
         selector: ['selector-old.js'],
       }
       writeFileSync(path.join(deployRoot, 'state.json'), JSON.stringify(initialState, null, 2))
@@ -721,7 +721,7 @@ test('full retirement cutover restores archived pre-deploy Nginx or 503 maintena
       return { deployRoot, systemdDir, prevRelease, nextRelease, pactaUnit, nginxLiveSite, nginxCandidatePath, initialState, initialOwnAssets }
     }
 
-    // 1. Non-migration publicVerify failure: forward cutover removed ButterCheck routes, rollback MUST restore preRetireConf cleanly
+    // 1. Non-migration publicVerify failure: forward cutover removed Calculator routes, rollback MUST restore preRetireConf cleanly
     {
       const fx = makeFixture('non-migration-rollback')
       let sawPostRetireDuringVerify = false
@@ -767,7 +767,7 @@ test('full retirement cutover restores archived pre-deploy Nginx or 503 maintena
       assert.deepEqual(JSON.parse(readFileSync(path.join(fx.deployRoot, 'frontend-own-assets.json'), 'utf8')), fx.initialOwnAssets)
     }
 
-    // 2. Migration publicVerify failure: forward cutover removed ButterCheck routes, failure MUST restore 503 maintenance gate
+    // 2. Migration publicVerify failure: forward cutover removed Calculator routes, failure MUST restore 503 maintenance gate
     {
       const fx = makeFixture('migration-regate')
       await assert.rejects(
@@ -892,7 +892,7 @@ test('full retirement cutover restores archived pre-deploy Nginx or 503 maintena
   }
 })
 
-test('full deploy rebuilds state.apps and frontend-own-assets.json from active manifest, pruning retired buttercheck while preserving selector', async () => {
+test('full deploy rebuilds state.apps and frontend-own-assets.json from active manifest, pruning retired calculator while preserving selector', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-apply-full-prune-'))
   try {
     const { opsDir, preRetireConf, postRetireConf, runRealNginxInstall } = setupRealNginxHarness(tmp)
@@ -909,12 +909,12 @@ test('full deploy rebuilds state.apps and frontend-own-assets.json from active m
     writeFileSync(nginxLiveSite, preRetireConf)
     writeFileSync(nginxCandidatePath, postRetireConf)
 
-    // Pre-retirement state.json & frontend-own-assets.json contain retired buttercheck key + shared selector
+    // Pre-retirement state.json & frontend-own-assets.json contain retired calculator key + shared selector
     const legacyApps = {
-      buttercheck: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
+      calculator: { frontendCommit: COMMIT_A, backendCommit: COMMIT_A, backendRelease: '111111111111-20261201T010000Z-100' },
     }
     const legacyOwnAssets = {
-      buttercheck: ['bc-legacy.js'],
+      calculator: ['calc-legacy.js'],
       selector: ['selector-old.js'],
     }
     const webRoots = { selector: path.join(tmp, 'www', 'selector') }
@@ -944,7 +944,6 @@ test('full deploy rebuilds state.apps and frontend-own-assets.json from active m
     makeUnitFile(systemdDir, 'seal.service', prevRelease)
     makeUnitFile(systemdDir, 'expenses.service', prevRelease)
     makeUnitFile(systemdDir, 'trada-richer.service', path.join(prevRelease, 'backend/apps/richer'))
-    makeUnitFile(systemdDir, 'calculator.service', prevRelease)
     makeUnitFile(systemdDir, 'trada-folio.service', prevRelease)
     makeUnitFile(systemdDir, 'trada-label.service', prevRelease)
     makeUnitFile(systemdDir, 'trada-pacta.service', prevRelease)
@@ -994,14 +993,14 @@ test('full deploy rebuilds state.apps and frontend-own-assets.json from active m
 
     const nextState = JSON.parse(readFileSync(path.join(deployRoot, 'state.json'), 'utf8'))
     assert.deepEqual(Object.keys(nextState.apps).sort(), [...ALL_APP_KEYS].sort())
-    assert.equal('buttercheck' in nextState.apps, false)
+    assert.equal('calculator' in nextState.apps, false)
     for (const appKey of ALL_APP_KEYS) {
       assert.equal(nextState.apps[appKey].frontendCommit, COMMIT_B)
       assert.equal(nextState.apps[appKey].backendCommit, COMMIT_B)
     }
 
     const nextOwnAssets = JSON.parse(readFileSync(path.join(deployRoot, 'frontend-own-assets.json'), 'utf8'))
-    assert.equal('buttercheck' in nextOwnAssets, false)
+    assert.equal('calculator' in nextOwnAssets, false)
     assert.deepEqual(nextOwnAssets.selector, ['selector-new.js'])
     assert.deepEqual(Object.keys(nextOwnAssets).sort(), [...ALL_APP_KEYS, 'selector'].sort())
   } finally {

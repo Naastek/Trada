@@ -292,6 +292,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
     )
   }
   assert.doesNotMatch(html, /\/trada\/buttercheck\//)
+  assert.doesNotMatch(html, /\/trada\/calculator\//)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
@@ -462,7 +463,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
   assert.match(
     uiShell,
-    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} collapsed=\{collapsed\} \/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
+    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} collapsed=\{collapsed\}[\s\S]*?\/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
   )
   assert.doesNotMatch(uiShell, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(sealApp, /<AppShell/)
@@ -480,7 +481,7 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.match(uiShell, /aria-label=\{label\}/)
   assert.match(uiShell, /ChevronRight aria-hidden="true"/)
   assert.match(uiShell, /ChevronLeft aria-hidden="true"/)
-  assert.match(formDeskApp, /<AppShell[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
+  assert.match(formDeskApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   assert.match(stokaApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   // Seal routes collapse state through the shared AppShell, which renders the shared SidebarCollapseButton.
   assert.match(uiShell, /<SidebarCollapseButton[\s\S]*?collapsed=\{collapsed\}[\s\S]*?onToggle=\{onToggleCollapsed\}/)

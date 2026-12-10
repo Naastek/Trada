@@ -615,7 +615,7 @@ test('final candidate can replace a verified live maintenance gate and add a Tra
   }
 })
 
-test('managed route updates only retire terminal 404 leaves and the 6 ButterCheck routes, rejecting active app API and internal route removals', async () => {
+test('managed route updates only retire terminal 404 leaves and the 6 Calculator routes, rejecting active app API and internal route removals', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'trada-route-retirement-'))
   const livePath = path.join(directory, 'live.conf')
   const candidatePath = path.join(directory, 'candidate.conf')
@@ -625,28 +625,28 @@ test('managed route updates only retire terminal 404 leaves and the 6 ButterChec
     return spawnSync(process.execPath, [verifierPath, livePath, candidatePath,
       ...(allow ? ['--allow-managed-location-additions'] : [])], { encoding: 'utf8' })
   }
-  const buttercheckBlocks = `
-  location = /trada/buttercheck {
-    return 308 /trada/buttercheck/$is_args$args;
+  const calculatorBlocks = `
+  location = /trada/calculator {
+    return 308 /trada/calculator/$is_args$args;
   }
-  location /trada/buttercheck/api/ {
-    proxy_pass http://127.0.0.1:8798/api/;
+  location /trada/calculator/api/ {
+    proxy_pass http://127.0.0.1:8796/api/;
   }
-  location ~ ^/trada/buttercheck/assets/.*\\.mjs$ {
+  location ~ ^/trada/calculator/assets/.*\\.mjs$ {
     root /var/www;
     try_files $uri =404;
   }
-  location /trada/buttercheck/assets/ {
+  location /trada/calculator/assets/ {
     root /var/www;
     try_files $uri =404;
   }
-  location = /trada/buttercheck/release-metadata.json {
+  location = /trada/calculator/release-metadata.json {
     root /var/www;
-    try_files /buttercheck/release-metadata.json =404;
+    try_files /calculator/release-metadata.json =404;
   }
-  location /trada/buttercheck/ {
+  location /trada/calculator/ {
     root /var/www;
-    try_files /buttercheck/index.html =404;
+    try_files /calculator/index.html =404;
   }`
   try {
     const base = sharedServerConfig()
@@ -657,14 +657,14 @@ test('managed route updates only retire terminal 404 leaves and the 6 ButterChec
     const acceptedTerminal = await verify(terminalLive, candidate)
     assert.equal(acceptedTerminal.status, 0, acceptedTerminal.stderr)
 
-    // 2. All 6 explicitly retired ButterCheck routes may be removed together when /trada/ 404 fallback remains
-    const buttercheckLive = base.replace('server {', `server {${buttercheckBlocks}`)
-    const acceptedButtercheck = await verify(buttercheckLive, candidate)
-    assert.equal(acceptedButtercheck.status, 0, acceptedButtercheck.stderr)
+    // 2. All 6 explicitly retired Calculator routes may be removed together when /trada/ 404 fallback remains
+    const calculatorLive = base.replace('server {', `server {${calculatorBlocks}`)
+    const acceptedCalculator = await verify(calculatorLive, candidate)
+    assert.equal(acceptedCalculator.status, 0, acceptedCalculator.stderr)
     // Strict mode (without --allow-managed-location-additions) still rejects removal
-    assert.notEqual((await verify(buttercheckLive, candidate, false)).status, 0)
-    // Removing ButterCheck without terminal /trada/ 404 fallback must fail
-    assert.notEqual((await verify(buttercheckLive, base)).status, 0)
+    assert.notEqual((await verify(calculatorLive, candidate, false)).status, 0)
+    // Removing Calculator without terminal /trada/ 404 fallback must fail
+    assert.notEqual((await verify(calculatorLive, base)).status, 0)
 
     // 3. Negative: removing an active app API leaf or arbitrary /trada/* leaf MUST fail
     for (const activeBlock of [
@@ -674,7 +674,7 @@ test('managed route updates only retire terminal 404 leaves and the 6 ButterChec
       'location /trada/obsolete/ { proxy_pass http://old_app; }',
       'location /trada/obsolete/ { return 308 /trada/obsolete/$is_args$args; }',
       'location /trada/obsolete/ { return 404; add_header X-History keep; }',
-      'location /trada/buttercheck/unexpected/ { proxy_pass http://127.0.0.1:8798/; }',
+      'location /trada/calculator/unexpected/ { proxy_pass http://127.0.0.1:8796/; }',
     ]) {
       const activeLive = base.replace('server {', `server {\n  ${activeBlock}`)
       const result = await verify(activeLive, candidate)
@@ -692,10 +692,10 @@ test('managed route updates only retire terminal 404 leaves and the 6 ButterChec
       assert.notEqual(result.status, 0, `expected internal removal to fail for: ${internalBlock}`)
     }
 
-    // 5. Negative: non-Trada routes and nested non-Trada blocks inside a retired ButterCheck route MUST fail
+    // 5. Negative: non-Trada routes and nested non-Trada blocks inside a retired Calculator route MUST fail
     assert.notEqual((await verify(terminalLive.replace('/trada/obsolete/', '/other-project/obsolete/'), candidate)).status, 0)
     assert.notEqual((await verify(
-      base.replace('server {', 'server {\n  location /trada/buttercheck/ { location /other-project/nested/ { return 200; } }'),
+      base.replace('server {', 'server {\n  location /trada/calculator/ { location /other-project/nested/ { return 200; } }'),
       candidate,
     )).status, 0)
   } finally {
@@ -710,13 +710,17 @@ test('install-nginx-config supports digest-verified restore for rollback and mai
   })
   const preRetire = base.replace(
     'location /trada/ { return 404; }',
-    `location = /trada/buttercheck { return 308 /trada/buttercheck/$is_args$args; }
-  location /trada/buttercheck/api/ { proxy_pass http://127.0.0.1:8798/api/; }
+    `location = /trada/calculator { return 308 /trada/calculator/$is_args$args; }
+  location /trada/calculator/api/ { proxy_pass http://127.0.0.1:8796/api/; }
+  location ~ ^/trada/calculator/assets/.*\\.mjs$ { root /var/www; try_files $uri =404; }
+  location /trada/calculator/assets/ { root /var/www; try_files $uri =404; }
+  location = /trada/calculator/release-metadata.json { root /var/www; try_files /calculator/release-metadata.json =404; }
+  location /trada/calculator/ { root /var/www; try_files /calculator/index.html =404; }
   location /trada/ { return 404; }`,
   )
   const postRetire = base
 
-  // 1. Forward cutover (retiring ButterCheck) succeeds
+  // 1. Forward cutover (retiring all 6 Calculator routes) succeeds
   const forward = await runInstaller({
     candidateConfig: postRetire,
     liveConfig: preRetire,

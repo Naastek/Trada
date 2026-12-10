@@ -17,7 +17,6 @@ const ACCOUNT_ERASURE_ARTIFACT_IDENTITIES = Object.freeze({
   seal: ['seal', 'sqlite3', 'seal_profiles', 'seal-sqlite'],
   expenses: ['expenses', 'sqlite3', 'expenses_audit_logs', 'expenses-sqlite'],
   expensesFiles: ['expenses-files', 'sqlite3', 'expenses_deleted_batch_files', 'expenses-storage'],
-  calculator: ['calculator', 'sqlite3', 'calculator_saved_calculations', 'calculator-sqlite'],
   label: ['label', 'sqlite3', 'label_user_templates', 'label-sqlite'],
   stoka: ['stoka', 'postgresql-plain', 'stoka-critical-v1', 'stoka-postgres'],
 })
@@ -524,11 +523,6 @@ function validateAccountErasureBackupSet(options) {
     throw new Error('Account erasure backup manifest identity is invalid')
   }
   const requiredKeys = ['platform', 'formdesk', 'seal', 'expenses']
-  if (
-    typeof options.calculatorSqlite === 'string'
-    && options.calculatorSqlite.length > 0
-    && pathEntryExistsNoFollow(options.calculatorSqlite)
-  ) requiredKeys.push('calculator')
   if (options.labelRequired || (typeof options.labelSqlite === 'string' &&
       options.labelSqlite.length > 0 && pathEntryExistsNoFollow(options.labelSqlite))) {
     requiredKeys.push('label')
@@ -537,7 +531,7 @@ function validateAccountErasureBackupSet(options) {
   for (const key of requiredKeys) {
     if (!manifest.artifacts?.[key]) throw new Error(`Account erasure backup manifest is missing ${key}`)
   }
-  const allowedKeys = new Set([...requiredKeys, 'expensesFiles', 'calculator'])
+  const allowedKeys = new Set([...requiredKeys, 'expensesFiles'])
   for (const key of Object.keys(manifest.artifacts ?? {})) {
     if (!allowedKeys.has(key)) throw new Error(`Account erasure backup manifest has an unknown artifact: ${key}`)
   }
@@ -591,7 +585,7 @@ function validateAccountErasureBackupSet(options) {
     }
     artifacts[key] = { ...entry, path: artifactPath }
   }
-  for (const optionalKey of ['expensesFiles', 'calculator', 'label', 'stoka']) {
+  for (const optionalKey of ['expensesFiles', 'label', 'stoka']) {
     if (!Object.hasOwn(artifacts, optionalKey)) artifacts[optionalKey] = null
   }
   return {

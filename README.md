@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 9 个业务 App（共 10 个运行中应用），共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React 19、Vite、Express 5 和 Drizzle，要求 Node.js `>=22.16.0`。
+Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 8 个业务 App（共 9 个运行中应用），共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React 19、Vite、Express 5 和 Drizzle，要求 Node.js `>=22.16.0`。
 
 应用身份、生命周期、源码根、默认端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为唯一机器来源；全站唯一业务定名与禁用旧词见 [CONTEXT.md](CONTEXT.md)。未知工作区路径统一返回 404。历史变更通过 Git 历史追溯，线上版本以实际发布状态为准。
 
@@ -15,7 +15,6 @@ Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 9 个业务 A
 | Richer | 管理会计 | 管理层与财务看板只读看数、经营毛利与最大现金占用分析、收付款提醒与授权 AR/AP 对账核销 | Core PostgreSQL（`public.*` + `folio.*`）与 App 文件 | [前端](frontend/apps/richer/) / [后端](backend/apps/richer/) |
 | Seal | 用印 | 广荟食品飞书审批接收、PDF 预览内用印编辑、用印归档与全文搜索 | 独立 SQLite 与 App 文件（签章只读 Core PG） | [前端](frontend/apps/seal/) / [后端](backend/apps/seal/) |
 | Expenses | 报销 | 发票识别与复核、报销批次、广荟食品飞书审批、个人 6 笔历史归档与全附件合并打印 | 独立 SQLite 与 App 文件 | [前端](frontend/apps/expenses/) / [后端](backend/apps/expenses/) |
-| Calculator | 盈利测算 | 盈利测算与按账号保存的命名记录 | 独立 SQLite | [前端](frontend/apps/calculator/) / [后端](backend/apps/calculator/) |
 | Folio | 资料 | 往来集团、主体、产品、规格、库存仓/客户地点、印章与签名及合同主档 | Core PostgreSQL（`folio.*`）与附件存储 | [前端](frontend/apps/folio/) / [后端](backend/apps/folio/) |
 | Label | 标签 | 样品标签模板、Folio 主体与联系人只读目录、A4 编辑与打印 | 独立 SQLite，模板按账号隔离 | [前端](frontend/apps/label/) / [后端](backend/apps/label/) |
 
@@ -41,7 +40,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth（账号）和 9 个业务 A
 ```bash
 npm ci
 npm run dev:platform
-# 另开终端启动目标业务 App（platform / formdesk / stoka / seal / expenses / richer / calculator / folio / label / pacta）：
+# 另开终端启动目标业务 App（platform / formdesk / stoka / seal / expenses / richer / folio / label / pacta）：
 npm run dev:pacta
 ```
 

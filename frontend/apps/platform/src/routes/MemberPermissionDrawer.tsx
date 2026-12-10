@@ -428,7 +428,7 @@ export function MemberPermissionDrawer({
       const ok = await confirm({
         title: nextAdmin ? '升级为系统管理员' : '取消系统管理员身份',
         message: nextAdmin
-          ? `升级后，${accountDisplayName(account)} 将拥有全部 10 款业务软件的管理员权限及 PassAuth 管理权。`
+          ? `升级后，${accountDisplayName(account)} 将拥有全部 ${BUSINESS_APPS.length} 款业务软件的管理员权限及 PassAuth 管理权。`
           : `取消后，${accountDisplayName(account)} 将转为普通用户，仅保留已开通模块的细分权限。`,
         requiredText: account.username,
         confirmLabel: '确认变更',
@@ -1565,13 +1565,13 @@ export function MemberPermissionDrawer({
             </div>
 
             {auditLoading ? (
-              <LoadingState motif="sync" message="正在核查 10 款软件生效状态..." />
+              <LoadingState motif="sync" message={`正在核查 ${BUSINESS_APPS.length} 款软件生效状态...`} />
             ) : auditError ? (
               <ErrorState message={auditError} />
             ) : (
               <>
                 <div className="pa-audit-section">
-                  <div className="pa-drawer-subpanel__label">10 款业务软件生效状态核查</div>
+                  <div className="pa-drawer-subpanel__label">{`${BUSINESS_APPS.length} 款业务软件生效状态核查`}</div>
                   <div className="pa-hairline-list">
                     {BUSINESS_APPS.map((app) => {
                       const status = accessStatuses?.[app.key]
