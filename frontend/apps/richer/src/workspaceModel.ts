@@ -17,7 +17,8 @@ export type View =
   | "folioProducts"
   | "folioContracts"
   | "access"
-  | "settings";
+  | "settings"
+  | "manual";
 
 export const TRADE_TYPE_PRESETS = ["内贸", "进口", "出口", "转口"] as const;
 

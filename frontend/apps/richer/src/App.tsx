@@ -20,7 +20,8 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import type { ManualDefaultTabKey } from "@trada/ui/visualManual"
+import { BarChart3,BookOpen,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { useIdleChunkPreload, type ChunkPreloadItem } from "@trada/ui/chunkPreload"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
@@ -129,7 +130,12 @@ const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
 
 const FINANCE_SUBVIEWS = new Set<FinanceSubview>(["overview", "statements", "invoices", "payments"]);
 
-function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; legacyTasksBookmark: boolean } {
+function readManualTabFromLocation(): ManualDefaultTabKey {
+  const value = new URLSearchParams(window.location.search).get("manualTab");
+  return value === "anatomy" || value === "rules" ? value : "flow";
+}
+
+function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; manualTab: ManualDefaultTabKey; legacyTasksBookmark: boolean } {
   const params = new URLSearchParams(window.location.search);
   const requestedViewValue = params.get("view");
   const requestedSubview = params.get("subview");
@@ -150,6 +156,8 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
       ? "finance"
     : requestedViewValue === "contracts"
       ? "globalLedger"
+    : requestedViewValue === "manual"
+      ? "manual"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
   const requestedLedgerView = params.get("ledgerView") ?? requestedSubview;
   const globalLedger = requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) && requestedSubview !== "orders" ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
@@ -161,6 +169,7 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
   return {
     requestedView,
     legacyTasksBookmark,
+    manualTab: readManualTabFromLocation(),
     subviews: {
       business: requestedView === "business" && BUSINESS_LEDGER_VIEWS.has(requestedSubview as BusinessLedgerView)
         ? requestedSubview as BusinessLedgerView
@@ -174,7 +183,7 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
   };
 }
 
-function replaceNavigationState(view: View, subviews: NavigationSubviews) {
+function replaceNavigationState(view: View, subviews: NavigationSubviews, manualTab: ManualDefaultTabKey = "flow") {
   const params = new URLSearchParams(window.location.search);
   params.set("view", view);
   if (view === "business") {
@@ -189,6 +198,11 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
     params.set("ledgerView", subviews.contracts);
   }
   else params.delete("subview");
+  if (view === "manual") {
+    params.set("manualTab", manualTab);
+  } else {
+    params.delete("manualTab");
+  }
   if (view !== "globalLedger" && view !== "business") params.delete("ledgerView");
   if (view !== "business") {
     params.delete("layout");
@@ -237,6 +251,7 @@ export default function App() {
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
   const [contractViewMode, setContractViewMode] = useState<ContractViewMode>(initialNavigation.subviews.contracts);
   const [financeSubview, setFinanceSubview] = useState<FinanceSubview>(initialNavigation.subviews.finance);
+  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(initialNavigation.manualTab);
   const [businessMapDealSelected, setBusinessMapDealSelected] = useState(() => Boolean(readBusinessMapLocation().dealId));
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -282,7 +297,8 @@ export default function App() {
         const initialNav = NAV.filter((item) => allowed(nextBoot, item));
         const roleDefault = defaultViewForRole(nextBoot.actor.role);
         const fallbackView = initialNav.some((item) => item.view === roleDefault) ? roleDefault : initialNav[0]?.view ?? "analysis";
-        const initialView = initialNavigation.requestedView && initialNav.some((item) => item.view === initialNavigation.requestedView)
+        const initialView = initialNavigation.requestedView === "manual"
+          || (initialNavigation.requestedView && initialNav.some((item) => item.view === initialNavigation.requestedView))
           ? initialNavigation.requestedView
           : fallbackView;
         setView(initialView);
@@ -292,7 +308,7 @@ export default function App() {
           params.set("layout", "tree");
           window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
         }
-        replaceNavigationState(initialView, initialNavigation.subviews);
+        replaceNavigationState(initialView, initialNavigation.subviews, initialNavigation.manualTab);
       }
       return nextBoot;
     } catch {
@@ -311,6 +327,10 @@ export default function App() {
     () => (boot ? NAV.filter((item) => allowed(boot, item)) : []),
     [boot],
   );
+  const accessibleViews = useMemo<ReadonlySet<View>>(
+    () => new Set<View>(nav.map((item) => item.view)),
+    [nav],
+  );
   const richerPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
     if (!boot) return [];
     const items: ChunkPreloadItem[] = [];
@@ -319,6 +339,10 @@ export default function App() {
       if (config) {
         items.push({ key: item.view, load: config.load, priority: config.priority });
       }
+    }
+    const manualConfig = RICHER_VIEW_PRELOAD_CONFIG.manual;
+    if (manualConfig) {
+      items.push({ key: "manual", load: manualConfig.load, priority: manualConfig.priority });
     }
     items.push(
       { key: "__contract-details__", load: loadContractDetails, priority: 2 },
@@ -350,16 +374,16 @@ export default function App() {
     if (nextView === view) return;
     if (!FOLIO_CATALOG_VIEWS.has(view) || !folioWorkspaceDirty) {
       setView(nextView);
-      replaceNavigationState(nextView, navigationSubviews);
+      replaceNavigationState(nextView, navigationSubviews, manualTab);
       return;
     }
     void confirmFolioExitIfDirty().then((allowedToLeave) => {
       if (!allowedToLeave) return;
       setFolioWorkspaceDirty(false);
       setView(nextView);
-      replaceNavigationState(nextView, navigationSubviews);
+      replaceNavigationState(nextView, navigationSubviews, manualTab);
     });
-  }, [confirmFolioExitIfDirty, folioWorkspaceDirty, navigationSubviews, view]);
+  }, [confirmFolioExitIfDirty, folioWorkspaceDirty, manualTab, navigationSubviews, view]);
   const navigateToBusinessDeal = useCallback((
     deal: TradeDeal,
     tab: BusinessMapTab,
@@ -413,8 +437,25 @@ export default function App() {
   }, [navigationSubviews, view]);
   const changeFinanceSubview = useCallback((nextSubview: FinanceSubview) => {
     setFinanceSubview(nextSubview);
-    if (view === "finance") replaceNavigationState("finance", { ...navigationSubviews, finance: nextSubview });
+    if (view === "finance") replaceNavigationState("finance", { ...navigationSubviews, finance: nextSubview }, manualTab);
+  }, [manualTab, navigationSubviews, view]);
+  const changeManualTab = useCallback((nextTab: ManualDefaultTabKey) => {
+    setManualTab(nextTab);
+    if (view === "manual") replaceNavigationState("manual", navigationSubviews, nextTab);
   }, [navigationSubviews, view]);
+  useEffect(() => {
+    const onPopState = () => {
+      const nextNav = readNavigationState();
+      setManualTab(nextNav.manualTab);
+      if (nextNav.requestedView === "manual") {
+        setView("manual");
+      } else if (nextNav.requestedView && accessibleViews.has(nextNav.requestedView)) {
+        setView(nextNav.requestedView);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [accessibleViews]);
   const recoverCompletedDraft = useCallback(async (draft: InputDraft) => {
     try {
       if (draft.status !== "completed") throw new ApiError("这份草稿尚未完成提交。", 409);
@@ -509,12 +550,12 @@ export default function App() {
     }).catch((cause) => setDraftResumeError(errorMessage(cause)));
   }, [boot, recoverCompletedDraft]);
   useEffect(() => {
-    if (!boot || !initialViewApplied.current || !nav.length || nav.some((item) => item.view === view)) return;
+    if (!boot || !initialViewApplied.current || view === "manual" || !nav.length || nav.some((item) => item.view === view)) return;
     const roleDefault = defaultViewForRole(boot.actor.role);
     const fallbackView = nav.some((item) => item.view === roleDefault) ? roleDefault : nav[0]!.view;
     setView(fallbackView);
-    replaceNavigationState(fallbackView, navigationSubviews);
-  }, [boot, nav, navigationSubviews, view]);
+    replaceNavigationState(fallbackView, navigationSubviews, manualTab);
+  }, [boot, manualTab, nav, navigationSubviews, view]);
   useEffect(() => {
     if (boot) {
       writeShellSessionSnapshot({
@@ -578,7 +619,15 @@ export default function App() {
           </SidebarUserMenu>
         }
         mobile={{ subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-        nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
+        nav={
+          <nav aria-label="Richer 主导航" className="nav-list richer-nav">
+            {shellGroups}
+            <div aria-hidden="true" className={view === "manual" ? "nav-item nav-item--active" : "nav-item"}>
+              <BookOpen aria-hidden="true" size={16} />
+              <span>操作指南</span>
+            </div>
+          </nav>
+        }
         onToggleCollapsed={() => setCollapsed((value) => !value)}
       >
         <LoadingState variant="page" message="正在加载 Richer…" />
@@ -637,9 +686,23 @@ export default function App() {
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
       {navigationGroups}
+      <button
+        aria-current={view === "manual" ? "page" : undefined}
+        className={view === "manual" ? "nav-item nav-item--active" : "nav-item"}
+        title="操作指南"
+        type="button"
+        {...getPreloadProps("manual")}
+        onClick={() => {
+          navigateToView("manual");
+          setMenuOpen(false);
+        }}
+      >
+        <BookOpen aria-hidden="true" size={16} />
+        <span>操作指南</span>
+      </button>
     </nav>
   );
-  const title = NAV.find((item) => item.view === view)?.label ?? "Richer";
+  const title = view === "manual" ? "操作指南" : NAV.find((item) => item.view === view)?.label ?? "Richer";
   const roleLabel = roleSummary(boot.actor);
   const openWorkflow = (next: Selection) => {
     const rowAnchor = document.querySelector<HTMLElement>("[data-menu-open='true']");
@@ -726,11 +789,14 @@ export default function App() {
     globalLedgerTab={globalLedgerTab}
     contractViewMode={contractViewMode}
     financeSubview={financeSubview}
+    manualTab={manualTab}
+    accessibleViews={accessibleViews}
     businessMapDealSelected={businessMapDealSelected}
     onBusinessLedgerViewChange={changeBusinessLedgerView}
     onGlobalLedgerTabChange={changeGlobalLedgerTab}
     onContractViewModeChange={changeContractViewMode}
     onFinanceSubviewChange={changeFinanceSubview}
+    onManualTabChange={changeManualTab}
     onNavigate={navigateToView}
     onNavigateToBusinessDeal={navigateToBusinessDeal}
     onNavigateToGlobalLedger={navigateToGlobalLedger}
@@ -770,6 +836,18 @@ export default function App() {
         menu: (
           <>
             {nav.map(item => navigationItem(item, true))}
+            <button
+              aria-current={view === "manual" ? "page" : undefined}
+              className={view === "manual" ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"}
+              type="button"
+              onClick={() => {
+                navigateToView("manual");
+                setMenuOpen(false);
+              }}
+            >
+              <BookOpen aria-hidden="true" size={16} />
+              <span>操作指南</span>
+            </button>
             <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}
@@ -796,7 +874,7 @@ export default function App() {
       <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
         <ContentRefreshTransition
           preserveScroll={false}
-          transitionIndex={Math.max(0, nav.findIndex((item) => item.view === view))}
+          transitionIndex={view === "manual" ? nav.length : Math.max(0, nav.findIndex((item) => item.view === view))}
           transitionKey={view}
         >
           {viewContent}
