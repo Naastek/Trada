@@ -25,6 +25,7 @@ import {
 } from '../api'
 import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { emitPassAuthToast } from '../components/toastEvents'
+import { useAutoRefresh } from '../components/useAutoRefresh'
 import {
   platformAccountsCache,
   platformPermissionCatalogsCache,
@@ -105,9 +106,10 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
   const [expandedDraftApp, setExpandedDraftApp] = useState<ModuleKey | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const hasCached = Boolean(platformRoleTemplatesCache.read() && platformAccountsCache.read())
-    if (!hasCached) setError('')
+    if (!silent && !hasCached) setError('')
     try {
       const [tplRes, accRes, catRes] = await Promise.all([
         listRoleTemplates(),
@@ -120,19 +122,24 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
       setTemplates(tplRes.templates)
       setAccounts(accRes.accounts)
       setCatalogs(catRes.catalogs)
-      setError('')
+      if (!silent) setError('')
     } catch (err) {
-      if (!hasCached) {
+      if (!silent && !hasCached) {
         setError(requestErrorMessage(err, '无法加载人员角色数据'))
       }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useAutoRefresh({
+    enabled: !loading && !modalOpen && !saving,
+    onRefresh: () => loadData({ silent: true }),
+  })
 
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates])
   const catalogByModule = useMemo(
@@ -470,9 +477,11 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                   key: 'status',
                   title: '状态',
                   width: 'status',
+                  filterType: 'enum',
+                  getValue: (acc) => (acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'),
                   render: (acc) => (
-                    <StatusBadge tone={acc.status === 'active' ? 'ok' : 'neutral'}>
-                      {acc.status === 'active' ? '启用' : '已停用'}
+                    <StatusBadge tone={acc.status === 'disabled' ? 'neutral' : acc.mustChangePassword ? 'warning' : 'ok'}>
+                      {acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'}
                     </StatusBadge>
                   ),
                 },

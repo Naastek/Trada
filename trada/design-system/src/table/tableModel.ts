@@ -74,6 +74,8 @@ export interface DataTableColumn<Row = Record<string, unknown>> {
   filterable?: boolean
   /** Allow view-engine sorting on this column (defaults to true for non-action columns). */
   sortable?: boolean
+  /** Optional custom comparator used by view-engine sorting for this column. */
+  sortCompare?: (left: Row, right: Row, direction: TableSortOrder) => number
   /** Allow view-engine row grouping on this column (defaults to true for non-action columns). */
   groupable?: boolean
   /** Custom summary renderer on collapsible group header rows when grouped by this column. */

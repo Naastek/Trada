@@ -28,6 +28,7 @@ import {
 } from '../api'
 import { ActivityCell, CountedColumnFilter, type CountedFilterOption } from '../components/PassAuthPrimitives'
 import { emitPassAuthToast } from '../components/toastEvents'
+import { useAutoRefresh } from '../components/useAutoRefresh'
 import {
   platformAccountsCache,
   platformRoleTemplatesCache,
@@ -37,6 +38,7 @@ import {
   BUSINESS_APPS,
   accountDisplayName,
   classifyAccountActivity,
+  compareAccountActivity,
   enabledModulesCount,
   enabledModulesSummary,
   isModuleEnabledForAccount,
@@ -88,9 +90,10 @@ export function MemberDirectory({
   const [creating, setCreating] = useState(false)
   const [createdCredential, setCreatedCredential] = useState<TemporaryPasswordCredential | null>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const hasCached = Boolean(platformAccountsCache.read(currentAccount.id))
-    if (!hasCached) setError('')
+    if (!silent && !hasCached) setError('')
     try {
       const [accountsRes, templatesRes] = await Promise.all([
         listAccounts(),
@@ -100,21 +103,26 @@ export function MemberDirectory({
       platformRoleTemplatesCache.write(templatesRes.templates, currentAccount.id)
       setAccounts(accountsRes.accounts)
       setTemplates(templatesRes.templates)
-      setError('')
+      if (!silent) setError('')
       const me = accountsRes.accounts.find((a) => a.id === currentAccount.id)
       if (me) onCurrentAccountChange({ ...currentAccount, ...me })
     } catch (err) {
-      if (!hasCached) {
+      if (!silent && !hasCached) {
         setError(requestErrorMessage(err, '无法加载成员目录'))
       }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [currentAccount.id])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useAutoRefresh({
+    enabled: !loading && !createOpen && !createdCredential,
+    onRefresh: () => loadData({ silent: true }),
+  })
 
   useEffect(() => {
     if (initialAccountId) {
@@ -377,6 +385,15 @@ export function MemberDirectory({
     { value: 'unbound', label: '未绑定', count: filterCounts.feishuNo },
   ]
 
+  const activityOptions: CountedFilterOption[] = [
+    { value: 'all', label: '全部活跃状态', count: filterCounts.total },
+    { value: 'online', label: '当前在线', count: filterCounts.online },
+    { value: 'trusted', label: '免密续期活跃', count: filterCounts.trusted },
+    { value: 'recent30', label: '30 天内活跃', count: filterCounts.recent30 },
+    { value: 'stale', label: '超 30 天未活跃', count: filterCounts.stale },
+    { value: 'never', label: '从未登录', count: filterCounts.never },
+  ]
+
   function openDrawer(accountId: string, tab: DrawerTab = 'apps', app: ModuleKey | null = null) {
     setDrawerAccountId(accountId)
     setDrawerTab(tab)
@@ -622,7 +639,16 @@ export function MemberDirectory({
                 title: '最后活跃',
                 width: 'date',
                 filterType: 'date',
-                getValue: (acc) => acc.lastActiveAt ?? '',
+                getValue: (acc) => acc.lastActiveAt || acc.lastLoginAt || '',
+                sortCompare: (left, right, direction) => compareAccountActivity(left, right, direction),
+                headerMenu: (
+                  <CountedColumnFilter
+                    label="最后活跃"
+                    options={activityOptions}
+                    value={activityFilter}
+                    onChange={setActivityFilter}
+                  />
+                ),
                 render: (acc) => <ActivityCell account={acc} />,
               },
               {

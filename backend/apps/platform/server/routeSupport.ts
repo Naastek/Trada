@@ -97,6 +97,8 @@ export const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
   '/api/auth/me',
   '/api/auth/session',
   '/api/auth/password',
+  '/api/auth/presence/heartbeat',
+  '/api/auth/presence/leave',
 ])
 
 export function normalizeOrigin(value: string): string | null {

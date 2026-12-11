@@ -510,6 +510,29 @@ export function setPrimarySortInStack(sorts: TableSortStack, field: string, dire
   return [{ field, direction }, ...sorts.filter((item) => item.field !== field)]
 }
 
+const SHANGHAI_YMD_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+function extractDateFilterKey(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null
+  if (raw instanceof Date) {
+    return Number.isFinite(raw.getTime()) ? SHANGHAI_YMD_FORMATTER.format(raw) : null
+  }
+  const text = String(raw).trim()
+  if (!text) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+  const parsed = Date.parse(text)
+  if (Number.isFinite(parsed)) {
+    return SHANGHAI_YMD_FORMATTER.format(new Date(parsed))
+  }
+  const ymdPrefix = text.match(/^(\d{4}-\d{2}-\d{2})/)
+  return ymdPrefix ? ymdPrefix[1] : null
+}
+
 function matchesCondition<Row>(
   row: Row,
   condition: TableViewFilterCondition,
@@ -535,6 +558,18 @@ function matchesCondition<Row>(
     if (condition.op === 'lte') return num <= target
     if (condition.op === 'eq') return num === target
     if (condition.op === 'neq') return num !== target
+  }
+
+  if (filterType === 'date') {
+    const dateKey = extractDateFilterKey(raw)
+    const targetKey = extractDateFilterKey(targetStr) ?? targetStr
+    if (!dateKey) return condition.op === 'neq'
+    if (condition.op === 'eq') return dateKey === targetKey
+    if (condition.op === 'neq') return dateKey !== targetKey
+    if (condition.op === 'gt') return dateKey > targetKey
+    if (condition.op === 'gte') return dateKey >= targetKey
+    if (condition.op === 'lt') return dateKey < targetKey
+    if (condition.op === 'lte') return dateKey <= targetKey
   }
 
   const rawStr = String(raw ?? '').toLowerCase()
@@ -608,6 +643,11 @@ export function processTableRows<Row>(
       for (const sort of config.sorts) {
         const col = columnMap.get(sort.field)
         if (!col) continue
+        if (col.sortCompare) {
+          const customCmp = col.sortCompare(a, b, sort.direction)
+          if (customCmp !== 0) return customCmp
+          continue
+        }
         const cmp = compareValues(extractColumnRawValue(a, col), extractColumnRawValue(b, col))
         if (cmp !== 0) return sort.direction === 'asc' ? cmp : -cmp
       }

@@ -111,6 +111,8 @@ export interface PlatformLoginRecord {
   loggedInAt: string
   userAgent: string
   action?: string
+  deviceName?: string
+  clientIp?: string
 }
 
 export interface ListLoginRecordsOptions {
@@ -164,6 +166,14 @@ export interface AuditLogInput {
   action: string
   moduleKey?: ModuleKey | null
   detail?: Record<string, unknown>
+  createdAt?: string
+}
+
+export interface TouchAccountLastOnlineOptions {
+  sessionTokenHash?: string
+  deviceName?: string | null
+  userAgent?: string
+  clientIp?: string
 }
 
 export type InitialAdminBootstrapOutcome = 'created' | 'already_completed' | 'skipped_nonempty'
@@ -210,7 +220,7 @@ export interface PlatformRepository {
     expiresAt: string
   }, audit: AuditLogInput): { session: PermissionDebugSession; token: string }
   authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
-  createSession(accountId: string, options?: { loginDevice?: string }): string
+  createSession(accountId: string, options?: { loginDevice?: string; trustedDeviceName?: string }): string
   createSessionWithAudit(
     accountId: string,
     expected: { passwordHash: string; status: PlatformAccountStatus },
@@ -219,7 +229,7 @@ export interface PlatformRepository {
   ): string
   getSession(token: string): { account: PlatformAccount; trusted: boolean } | null
   listTrustedDevices(accountId: string, currentToken: string): TrustedDevice[]
-  revokeTrustedDevice(accountId: string, deviceId: string, currentToken: string): { current: boolean } | null
+  revokeTrustedDevice(accountId: string, deviceId: string, currentToken: string): { current: boolean; tokenHash: string } | null
   getAccountBySessionToken(token: string): PlatformAccount | null
   refreshSessionToken(token: string, trusted?: boolean): boolean
   getAccountById(accountId: string): PlatformAccount | null
@@ -256,6 +266,17 @@ export interface PlatformRepository {
     },
     audit: AuditLogInput,
   ): Promise<PlatformAccount>
+  changeOwnPasswordAndRotateSession(
+    accountId: string,
+    password: string,
+    options: {
+      expectedPasswordHash: string
+      expectedStatus: PlatformAccountStatus
+      loginDevice?: string
+      trustedDeviceName?: string
+    },
+    audit: AuditLogInput,
+  ): Promise<{ account: PlatformAccount; sessionToken: string }>
   setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
   setAccountStatusWithAudit(accountId: string, status: PlatformAccountStatus, audit: AuditLogInput): PlatformAccount
   setPlatformRoleLabel(accountId: string, roleLabel: string): PlatformAccount
@@ -282,7 +303,16 @@ export interface PlatformRepository {
   ): PlatformAccount
   setAccountRoleTemplateWithAudit(accountId: string, roleTemplateId: string | null, audit: AuditLogInput): PlatformAccount
   listSubordinateAccountIds(managerAccountId: string): string[]
-  touchAccountLastOnlineAt(accountId: string, lastOnlineAt: string): void
+  touchAccountLastOnlineAt(accountId: string, lastOnlineAt: string, options?: TouchAccountLastOnlineOptions): void
+  recordTrustedSessionResumeIfNeeded(input: {
+    accountId: string
+    sessionTokenHash: string
+    occurredAtIso: string
+    deviceName?: string | null
+    userAgent?: string
+    clientIp?: string
+  }): boolean
+  listRecentlyOnlineAccounts(sinceIso: string, nowIso?: string): Array<{ id: string; lastOnlineAt: string }>
   listRecentOfflineUsers(excludeAccountIds: readonly string[], limit?: number): RecentOfflinePresenceAccount[]
 }
 

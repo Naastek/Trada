@@ -195,9 +195,10 @@ describe('PassAuth platform auth API', () => {
     await request(app).get('/internal/passauth/module-access/label').set('Cookie', cookie).expect(200)
     await request(app).get('/api/auth/session').set('Cookie', cookie).expect(200, { trusted: true })
     const devices = await request(app).get('/api/auth/trusted-devices').set('Cookie', cookie).expect(200)
+    // Module access advances lastActivityAt for accurate activity display without extending the 30-day rolling expiresAt
     expect(devices.body.devices).toEqual([{
       id: expect.any(String), name: 'iPhone · Safari', current: true,
-      lastActivityAt: new Date(startedAt).toISOString(),
+      lastActivityAt: new Date(startedAt + 29 * day).toISOString(),
       expiresAt: new Date(startedAt + 30 * day).toISOString(),
     }])
     await request(app).post('/api/auth/session').set('Cookie', cookie).set('Origin', 'https://unrelated.example').expect(403)
@@ -244,10 +245,18 @@ describe('PassAuth platform auth API', () => {
     await request(app).get('/api/auth/session').set('Cookie', third).expect(401)
     await request(app).get('/api/auth/session').set('Cookie', fourth).expect(200)
     const ordinary = await signIn(owner.username, false)
-    await request(app).post('/api/auth/password').set('Cookie', ordinary)
-      .send({ currentPassword: 'correct-password', newPassword: 'NewExamplePass2026!' }).expect(200)
+    const passwordChangeResponse = await request(app).post('/api/auth/password').set('Cookie', ordinary)
+      .send({ currentPassword: 'correct-password', newPassword: 'NewExamplePass2026!', trustDevice: true }).expect(200)
+    expect(passwordChangeResponse.body.ok).toBe(true)
+    expect(passwordChangeResponse.body.trusted).toBe(true)
+    expect(passwordChangeResponse.body.account).toMatchObject({ id: owner.id, mustChangePassword: false })
+    const rotatedCookie = cookieHeader(passwordChangeResponse).split(';')[0]!
+    expect(cookieHeader(passwordChangeResponse)).toMatch(/Max-Age=2592000/)
+    // Both other-device sessions and the pre-change cookie are immediately revoked
     await request(app).get('/api/auth/session').set('Cookie', fourth).expect(401)
     await request(app).get('/api/auth/session').set('Cookie', ordinary).expect(401)
+    // The newly rotated cookie is immediately authenticated as a trusted session
+    await request(app).get('/api/auth/session').set('Cookie', rotatedCookie).expect(200, { trusted: true })
   })
 
   it('login fails for disabled account', async () => {
@@ -493,22 +502,35 @@ describe('PassAuth platform auth API', () => {
     await agent.post('/api/auth/password').set('content-type', 'application/json').send('null').expect(400)
   })
 
-  it('password change revokes existing sessions for the account', async () => {
+  it('password change revokes all existing sessions while seamlessly rotating a fresh session for the caller', async () => {
     await createAccount('session-user', 'old-password')
     const app = await createTestApp(repository)
-    const firstAgent = request.agent(app)
+    const firstLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'session-user', password: 'old-password' })
+      .expect(200)
+    const firstOldCookie = cookieHeader(firstLogin).split(';')[0]!
     const secondAgent = request.agent(app)
-
-    await firstAgent.post('/api/auth/login').send({ username: 'session-user', password: 'old-password' }).expect(200)
     await secondAgent.post('/api/auth/login').send({ username: 'session-user', password: 'old-password' }).expect(200)
 
-    await firstAgent
+    const changeResponse = await request(app)
       .post('/api/auth/password')
+      .set('Cookie', firstOldCookie)
       .send({ currentPassword: 'old-password', newPassword: 'NewPassword123' })
       .expect(200)
 
-    await firstAgent.get('/api/auth/me').expect(200, { account: null })
+    expect(changeResponse.body.account).toMatchObject({ username: 'session-user', mustChangePassword: false })
+    const rotatedCookie = cookieHeader(changeResponse).split(';')[0]!
+    expect(rotatedCookie).toBeTruthy()
+    expect(rotatedCookie).not.toBe(firstOldCookie)
+
+    // Pre-change cookie and other devices are immediately invalidated
+    await request(app).get('/api/auth/me').set('Cookie', firstOldCookie).expect(200, { account: null })
+    await request(app).get('/api/auth/session').set('Cookie', firstOldCookie).expect(401)
     await secondAgent.get('/api/auth/me').expect(200, { account: null })
+    // Rotated cookie works immediately without forcing a second password entry
+    const meAfterChange = await request(app).get('/api/auth/me').set('Cookie', rotatedCookie).expect(200)
+    expect(meAfterChange.body.account).toMatchObject({ username: 'session-user', mustChangePassword: false })
     await request(app).post('/api/auth/login').send({ username: 'session-user', password: 'NewPassword123' }).expect(200)
   })
 

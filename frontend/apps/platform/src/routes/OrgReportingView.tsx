@@ -3,7 +3,7 @@ import { Settings2 } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { HelpTip, Page } from '@trada/ui/surfaces'
 import {
   getOrgTree,
@@ -14,6 +14,7 @@ import {
 } from '../api'
 import { ActivityCell } from '../components/PassAuthPrimitives'
 import { emitPassAuthToast } from '../components/toastEvents'
+import { useAutoRefresh } from '../components/useAutoRefresh'
 import { OrgChartCanvas, type CanvasNotice } from './OrgChartCanvas'
 import {
   buildOrgForest,
@@ -42,28 +43,34 @@ export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) 
   const [notice, setNotice] = useState<CanvasNotice | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const hasCached = Boolean(platformOrgTreeCache.read())
-    if (!hasCached) setError('')
+    if (!silent && !hasCached) setError('')
     try {
       const res = await getOrgTree()
       platformOrgTreeCache.write({ accounts: res.accounts, templates: res.templates })
       setAccounts(res.accounts)
       setTemplates(res.templates)
-      setError('')
+      if (!silent) setError('')
       setSelectedAccountId((current) => current ?? res.accounts[0]?.id ?? null)
     } catch (err) {
-      if (!hasCached) {
+      if (!silent && !hasCached) {
         setError(requestErrorMessage(err, '无法加载组织汇报树'))
       }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useAutoRefresh({
+    enabled: !loading && !saving && draggingAccountId === null,
+    onRefresh: () => loadData({ silent: true }),
+  })
 
   const visibleAccounts = useMemo(
     () => (showDisabled ? accounts : accounts.filter((a) => a.status === 'active')),
@@ -211,8 +218,14 @@ export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) 
               <div className="pa-org-inspector">
                 <div className="pa-org-inspector__head">
                   <div className="pa-member-inline">
+                    {selectedAccount.status === 'active' && selectedAccount.isOnline ? (
+                      <span aria-label="当前在线" className="pa-online-dot" title="当前在线" />
+                    ) : null}
                     <strong>{accountDisplayName(selectedAccount)}</strong>
                     <span className="pa-member-inline__user">@{selectedAccount.username}</span>
+                    {selectedAccount.status === 'active' && selectedAccount.mustChangePassword ? (
+                      <StatusBadge tone="warning">待改密</StatusBadge>
+                    ) : null}
                   </div>
                   <TextAction
                     icon={<Settings2 aria-hidden="true" size={13} />}
@@ -304,8 +317,14 @@ export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) 
                       }}
                     >
                       <div className="pa-member-inline">
+                        {acc.status === 'active' && acc.isOnline ? (
+                          <span aria-label="当前在线" className="pa-online-dot" title="当前在线" />
+                        ) : null}
                         <strong>{accountDisplayName(acc)}</strong>
                         <span className="pa-member-inline__user">@{acc.username}</span>
+                        {acc.status === 'active' && acc.mustChangePassword ? (
+                          <StatusBadge tone="warning">待改密</StatusBadge>
+                        ) : null}
                         {acc.platformRoleLabel ? <span className="pa-member-inline__remark">{acc.platformRoleLabel}</span> : null}
                       </div>
                       <span className="pa-num-muted">{enabledModulesCount(acc)}/{BUSINESS_APPS.length}</span>

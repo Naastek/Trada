@@ -51,15 +51,40 @@ export function parseOnlinePresenceSnapshot(payload) {
         recentOfflineUsers,
     };
 }
-function padTwo(value) {
-    return String(value).padStart(2, '0');
+const SHANGHAI_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+});
+function extractShanghaiParts(timestamp) {
+    const parts = SHANGHAI_DATE_TIME_FORMATTER.formatToParts(new Date(timestamp));
+    const map = {};
+    for (const part of parts) {
+        if (part.type !== 'literal')
+            map[part.type] = part.value;
+    }
+    if (!map.year || !map.month || !map.day || !map.hour || !map.minute)
+        return null;
+    return {
+        year: map.year,
+        month: map.month,
+        day: map.day,
+        hour: map.hour === '24' ? '00' : map.hour,
+        minute: map.minute,
+    };
 }
 export function formatExactLastOnlineTime(isoString) {
     const timestamp = Date.parse(isoString);
     if (!Number.isFinite(timestamp))
         return '';
-    const date = new Date(timestamp);
-    return `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())} ${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+    const parts = extractShanghaiParts(timestamp);
+    if (!parts)
+        return '';
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 export function formatLastOnlineTime(isoString, nowMs = Date.now()) {
     const timestamp = Date.parse(isoString);
@@ -74,13 +99,15 @@ export function formatLastOnlineTime(isoString, nowMs = Date.now()) {
         return `${Math.floor(diffMs / 3_600_000)}小时前`;
     if (diffMs < 7 * 86_400_000)
         return `${Math.floor(diffMs / 86_400_000)}天前`;
-    const date = new Date(timestamp);
-    const nowDate = new Date(nowMs);
-    const monthDay = `${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())}`;
-    const timePart = `${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
-    return date.getFullYear() === nowDate.getFullYear()
+    const parts = extractShanghaiParts(timestamp);
+    const nowParts = extractShanghaiParts(nowMs);
+    if (!parts || !nowParts)
+        return '';
+    const monthDay = `${parts.month}-${parts.day}`;
+    const timePart = `${parts.hour}:${parts.minute}`;
+    return parts.year === nowParts.year
         ? `${monthDay} ${timePart}`
-        : `${date.getFullYear()}-${monthDay}`;
+        : `${parts.year}-${monthDay}`;
 }
 export async function sendOnlinePresenceHeartbeat({ clientId, endpointBase = DEFAULT_ONLINE_PRESENCE_ENDPOINT_BASE, fetchImpl, }) {
     const fetcher = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
@@ -129,13 +156,13 @@ export function sendOnlinePresenceLeave({ clientId, endpointBase = DEFAULT_ONLIN
     if (!fetcher)
         return;
     try {
-        void fetcher(url, {
+        void Promise.resolve(fetcher(url, {
             method: 'POST',
             credentials: 'include',
             keepalive: true,
             headers: { 'Content-Type': 'application/json' },
             body: payload,
-        });
+        })).catch(() => undefined);
     }
     catch {
         // Best-effort leave signal on page unload.

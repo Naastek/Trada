@@ -4,25 +4,15 @@ import { READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import { isPlainObject, stringField } from './accountFieldParsers.js'
 import { toCurrentAccount } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
+import { hashSessionToken } from './auth/session.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { AccountMutationConflictError } from './db/repository.js'
+import { parseBrowserDeviceName, resolveLoginDeviceName } from './deviceInfo.js'
 import { registerOnlinePresenceRoutes } from './onlinePresence.js'
 import { permissionDebugAccount, requireStrongPassword } from './profileSupport.js'
 import { HttpError, parseCookies, requireAccount } from './routeSupport.js'
 import { registerThemePreferenceRoutes } from './themePreferenceRoutes.js'
 import { registerTableViewPreferenceRoutes } from './tableViewPreferenceRoutes.js'
-
-function deviceName(userAgent: string) {
-  const platform = userAgent.match(/iPhone|iPad|Android|Windows|Macintosh|Linux/)?.[0]
-  const browser = [
-    [/Edg(?:A|iOS)?\//, 'Edge'],
-    [/Firefox\/|FxiOS\//, 'Firefox'],
-    [/Chrome\/|CriOS\//, 'Chrome'],
-    [/Safari\//, 'Safari'],
-  ] as const
-  const browserName = browser.find(([pattern]) => pattern.test(userAgent))?.[1]
-  return [platform === 'Macintosh' ? 'Mac' : platform, browserName].filter(Boolean).join(' · ') || '浏览器或已安装的 Trada'
-}
 
 export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
   const { repository, sessionCookieName, sessionCookiePath, secureSessionCookie, moduleAdminClient, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, onlinePresence, serializeAccountMutation, setSessionCookie, previewContext } = ctx
@@ -58,7 +48,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
       const account = await repository.authenticateAccount(username, password)
       if (!account) return null
 
-      const resolvedDeviceName = deviceName(request.get('user-agent') ?? '')
+      const resolvedDeviceName = resolveLoginDeviceName(request.get('user-agent') ?? '')
       const token = repository.createSessionWithAudit(account.id, {
         passwordHash: account.passwordHash,
         status: account.status,
@@ -135,6 +125,16 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
     if (trusted && request.method === 'POST') {
       const token = auth.sessionToken ?? ''
       if (!repository.refreshSessionToken(token, true)) throw new HttpError(401, '登录已过期，请重新登录')
+      const account = auth.currentAccount!
+      const rawUa = request.get('user-agent') ?? ''
+      const browserDevice = parseBrowserDeviceName(rawUa)
+      const nowIso = new Date().toISOString()
+      repository.touchAccountLastOnlineAt(account.id, nowIso, {
+        sessionTokenHash: hashSessionToken(token),
+        deviceName: browserDevice,
+        userAgent: browserDevice ? rawUa : undefined,
+        clientIp: request.ip ?? request.socket.remoteAddress ?? '',
+      })
       setSessionCookie(response, token, true)
     }
     response.json({ trusted })
@@ -151,13 +151,13 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
     const account = requireAccount(auth)
     const removed = repository.revokeTrustedDevice(account.id, request.params.deviceId, auth.sessionToken ?? '')
     if (!removed) throw new HttpError(404, '信任设备已失效或不存在')
+    onlinePresence.clearSessionByTokenHash(removed.tokenHash)
     if (removed.current) {
-      onlinePresence.clearSession(auth.sessionToken ?? '')
       response.clearCookie(sessionCookieName, {
         httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath,
       })
     }
-    response.set('Cache-Control', 'no-store').json(removed)
+    response.set('Cache-Control', 'no-store').json({ current: removed.current })
   })
 
   app.get('/api/auth/me', async (request, response) => {
@@ -191,9 +191,12 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
 
     const currentPassword = stringField(payload, 'currentPassword')
     const newPassword = stringField(payload, 'newPassword')
+    const trustDevice = payload.trustDevice === true
     requireStrongPassword(newPassword)
+    const rawUserAgent = request.get('user-agent') ?? ''
+    const resolvedDeviceName = resolveLoginDeviceName(rawUserAgent)
 
-    await serializeAccountMutation(account.id, async () => {
+    const rotated = await serializeAccountMutation(account.id, async () => {
       const currentAccount = repository.getAccountById(account.id)
       if (!currentAccount || currentAccount.status !== 'active') {
         throw new AccountMutationConflictError()
@@ -204,10 +207,11 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
         throw new HttpError(400, '当前密码错误')
       }
 
-      await repository.setAccountPasswordWithAudit(currentAccount.id, newPassword, {
-        mustChangePassword: false,
+      return repository.changeOwnPasswordAndRotateSession(currentAccount.id, newPassword, {
         expectedPasswordHash: authenticatedAccount.passwordHash,
         expectedStatus: authenticatedAccount.status,
+        loginDevice: resolvedDeviceName,
+        ...(trustDevice ? { trustedDeviceName: resolvedDeviceName } : {}),
       }, {
         actorAccountId: currentAccount.id,
         targetAccountId: currentAccount.id,
@@ -215,17 +219,25 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
         detail: {
           username: currentAccount.username,
           mustChangePassword: false,
+          trustDevice,
         },
       })
     })
-    onlinePresence.clearSession(authRequest.sessionToken ?? '')
-    response.clearCookie(sessionCookieName, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: secureSessionCookie,
-      path: sessionCookiePath,
+    onlinePresence.clearAccount(account.id)
+    onlinePresence.heartbeat({
+      accountId: rotated.account.id,
+      sessionToken: rotated.sessionToken,
+      clientId: 'password-change',
+      userAgent: rawUserAgent,
+      clientIp: request.ip ?? request.socket.remoteAddress ?? '',
     })
-    response.json({ ok: true })
+    setSessionCookie(response, rotated.sessionToken, trustDevice)
+    response.set('Cache-Control', 'no-store')
+    response.json({
+      ok: true,
+      account: await toCurrentAccount(repository, moduleAdminClient, rotated.account),
+      ...(trustDevice ? { trusted: true } : {}),
+    })
   })
 
 }

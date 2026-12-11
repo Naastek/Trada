@@ -3,6 +3,7 @@ import { createRepositoryOrgRoles } from './repositoryOrgRoles.js'
 import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './repositorySessionConstants.js'
 import { createRepositoryLoginThrottle } from './repositoryLoginThrottle.js'
 import { nowIso, sessionExpiresAt, idleCutoffIso, absoluteCutoffIso, createId, normalizeDisplayName, normalizeRoleLabel, toAccount, toModuleGrant, profileSyncSnapshot, profileSyncSnapshotsEqual, moduleGrantsEqual, toAuditLog, toLoginRecord, passwordMatchesAccount, type AccountRow, type ProfileSyncTargetRow, type ModuleGrantRow, type AuditLogRow } from './repositoryMapping.js'
+import { shanghaiDateKey, shanghaiDayUtcBounds } from '../deviceInfo.js'
 import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 import { hashPasswordAsync } from '../auth/password.js'
@@ -263,7 +264,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     return account
   }
   function insertAuditLog(input: AuditLogInput): PlatformAuditLog {
-    const createdAt = nowIso()
+    const createdAt = input.createdAt?.trim() || nowIso()
     const log: PlatformAuditLog = {
       id: createId('audit'),
       actorAccountId: input.actorAccountId,
@@ -492,7 +493,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     },
 
     createSession(accountId, options) {
-      return insertSession(accountId, undefined, options?.loginDevice)
+      return insertSession(accountId, options?.trustedDeviceName, options?.loginDevice)
     },
 
     createSessionWithAudit(accountId, expected, audit, options) {
@@ -606,9 +607,9 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       const row = db.prepare(
         `update shared_sessions set revoked_at = ?
          where account_id = ? and id = ? and trusted_device_name is not null and revoked_at is null and expires_at > ?
-         returning token_hash = ? as current`,
-      ).get(now, accountId, deviceId, now, hashSessionToken(currentToken))
-      return row ? { current: Boolean(row.current) } : null
+         returning token_hash as tokenHash, token_hash = ? as current`,
+      ).get(now, accountId, deviceId, now, hashSessionToken(currentToken)) as { tokenHash: string; current: number } | undefined
+      return row ? { current: Boolean(row.current), tokenHash: String(row.tokenHash) } : null
     },
 
     getAccountById,
@@ -649,8 +650,96 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       return rows.map(toAuditLog)
     },
 
-    touchAccountLastOnlineAt(accountId, lastOnlineAt) {
+    recordTrustedSessionResumeIfNeeded(input) {
+      const { accountId, sessionTokenHash, occurredAtIso, deviceName, userAgent, clientIp } = input
+      if (!accountId || !sessionTokenHash || !occurredAtIso) return false
+      const occurredDay = shanghaiDateKey(occurredAtIso)
+      if (!occurredDay) return false
+
+      return runImmediateTransaction(() => {
+        const sessionRow = db
+          .prepare(
+            `select created_at, trusted_device_name
+             from shared_sessions
+             where token_hash = ? and account_id = ? and revoked_at is null`,
+          )
+          .get(sessionTokenHash, accountId) as { created_at: string; trusted_device_name: string | null } | undefined
+
+        if (!sessionRow?.trusted_device_name) return false
+        const createdDay = shanghaiDateKey(sessionRow.created_at)
+        if (!createdDay || occurredDay <= createdDay) return false
+
+        const { startIso, endExclusiveIso } = shanghaiDayUtcBounds(occurredDay)
+        const existing = db
+          .prepare(
+            `select 1
+             from platform_audit_logs
+             where actor_account_id = ?
+               and action in ('login_success', 'trusted_session_resume')
+               and created_at >= ?
+               and created_at < ?
+             limit 1`,
+          )
+          .get(accountId, startIso, endExclusiveIso)
+
+        if (existing) return false
+
+        const account = getAccountById(accountId)
+        if (!account || account.status !== 'active') return false
+
+        const resolvedDevice = deviceName?.trim() || sessionRow.trusted_device_name.trim()
+        insertAuditLog({
+          actorAccountId: account.id,
+          targetAccountId: account.id,
+          action: 'trusted_session_resume',
+          detail: {
+            username: account.username,
+            displayName: account.displayName.trim() || account.username,
+            deviceName: resolvedDevice,
+            userAgent: userAgent?.trim() ?? '',
+            ...(clientIp?.trim() ? { clientIp: clientIp.trim() } : {}),
+            shanghaiDate: occurredDay,
+          },
+          createdAt: occurredAtIso,
+        })
+        return true
+      })
+    },
+
+    touchAccountLastOnlineAt(accountId, lastOnlineAt, options) {
       if (!accountId || !lastOnlineAt) return
+      const sessionTokenHash = options?.sessionTokenHash?.trim() || ''
+      const parsedBrowserDevice = options?.deviceName?.trim() || null
+
+      let resolvedDevice = parsedBrowserDevice
+      let trustedSessionFound = false
+
+      if (sessionTokenHash) {
+        const sessionRow = db
+          .prepare(
+            `select trusted_device_name
+             from shared_sessions
+             where token_hash = ? and account_id = ? and revoked_at is null`,
+          )
+          .get(sessionTokenHash, accountId) as { trusted_device_name: string | null } | undefined
+
+        if (sessionRow) {
+          db.prepare(
+            `update shared_sessions
+             set last_activity_at = case
+                   when last_activity_at is null or last_activity_at < ? then ?
+                   else last_activity_at
+                 end
+             where token_hash = ? and account_id = ? and revoked_at is null`,
+          ).run(lastOnlineAt, lastOnlineAt, sessionTokenHash, accountId)
+
+          if (sessionRow.trusted_device_name?.trim()) {
+            trustedSessionFound = true
+            resolvedDevice = resolvedDevice ?? sessionRow.trusted_device_name.trim()
+          }
+        }
+      }
+
       db.prepare(
         `update shared_accounts
          set last_online_at = case
@@ -660,9 +749,46 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
              last_active_at = case
                when last_active_at is null or last_active_at < ? then ?
                else last_active_at
-             end
+             end,
+             last_login_device = coalesce(?, last_login_device)
          where id = ?`,
-      ).run(lastOnlineAt, lastOnlineAt, lastOnlineAt, lastOnlineAt, accountId)
+      ).run(lastOnlineAt, lastOnlineAt, lastOnlineAt, lastOnlineAt, resolvedDevice, accountId)
+
+      if (trustedSessionFound && sessionTokenHash) {
+        this.recordTrustedSessionResumeIfNeeded({
+          accountId,
+          sessionTokenHash,
+          occurredAtIso: lastOnlineAt,
+          deviceName: resolvedDevice,
+          userAgent: options?.userAgent,
+          clientIp: options?.clientIp,
+        })
+      }
+    },
+
+    listRecentlyOnlineAccounts(sinceIso, currentNowIso = nowIso()) {
+      if (!sinceIso) return []
+      const rows = db
+        .prepare(
+          `select
+             a.id,
+             coalesce(a.last_online_at, a.last_active_at) as last_online_at
+           from shared_accounts a
+           where a.status = 'active'
+             and coalesce(a.last_online_at, a.last_active_at) >= ?
+             and exists (
+               select 1 from shared_sessions s
+               where s.account_id = a.id
+                 and s.revoked_at is null
+                 and s.expires_at > ?
+             )`,
+        )
+        .all(sinceIso, currentNowIso) as unknown as Array<{ id: string; last_online_at: string }>
+
+      return rows.map((row) => ({
+        id: row.id,
+        lastOnlineAt: row.last_online_at,
+      }))
     },
 
     listRecentOfflineUsers(excludeAccountIds, limit = 3) {
@@ -706,7 +832,9 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     },
 
     listLoginRecords(options) {
-      const actions = options?.actions && options.actions.length > 0 ? [...options.actions] : ['login_success']
+      const actions = options?.actions && options.actions.length > 0
+        ? [...options.actions]
+        : ['login_success', 'trusted_session_resume']
       const conditions: string[] = [`action in (${actions.map(() => '?').join(', ')})`]
       const params: Array<string | number> = [...actions]
 
@@ -737,7 +865,9 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     },
 
     countLoginRecords(options) {
-      const actions = options?.actions && options.actions.length > 0 ? [...options.actions] : ['login_success']
+      const actions = options?.actions && options.actions.length > 0
+        ? [...options.actions]
+        : ['login_success', 'trusted_session_resume']
       const conditions: string[] = [`action in (${actions.map(() => '?').join(', ')})`]
       const params: Array<string | number> = [...actions]
 
@@ -864,6 +994,27 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         revokeAccountSessions(accountId)
         insertAuditLog(audit)
         return account
+      })
+    },
+
+    async changeOwnPasswordAndRotateSession(accountId, password, options, audit) {
+      const passwordHash = await hashPasswordAsync(password)
+
+      return runImmediateTransaction(() => {
+        const updatedAccount = compareAndSetAccountPasswordHash(
+          accountId,
+          passwordHash,
+          false,
+          options.expectedPasswordHash,
+          options.expectedStatus,
+        )
+        revokeAccountSessions(accountId)
+        insertAuditLog(audit)
+        const sessionToken = insertSession(accountId, options.trustedDeviceName, options.loginDevice)
+        return {
+          account: getAccountById(accountId) ?? updatedAccount,
+          sessionToken,
+        }
       })
     },
 

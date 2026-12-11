@@ -1257,6 +1257,7 @@
             "AppShellMobileConfig",
             "AppSwitchMenu",
             "AppSwitchMenuOption",
+            "DEFAULT_ONLINE_PRESENCE_IDLE_THRESHOLD_MS",
             "MobileAppSwitch",
             "MobileConnectionStatus",
             "MobileMenuAction",
@@ -1265,6 +1266,7 @@
             "MobileMenuTheme",
             "OnlinePresenceOptions",
             "OnlinePresenceSnapshot",
+            "OnlinePresenceState",
             "OnlinePresenceUser",
             "PermissionDebugFloatingNotice",
             "ReadOnlyPreviewBanner",
@@ -1280,6 +1282,7 @@
             "SidebarUserMenu",
             "SidebarUserMenuAction",
             "useMobileNavigationDisclosure",
+            "useOnlinePresence",
             "usePreviewChrome"
           ]
         }

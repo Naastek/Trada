@@ -178,6 +178,12 @@ export function toLoginRecord(row: AuditLogRow): PlatformLoginRecord {
   const username = typeof auditLog.detail.username === 'string' ? auditLog.detail.username : ''
   const displayName = typeof auditLog.detail.displayName === 'string' ? auditLog.detail.displayName : username
   const userAgent = typeof auditLog.detail.userAgent === 'string' ? auditLog.detail.userAgent : ''
+  const deviceName = typeof auditLog.detail.deviceName === 'string' && auditLog.detail.deviceName.trim()
+    ? auditLog.detail.deviceName.trim()
+    : undefined
+  const clientIp = typeof auditLog.detail.clientIp === 'string' && auditLog.detail.clientIp.trim()
+    ? auditLog.detail.clientIp.trim()
+    : undefined
 
   return {
     id: auditLog.id,
@@ -187,6 +193,8 @@ export function toLoginRecord(row: AuditLogRow): PlatformLoginRecord {
     loggedInAt: auditLog.createdAt,
     userAgent,
     action: auditLog.action,
+    ...(deviceName ? { deviceName } : {}),
+    ...(clientIp ? { clientIp } : {}),
   }
 }
 

@@ -43,6 +43,7 @@ import {
   SidebarNavGroup,
   SidebarUserMenu,
   SidebarUserMenuAction,
+  useOnlinePresence,
   usePreviewChrome,
 } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState, StatusBadge } from '@trada/ui/states'
@@ -53,7 +54,7 @@ import { clearAllSwrCaches } from '@trada/ui/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { syncBrowserIdentity } from './browserIdentity'
-import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
+import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type ChangeOwnPasswordResponse, type CurrentAccount } from './api'
 import {
   platformCurrentAccountCache,
   prefetchAuditDiagnosticsData,
@@ -317,7 +318,7 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
 interface MyAccountDashboardProps {
   account: CurrentAccount
   onOpenUsers: () => void
-  onPasswordChanged: () => void
+  onPasswordChanged: (result?: ChangeOwnPasswordResponse) => void
 }
 
 function MyAccountDashboard({
@@ -365,7 +366,7 @@ function MyAccountDashboard({
         <ModuleAccessCard account={account} />
 
         {!account.readonlyPreview ? <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} /> : null}
-        {!account.readonlyPreview ? <TrustedDevicesPanel key={account.id} onCurrentDeviceRemoved={onPasswordChanged} /> : null}
+        {!account.readonlyPreview ? <TrustedDevicesPanel key={account.id} onCurrentDeviceRemoved={() => onPasswordChanged()} /> : null}
       </div>
     </Page>
   )
@@ -373,19 +374,25 @@ function MyAccountDashboard({
 
 function RequiredPasswordChange({
   account,
+  initialTrustDevice = false,
   onPasswordChanged,
 }: {
   account: CurrentAccount
-  onPasswordChanged: () => void
+  initialTrustDevice?: boolean
+  onPasswordChanged: (result: ChangeOwnPasswordResponse) => void
 }) {
+  useOnlinePresence({ enabled: true })
+
   return (
     <main className="login-shell">
       <div className="login-panel">
         <p className="eyebrow">PASSAUTH</p>
         <h1>请先修改临时密码</h1>
-        <p className="summary-copy">修改完成并重新登录后，将继续打开所选软件。</p>
+        <p className="summary-copy">修改完成后将自动进入所选软件，无需重新登录。</p>
         <ChangeOwnPasswordPanel
+          defaultTrustDevice={initialTrustDevice}
           description="为保护账号安全，一次性重置密码不能用于访问任何 Trada 软件。"
+          showTrustDeviceOption
           title="修改密码"
           username={account.username}
           onPasswordChanged={onPasswordChanged}
@@ -401,7 +408,7 @@ interface PassAuthWorkspaceProps {
   logoutError: string
   onAccountChange: (account: CurrentAccount) => void
   onLogout: () => void
-  onPasswordChanged: () => void
+  onPasswordChanged: (result?: ChangeOwnPasswordResponse) => void
   sessionExpired: boolean
 }
 
@@ -492,6 +499,8 @@ function PassAuthWorkspace({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const activeViewLabel = VIEW_LABELS[view]
+  const isOverviewPortalView = view === 'overview' && !workflowPageActive
+  useOnlinePresence({ enabled: isOverviewPortalView })
 
   useEffect(() => {
     if (!account.isPlatformAdmin && ADMIN_VIEWS.has(view)) {
@@ -1185,6 +1194,7 @@ export function App() {
     return cached && !cached.mustChangePassword ? cached : null
   })
   const [account, setAccount] = useState<CurrentAccount | null>(() => initialCachedAccount)
+  const [pendingTrustDevice, setPendingTrustDevice] = useState(false)
   const [isLoading, setIsLoading] = useState(() => initialCachedAccount === null)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
@@ -1344,7 +1354,10 @@ export function App() {
     return (
       <>
         <Login
-          onAuthenticated={(nextAccount) => completeAuthenticatedNavigation(nextAccount, true)}
+          onAuthenticated={(nextAccount, options) => {
+            setPendingTrustDevice(Boolean(options?.trustDevice))
+            completeAuthenticatedNavigation(nextAccount, true)
+          }}
         />
         <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
       </>
@@ -1352,7 +1365,22 @@ export function App() {
   }
 
   if (account.mustChangePassword) {
-    return <RequiredPasswordChange account={account} onPasswordChanged={() => { notifySessionRevoked(); setAccount(null) }} />
+    return (
+      <RequiredPasswordChange
+        account={account}
+        initialTrustDevice={pendingTrustDevice}
+        onPasswordChanged={(result) => {
+          setPendingTrustDevice(false)
+          if (result.account) {
+            platformCurrentAccountCache.write(result.account, result.account.id)
+            completeAuthenticatedNavigation(result.account, true)
+            return
+          }
+          notifySessionRevoked()
+          setAccount(null)
+        }}
+      />
+    )
   }
 
   return (
@@ -1362,7 +1390,15 @@ export function App() {
       logoutError={logoutError}
       onAccountChange={setAccount}
       onLogout={() => void handleLogout()}
-      onPasswordChanged={() => { notifySessionRevoked(); setAccount(null) }}
+      onPasswordChanged={(result) => {
+        if (result?.account) {
+          platformCurrentAccountCache.write(result.account, result.account.id)
+          setAccount(result.account)
+          return
+        }
+        notifySessionRevoked()
+        setAccount(null)
+      }}
       sessionExpired={sessionExpired}
     />
   )

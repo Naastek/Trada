@@ -212,17 +212,12 @@ export function classifyAccountActivity(
   }
 
   if (account.isOnline) {
-    const onlineFull = formatDateTime(Number.isFinite(effectiveTime) ? effectiveIso : now, {
-      timeZone: PASSAUTH_TIME_ZONE,
-      empty: '',
-    })
-    const timePart = onlineFull ? onlineFull.slice(11, 16) : MISSING_VALUE
     return {
       category: 'online',
-      label: `在线 ${timePart}`,
+      label: '当前在线',
       isTrustedRenewal: false,
       daysInactive: 0,
-      tooltip: `当前在线 · ${tooltip}`,
+      tooltip: tooltip ? `当前在线 · ${tooltip}` : '当前在线',
       sortScore: (Number.isFinite(effectiveTime) ? effectiveTime : now.getTime()) + 1e13,
     }
   }
@@ -271,6 +266,31 @@ export function classifyAccountActivity(
     tooltip,
     sortScore: effectiveTime,
   }
+}
+
+export function compareAccountActivity(
+  left: Pick<AccountWithGrants, 'status' | 'isOnline' | 'lastActiveAt' | 'lastLoginAt'>,
+  right: Pick<AccountWithGrants, 'status' | 'isOnline' | 'lastActiveAt' | 'lastLoginAt'>,
+  direction: 'asc' | 'desc',
+): number {
+  const leftOnline = left.status === 'active' && Boolean(left.isOnline)
+  const rightOnline = right.status === 'active' && Boolean(right.isOnline)
+  if (leftOnline !== rightOnline) {
+    return leftOnline ? -1 : 1
+  }
+
+  const leftIso = left.lastActiveAt || left.lastLoginAt || null
+  const rightIso = right.lastActiveAt || right.lastLoginAt || null
+  const leftMs = leftIso ? Date.parse(leftIso) : Number.NaN
+  const rightMs = rightIso ? Date.parse(rightIso) : Number.NaN
+  const leftValid = Number.isFinite(leftMs)
+  const rightValid = Number.isFinite(rightMs)
+  if (!leftValid && !rightValid) return 0
+  if (!leftValid) return 1
+  if (!rightValid) return -1
+
+  if (leftMs === rightMs) return 0
+  return direction === 'asc' ? leftMs - rightMs : rightMs - leftMs
 }
 
 export function templateOverrideSummary(

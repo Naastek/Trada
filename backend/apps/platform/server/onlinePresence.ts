@@ -4,15 +4,19 @@ import { hashSessionToken } from './auth/session.js'
 import { isPlainObject, stringField } from './accountFieldParsers.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import type { PlatformRepository } from './db/repository.js'
+import { parseBrowserDeviceName } from './deviceInfo.js'
 import { requireAccount } from './routeSupport.js'
 
 export const ONLINE_PRESENCE_TTL_MS = 90_000
+export const ONLINE_PRESENCE_LEAVE_GRACE_MS = 8_000
 export const ONLINE_PRESENCE_PATHS = new Set([
   '/api/auth/presence',
   '/api/auth/presence/heartbeat',
   '/api/auth/presence/leave',
 ])
 
+const WARMUP_SESSION_KEY = '__warmup__'
+const WARMUP_CLIENT_ID = 'warmup'
 const MAX_CLIENTS_PER_SESSION = 20
 const MAX_CLIENT_ID_LENGTH = 128
 const RECENT_OFFLINE_LIMIT = 3
@@ -35,11 +39,21 @@ export interface OnlinePresenceSnapshot {
   recentOfflineUsers: RecentOfflinePresenceUser[]
 }
 
+export interface OnlinePresenceTouchEvent {
+  accountId: string
+  lastOnlineAtIso: string
+  sessionTokenHash?: string
+  deviceName?: string | null
+  userAgent?: string
+  clientIp?: string
+}
+
 interface PresenceEntry {
   accountId: string
   sessionKey: string
   clientId: string
   lastSeenAt: number
+  expiresAt: number
 }
 
 function normalizeClientId(value: unknown): string {
@@ -54,9 +68,24 @@ function presenceEntryKey(accountId: string, sessionKey: string, clientId: strin
 }
 
 export interface OnlinePresenceTracker {
-  heartbeat(input: { accountId: string; sessionToken: string; clientId?: string }): void
-  leave(input: { accountId: string; sessionToken: string; clientId?: string }): void
+  heartbeat(input: {
+    accountId: string
+    sessionToken: string
+    clientId?: string
+    userAgent?: string
+    clientIp?: string
+  }): void
+  leave(input: {
+    accountId: string
+    sessionToken: string
+    clientId?: string
+    userAgent?: string
+    clientIp?: string
+  }): void
   clearSession(sessionToken: string): void
+  clearSessionByTokenHash(tokenHash: string): void
+  clearAccount(accountId: string): void
+  warmup(entries: ReadonlyArray<{ accountId: string; lastSeenAtMs: number }>): void
   listOnlineUsers(
     resolveAccount: (accountId: string) => { id: string; username: string; displayName: string; status: string } | null,
     listRecentOfflineUsers?: (excludeAccountIds: readonly string[], limit: number) => RecentOfflinePresenceUser[],
@@ -65,30 +94,68 @@ export interface OnlinePresenceTracker {
 
 export function createOnlinePresenceTracker(options: {
   ttlMs?: number
+  leaveGraceMs?: number
   now?: () => number
-  onTouchLastOnline?: (accountId: string, lastOnlineAtIso: string) => void
+  onTouchLastOnline?: (event: OnlinePresenceTouchEvent) => void
 } = {}): OnlinePresenceTracker {
   const ttlMs = options.ttlMs ?? ONLINE_PRESENCE_TTL_MS
+  const leaveGraceMs = options.leaveGraceMs ?? ONLINE_PRESENCE_LEAVE_GRACE_MS
   const now = options.now ?? (() => Date.now())
   const onTouchLastOnline = options.onTouchLastOnline
   const entries = new Map<string, PresenceEntry>()
   const lastPersistedAt = new Map<string, number>()
 
-  function persistLastOnline(accountId: string, currentTime: number, force = false) {
+  function persistLastOnline(
+    accountId: string,
+    currentTime: number,
+    force = false,
+    meta?: { sessionTokenHash?: string; userAgent?: string; clientIp?: string },
+  ) {
     if (!onTouchLastOnline || !accountId) return
     const previous = lastPersistedAt.get(accountId)
     if (!force && previous !== undefined && currentTime - previous < LAST_ONLINE_PERSIST_MIN_GAP_MS) {
       return
     }
     lastPersistedAt.set(accountId, currentTime)
-    onTouchLastOnline(accountId, new Date(currentTime).toISOString())
+    const rawUserAgent = meta?.userAgent?.trim() || undefined
+    const deviceName = parseBrowserDeviceName(rawUserAgent)
+    onTouchLastOnline({
+      accountId,
+      lastOnlineAtIso: new Date(currentTime).toISOString(),
+      ...(meta?.sessionTokenHash && meta.sessionTokenHash !== WARMUP_SESSION_KEY
+        ? { sessionTokenHash: meta.sessionTokenHash }
+        : {}),
+      deviceName,
+      ...(deviceName && rawUserAgent ? { userAgent: rawUserAgent } : {}),
+      ...(meta?.clientIp?.trim() ? { clientIp: meta.clientIp.trim() } : {}),
+    })
   }
 
   function pruneExpired(currentTime: number) {
     for (const [key, entry] of entries) {
-      if (currentTime - entry.lastSeenAt > ttlMs) {
+      if (currentTime > entry.expiresAt) {
         entries.delete(key)
       }
+    }
+  }
+
+  function clearWarmupForAccount(accountId: string) {
+    entries.delete(presenceEntryKey(accountId, WARMUP_SESSION_KEY, WARMUP_CLIENT_ID))
+  }
+
+  function clearSessionEntriesByHash(sessionKey: string) {
+    if (!sessionKey) return
+    const currentTime = now()
+    const affectedAccountIds = new Set<string>()
+    for (const [key, entry] of entries) {
+      if (entry.sessionKey === sessionKey) {
+        affectedAccountIds.add(entry.accountId)
+        entries.delete(key)
+      }
+    }
+    for (const accountId of affectedAccountIds) {
+      clearWarmupForAccount(accountId)
+      persistLastOnline(accountId, currentTime, true)
     }
   }
 
@@ -109,45 +176,88 @@ export function createOnlinePresenceTracker(options: {
   }
 
   return {
-    heartbeat({ accountId, sessionToken, clientId }) {
+    heartbeat({ accountId, sessionToken, clientId, userAgent, clientIp }) {
       if (!accountId || !sessionToken) return
       const currentTime = now()
       pruneExpired(currentTime)
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
+      clearWarmupForAccount(accountId)
       const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
       entries.set(key, {
         accountId,
         sessionKey,
         clientId: normalizedClientId,
         lastSeenAt: currentTime,
+        expiresAt: currentTime + ttlMs,
       })
       enforceSessionClientCap(accountId, sessionKey)
-      persistLastOnline(accountId, currentTime, false)
+      persistLastOnline(accountId, currentTime, false, {
+        sessionTokenHash: sessionKey,
+        userAgent,
+        clientIp,
+      })
     },
 
-    leave({ accountId, sessionToken, clientId }) {
+    leave({ accountId, sessionToken, clientId, userAgent, clientIp }) {
       if (!accountId || !sessionToken) return
       const currentTime = now()
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
-      entries.delete(presenceEntryKey(accountId, sessionKey, normalizedClientId))
-      persistLastOnline(accountId, currentTime, true)
+      const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
+      const existing = entries.get(key)
+      if (existing) {
+        if (leaveGraceMs <= 0) {
+          entries.delete(key)
+        } else {
+          existing.lastSeenAt = currentTime
+          existing.expiresAt = Math.min(existing.expiresAt, currentTime + leaveGraceMs)
+        }
+      }
+      persistLastOnline(accountId, currentTime, true, {
+        sessionTokenHash: sessionKey,
+        userAgent,
+        clientIp,
+      })
     },
 
     clearSession(sessionToken) {
       if (!sessionToken) return
-      const currentTime = now()
-      const sessionKey = hashSessionToken(sessionToken)
-      const affectedAccountIds = new Set<string>()
+      clearSessionEntriesByHash(hashSessionToken(sessionToken))
+    },
+
+    clearSessionByTokenHash(tokenHash) {
+      if (!tokenHash) return
+      clearSessionEntriesByHash(tokenHash)
+    },
+
+    clearAccount(accountId) {
+      if (!accountId) return
       for (const [key, entry] of entries) {
-        if (entry.sessionKey === sessionKey) {
-          affectedAccountIds.add(entry.accountId)
+        if (entry.accountId === accountId) {
           entries.delete(key)
         }
       }
-      for (const accountId of affectedAccountIds) {
-        persistLastOnline(accountId, currentTime, true)
+      lastPersistedAt.delete(accountId)
+    },
+
+    warmup(warmupEntries) {
+      const currentTime = now()
+      for (const item of warmupEntries) {
+        if (!item.accountId || !Number.isFinite(item.lastSeenAtMs)) continue
+        const expiresAt = item.lastSeenAtMs + ttlMs
+        if (expiresAt <= currentTime) continue
+        const key = presenceEntryKey(item.accountId, WARMUP_SESSION_KEY, WARMUP_CLIENT_ID)
+        const existing = entries.get(key)
+        if (!existing || existing.expiresAt < expiresAt) {
+          entries.set(key, {
+            accountId: item.accountId,
+            sessionKey: WARMUP_SESSION_KEY,
+            clientId: WARMUP_CLIENT_ID,
+            lastSeenAt: item.lastSeenAtMs,
+            expiresAt,
+          })
+        }
       }
     },
 
@@ -216,6 +326,8 @@ export function registerOnlinePresenceRoutes(
       accountId: account.id,
       sessionToken: auth.sessionToken ?? '',
       clientId: readClientId(request.body),
+      userAgent: request.get('user-agent') ?? '',
+      clientIp: request.ip ?? request.socket.remoteAddress ?? '',
     })
     response.json(buildSnapshot())
   })
@@ -228,6 +340,8 @@ export function registerOnlinePresenceRoutes(
       accountId: account.id,
       sessionToken: auth.sessionToken ?? '',
       clientId: readClientId(request.body),
+      userAgent: request.get('user-agent') ?? '',
+      clientIp: request.ip ?? request.socket.remoteAddress ?? '',
     })
     response.json({ ok: true })
   })

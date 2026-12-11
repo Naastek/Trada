@@ -1,6 +1,6 @@
 import express from 'express'
 
-import { permissionDebugCookieName } from '@trada/shared/moduleAccess'
+import { permissionDebugCookieName, READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import { moduleKeyFromParam } from './accountFieldParsers.js'
 import type { AppContext } from './appContext.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
@@ -8,7 +8,22 @@ import { ensureModuleProfile, platformModuleAccessResponse } from './profileSupp
 import { HttpError, parseCookies, requireAccount, requireInternalToken } from './routeSupport.js'
 
 export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
-  const { repository, internalToken, moduleAdminClient, previewContext } = ctx
+  const { repository, internalToken, moduleAdminClient, onlinePresence, previewContext } = ctx
+
+  function touchRealSessionPresence(request: express.Request, accountId: string) {
+    const auth = request as AuthenticatedRequest
+    if (auth.readonlyPreview) return
+    if (parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]) return
+    if (!auth.sessionToken) return
+    onlinePresence.heartbeat({
+      accountId,
+      sessionToken: auth.sessionToken,
+      clientId: 'internal-api',
+      userAgent: request.get('x-trada-client-user-agent') || request.get('user-agent') || '',
+      clientIp: request.get('x-forwarded-for')?.split(',')[0]?.trim() || request.ip || request.socket.remoteAddress || '',
+    })
+  }
+
   app.get('/internal/passauth/module-access/:moduleKey', async (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
@@ -17,7 +32,7 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
       const target = repository.getAccountById(preview.target.accountId)!
       const grant = repository.getModuleGrant(target.id, moduleKey)
       if (!target.isPlatformAdmin && !grant.enabled) throw new HttpError(403, '目标账号模块访问未启用')
-      // No profile creation or grant expansion while simulating a user.
+      // No profile creation or grant expansion while simulating a user, and NEVER touch target presence/activity.
       repository.recordAuditLog({ actorAccountId: account.id, targetAccountId: target.id,
         action: 'verify_readonly_preview', moduleKey, detail: { previewId: preview.id } })
       const subordinateIds = repository.listSubordinateAccountIds(target.id)
@@ -38,6 +53,8 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
     if (account.isPlatformAdmin && !grant.enabled) {
       await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
     }
+
+    touchRealSessionPresence(request, account.id)
 
     const subordinateIds = repository.listSubordinateAccountIds(account.id)
     response.json(platformModuleAccessResponse(account, grant, moduleKey, undefined, subordinateIds))
@@ -68,6 +85,7 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
   app.get('/internal/passauth/session-identity', (request, response) => {
     requireInternalToken(request, internalToken)
     const account = requireAccount(request as AuthenticatedRequest)
+    touchRealSessionPresence(request, account.id)
     response.json({
       identity: {
         authUserId: account.id,

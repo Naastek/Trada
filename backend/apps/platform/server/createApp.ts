@@ -72,7 +72,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     authRequest.sessionToken = token
     authRequest.trustedSession = session?.trusted
     authRequest.currentAccount = currentAccount
-    if (session && !session.trusted && !['/api/auth/session', '/api/auth/login'].includes(request.path) &&
+    if (session && !session.trusted && !['/api/auth/session', '/api/auth/login', '/api/auth/logout', '/api/auth/password'].includes(request.path) &&
         !ONLINE_PRESENCE_PATHS.has(request.path) &&
         repository.refreshSessionToken(token)) {
       setSessionCookie(response, token)

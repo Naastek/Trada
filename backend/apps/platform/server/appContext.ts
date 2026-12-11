@@ -6,7 +6,7 @@ import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js
 import { PLATFORM_SESSION_IDLE_TIMEOUT_MS, type PlatformRepository } from './db/repository.js'
 import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './db/repositorySessionConstants.js'
 import { createModuleAccessStatusResolver } from './moduleAccessStatus.js'
-import { createOnlinePresenceTracker } from './onlinePresence.js'
+import { createOnlinePresenceTracker, ONLINE_PRESENCE_TTL_MS } from './onlinePresence.js'
 import { permissionDebugAccount, provisionModuleProfileForRead } from './profileSupport.js'
 import { HttpError, normalizeOrigin, parseCookies } from './routeSupport.js'
 
@@ -28,13 +28,30 @@ export function createAppContext(repository: PlatformRepository, options: Create
   const loginRateLimiter = options.loginRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip-account')
   const loginIpRateLimiter = options.loginIpRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip')
   const loginAccountRateLimiter = options.loginAccountRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'account')
+  const presenceNow = options.onlinePresenceNow ?? (() => Date.now())
+  const presenceTtlMs = options.onlinePresenceTtlMs ?? ONLINE_PRESENCE_TTL_MS
   const onlinePresence = createOnlinePresenceTracker({
-    ttlMs: options.onlinePresenceTtlMs,
-    now: options.onlinePresenceNow,
-    onTouchLastOnline: (accountId, lastOnlineAtIso) => {
-      repository.touchAccountLastOnlineAt(accountId, lastOnlineAtIso)
+    ttlMs: presenceTtlMs,
+    leaveGraceMs: options.onlinePresenceLeaveGraceMs,
+    now: presenceNow,
+    onTouchLastOnline: (event) => {
+      repository.touchAccountLastOnlineAt(event.accountId, event.lastOnlineAtIso, {
+        sessionTokenHash: event.sessionTokenHash,
+        deviceName: event.deviceName,
+        userAgent: event.userAgent,
+        clientIp: event.clientIp,
+      })
     },
   })
+  // Warm up recently active accounts (within TTL) on restart so deployments never wipe online presence.
+  const currentPresenceNowMs = presenceNow()
+  const warmupSinceIso = new Date(currentPresenceNowMs - presenceTtlMs).toISOString()
+  onlinePresence.warmup(
+    repository
+      .listRecentlyOnlineAccounts(warmupSinceIso, new Date(currentPresenceNowMs).toISOString())
+      .map((item) => ({ accountId: item.id, lastSeenAtMs: Date.parse(item.lastOnlineAt) }))
+      .filter((item) => Number.isFinite(item.lastSeenAtMs)),
+  )
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
     const normalizedOrigin = normalizeOrigin(origin)
 

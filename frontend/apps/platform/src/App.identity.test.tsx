@@ -155,6 +155,10 @@ describe('PassAuth UI', () => {
         return jsonResponse({ account: temporaryAccount })
       }
 
+      if (url.endsWith('/api/auth/presence/heartbeat') && method === 'POST') {
+        return jsonResponse({ onlineCount: 1, users: [{ id: temporaryAccount.id, name: temporaryAccount.displayName }], recentOfflineUsers: [] })
+      }
+
       throw new Error(`Unexpected request: ${method} ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -168,11 +172,15 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
     expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
-    expect(screen.getByText(/修改完成并重新登录后，将继续打开所选软件/i)).toBeInTheDocument()
+    expect(screen.getByText(/修改完成后将自动进入所选软件/i)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /我的账号/i })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/presence/heartbeat',
+      expect.objectContaining({ method: 'POST' }),
+    )
   })
 
-  it('lands directly on PassAuth after a required password change and re-login without a duplicate picker', async () => {
+  it('lands directly on PassAuth after a required password change without forcing a second login and honors trustDevice option', async () => {
     window.history.replaceState(null, '', '/trada/passauth/')
     const temporaryAccount = {
       ...operatorAccount,
@@ -182,21 +190,19 @@ describe('PassAuth UI', () => {
       ...temporaryAccount,
       mustChangePassword: false,
     }
-    let passwordChanged = false
-    let authenticated = false
+    let passwordBody: Record<string, unknown> | null = null
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
 
       if (url === '/trada/passauth/api/auth/me') {
-        return jsonResponse({ account: authenticated ? readyAccount : passwordChanged ? readyAccount : temporaryAccount })
+        return jsonResponse({ account: passwordBody ? readyAccount : temporaryAccount })
       }
       if (url === '/trada/passauth/api/auth/password' && init?.method === 'POST') {
-        passwordChanged = true
-        return jsonResponse({ ok: true })
+        passwordBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+        return jsonResponse({ ok: true, account: readyAccount, trusted: true })
       }
-      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
-        authenticated = true
-        return jsonResponse({ account: readyAccount })
+      if (url.endsWith('/api/auth/presence/heartbeat')) {
+        return jsonResponse({ onlineCount: 1, users: [{ id: temporaryAccount.id, name: temporaryAccount.displayName }], recentOfflineUsers: [] })
       }
       if (url.includes('/theme')) return jsonResponse({ theme: 'turquoise', revision: 1 })
       if (url.includes('/readonly-preview')) return jsonResponse({ context: null, invalid: false })
@@ -210,15 +216,43 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
     await user.type(screen.getByLabelText('当前密码'), 'temporary-password')
     await user.type(screen.getByLabelText('新密码'), 'NewPassword123')
+    await user.click(screen.getByRole('checkbox', { name: /信任此设备/i }))
     await user.click(screen.getByRole('button', { name: '修改密码' }))
 
-    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
-    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
-    await user.type(screen.getByLabelText(/^密码$/i), 'NewPassword123')
-    await user.click(screen.getByRole('button', { name: /^登录$/i }))
-
+    // Directly enters workspace without kicking user back to login form
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^登录$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: /软件选择/i })).not.toBeInTheDocument()
+    expect(passwordBody).toEqual({
+      currentPassword: 'temporary-password',
+      newPassword: 'NewPassword123',
+      trustDevice: true,
+    })
+  })
+
+  it('sends online presence heartbeat on /trada/ portal overview page', async () => {
+    window.history.replaceState(null, '', '/trada/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/trada/passauth/api/auth/me') {
+        return jsonResponse({ account: operatorAccount })
+      }
+      if (url.endsWith('/api/auth/presence/heartbeat')) {
+        return jsonResponse({ onlineCount: 1, users: [{ id: operatorAccount.id, name: operatorAccount.displayName }], recentOfflineUsers: [] })
+      }
+      if (url.includes('/theme')) return jsonResponse({ theme: 'turquoise', revision: 1 })
+      if (url.includes('/readonly-preview')) return jsonResponse({ context: null, invalid: false })
+      return jsonResponse({ ok: true, connected: false, users: [], devices: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/presence/heartbeat',
+      expect.objectContaining({ method: 'POST' }),
+    )
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {

@@ -30,9 +30,11 @@ export type { SidebarUserIdentity } from './userMenu'
 export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
 export { ReadOnlyPreviewBoundary } from './previewBoundary'
 export { usePreviewChrome } from './previewContext'
+export { useOnlinePresence, DEFAULT_ONLINE_PRESENCE_IDLE_THRESHOLD_MS } from './onlinePresence'
 export type {
   OnlinePresenceOptions,
   OnlinePresenceSnapshot,
+  OnlinePresenceState,
   OnlinePresenceUser,
   RecentOfflinePresenceUser,
 } from './onlinePresence'
@@ -1093,9 +1095,14 @@ export function AppShell({
   const releaseReloadRef = useRef(releaseUpdateCheck?.reload)
   releaseReloadRef.current = releaseUpdateCheck?.reload
 
-  const isAutomatedTestRuntime = typeof process !== 'undefined' && Boolean(process.env?.VITEST || process.env?.NODE_ENV === 'test')
+  const isAutomatedTestRuntime = typeof process !== 'undefined' && Boolean(
+    process.env?.VITEST ||
+    process.env?.NODE_ENV === 'test' ||
+    process.env?.NODE_TEST_CONTEXT ||
+    process.execArgv?.some((arg) => arg === '--test' || arg.startsWith('--test-')),
+  )
   const autoProbeEnabled = releaseUpdateCheck?.enabled ?? Boolean(currentAppKey && version.trim() && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
-  const onlinePresenceEnabled = onlinePresence?.enabled ?? Boolean(currentAppKey && !RELEASE_METADATA_SOURCE_IS_FALLBACK && !isAutomatedTestRuntime)
+  const onlinePresenceEnabled = onlinePresence?.enabled ?? !isAutomatedTestRuntime
   const onlinePresenceState = useOnlinePresence({ ...onlinePresence, enabled: onlinePresenceEnabled })
   const initialDelayMs = releaseUpdateCheck?.initialDelayMs ?? RELEASE_UPDATE_INITIAL_DELAY_MS
   const intervalMs = releaseUpdateCheck?.intervalMs ?? RELEASE_UPDATE_POLL_INTERVAL_MS

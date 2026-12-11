@@ -33,5 +33,6 @@ export interface CreateAppOptions {
   trustProxy?: TrustProxyConfig
   allowedMutationOrigins?: string[]
   onlinePresenceTtlMs?: number
+  onlinePresenceLeaveGraceMs?: number
   onlinePresenceNow?: () => number
 }

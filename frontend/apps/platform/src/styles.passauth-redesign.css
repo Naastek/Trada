@@ -151,6 +151,18 @@
   font-size: 13px;
 }
 
+.pa-activity__dot,
+.pa-online-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ok) 18%, transparent);
+  flex-shrink: 0;
+  align-self: center;
+}
+
 .pa-activity__icon {
   color: var(--color-ok);
   flex-shrink: 0;

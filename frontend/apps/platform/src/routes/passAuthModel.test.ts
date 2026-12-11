@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyAccountActivity, formatFullDateTime, formatShortDateTime } from './passAuthModel'
+import { classifyAccountActivity, compareAccountActivity, formatFullDateTime, formatShortDateTime } from './passAuthModel'
 import { formatLoginTime } from './idManagerPresentation'
 
 describe('PassAuth Asia/Shanghai date-time formatting', () => {
@@ -25,7 +25,7 @@ describe('PassAuth Asia/Shanghai date-time formatting', () => {
     expect(formatShortDateTime(null, nowSameDayShanghai)).toBe('从未登录')
   })
 
-  it('classifies disabled and online accounts using Asia/Shanghai dates and times', () => {
+  it('classifies disabled and online accounts cleanly with 当前在线 label and Asia/Shanghai tooltip', () => {
     const iso = '2026-11-28T23:30:00.000Z' // 2026-11-29 07:30 Shanghai
     const now = new Date('2026-11-29T04:00:00.000Z')
 
@@ -36,11 +36,26 @@ describe('PassAuth Asia/Shanghai date-time formatting', () => {
       lastLoginAt: iso,
     }, now).label).toBe('2026-11-29')
 
-    expect(classifyAccountActivity({
+    const online = classifyAccountActivity({
       status: 'active',
       isOnline: true,
       lastActiveAt: iso,
       lastLoginAt: iso,
-    }, now).label).toBe('在线 07:30')
+      lastLoginDevice: 'Mac · Chrome',
+    }, now)
+    expect(online.label).toBe('当前在线')
+    expect(online.tooltip).toContain('2026-11-29 07:30')
+    expect(online.tooltip).toContain('Mac · Chrome')
+  })
+
+  it('sorts online accounts to the top in both asc and desc order while sorting offline accounts by timestamp and placing never-logged-in last', () => {
+    const online = { status: 'active' as const, isOnline: true, lastActiveAt: '2026-12-11T04:00:00.000Z', lastLoginAt: '2026-12-11T04:00:00.000Z' }
+    const older = { status: 'active' as const, isOnline: false, lastActiveAt: '2026-12-09T04:00:00.000Z', lastLoginAt: '2026-12-09T04:00:00.000Z' }
+    const newer = { status: 'active' as const, isOnline: false, lastActiveAt: '2026-12-10T16:30:00.000Z', lastLoginAt: '2026-12-10T16:30:00.000Z' }
+    const never = { status: 'active' as const, isOnline: false, lastActiveAt: null, lastLoginAt: null }
+
+    const list = [never, older, online, newer]
+    expect([...list].sort((a, b) => compareAccountActivity(a, b, 'desc'))).toEqual([online, newer, older, never])
+    expect([...list].sort((a, b) => compareAccountActivity(a, b, 'asc'))).toEqual([online, older, newer, never])
   })
 })

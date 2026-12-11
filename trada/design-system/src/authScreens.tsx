@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { getTradaApp, type AppKey } from '@trada/shared/appManifest'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
+import { useOnlinePresence, type OnlinePresenceOptions } from './onlinePresence'
 import { Modal, ModalActions } from './surfaces'
 
 interface ViteEnv {
@@ -73,16 +74,28 @@ export function PassAuthRedirectScreen({
   )
 }
 
-/** 模块访问被拒屏，两个 app 共用。 */
+/** 模块访问被拒屏，各应用共用；已登录态落入此页仍保持在线心跳。 */
 export function AccessDeniedScreen({
   eyebrow,
   heading,
   message,
+  onlinePresence,
 }: {
   eyebrow: string
   heading: string
   message: string
+  onlinePresence?: OnlinePresenceOptions
 }) {
+  const isAutomatedTestRuntime = typeof process !== 'undefined' && Boolean(
+    process.env?.VITEST ||
+    process.env?.NODE_ENV === 'test' ||
+    process.env?.NODE_TEST_CONTEXT ||
+    process.execArgv?.some((arg) => arg === '--test' || arg.startsWith('--test-')),
+  )
+  useOnlinePresence({
+    ...onlinePresence,
+    enabled: onlinePresence?.enabled ?? !isAutomatedTestRuntime,
+  })
   return (
     <main className="login-shell trada-fullscreen-state">
       <section className="login-panel" aria-labelledby="access-denied-title">

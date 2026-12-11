@@ -244,6 +244,27 @@
   min-width: 0;
 }
 
+.org-node-online-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ok) 18%, transparent);
+  flex: none;
+}
+
+.org-board-node-name-row .status-warning {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--color-warn-text, var(--color-warn));
+  background: color-mix(in srgb, var(--color-warn) 14%, var(--color-surface));
+  flex: none;
+}
+
 .org-board-node-name {
   font-weight: 600;
   font-size: 13.5px;

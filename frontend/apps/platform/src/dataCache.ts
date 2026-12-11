@@ -148,7 +148,7 @@ export async function prefetchAuditDiagnosticsData(authUserId?: string | null): 
   const tasks: Promise<unknown>[] = []
   if (!platformLoginRecordsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
     tasks.push(
-      listLoginRecords({ limit: 100 })
+      listLoginRecords({ actions: ['login_success', 'trusted_session_resume', 'login_failed'], limit: 100 })
         .then((res) => platformLoginRecordsCache.write(res.records, authUserId))
         .catch(() => undefined),
     )

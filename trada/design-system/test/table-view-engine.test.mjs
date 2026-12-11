@@ -94,6 +94,53 @@ test('processTableRows handles search, multi-condition filters, multi-column sor
   assert.equal(grouped.rows[1].customer, '塔斯汀')
 })
 
+test('processTableRows filters ISO timestamps by Asia/Shanghai date and supports custom sortCompare', () => {
+  const columns = [
+    { key: 'name', title: '成员', width: 'identity', required: true, render: (r) => r.name },
+    {
+      key: 'activity',
+      title: '最后活跃',
+      width: 'date',
+      filterType: 'date',
+      getValue: (r) => r.lastActiveAt ?? '',
+      sortCompare: (left, right, dir) => {
+        if (left.isOnline !== right.isOnline) return left.isOnline ? -1 : 1
+        const l = Date.parse(left.lastActiveAt || '') || 0
+        const r = Date.parse(right.lastActiveAt || '') || 0
+        return dir === 'asc' ? l - r : r - l
+      },
+      render: (r) => r.lastActiveAt ?? '从未登录',
+    },
+  ]
+  const rows = [
+    // 2026-12-10T16:30:00.000Z is 2026-12-11 00:30 in Asia/Shanghai (UTC previous day!)
+    { id: '1', name: '凌晨活跃', isOnline: false, lastActiveAt: '2026-12-10T16:30:00.000Z' },
+    // 2026-12-10T15:30:00.000Z is 2026-12-10 23:30 in Asia/Shanghai
+    { id: '2', name: '昨晚活跃', isOnline: false, lastActiveAt: '2026-12-10T15:30:00.000Z' },
+    { id: '3', name: '当前在线', isOnline: true, lastActiveAt: '2026-12-11T04:00:00.000Z' },
+  ]
+  const base = createDefaultTableViewConfig(columns)
+
+  // Date filter eq 2026-12-11 matches both Shanghai 00:30 and 12:00, excluding Shanghai 2026-12-10 23:30
+  const eqToday = processTableRows(rows, columns, {
+    ...base,
+    filters: [{ id: 'd1', field: 'activity', op: 'eq', value: '2026-12-11' }],
+  })
+  assert.deepEqual(eqToday.rows.map((r) => r.name), ['凌晨活跃', '当前在线'])
+
+  // Custom sortCompare pins online users at top regardless of asc/desc
+  const sortedAsc = processTableRows(rows, columns, {
+    ...base,
+    sorts: [{ field: 'activity', direction: 'asc' }],
+  })
+  assert.deepEqual(sortedAsc.rows.map((r) => r.name), ['当前在线', '昨晚活跃', '凌晨活跃'])
+  const sortedDesc = processTableRows(rows, columns, {
+    ...base,
+    sorts: [{ field: 'activity', direction: 'desc' }],
+  })
+  assert.deepEqual(sortedDesc.rows.map((r) => r.name), ['当前在线', '凌晨活跃', '昨晚活跃'])
+})
+
 test('reconcileTableViewConfig and reconcileTableViewSnapshot survive schema drift and protect required columns', () => {
   const reconciled = reconcileTableViewConfig(SAMPLE_COLUMNS, {
     colOrder: ['deleted_col', 'amount', 'code'],

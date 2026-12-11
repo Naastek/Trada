@@ -1,11 +1,10 @@
 import express from 'express'
 import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { isPlainObject, stringField } from './accountFieldParsers.js'
-import { accountDisplayName } from './accountPresentation.js'
+import { toAccountSummary } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import {
-  toPublicAccount,
   type PlatformRoleTemplate,
   type RoleTemplateModulePermissionsMap,
   type RoleTemplateModuleRoleMap,
@@ -183,6 +182,12 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
     serializePlatformAdminOperation,
     serializeExistingAdminAccountMutation,
   } = ctx
+  const summaryDeps = {
+    repository,
+    moduleAdminClient,
+    onlinePresence,
+    feishuIdentity: options.feishuIdentity,
+  }
 
   app.get('/api/passauth/role-templates', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
@@ -258,21 +263,16 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
       const onlineAccountIds = new Set(
         onlinePresence.listOnlineUsers((accountId) => repository.getAccountById(accountId)).users.map((user) => user.id),
       )
+      const templateById = new Map(templates.map((template) => [template.id, template] as const))
 
       const accounts = await Promise.all(
         rawAccounts.map(async (account) => {
           const subordinateIds = repository.listSubordinateAccountIds(account.id)
           const directSubordinateCount = directChildrenCount.get(account.id) ?? 0
-          const feishuBound = options.feishuIdentity
-            ? options.feishuIdentity.list(account.id).some((item) => item.status === 'active')
-            : false
+          const summary = await toAccountSummary(summaryDeps, account, { onlineAccountIds, templateById })
           return {
-            ...toPublicAccount(account),
-            isOnline: account.status === 'active' && onlineAccountIds.has(account.id),
-            feishuBound,
+            ...summary,
             inOrgTree: account.inOrgTree || Boolean(account.managerAccountId) || directSubordinateCount > 0,
-            displayName: await accountDisplayName(moduleAdminClient, account),
-            grants: repository.listModuleGrants(account.id),
             directSubordinateCount,
             totalSubordinateCount: subordinateIds.length,
           }
@@ -322,11 +322,7 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
     )
 
     response.json({
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-        grants: repository.listModuleGrants(updatedAccount.id),
-      },
+      account: await toAccountSummary(summaryDeps, updatedAccount),
     })
   })
 
@@ -488,11 +484,7 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
 
         const refreshed = repository.getAccountById(updatedAccount.id) ?? updatedAccount
         return {
-          account: {
-            ...toPublicAccount(refreshed),
-            displayName: await accountDisplayName(moduleAdminClient, refreshed),
-            grants: repository.listModuleGrants(refreshed.id),
-          },
+          account: await toAccountSummary(summaryDeps, refreshed),
           syncResult,
         }
       },

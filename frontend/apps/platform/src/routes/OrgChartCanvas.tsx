@@ -465,11 +465,16 @@ export function OrgChartCanvas({
                     </span>
                     <div className="org-board-node-identity">
                       <div className="org-board-node-name-row">
+                        {account.status === 'active' && account.isOnline ? (
+                          <span aria-label="当前在线" className="org-node-online-dot" title="当前在线" />
+                        ) : null}
                         <span className="org-board-node-name" title={accountDisplayName(account)}>
                           {accountDisplayName(account)}
                         </span>
                         {account.status === 'disabled' ? (
                           <span className="status-pill status-disabled">停用</span>
+                        ) : account.mustChangePassword ? (
+                          <span className="status-pill status-warning">待改密</span>
                         ) : null}
                       </div>
                       <span className="org-node-username">@{account.username}</span>

@@ -275,6 +275,8 @@ export interface LoginRecord {
   action?: string
   loggedInAt: string
   userAgent: string
+  deviceName?: string
+  clientIp?: string
 }
 
 export interface LoginRecordsQuery {
@@ -451,10 +453,20 @@ export function removeTrustedDevice(id: string) {
   return requestJson<{ current: boolean }>(`/api/auth/trusted-devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export async function changeOwnPassword(currentPassword: string, newPassword: string) {
-  return requestJson<{ ok: true }>('/api/auth/password', {
+export interface ChangeOwnPasswordResponse {
+  ok: true
+  account?: CurrentAccount
+  trusted?: boolean
+}
+
+export async function changeOwnPassword(currentPassword: string, newPassword: string, trustDevice?: boolean) {
+  return requestJson<ChangeOwnPasswordResponse>('/api/auth/password', {
     method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify({
+      currentPassword,
+      newPassword,
+      ...(trustDevice ? { trustDevice: true } : {}),
+    }),
   })
 }
 

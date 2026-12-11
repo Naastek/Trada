@@ -233,35 +233,35 @@ export function MemberPermissionDrawer({
   )
 
   useEffect(() => {
-    if (!open || !account || !expandedApp) return
+    if (!open || !accountId || !expandedApp) return
     if (isCapabilityModule(expandedApp)) {
       if (!capabilityStates[expandedApp]) {
-        void loadModuleDetail(account.id, expandedApp)
+        void loadModuleDetail(accountId, expandedApp)
       }
     } else {
       const key = expandedApp as keyof BusinessPermissions
       if (!businessPerms[key]) {
-        void loadModuleDetail(account.id, expandedApp)
+        void loadModuleDetail(accountId, expandedApp)
       }
     }
-  }, [open, account, expandedApp, businessPerms, capabilityStates, loadModuleDetail])
+  }, [open, accountId, expandedApp, businessPerms, capabilityStates, loadModuleDetail])
 
   // Load FormDesk phone when entering profile tab if FormDesk is enabled
+  const formdeskEnabled = Boolean(account && isModuleEnabledForAccount(account, 'formdesk'))
   useEffect(() => {
-    if (!open || !account || tab !== 'profile' || phoneLoaded) return
-    if (!isModuleEnabledForAccount(account, 'formdesk')) return
-    void loadModuleDetail(account.id, 'formdesk')
-  }, [open, account, tab, phoneLoaded, loadModuleDetail])
+    if (!open || !accountId || tab !== 'profile' || phoneLoaded || !formdeskEnabled) return
+    void loadModuleDetail(accountId, 'formdesk')
+  }, [open, accountId, tab, phoneLoaded, formdeskEnabled, loadModuleDetail])
 
   // Load effective access + trusted devices when entering audit tab
   useEffect(() => {
-    if (!open || !account || tab !== 'audit') return
+    if (!open || !accountId || tab !== 'audit') return
     let active = true
     setAuditLoading(true)
     setAuditError('')
     Promise.all([
-      getModuleAccessStatus(account.id),
-      listAccountTrustedDevices(account.id).catch(() => ({ devices: [] as TrustedDevice[] })),
+      getModuleAccessStatus(accountId),
+      listAccountTrustedDevices(accountId).catch(() => ({ devices: [] as TrustedDevice[] })),
     ])
       .then(([statuses, deviceRes]) => {
         if (!active) return
@@ -278,7 +278,7 @@ export function MemberPermissionDrawer({
     return () => {
       active = false
     }
-  }, [open, account, tab])
+  }, [open, accountId, tab])
 
   const orgAccounts = useMemo(() => toOrgLikeAccounts(allAccounts), [allAccounts])
 

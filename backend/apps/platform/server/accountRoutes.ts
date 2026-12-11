@@ -1,5 +1,4 @@
 import express from 'express'
-import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
   accountStatusField,
@@ -12,7 +11,7 @@ import {
   roleLabelField,
   stringField,
 } from './accountFieldParsers.js'
-import { accountDisplayName } from './accountPresentation.js'
+import { toAccountSummary } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
 import { hashPasswordAsync } from './auth/password.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
@@ -20,7 +19,6 @@ import {
   AccountMutationConflictError,
   LastActivePlatformAdminError,
   PlatformCommitOutcomeUnknownError,
-  toPublicAccount,
   type PlatformRepository,
 } from './db/repository.js'
 import {
@@ -40,26 +38,11 @@ import {
 
 export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
   const { repository, options, onlinePresence, moduleAdminClient, moduleConnectionDiagnostics, serializePlatformAdminOperation, serializeExistingAdminAccountMutation } = ctx
-
-  function computeTemplateGrantOverrides(
-    account: { isPlatformAdmin: boolean; status: string; roleTemplateId: string | null },
-    grants: readonly ModuleGrant[],
-    templateById: ReadonlyMap<string, { name: string; moduleKeys: readonly ModuleKey[] }>,
-  ): { extraModules: ModuleKey[]; missingModules: ModuleKey[] } {
-    if (account.isPlatformAdmin || account.status === 'disabled' || !account.roleTemplateId) {
-      return { extraModules: [], missingModules: [] }
-    }
-    const template = templateById.get(account.roleTemplateId)
-    if (!template) {
-      return { extraModules: [], missingModules: [] }
-    }
-    const templateSet = new Set<ModuleKey>(template.moduleKeys)
-    const enabledSet = new Set<ModuleKey>(grants.filter((grant) => grant.enabled).map((grant) => grant.moduleKey))
-    const extraModules = grants
-      .filter((grant) => grant.enabled && !templateSet.has(grant.moduleKey))
-      .map((grant) => grant.moduleKey)
-    const missingModules = template.moduleKeys.filter((moduleKey) => !enabledSet.has(moduleKey))
-    return { extraModules, missingModules }
+  const summaryDeps = {
+    repository,
+    moduleAdminClient,
+    onlinePresence,
+    feishuIdentity: options.feishuIdentity,
   }
 
   app.get('/api/passauth/accounts', async (request, response) => {
@@ -75,22 +58,7 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
         repository
           .listAccounts()
           .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
-          .map(async (account) => {
-            const grants = repository.listModuleGrants(account.id)
-            const template = account.roleTemplateId ? templateById.get(account.roleTemplateId) ?? null : null
-            const feishuBound = options.feishuIdentity
-              ? options.feishuIdentity.list(account.id).some((item) => item.status === 'active')
-              : false
-            return {
-              ...toPublicAccount(account),
-              isOnline: account.status === 'active' && onlineAccountIds.has(account.id),
-              feishuBound,
-              roleTemplateName: template?.name ?? null,
-              templateGrantOverrides: computeTemplateGrantOverrides(account, grants, templateById),
-              displayName: await accountDisplayName(moduleAdminClient, account),
-              grants,
-            }
-          }),
+          .map((account) => toAccountSummary(summaryDeps, account, { onlineAccountIds, templateById })),
       )
     })
 
@@ -189,11 +157,7 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
     })
 
     response.status(201).json({
-      account: {
-        ...toPublicAccount(account),
-        displayName: await accountDisplayName(moduleAdminClient, account),
-        grants: repository.listModuleGrants(account.id),
-      },
+      account: await toAccountSummary(summaryDeps, account),
       credential: {
         username: account.username,
         password: temporaryPassword,
@@ -347,11 +311,7 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
           )
         : updatedAccount
 
-      return {
-        ...toPublicAccount(responseAccount),
-        displayName: await accountDisplayName(moduleAdminClient, responseAccount),
-        grants: repository.listModuleGrants(responseAccount.id),
-      }
+      return toAccountSummary(summaryDeps, responseAccount)
     })
 
     response.json({
@@ -378,11 +338,7 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
     )
 
     response.json({
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-        grants: repository.listModuleGrants(updatedAccount.id),
-      },
+      account: await toAccountSummary(summaryDeps, updatedAccount),
     })
   })
 
@@ -414,11 +370,11 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
         })
       },
     )
+    if (updatedAccount.status === 'disabled') {
+      onlinePresence.clearAccount(updatedAccount.id)
+    }
     response.json({
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-      },
+      account: await toAccountSummary(summaryDeps, updatedAccount),
     })
   })
 
@@ -455,13 +411,10 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
         },
       })
     })
+    onlinePresence.clearAccount(updatedAccount.id)
     response.json({
       ok: true,
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-        grants: repository.listModuleGrants(updatedAccount.id),
-      },
+      account: await toAccountSummary(summaryDeps, updatedAccount),
     })
   })
 
@@ -491,12 +444,9 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
       )
     })
 
+    onlinePresence.clearAccount(updatedAccount.id)
     response.json({
-      account: {
-        ...toPublicAccount(updatedAccount),
-        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
-        grants: repository.listModuleGrants(updatedAccount.id),
-      },
+      account: await toAccountSummary(summaryDeps, updatedAccount),
       credential: {
         username: updatedAccount.username,
         password: temporaryPassword,

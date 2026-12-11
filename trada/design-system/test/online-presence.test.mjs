@@ -9,8 +9,9 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell } = await tsImport('../src/shell.tsx', import.meta.url)
-const { formatLastOnlineTime, parseOnlinePresenceSnapshot } = await tsImport('../../foundation/shared/src/onlinePresence.ts', import.meta.url)
+const { AppShell, DEFAULT_ONLINE_PRESENCE_IDLE_THRESHOLD_MS } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AccessDeniedScreen } = await tsImport('../src/authScreens.tsx', import.meta.url)
+const { formatExactLastOnlineTime, formatLastOnlineTime, parseOnlinePresenceSnapshot } = await tsImport('../../foundation/shared/src/onlinePresence.ts', import.meta.url)
 const h = React.createElement
 
 async function withDom(run) {
@@ -241,4 +242,57 @@ test('shared shell CSS styles sidebar presence dot, right-expanding popover, mob
   )
   assert.ok(printRule, 'missing @media print .trada-online-presence__popover rule')
   assert.match(printRule.body, /display\s*:\s*none/)
+})
+
+test('online presence defaults to 15-minute visible idle threshold and stays enabled when currentAppKey is empty (Flow) and on AccessDeniedScreen', async () => {
+  assert.equal(DEFAULT_ONLINE_PRESENCE_IDLE_THRESHOLD_MS, 15 * 60_000)
+  assert.equal(formatExactLastOnlineTime('2026-12-10T16:30:00.000Z'), '2026-12-11 00:30')
+
+  const flowHeartbeats = []
+  const deniedHeartbeats = []
+  const snapshot = makeSnapshot()
+
+  await withDom(async (render) => {
+    // AppShell with empty currentAppKey (e.g. Flow workflow page where every switch option has current: false)
+    await render(h(AppShell, {
+      collapsed: false,
+      onToggleCollapsed() {},
+      brand: { title: 'Flow', subtitle: '工作流' },
+      nav: h('nav', null, 'Flow 导航'),
+      footer: h('span', null, '账户'),
+      version: '1.0.0',
+      appSwitchOptions: [
+        { key: 'pacta', label: 'Pacta', description: '合同履约', href: '/trada/pacta/', category: 'management', current: false },
+      ],
+      mobile: { menuOpen: false, onToggleMenu() {}, menu: null },
+      onlinePresence: {
+        enabled: true,
+        heartbeatIntervalMs: 60_000,
+        heartbeat: async (clientId) => {
+          flowHeartbeats.push(clientId)
+          return { status: 'ok', snapshot }
+        },
+      },
+    }, '工作流'))
+
+    assert.equal(flowHeartbeats.length, 1)
+    assert.ok(document.querySelector('.sidebar-online-trigger'))
+
+    // AccessDeniedScreen (403 unauthorized sub-app screen) also keeps online presence alive
+    await render(h(AccessDeniedScreen, {
+      eyebrow: 'Pacta',
+      heading: '暂未开通访问权限',
+      message: '请联系管理员开通权限',
+      onlinePresence: {
+        enabled: true,
+        heartbeatIntervalMs: 60_000,
+        heartbeat: async (clientId) => {
+          deniedHeartbeats.push(clientId)
+          return { status: 'ok', snapshot }
+        },
+      },
+    }))
+
+    assert.equal(deniedHeartbeats.length, 1)
+  })
 })

@@ -36,6 +36,7 @@ import {
 } from '../api'
 import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { ActivityCell } from '../components/PassAuthPrimitives'
+import { useAutoRefresh } from '../components/useAutoRefresh'
 import {
   getPlatformSoftwareMembersCache,
   platformAccountsCache,
@@ -46,6 +47,7 @@ import {
   BUSINESS_APP_BY_KEY,
   BUSINESS_APPS,
   accountDisplayName,
+  compareAccountActivity,
   enabledModulesCount,
   formatModuleGrantToast,
   isCapabilityModule,
@@ -270,9 +272,10 @@ export function SoftwareAccessView({
     [onTabChange],
   )
 
-  const loadAccountsAndTemplates = useCallback(async () => {
+  const loadAccountsAndTemplates = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const hasCachedAccounts = Boolean(platformAccountsCache.read())
-    if (!hasCachedAccounts) {
+    if (!silent && !hasCachedAccounts) {
       setAccountsLoading(true)
       setAccountsError('')
     }
@@ -285,37 +288,40 @@ export function SoftwareAccessView({
       platformRoleTemplatesCache.write(tplRes.templates)
       setAllAccounts(accRes.accounts)
       setTemplates(tplRes.templates)
-      setAccountsError('')
+      if (!silent) setAccountsError('')
     } catch (err) {
-      if (!hasCachedAccounts) {
+      if (!silent && !hasCachedAccounts) {
         setAccountsError(requestErrorMessage(err, '无法加载账号与软件授权数据'))
       }
     } finally {
-      setAccountsLoading(false)
+      if (!silent) setAccountsLoading(false)
     }
   }, [])
 
-  const loadMembers = useCallback(async (moduleKey: ModuleKey) => {
+  const loadMembers = useCallback(async (moduleKey: ModuleKey, options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const cache = getPlatformSoftwareMembersCache(moduleKey)
     const cached = cache.read()
-    if (cached) {
-      setData(cached)
-      setLoading(false)
-    } else {
-      setLoading(true)
-      setError('')
+    if (!silent) {
+      if (cached) {
+        setData(cached)
+        setLoading(false)
+      } else {
+        setLoading(true)
+        setError('')
+      }
     }
     try {
       const res = await getSoftwareMembers(moduleKey, false)
       cache.write(res)
       setData(res)
-      setError('')
+      if (!silent) setError('')
     } catch (err) {
-      if (!cached) {
+      if (!silent && !cached) {
         setError(requestErrorMessage(err, '无法加载该软件授权成员'))
       }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
@@ -328,6 +334,16 @@ export function SoftwareAccessView({
       void loadMembers(activeTab)
     }
   }, [activeTab, loadMembers])
+
+  useAutoRefresh({
+    enabled: !batchOpen && savingCell === null,
+    onRefresh: async () => {
+      await Promise.all([
+        loadAccountsAndTemplates({ silent: true }),
+        ...(activeTab !== 'matrix' ? [loadMembers(activeTab, { silent: true })] : []),
+      ])
+    },
+  })
 
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates])
 
@@ -957,6 +973,17 @@ export function SoftwareAccessView({
                     key: 'activity',
                     title: '最后活跃',
                     width: 'date',
+                    filterType: 'date',
+                    getValue: (row) => {
+                      const account = row.kind === 'member' ? row.member.account : row.account
+                      return account.lastActiveAt || account.lastLoginAt || ''
+                    },
+                    sortCompare: (left, right, direction) =>
+                      compareAccountActivity(
+                        left.kind === 'member' ? left.member.account : left.account,
+                        right.kind === 'member' ? right.member.account : right.account,
+                        direction,
+                      ),
                     render: (row) => <ActivityCell account={row.kind === 'member' ? row.member.account : row.account} />,
                   },
                   {

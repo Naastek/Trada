@@ -13,7 +13,7 @@ import { requestErrorMessage, getCurrentAccount, login, type CurrentAccount } fr
 import { useDocumentThemeScheme } from '../components/useDocumentThemeScheme'
 
 interface LoginProps {
-  onAuthenticated: (account: CurrentAccount) => void
+  onAuthenticated: (account: CurrentAccount, options?: { trustDevice?: boolean }) => void
 }
 
 export function Login({ onAuthenticated }: LoginProps) {
@@ -47,7 +47,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         throw new Error('登录会话未创建')
       }
 
-      onAuthenticated(response.account)
+      onAuthenticated(response.account, { trustDevice })
     } catch (requestError) {
       setError(requestErrorMessage(requestError, '登录失败'))
     } finally {
