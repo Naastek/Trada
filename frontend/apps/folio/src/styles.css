@@ -7,3 +7,13 @@
   align-items: center;
   gap: 6px;
 }
+
+.folio-nav__manual-divider {
+  height: 1px;
+  margin: 6px 8px;
+  background: color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
+}
+
+.app-shell--sidebar-collapsed .folio-nav__manual-divider {
+  margin: 6px 4px;
+}
