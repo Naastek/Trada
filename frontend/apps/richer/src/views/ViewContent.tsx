@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
 import { LoadingState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
+import type { ManualDefaultTabKey } from "@trada/ui/visualManual"
 import type { FolioCatalogKey, FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatalog/api"
 import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
@@ -29,6 +30,8 @@ const loadManagementCockpitView = () =>
   import("./ManagementCockpitView").then((mod) => ({ default: mod.ManagementCockpitView }))
 const loadSettingsView = () =>
   import("./SettingsView").then((mod) => ({ default: mod.SettingsView }))
+const loadRicherManualView = () =>
+  import("./RicherManualView").then((mod) => ({ default: mod.RicherManualView }))
 
 const ContractEditorModal = lazy(loadContractEditorModal)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
@@ -40,6 +43,7 @@ const GlobalLedgerView = lazy(loadGlobalLedgerView)
 const FulfillmentCostingView = lazy(loadFulfillmentCostingView)
 const ManagementCockpitView = lazy(loadManagementCockpitView)
 const SettingsView = lazy(loadSettingsView)
+const RicherManualView = lazy(loadRicherManualView)
 
 export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Promise<unknown>; priority: number }>> = {
   analysis: { load: loadManagementCockpitView, priority: 0 },
@@ -51,6 +55,7 @@ export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Prom
   entry: { load: loadContractEditorModal, priority: 1 },
   access: { load: loadAccessView, priority: 2 },
   settings: { load: loadSettingsView, priority: 2 },
+  manual: { load: loadRicherManualView, priority: 2 },
   folioGroups: { load: loadFolioCatalogWorkspace, priority: 2 },
   folioCounterparties: { load: loadFolioCatalogWorkspace, priority: 2 },
   folioOwnEntities: { load: loadFolioCatalogWorkspace, priority: 2 },
@@ -73,10 +78,13 @@ export function ViewContent({
   globalLedgerTab,
   contractViewMode,
   financeSubview,
+  manualTab,
+  accessibleViews,
   onBusinessLedgerViewChange,
   onGlobalLedgerTabChange,
   onContractViewModeChange,
   onFinanceSubviewChange,
+  onManualTabChange,
   onNavigate,
   onNavigateToBusinessDeal,
   onNavigateToGlobalLedger,
@@ -96,11 +104,14 @@ export function ViewContent({
   globalLedgerTab: GlobalLedgerTab
   contractViewMode: ContractViewMode
   financeSubview: FinanceSubview
+  manualTab: ManualDefaultTabKey
+  accessibleViews: ReadonlySet<View>
   businessMapDealSelected?: boolean
   onBusinessLedgerViewChange: (view: BusinessLedgerView) => void
   onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
   onFinanceSubviewChange: (subview: FinanceSubview) => void
+  onManualTabChange: (tab: ManualDefaultTabKey) => void
   onNavigate: (view: View) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab, options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View }) => void
   onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void
@@ -241,6 +252,17 @@ export function ViewContent({
     content = (
       <Suspense fallback={fallback}>
         <ContractEditorModal apiBasePath={TRADA_API_BASE_PATHS.richer} sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT} open contractId={null} onClose={() => onNavigate("business")} onOpenDuplicateContract={() => onNavigate("business")} onSaved={() => { onReload(); onNavigate("business") }} />
+      </Suspense>
+    )
+  } else if (view === "manual") {
+    content = (
+      <Suspense fallback={fallback}>
+        <RicherManualView
+          activeTab={manualTab}
+          onTabChange={onManualTabChange}
+          accessibleViews={accessibleViews}
+          onNavigate={onNavigate}
+        />
       </Suspense>
     )
   } else if (!folioConfig && view !== "business" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "allocationMatrix" && view !== "finance" && view !== "settings") {
