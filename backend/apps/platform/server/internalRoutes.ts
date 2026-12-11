@@ -5,7 +5,7 @@ import { moduleKeyFromParam } from './accountFieldParsers.js'
 import type { AppContext } from './appContext.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { ensureModuleProfile, platformModuleAccessResponse } from './profileSupport.js'
-import { INTERNAL_API_CLIENT_ID } from './onlinePresence.js'
+import { AUXILIARY_PRESENCE_CLIENT_IDS } from './onlinePresence.js'
 import { HttpError, parseCookies, requireAccount, requireInternalToken } from './routeSupport.js'
 
 export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
@@ -19,7 +19,8 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
     onlinePresence.heartbeat({
       accountId,
       sessionToken: auth.sessionToken,
-      clientId: INTERNAL_API_CLIENT_ID,
+      clientId: AUXILIARY_PRESENCE_CLIENT_IDS.INTERNAL_API,
+      auxiliary: true,
       userAgent: request.get('x-trada-client-user-agent') || request.get('user-agent') || '',
       clientIp: request.get('x-forwarded-for')?.split(',')[0]?.trim() || request.ip || request.socket.remoteAddress || '',
     })

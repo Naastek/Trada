@@ -15,9 +15,11 @@ export const ONLINE_PRESENCE_PATHS = new Set([
   '/api/auth/presence/leave',
 ])
 
-export const INTERNAL_API_CLIENT_ID = 'internal-api'
-const WARMUP_CLIENT_ID = '__warmup__'
-const AUXILIARY_CLIENT_IDS = new Set([INTERNAL_API_CLIENT_ID, WARMUP_CLIENT_ID])
+export const AUXILIARY_PRESENCE_CLIENT_IDS = {
+  INTERNAL_API: 'internal-api',
+  PASSWORD_CHANGE: 'password-change',
+  WARMUP: '__warmup__',
+} as const
 const MAX_CLIENTS_PER_SESSION = 20
 const MAX_CLIENT_ID_LENGTH = 128
 const RECENT_OFFLINE_LIMIT = 3
@@ -53,6 +55,7 @@ interface PresenceEntry {
   accountId: string
   sessionKey: string
   clientId: string
+  auxiliary: boolean
   lastSeenAt: number
   expiresAt: number
   leaving: boolean
@@ -65,8 +68,8 @@ function normalizeClientId(value: unknown): string {
   return trimmed.slice(0, MAX_CLIENT_ID_LENGTH)
 }
 
-function presenceEntryKey(accountId: string, sessionKey: string, clientId: string): string {
-  return `${accountId}\0${sessionKey}\0${clientId}`
+function presenceEntryKey(accountId: string, sessionKey: string, clientId: string, auxiliary: boolean): string {
+  return `${accountId}\0${sessionKey}\0${auxiliary ? 'aux' : 'tab'}\0${clientId}`
 }
 
 export interface OnlinePresenceTracker {
@@ -74,6 +77,7 @@ export interface OnlinePresenceTracker {
     accountId: string
     sessionToken: string
     clientId?: string
+    auxiliary?: boolean
     userAgent?: string
     clientIp?: string
   }): void
@@ -171,20 +175,22 @@ export function createOnlinePresenceTracker(options: {
   }
 
   return {
-    heartbeat({ accountId, sessionToken, clientId, userAgent, clientIp }) {
+    heartbeat({ accountId, sessionToken, clientId, auxiliary = false, userAgent, clientIp }) {
       if (!accountId || !sessionToken) return
       const currentTime = now()
       pruneExpired(currentTime)
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
-      if (normalizedClientId !== WARMUP_CLIENT_ID) {
-        entries.delete(presenceEntryKey(accountId, sessionKey, WARMUP_CLIENT_ID))
+      if (!auxiliary) {
+        entries.delete(presenceEntryKey(accountId, sessionKey, AUXILIARY_PRESENCE_CLIENT_IDS.WARMUP, true))
+        entries.delete(presenceEntryKey(accountId, sessionKey, AUXILIARY_PRESENCE_CLIENT_IDS.PASSWORD_CHANGE, true))
       }
-      const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
+      const key = presenceEntryKey(accountId, sessionKey, normalizedClientId, auxiliary)
       entries.set(key, {
         accountId,
         sessionKey,
         clientId: normalizedClientId,
+        auxiliary,
         lastSeenAt: currentTime,
         expiresAt: currentTime + ttlMs,
         leaving: false,
@@ -203,7 +209,7 @@ export function createOnlinePresenceTracker(options: {
       pruneExpired(currentTime)
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
-      const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
+      const key = presenceEntryKey(accountId, sessionKey, normalizedClientId, false)
       const existing = entries.get(key)
       if (existing) {
         if (leaveGraceMs <= 0) {
@@ -215,14 +221,13 @@ export function createOnlinePresenceTracker(options: {
         }
       }
 
-      // If no other non-leaving browser tab remains for this session, tighten auxiliary entries
-      // (such as internal-api / __warmup__) to the same leave grace window so closing the last tab
-      // transitions cleanly offline after leaveGraceMs instead of lingering for the full 90s TTL.
+      // If no other non-leaving real browser tab remains for this session, tighten all server-side
+      // auxiliary entries (internal-api, password-change, warmup, etc.) to the same leave grace window.
       let hasOtherActiveBrowserTab = false
       for (const entry of entries.values()) {
         if (entry.accountId !== accountId || entry.sessionKey !== sessionKey) continue
+        if (entry.auxiliary) continue
         if (entry.clientId === normalizedClientId) continue
-        if (AUXILIARY_CLIENT_IDS.has(entry.clientId)) continue
         if (entry.leaving) continue
         if (currentTime <= entry.expiresAt) {
           hasOtherActiveBrowserTab = true
@@ -233,7 +238,7 @@ export function createOnlinePresenceTracker(options: {
       if (!hasOtherActiveBrowserTab) {
         for (const [entryKey, entry] of entries) {
           if (entry.accountId !== accountId || entry.sessionKey !== sessionKey) continue
-          if (!AUXILIARY_CLIENT_IDS.has(entry.clientId)) continue
+          if (!entry.auxiliary) continue
           if (leaveGraceMs <= 0) {
             entries.delete(entryKey)
           } else {
@@ -276,13 +281,14 @@ export function createOnlinePresenceTracker(options: {
         if (!item.accountId || !item.sessionTokenHash || !Number.isFinite(item.lastSeenAtMs)) continue
         const expiresAt = item.lastSeenAtMs + ttlMs
         if (expiresAt <= currentTime) continue
-        const key = presenceEntryKey(item.accountId, item.sessionTokenHash, WARMUP_CLIENT_ID)
+        const key = presenceEntryKey(item.accountId, item.sessionTokenHash, AUXILIARY_PRESENCE_CLIENT_IDS.WARMUP, true)
         const existing = entries.get(key)
         if (!existing || existing.expiresAt < expiresAt) {
           entries.set(key, {
             accountId: item.accountId,
             sessionKey: item.sessionTokenHash,
-            clientId: WARMUP_CLIENT_ID,
+            clientId: AUXILIARY_PRESENCE_CLIENT_IDS.WARMUP,
+            auxiliary: true,
             lastSeenAt: item.lastSeenAtMs,
             expiresAt,
             leaving: false,

@@ -871,4 +871,77 @@ describe('PassAuth online presence API', () => {
     const allTabsClosed = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
     expect(allTabsClosed.body.users.map((u: { id: string }) => u.id)).not.toContain(staff.id)
   })
+
+  it('tightens password-change rotation auxiliary presence to 8s grace when a newcomer closes their sole tab after forced password change', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let now = Date.parse('2026-12-11T06:00:00.000Z')
+    vi.setSystemTime(now)
+
+    const app = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceLeaveGraceMs: 8_000,
+      onlinePresenceNow: () => now,
+    }))
+    repository.createAccount({
+      username: 'admin',
+      displayName: '管理员',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: true,
+    })
+    const newcomer = repository.createAccount({
+      username: 'newbie_pw_leave',
+      displayName: '改密新员工',
+      passwordHash: hashPassword('TempPass123456!'),
+      status: 'active',
+      isPlatformAdmin: false,
+      mustChangePassword: true,
+    })
+    repository.setModuleGrant(newcomer.id, 'pacta', true)
+
+    const adminCookie = await login(app, 'admin', 'StrongPass123!')
+    const tempCookie = await login(app, 'newbie_pw_leave', 'TempPass123456!')
+
+    // Forced password change rotates session and records server-side auxiliary password-change presence
+    const pwRes = await request(app)
+      .post('/api/auth/password')
+      .set('Cookie', tempCookie)
+      .set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/126.0.0.0')
+      .send({ currentPassword: 'TempPass123456!', newPassword: 'FormalPassword2026!', trustDevice: true })
+      .expect(200)
+    const freshCookie = extractCookie(pwRes, 'passauth_test')
+
+    // Case A: sole tab closes right after password change (even before any post-change heartbeat) -> offline after 8,001ms
+    await request(app).post('/api/auth/presence/leave').set('Cookie', freshCookie).send({ clientId: 'pw-tab' }).expect(200)
+    now += 4_000
+    vi.setSystemTime(now)
+    const stillInGraceA = await request(app).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(stillInGraceA.body.accounts.find((a: { id: string }) => a.id === newcomer.id)?.isOnline).toBe(true)
+
+    now += 4_001
+    vi.setSystemTime(now)
+    const offlineAfterGraceA = await request(app).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(offlineAfterGraceA.body.accounts.find((a: { id: string }) => a.id === newcomer.id)?.isOnline).toBe(false)
+
+    // Case B: after another password change rotation, sole tab heartbeats + hits sub-app internal module-access, then leaves -> offline at 8,001ms
+    const pwRes2 = await request(app)
+      .post('/api/auth/password')
+      .set('Cookie', freshCookie)
+      .set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/126.0.0.0')
+      .send({ currentPassword: 'FormalPassword2026!', newPassword: 'FormalPassword2027!', trustDevice: true })
+      .expect(200)
+    const rotatedCookie = extractCookie(pwRes2, 'passauth_test')
+
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', rotatedCookie).send({ clientId: 'sole-newbie-tab' }).expect(200)
+    await request(app).get('/internal/passauth/module-access/pacta').set('Cookie', rotatedCookie).expect(200)
+    await request(app).post('/api/auth/presence/leave').set('Cookie', rotatedCookie).send({ clientId: 'sole-newbie-tab' }).expect(200)
+
+    now += 8_001
+    vi.setSystemTime(now)
+    const offlineAfterGraceB = await request(app).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(offlineAfterGraceB.body.accounts.find((a: { id: string }) => a.id === newcomer.id)?.isOnline).toBe(false)
+    const presenceB = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(presenceB.body.users.map((u: { id: string }) => u.id)).not.toContain(newcomer.id)
+  })
 })

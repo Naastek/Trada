@@ -8,7 +8,7 @@ import { hashSessionToken } from './auth/session.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { AccountMutationConflictError } from './db/repository.js'
 import { parseBrowserDeviceName, resolveLoginDeviceName } from './deviceInfo.js'
-import { registerOnlinePresenceRoutes } from './onlinePresence.js'
+import { AUXILIARY_PRESENCE_CLIENT_IDS, registerOnlinePresenceRoutes } from './onlinePresence.js'
 import { permissionDebugAccount, requireStrongPassword } from './profileSupport.js'
 import { HttpError, parseCookies, requireAccount } from './routeSupport.js'
 import { registerThemePreferenceRoutes } from './themePreferenceRoutes.js'
@@ -227,7 +227,8 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
     onlinePresence.heartbeat({
       accountId: rotated.account.id,
       sessionToken: rotated.sessionToken,
-      clientId: 'password-change',
+      clientId: AUXILIARY_PRESENCE_CLIENT_IDS.PASSWORD_CHANGE,
+      auxiliary: true,
       userAgent: rawUserAgent,
       clientIp: request.ip ?? request.socket.remoteAddress ?? '',
     })
