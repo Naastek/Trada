@@ -1,0 +1,101 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { api } from './api'
+import type { Catalog } from './model'
+
+vi.mock('./api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./api')>(),
+  api: {
+    authorizePrint: vi.fn().mockResolvedValue({ authorized: true }),
+    bootstrap: vi.fn(),
+    template: vi.fn(),
+    catalog: vi.fn(),
+    save: vi.fn(),
+    refreshPassAuthSession: vi.fn(),
+    logout: vi.fn(),
+  },
+  toast: vi.fn(),
+}))
+
+const emptyCatalog: Catalog = { entities: [], contacts: [] }
+
+describe('Label 操作指南与草稿保活', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.localStorage?.clear?.()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === '/trada/passauth/api/auth/preferences/theme' && init?.method === 'GET') {
+        return Response.json({ theme: 'turquoise', revision: 0 })
+      }
+      throw new Error(`Unexpected Label manual test request: ${String(input)}`)
+    })
+    window.history.replaceState(null, '', '/trada/label/')
+    vi.mocked(api.bootstrap).mockResolvedValue({
+      actor: { authUserId: 'label-manual-user', displayName: '标签测试员', isPlatformAdmin: false },
+    })
+    vi.mocked(api.template).mockResolvedValue({ template: null, version: 0 })
+    vi.mocked(api.catalog).mockResolvedValue(emptyCatalog)
+  })
+
+  afterEach(() => {
+    window.localStorage?.clear?.()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows 操作指南 at the bottom of the sidebar and preserves unsaved editor drafts across round-trips', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '添加字段' })
+
+    const desktopNav = screen.getByRole('navigation', { name: 'Label 主导航' })
+    const navButtons = within(desktopNav).getAllByRole('button')
+    expect(navButtons.at(-1)).toHaveAccessibleName('操作指南')
+    expect(navButtons.at(-1)).toHaveAttribute('title', '操作指南')
+
+    // Modify editor draft and confirm dirty state before leaving editor
+    fireEvent.change(screen.getByLabelText('样品名称'), { target: { value: '乌龙茶高香样品' } })
+    fireEvent.change(screen.getByLabelText('储存方式'), { target: { value: '常温避光密封' } })
+    expect(screen.getByText('未保存')).toBeInTheDocument()
+
+    // Navigate to 操作指南 via sidebar
+    fireEvent.click(within(desktopNav).getByRole('button', { name: '操作指南' }))
+    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toBe('?view=manual&manualTab=flow')
+
+    // Switch to 界面图解 tab and verify split-canvas crop schematic
+    fireEvent.click(screen.getByRole('tab', { name: '界面图解' }))
+    expect(window.location.search).toBe('?view=manual&manualTab=anatomy')
+    const anatomy = document.querySelector('[data-anatomy-preset="split-canvas"]')
+    expect(anatomy).toBeInTheDocument()
+    expect(document.querySelector('.trada-sk-paper__crop-svg')).toBeInTheDocument()
+
+    // Switch back to 核心流程 and click a flowchart node to return to editor
+    fireEvent.click(screen.getByRole('tab', { name: '核心流程' }))
+    const layoutNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="label-layout"]')
+    expect(layoutNode).toBeTruthy()
+    fireEvent.click(layoutNode!)
+
+    // Draft inputs & dirty status remain 100% intact and manualTab is cleaned from URL
+    expect(window.location.search).toBe('?view=editor')
+    expect(screen.getByLabelText('样品名称')).toHaveValue('乌龙茶高香样品')
+    expect(screen.getByLabelText('储存方式')).toHaveValue('常温避光密封')
+    expect(screen.getByText('未保存')).toBeInTheDocument()
+  })
+
+  it('respects direct deep link to ?view=manual&manualTab=rules without rewriting back to editor', async () => {
+    window.history.replaceState(null, '', '/trada/label/?view=manual&manualTab=rules')
+    render(<App />)
+
+    expect(await screen.findByRole('tab', { name: '规则与红线' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toBe('?view=manual&manualTab=rules')
+    expect(screen.getByText('3 mm 裁切安全区准则')).toBeInTheDocument()
+    expect(screen.getByText('开启裁切参考线')).toBeInTheDocument()
+
+    // Mobile menu renders 操作指南 above logout without role="menuitem"
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const mobileMenu = document.querySelector('.mobile-menu')!
+    const manualMobileBtn = within(mobileMenu as HTMLElement).getByRole('button', { name: '操作指南' })
+    expect(manualMobileBtn).toHaveClass('mobile-menu__item--active')
+    expect(manualMobileBtn).not.toHaveAttribute('role', 'menuitem')
+  })
+})
