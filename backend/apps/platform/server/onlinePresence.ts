@@ -15,8 +15,9 @@ export const ONLINE_PRESENCE_PATHS = new Set([
   '/api/auth/presence/leave',
 ])
 
-const WARMUP_SESSION_KEY = '__warmup__'
-const WARMUP_CLIENT_ID = 'warmup'
+export const INTERNAL_API_CLIENT_ID = 'internal-api'
+const WARMUP_CLIENT_ID = '__warmup__'
+const AUXILIARY_CLIENT_IDS = new Set([INTERNAL_API_CLIENT_ID, WARMUP_CLIENT_ID])
 const MAX_CLIENTS_PER_SESSION = 20
 const MAX_CLIENT_ID_LENGTH = 128
 const RECENT_OFFLINE_LIMIT = 3
@@ -54,6 +55,7 @@ interface PresenceEntry {
   clientId: string
   lastSeenAt: number
   expiresAt: number
+  leaving: boolean
 }
 
 function normalizeClientId(value: unknown): string {
@@ -85,7 +87,7 @@ export interface OnlinePresenceTracker {
   clearSession(sessionToken: string): void
   clearSessionByTokenHash(tokenHash: string): void
   clearAccount(accountId: string): void
-  warmup(entries: ReadonlyArray<{ accountId: string; lastSeenAtMs: number }>): void
+  warmup(entries: ReadonlyArray<{ accountId: string; sessionTokenHash: string; lastSeenAtMs: number }>): void
   listOnlineUsers(
     resolveAccount: (accountId: string) => { id: string; username: string; displayName: string; status: string } | null,
     listRecentOfflineUsers?: (excludeAccountIds: readonly string[], limit: number) => RecentOfflinePresenceUser[],
@@ -122,9 +124,7 @@ export function createOnlinePresenceTracker(options: {
     onTouchLastOnline({
       accountId,
       lastOnlineAtIso: new Date(currentTime).toISOString(),
-      ...(meta?.sessionTokenHash && meta.sessionTokenHash !== WARMUP_SESSION_KEY
-        ? { sessionTokenHash: meta.sessionTokenHash }
-        : {}),
+      ...(meta?.sessionTokenHash ? { sessionTokenHash: meta.sessionTokenHash } : {}),
       deviceName,
       ...(deviceName && rawUserAgent ? { userAgent: rawUserAgent } : {}),
       ...(meta?.clientIp?.trim() ? { clientIp: meta.clientIp.trim() } : {}),
@@ -139,10 +139,6 @@ export function createOnlinePresenceTracker(options: {
     }
   }
 
-  function clearWarmupForAccount(accountId: string) {
-    entries.delete(presenceEntryKey(accountId, WARMUP_SESSION_KEY, WARMUP_CLIENT_ID))
-  }
-
   function clearSessionEntriesByHash(sessionKey: string) {
     if (!sessionKey) return
     const currentTime = now()
@@ -154,7 +150,6 @@ export function createOnlinePresenceTracker(options: {
       }
     }
     for (const accountId of affectedAccountIds) {
-      clearWarmupForAccount(accountId)
       persistLastOnline(accountId, currentTime, true)
     }
   }
@@ -182,7 +177,9 @@ export function createOnlinePresenceTracker(options: {
       pruneExpired(currentTime)
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
-      clearWarmupForAccount(accountId)
+      if (normalizedClientId !== WARMUP_CLIENT_ID) {
+        entries.delete(presenceEntryKey(accountId, sessionKey, WARMUP_CLIENT_ID))
+      }
       const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
       entries.set(key, {
         accountId,
@@ -190,6 +187,7 @@ export function createOnlinePresenceTracker(options: {
         clientId: normalizedClientId,
         lastSeenAt: currentTime,
         expiresAt: currentTime + ttlMs,
+        leaving: false,
       })
       enforceSessionClientCap(accountId, sessionKey)
       persistLastOnline(accountId, currentTime, false, {
@@ -202,6 +200,7 @@ export function createOnlinePresenceTracker(options: {
     leave({ accountId, sessionToken, clientId, userAgent, clientIp }) {
       if (!accountId || !sessionToken) return
       const currentTime = now()
+      pruneExpired(currentTime)
       const sessionKey = hashSessionToken(sessionToken)
       const normalizedClientId = normalizeClientId(clientId)
       const key = presenceEntryKey(accountId, sessionKey, normalizedClientId)
@@ -212,8 +211,38 @@ export function createOnlinePresenceTracker(options: {
         } else {
           existing.lastSeenAt = currentTime
           existing.expiresAt = Math.min(existing.expiresAt, currentTime + leaveGraceMs)
+          existing.leaving = true
         }
       }
+
+      // If no other non-leaving browser tab remains for this session, tighten auxiliary entries
+      // (such as internal-api / __warmup__) to the same leave grace window so closing the last tab
+      // transitions cleanly offline after leaveGraceMs instead of lingering for the full 90s TTL.
+      let hasOtherActiveBrowserTab = false
+      for (const entry of entries.values()) {
+        if (entry.accountId !== accountId || entry.sessionKey !== sessionKey) continue
+        if (entry.clientId === normalizedClientId) continue
+        if (AUXILIARY_CLIENT_IDS.has(entry.clientId)) continue
+        if (entry.leaving) continue
+        if (currentTime <= entry.expiresAt) {
+          hasOtherActiveBrowserTab = true
+          break
+        }
+      }
+
+      if (!hasOtherActiveBrowserTab) {
+        for (const [entryKey, entry] of entries) {
+          if (entry.accountId !== accountId || entry.sessionKey !== sessionKey) continue
+          if (!AUXILIARY_CLIENT_IDS.has(entry.clientId)) continue
+          if (leaveGraceMs <= 0) {
+            entries.delete(entryKey)
+          } else {
+            entry.expiresAt = Math.min(entry.expiresAt, currentTime + leaveGraceMs)
+            entry.leaving = true
+          }
+        }
+      }
+
       persistLastOnline(accountId, currentTime, true, {
         sessionTokenHash: sessionKey,
         userAgent,
@@ -244,18 +273,19 @@ export function createOnlinePresenceTracker(options: {
     warmup(warmupEntries) {
       const currentTime = now()
       for (const item of warmupEntries) {
-        if (!item.accountId || !Number.isFinite(item.lastSeenAtMs)) continue
+        if (!item.accountId || !item.sessionTokenHash || !Number.isFinite(item.lastSeenAtMs)) continue
         const expiresAt = item.lastSeenAtMs + ttlMs
         if (expiresAt <= currentTime) continue
-        const key = presenceEntryKey(item.accountId, WARMUP_SESSION_KEY, WARMUP_CLIENT_ID)
+        const key = presenceEntryKey(item.accountId, item.sessionTokenHash, WARMUP_CLIENT_ID)
         const existing = entries.get(key)
         if (!existing || existing.expiresAt < expiresAt) {
           entries.set(key, {
             accountId: item.accountId,
-            sessionKey: WARMUP_SESSION_KEY,
+            sessionKey: item.sessionTokenHash,
             clientId: WARMUP_CLIENT_ID,
             lastSeenAt: item.lastSeenAtMs,
             expiresAt,
+            leaving: false,
           })
         }
       }

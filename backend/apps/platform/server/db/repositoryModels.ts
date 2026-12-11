@@ -312,7 +312,7 @@ export interface PlatformRepository {
     userAgent?: string
     clientIp?: string
   }): boolean
-  listRecentlyOnlineAccounts(sinceIso: string, nowIso?: string): Array<{ id: string; lastOnlineAt: string }>
+  listRecentlyOnlineAccounts(sinceIso: string, nowIso?: string): Array<{ id: string; sessionTokenHash: string; lastOnlineAt: string }>
   listRecentOfflineUsers(excludeAccountIds: readonly string[], limit?: number): RecentOfflinePresenceAccount[]
 }
 

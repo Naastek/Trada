@@ -768,25 +768,40 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     listRecentlyOnlineAccounts(sinceIso, currentNowIso = nowIso()) {
       if (!sinceIso) return []
+      const parsedNowMs = Date.parse(currentNowIso)
+      const nowMs = Number.isFinite(parsedNowMs) ? parsedNowMs : Date.now()
+      const effectiveNowIso = new Date(nowMs).toISOString()
       const rows = db
         .prepare(
           `select
              a.id,
-             coalesce(a.last_online_at, a.last_active_at) as last_online_at
-           from shared_accounts a
+             s.token_hash,
+             coalesce(s.last_activity_at, s.created_at) as last_online_at
+           from shared_sessions s
+           join shared_accounts a on a.id = s.account_id
            where a.status = 'active'
-             and coalesce(a.last_online_at, a.last_active_at) >= ?
-             and exists (
-               select 1 from shared_sessions s
-               where s.account_id = a.id
-                 and s.revoked_at is null
-                 and s.expires_at > ?
-             )`,
+             and s.revoked_at is null
+             and s.expires_at > ?
+             and (
+               s.trusted_device_name is not null or (
+                 coalesce(s.last_activity_at, s.created_at) > ?
+                 and s.created_at > ?
+               )
+             )
+             and coalesce(s.last_activity_at, s.created_at) >= ?
+             and coalesce(a.last_online_at, a.last_active_at) >= ?`,
         )
-        .all(sinceIso, currentNowIso) as unknown as Array<{ id: string; last_online_at: string }>
+        .all(
+          effectiveNowIso,
+          idleCutoffIso(nowMs),
+          absoluteCutoffIso(nowMs),
+          sinceIso,
+          sinceIso,
+        ) as unknown as Array<{ id: string; token_hash: string; last_online_at: string }>
 
       return rows.map((row) => ({
         id: row.id,
+        sessionTokenHash: row.token_hash,
         lastOnlineAt: row.last_online_at,
       }))
     },

@@ -49,7 +49,11 @@ export function createAppContext(repository: PlatformRepository, options: Create
   onlinePresence.warmup(
     repository
       .listRecentlyOnlineAccounts(warmupSinceIso, new Date(currentPresenceNowMs).toISOString())
-      .map((item) => ({ accountId: item.id, lastSeenAtMs: Date.parse(item.lastOnlineAt) }))
+      .map((item) => ({
+        accountId: item.id,
+        sessionTokenHash: item.sessionTokenHash,
+        lastSeenAtMs: Date.parse(item.lastOnlineAt),
+      }))
       .filter((item) => Number.isFinite(item.lastSeenAtMs)),
   )
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {

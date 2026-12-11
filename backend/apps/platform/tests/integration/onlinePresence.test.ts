@@ -692,4 +692,183 @@ describe('PassAuth online presence API', () => {
       templateGrantOverrides: { extraModules: [], missingModules: [] },
     })
   })
+
+  it('evicts warmed-up online presence immediately when the user logs out right after a service restart', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let now = Date.parse('2026-12-11T04:00:00.000Z')
+    vi.setSystemTime(now)
+
+    const app = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceNow: () => now,
+    }))
+    repository.createAccount({
+      username: 'admin',
+      displayName: '管理员',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: true,
+    })
+    const staff = repository.createAccount({
+      username: 'staff_warmup',
+      displayName: '预热员工',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: false,
+    })
+
+    const adminCookie = await login(app, 'admin', 'StrongPass123!')
+    const staffCookie = await login(app, 'staff_warmup', 'StrongPass123!')
+
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', staffCookie).send({ clientId: 'tab-1' }).expect(200)
+
+    // Restart PassAuth 20s later -> staff is warmed up under their real session token_hash
+    now += 20_000
+    vi.setSystemTime(now)
+    const restartedApp = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceNow: () => now,
+    }))
+
+    const beforeLogout = await request(restartedApp).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(beforeLogout.body.accounts.find((a: { id: string }) => a.id === staff.id)?.isOnline).toBe(true)
+
+    // Staff logs out immediately after restart without sending any post-restart heartbeat -> 0ms offline
+    await request(restartedApp).post('/api/auth/logout').set('Cookie', staffCookie).expect(200)
+
+    const presenceAfterLogout = await request(restartedApp).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(presenceAfterLogout.body.users.map((u: { id: string }) => u.id)).not.toContain(staff.id)
+    const accountsAfterLogout = await request(restartedApp).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(accountsAfterLogout.body.accounts.find((a: { id: string }) => a.id === staff.id)?.isOnline).toBe(false)
+  })
+
+  it('does not warm up an ordinary non-trusted session past its 8-hour absolute lifetime on restart', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let now = Date.parse('2026-12-11T00:00:00.000Z')
+    vi.setSystemTime(now)
+
+    const app = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceNow: () => now,
+    }))
+    repository.createAccount({
+      username: 'admin',
+      displayName: '管理员',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: true,
+    })
+    const staff = repository.createAccount({
+      username: 'staff_8h',
+      displayName: '长时普通员工',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: false,
+    })
+
+    const staffCookie = await login(app, 'staff_8h', 'StrongPass123!')
+
+    // Keep the ordinary session sliding-refreshed over 7h 59m 50s via /api/auth/me so expires_at stays well in the future
+    for (let step = 1; step <= 15; step += 1) {
+      now = Date.parse('2026-12-11T00:00:00.000Z') + step * 30 * 60_000
+      vi.setSystemTime(now)
+      await request(app).get('/api/auth/me').set('Cookie', staffCookie).expect(200)
+    }
+
+    now = Date.parse('2026-12-11T00:00:00.000Z') + 8 * 60 * 60_000 - 10_000
+    vi.setSystemTime(now)
+    await request(app).get('/api/auth/me').set('Cookie', staffCookie).expect(200)
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', staffCookie).send({ clientId: 'tab-8h' }).expect(200)
+
+    // Cross 8 hours + 1 second: getSession rejects the ordinary session despite recent activity & future expires_at
+    now = Date.parse('2026-12-11T00:00:00.000Z') + 8 * 60 * 60_000 + 1_000
+    vi.setSystemTime(now)
+    await request(app).get('/api/auth/session').set('Cookie', staffCookie).expect(401)
+
+    // Service restarts at 8h + 1s (only 11s after last heartbeat, well within 90s TTL) -> must NOT warm up expired session
+    const restartedApp = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceNow: () => now,
+    }))
+    const adminCookie = await login(restartedApp, 'admin', 'StrongPass123!')
+
+    const presence = await request(restartedApp).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(presence.body.users.map((u: { id: string }) => u.id)).not.toContain(staff.id)
+    const accounts = await request(restartedApp).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(accounts.body.accounts.find((a: { id: string }) => a.id === staff.id)?.isOnline).toBe(false)
+  })
+
+  it('tightens internal-api auxiliary presence to the 8s grace window when the sole browser tab leaves, while keeping multi-tab sessions online', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let now = Date.parse('2026-12-11T05:00:00.000Z')
+    vi.setSystemTime(now)
+
+    const app = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceLeaveGraceMs: 8_000,
+      onlinePresenceNow: () => now,
+    }))
+    repository.createAccount({
+      username: 'admin',
+      displayName: '管理员',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: true,
+    })
+    const staff = repository.createAccount({
+      username: 'staff_leave',
+      displayName: '单页签员工',
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: false,
+    })
+    repository.setModuleGrant(staff.id, 'pacta', true)
+
+    const adminCookie = await login(app, 'admin', 'StrongPass123!')
+    const staffCookie = await login(app, 'staff_leave', 'StrongPass123!')
+
+    // Sole browser tab heartbeats and triggers sub-app internal module-access (creates internal-api entry with 90s TTL)
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', staffCookie).send({ clientId: 'sole-tab' }).expect(200)
+    await request(app).get('/internal/passauth/module-access/pacta').set('Cookie', staffCookie).expect(200)
+
+    // Sole tab closes -> leave tightens both sole-tab and internal-api to the 8s grace window
+    await request(app).post('/api/auth/presence/leave').set('Cookie', staffCookie).send({ clientId: 'sole-tab' }).expect(200)
+
+    // Within 8s grace window (4s): still online to absorb cross-app navigation
+    now += 4_000
+    vi.setSystemTime(now)
+    const withinGrace = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(withinGrace.body.users.map((u: { id: string }) => u.id)).toContain(staff.id)
+
+    // Past 8s grace window (8,001ms total): cleanly offline, not kept alive by internal-api's 90s TTL
+    now += 4_001
+    vi.setSystemTime(now)
+    const pastGrace = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(pastGrace.body.users.map((u: { id: string }) => u.id)).not.toContain(staff.id)
+    const accountsPastGrace = await request(app).get('/api/passauth/accounts').set('Cookie', adminCookie).expect(200)
+    expect(accountsPastGrace.body.accounts.find((a: { id: string }) => a.id === staff.id)?.isOnline).toBe(false)
+
+    // Multi-tab scenario: tab-a and tab-b plus internal-api; closing only tab-a keeps session online past 8s
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', staffCookie).send({ clientId: 'tab-a' }).expect(200)
+    await request(app).post('/api/auth/presence/heartbeat').set('Cookie', staffCookie).send({ clientId: 'tab-b' }).expect(200)
+    await request(app).get('/internal/passauth/module-access/pacta').set('Cookie', staffCookie).expect(200)
+    await request(app).post('/api/auth/presence/leave').set('Cookie', staffCookie).send({ clientId: 'tab-a' }).expect(200)
+
+    now += 9_000
+    vi.setSystemTime(now)
+    const oneTabLeft = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(oneTabLeft.body.users.map((u: { id: string }) => u.id)).toContain(staff.id)
+
+    // Closing the last remaining tab-b tightens internal-api as well -> offline after 8,001ms
+    await request(app).post('/api/auth/presence/leave').set('Cookie', staffCookie).send({ clientId: 'tab-b' }).expect(200)
+    now += 8_001
+    vi.setSystemTime(now)
+    const allTabsClosed = await request(app).get('/api/auth/presence').set('Cookie', adminCookie).expect(200)
+    expect(allTabsClosed.body.users.map((u: { id: string }) => u.id)).not.toContain(staff.id)
+  })
 })
