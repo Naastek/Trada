@@ -9,7 +9,7 @@ import { caseFormText } from '../casePresentation'
 import type { PageSizeMillimeters } from '../layerGeometry'
 import type { FeishuAdminWorkspaceHandle } from '../workspaces/FeishuAdminWorkspace'
 
-export type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
+export type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu' | 'manual'
 export type LeaveIntent = { type: 'logout' } | { type: 'new-draft' } | { type: 'view'; view: ViewKey }
 type NavigationOptions = {
   activeCase: SealCaseRecord | null

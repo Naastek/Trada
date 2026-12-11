@@ -25,7 +25,8 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
-import { Archive,ArrowLeft,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
+import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
+import { Archive,ArrowLeft,BookOpen,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,} from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
@@ -58,6 +59,8 @@ const loadFeishuView = () =>
   import('./views/FeishuView').then((module) => ({ default: module.FeishuView }))
 const loadWorkbenchView = () =>
   import('./views/WorkbenchView').then((module) => ({ default: module.WorkbenchView }))
+const loadManualView = () =>
+  import('./views/ManualView').then((module) => ({ default: module.ManualView }))
 
 const LazyFolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const ArchiveResultDialogs = lazy(loadArchiveResultDialogs)
@@ -65,6 +68,7 @@ const ArchiveView = lazy(loadArchiveView)
 const DraftsView = lazy(loadDraftsView)
 const FeishuView = lazy(loadFeishuView)
 const WorkbenchView = lazy(loadWorkbenchView)
+const ManualView = lazy(loadManualView)
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -105,15 +109,20 @@ function AccessDeniedPage({ message }: { message: string }) {
 }
 
 function viewLabel(view: ViewKey) {
+  if (view === 'manual') return '操作指南'
   return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
 }
 
 function initialView(): ViewKey {
-  return readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view)) ?? 'workbench'
+  return readAllowedSearchParam('view', [...SEAL_NAV_ITEMS.map((item) => item.view), 'manual']) ?? 'workbench'
 }
 
-function writeViewToUrl(view: ViewKey) {
-  replaceSearchParams({ view })
+function initialManualTab(): ManualDefaultTabKey {
+  return readAllowedSearchParam('manualTab', ['flow', 'anatomy', 'rules']) ?? 'flow'
+}
+
+function writeViewToUrl(view: ViewKey, manualTab: ManualDefaultTabKey = 'flow') {
+  replaceSearchParams({ view, manualTab: view === 'manual' ? manualTab : null })
 }
 
 function readCaseIdFromUrl() {
@@ -138,6 +147,7 @@ export default function App() {
   const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
+  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(initialManualTab)
   const [visitedAssetsView, setVisitedAssetsView] = useState(() => activeView === 'assets')
   const [visitedWorkbenchView, setVisitedWorkbenchView] = useState(() => activeView === 'workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
@@ -401,6 +411,7 @@ export default function App() {
       else if (item.view === 'assets') items.push({ key: 'assets', load: loadFolioSigningAssetsWorkspace, priority: 2 })
       else if (item.view === 'feishu') items.push({ key: 'feishu', load: loadFeishuView, priority: 2 })
     }
+    items.push({ key: 'manual', load: loadManualView, priority: 2 })
     items.push({ key: '__archive-dialogs__', load: loadArchiveResultDialogs, priority: 2 })
     return items
   }, [bootstrap, visibleNavItems])
@@ -411,6 +422,7 @@ export default function App() {
   })
   const canOpenView = useCallback((view: ViewKey) => {
     if (!bootstrap) return false
+    if (view === 'manual') return true
     if (ADMIN_ONLY_VIEWS.has(view) && bootstrap.currentUser.role !== 'admin') return false
     const permissionKey = SEAL_NAV_ITEMS.find((item) => item.view === view)?.permissionKey
     return permissionKey ? hasSealPermission(bootstrap.currentUser, permissionKey) : false
@@ -503,7 +515,7 @@ export default function App() {
   // Shared identity updates can change this module's local binding projection.
   useEffect(() => { const refresh = () => { void loadBootstrap(true) }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
   const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
-  useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl })
+  useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, manualTab, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl })
 
   const { replaceCase, applyFeishuBatch, removeCase, clearLocalDraftFiles, resetWorkbenchLocalState } = useWorkbenchState({ activeCaseId, emptyLocalDraftFiles: EMPTY_LOCAL_DRAFT_FILES, pendingCreatedCaseRef, setActiveCaseId, setBootstrap, setCaseForm, setError, setFeishuBatch, setHasPendingCreatedCase, setLayers, setLayersDirty, setLocalDraftFiles, setPageSizes, setSelectedLayerId })
 
@@ -642,6 +654,10 @@ export default function App() {
                   </div>
                 ))}
               </SidebarFolioGroup>
+              <div aria-hidden="true" className={activeView === 'manual' ? 'nav-item active' : 'nav-item'}>
+                <BookOpen size={16} />
+                <span className="nav-item__label">操作指南</span>
+              </div>
             </nav>
           }
           footer={
@@ -702,6 +718,8 @@ export default function App() {
   const activeViewTitle =
     !activeViewAccessible
       ? '权限受限'
+      : activeView === 'manual'
+        ? '操作指南'
       : activeView === 'workbench'
       ? (isReeditingArchivedCase ? '调整盖章位置' : '工作台')
       : activeView === 'drafts'
@@ -784,6 +802,17 @@ export default function App() {
               })}
             </SidebarNavGroup>
           ) : null}
+          <button
+            aria-current={activeView === 'manual' ? 'page' : undefined}
+            className={activeView === 'manual' ? 'nav-item active' : 'nav-item'}
+            key="manual"
+            type="button"
+            {...getPreloadProps('manual')}
+            onClick={() => requestLeave({ type: 'view', view: 'manual' })}
+          >
+            <BookOpen aria-hidden="true" size={16} />
+            <span className="nav-item__label">操作指南</span>
+          </button>
         </nav>
       }
       footer={
@@ -821,6 +850,16 @@ export default function App() {
               </button>
               )
             })}
+            <button
+              aria-current={activeView === 'manual' ? 'page' : undefined}
+              className={activeView === 'manual' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+              key="manual"
+              onClick={() => handleMobileNavigate('manual')}
+              type="button"
+            >
+              <BookOpen aria-hidden="true" size={16} />
+              <span>操作指南</span>
+            </button>
             <MobileMenuLogoutAction
               disabled={loggingOut}
               onLogout={() => { clearShellSessionSnapshot(); logoutToLogin() }}
@@ -848,7 +887,7 @@ export default function App() {
     >
       <ContentRefreshTransition
         preserveScroll={false}
-        transitionIndex={Math.max(0, ['workbench', 'drafts', 'archive', 'assets'].indexOf(activeView))}
+        transitionIndex={Math.max(0, ['workbench', 'drafts', 'archive', 'assets', 'manual'].indexOf(activeView))}
         transitionKey={activeView}
       >
         {visitedAssetsView && canOpenView('assets') ? (
@@ -863,7 +902,22 @@ export default function App() {
             </Suspense>
           </div>
         ) : null}
-        {activeView === 'assets' && activeViewAccessible ? null : (
+        {activeView === 'manual' ? (
+          <Suspense fallback={<LoadingState variant="page" message="正在加载操作指南…" />}>
+            <ManualView
+              activeTab={manualTab}
+              onTabChange={setManualTab}
+              feishuOnly={feishuOnly}
+              hasActiveWorkbenchCase={Boolean(activeCase)}
+              canOpenDrafts={canOpenView('drafts')}
+              canOpenWorkbench={canOpenView('workbench')}
+              canOpenArchive={canOpenView('archive')}
+              canOpenAssets={canOpenView('assets')}
+              onNavigateView={(target) => requestLeave({ type: 'view', view: target })}
+            />
+          </Suspense>
+        ) : null}
+        {(activeView === 'assets' && activeViewAccessible) || activeView === 'manual' ? null : (
         <Page
           title={activeViewTitle}
           action={!activeViewAccessible ? null : activeView === 'workbench' ? (
