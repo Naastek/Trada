@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
-import { assertAccountErasureIdentityCoverage, backupSqliteDatabase, freezePlatformAccountForDeletion, parseArgs, pseudonymizedAuthUserId, purgeFormdeskSqlite, purgePlatformSqlite, purgeCalculatorSqlite, purgeLabelSqlite, runCli } from './delete-auth-user.mjs'
+import { assertAccountErasureIdentityCoverage, backupSqliteDatabase, freezePlatformAccountForDeletion, parseArgs, pseudonymizedAuthUserId, purgeFormdeskSqlite, purgePlatformSqlite, purgeLabelSqlite, runCli } from './delete-auth-user.mjs'
 import { acquireFeishuIdentityLifecycleLock } from '../scripts/ops/feishu-identity-lifecycle.mjs'
 
 
@@ -327,7 +327,7 @@ test('purges FormDesk local profile records while preserving business customers 
 })
 
 test('accepts current App paths and rejects retired CLI arguments', () => {
-  for (const flag of ['--fapiaorule-sqlite', '--fapiaorule-storage-dir', '--buttercheck-sqlite']) {
+  for (const flag of ['--fapiaorule-sqlite', '--fapiaorule-storage-dir', '--buttercheck-sqlite', '--calculator-sqlite']) {
     assert.throws(() => parseArgs(['dry-run', flag, '/private/retired']), /Unknown argument/)
   }
   const expenses = parseArgs([
@@ -341,59 +341,16 @@ test('accepts current App paths and rejects retired CLI arguments', () => {
   assert.equal(expenses.expensesSqlite, '/private/expenses.sqlite')
   assert.equal(expenses.expensesStorageDir, '/private/uploads')
 
-  const calculator = parseArgs([
+  const minimal = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
-    '--calculator-sqlite', '/private/calculator.sqlite',
     '--skip-stoka',
   ])
-  assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
-  assert.equal(calculator.folioRequired, false)
+  assert.equal(minimal.folioRequired, false)
   assert.throws(() => parseArgs([
     'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--skip-stoka',
   ]), /Label account erasure requires an absolute/)
-})
-
-test('Calculator account erasure deletes only the target owner after a verified backup', async () => {
-  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-calculator-'))
-  const sqlitePath = path.join(tmpdir, 'calculator.sqlite')
-  const backupPath = path.join(tmpdir, 'calculator-backup.sqlite')
-  const db = new DatabaseSync(sqlitePath)
-  try {
-    db.exec(`create table calculator_saved_calculations (
-      id text primary key, owner_auth_user_id text not null, name text not null,
-      input_json text not null, result_json text not null, created_at text not null, updated_at text not null
-    )`)
-    const insert = db.prepare('insert into calculator_saved_calculations values (?, ?, ?, ?, ?, ?, ?)')
-    insert.run('target', targetAuthUserId, 'Target', '{}', '{}', 'now', 'now')
-    insert.run('keep', 'auth-user-keep', 'Keep', '{}', '{}', 'now', 'now')
-    db.close()
-
-    backupSqliteDatabase(sqlitePath, backupPath, {
-      databaseIdentity: 'calculator', requiredTable: 'calculator_saved_calculations',
-    })
-    assert.deepEqual(
-      purgeCalculatorSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
-      { skipped: false, savedCalculations: 1 },
-    )
-    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
-    try {
-      assert.deepEqual(
-        verified.prepare('select id, owner_auth_user_id from calculator_saved_calculations order by id').all().map((row) => ({ ...row })),
-        [{ id: 'keep', owner_auth_user_id: 'auth-user-keep' }],
-      )
-    } finally {
-      verified.close()
-    }
-    assert.deepEqual(
-      purgeCalculatorSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
-      { skipped: false, savedCalculations: 0 },
-    )
-  } finally {
-    try { db.close() } catch { /* already closed */ }
-    await rm(tmpdir, { recursive: true, force: true })
-  }
 })
 
 test('Label account erasure removes only the target template and resumes from the original backup', async () => {

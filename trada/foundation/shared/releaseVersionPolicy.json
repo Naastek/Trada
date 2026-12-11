@@ -116,13 +116,11 @@
     "trada/foundation/contracts/src/formdesk.ts": [],
     "trada/foundation/contracts/src/stoka.ts": [],
     "trada/foundation/backend-kit/src/capabilityPermissions.ts": [
-      "calculator",
       "expenses",
       "folio",
       "label"
     ],
     "trada/foundation/backend-kit/src/httpError.ts": [
-      "calculator",
       "expenses",
       "folio",
       "formdesk",
@@ -136,7 +134,6 @@
       "seal",
       "expenses",
       "richer",
-      "calculator",
       "folio",
       "label",
       "pacta"
@@ -257,11 +254,6 @@
     },
     "richer": {
       "version": "1.76.0",
-      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
-      "lastChangedAt": "2026-12-01T10:04:34Z"
-    },
-    "calculator": {
-      "version": "1.55.0",
       "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
       "lastChangedAt": "2026-12-01T10:04:34Z"
     },

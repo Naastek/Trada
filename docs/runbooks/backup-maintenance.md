@@ -17,7 +17,7 @@
 
 现行 Trada 每日备份采用 `policy_version=6`（Core PG 统一架构 + 去重友好归档），目标保留周期配置 `trada_daily_keep = 60`（实际保留数以主机 `/etc/shared-project-backup-policy.conf` 为准）：
 
-- **SQLite**：PassAuth、FormDesk、Seal、Expenses、Calculator、Label（以及当 `feishu_identity_state` 为 `disabled-existing` / `enabled-existing` 时的独立 `feishu-identity.sqlite` 与不可重建初始化 marker 原件）。
+- **SQLite**：PassAuth、FormDesk、Seal、Expenses、Label（以及当 `feishu_identity_state` 为 `disabled-existing` / `enabled-existing` 时的独立 `feishu-identity.sqlite` 与不可重建初始化 marker 原件）。
 - **Core PostgreSQL**（`trada-richer-daily-YYYYMMDD/database.dump`）：统一核心库 `richer-postgres-1` 的单份一致性逻辑快照，同时覆盖 `folio.*`、`stoka.*`、`pacta.*` 与 `public.*`（Richer）业务 schema。
 - **纳管业务附件**：Folio 附件（`folio-attachments.tar.gz`）、Seal 文件（未压缩有序归档 `seal-files.tar`，便于 restic 块去重与 zstd 压缩）、Richer 附件及清单（`trada-richer-daily-YYYYMMDD/`），以及 Pacta 导出与业务附件存储范围（随发布覆盖声明 `release-coverage.json` 同步核验）。
 - **Expenses 文字备份边界**：Expenses 仅备份 SQLite 中的文字记录、用户归属、权限与关系，不备份上传附件二进制，每日元数据显式声明 `expenses_attachments=excluded`。历史 v3/v4/v5 集合继续保留只读核验与恢复兼容，不伪装升级为新策略。

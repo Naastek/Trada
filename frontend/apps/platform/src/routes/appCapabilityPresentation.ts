@@ -16,10 +16,6 @@ export const DERIVED_APP_CAPABILITIES = {
     { label: '维护共享规则、导入导出备份及测试规则', scope: '共享配置', admin: true },
     { label: '查看变更记录、管理导出单据信息栏与飞书集成', scope: '共享配置', admin: true },
   ],
-  calculator: [
-    { label: '执行测算', scope: '当前测算' },
-    { label: '保存、修改、删除测算记录', scope: '仅本人记录，管理员也不例外' },
-  ],
   label: [
     { label: '读取主体与联系人', scope: 'Folio 在用资料；不授予 Folio 编辑权限' },
     { label: '编辑、保存标签模板', scope: '仅本人模板，管理员也不例外' },

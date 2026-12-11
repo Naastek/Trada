@@ -41,7 +41,7 @@ const knownReadGaps: Record<string, Set<string>> = {
 const deniedEntryPaths: Record<string, string> = {
   formdesk: '/trada/formdesk/api/bootstrap', stoka: '/trada/stoka/api/me',
   seal: '/trada/seal/api/bootstrap', expenses: '/trada/expenses/api/rules/state',
-  richer: '/trada/richer/api/bootstrap', calculator: '/trada/calculator/api/bootstrap',
+  richer: '/trada/richer/api/bootstrap',
   folio: '/trada/folio/api/bootstrap',
   label: '/trada/label/api/bootstrap',
 }
@@ -152,7 +152,6 @@ export async function installNetworkFixture(run: any, context: any, app: string,
         } })
         if (suffix in rich) return fulfill(rich[suffix])
       }
-      if (app === 'calculator' && path === '/trada/calculator/api/bootstrap') return fulfill({ actor, calculations: [] })
       if (app === 'label') {
         if (path === '/trada/label/api/bootstrap') return fulfill({ actor })
         if (path === '/trada/label/api/template') return fulfill({ template: null, version: 0 })
@@ -165,10 +164,6 @@ export async function installNetworkFixture(run: any, context: any, app: string,
         if (path === '/trada/folio/api/projection') return fulfill({ configured: false, running: false, lastRun: null, conflicts: [] })
       }
     }
-    if (app === 'calculator' && method === 'POST' && path === '/trada/calculator/api/calculate')
-      return fulfill({ result: { purchaseAmount: '0', revenueAmount: '0', purchasePrepaymentFinancingCost: '0',
-        saleFinancingCost: '0', additionalCostAmount: '0', totalCostAmount: '0', profitPerUnit: '0',
-        contractProfit: '0', marginRate: '0', costBreakdown: [] } })
     if (knownReadGaps[app]?.has(key)) {
       result.expectedSyntheticErrors.push({ request: key, status: 404, reason: 'historical fixture gap' })
       return fulfill({ message: 'Synthetic workbench fixture gap' }, 404)

@@ -237,14 +237,6 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Richer 共享访问开关未打开',
       },
-      calculator: {
-        moduleKey: 'calculator',
-        grantEnabled: false,
-        profileLinked: true,
-        localStatus: 'active',
-        canOpen: false,
-        blockingReason: 'Calculator 共享访问开关未打开',
-      },
       folio: {
         moduleKey: 'folio',
         grantEnabled: false,
@@ -470,14 +462,6 @@ describe('PassAuth account administration API', () => {
         localStatus: null,
         canOpen: false,
         blockingReason: 'Richer 共享访问开关未打开',
-      },
-      calculator: {
-        moduleKey: 'calculator',
-        grantEnabled: false,
-        profileLinked: true,
-        localStatus: 'active',
-        canOpen: false,
-        blockingReason: 'Calculator 共享访问开关未打开',
       },
       folio: {
         moduleKey: 'folio',

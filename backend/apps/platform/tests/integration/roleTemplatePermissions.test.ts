@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createIdManagerFixture } from './idManagerFixture'
@@ -18,7 +20,7 @@ afterEach(async () => {
 it('creates and applies roleless modulePermissions templates across profile and capability apps, and exposes unified catalogs/permissions APIs', async () => {
   await fixture.createAccount('admin', { isPlatformAdmin: true })
   const member = await fixture.createAccount('liuxiaoyang', { displayName: '刘晓阳' })
-  fixture.repository.setModuleGrant(member.id, 'calculator', true)
+  fixture.repository.setModuleGrant(member.id, 'label', true)
 
   const folioState: CapabilityState = {
     catalog: [
@@ -129,7 +131,7 @@ it('creates and applies roleless modulePermissions templates across profile and 
     })
     .expect(200)
 
-  expect(assignRes.body.syncResult.revokedModules).toEqual(['calculator'])
+  expect(assignRes.body.syncResult.revokedModules).toEqual(['label'])
   expect(assignRes.body.syncResult.enabledModules).toEqual(expect.arrayContaining(['richer', 'pacta', 'folio']))
   expect(assignRes.body.syncResult.syncedPermissions).toEqual([
     { moduleKey: 'richer', permissionKeys: ['data.scope.global'] },
@@ -329,4 +331,93 @@ it('applies bound role template permissions (and minimal defaults when unconfigu
       version: 1,
     }),
   )
+})
+
+it('gracefully ignores historical retired calculator rows in module_grants and platform_role_templates without mutating historical grants', async () => {
+  await fixture.createAccount('admin', { isPlatformAdmin: true })
+  const member = await fixture.createAccount('legacy_member', { displayName: '历史成员' })
+  fixture.repository.setModuleGrant(member.id, 'folio', true)
+
+  const sqlitePath = join(fixture.tempDir, 'platform.sqlite')
+  const db = new DatabaseSync(sqlitePath)
+  try {
+    db.prepare(
+      `insert into module_grants (account_id, module_key, enabled, display_label, created_at, updated_at)
+       values (?, 'calculator', 1, '历史测算', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+    ).run(member.id)
+    db.prepare(
+      `insert into platform_role_templates (
+         id, name, description, module_grants_json, module_roles_json, module_permissions_json, created_at, updated_at
+       ) values (
+         'tpl-legacy-calc', '历史测算岗位', '含已退役 calculator 的历史模板', ?, '{}', ?,
+         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+       )`,
+    ).run(
+      JSON.stringify(['folio', 'calculator']),
+      JSON.stringify({ folio: ['records.read'], calculator: ['calculate', 'save'] }),
+    )
+    db.prepare('update shared_accounts set role_template_id = ? where id = ?').run('tpl-legacy-calc', member.id)
+  } finally {
+    db.close()
+  }
+
+  const server = await fixture.createTestApp(fixture.repository)
+  const admin = request.agent(server)
+  await fixture.login(admin, 'admin')
+
+  const accountsRes = await admin.get('/api/passauth/accounts').expect(200)
+  const listedMember = accountsRes.body.accounts.find((item: { id: string }) => item.id === member.id)
+  expect(listedMember).toBeDefined()
+  expect(listedMember.grants.map((g: { moduleKey: string }) => g.moduleKey)).not.toContain('calculator')
+  expect(listedMember.templateGrantOverrides).toEqual({
+    extraModules: [],
+    missingModules: [],
+  })
+
+  const grantsRes = await admin.get(`/api/passauth/accounts/${member.id}/module-grants`).expect(200)
+  expect(grantsRes.body.grants.map((g: { moduleKey: string }) => g.moduleKey)).not.toContain('calculator')
+
+  const statusRes = await admin.get(`/api/passauth/accounts/${member.id}/module-access-status`).expect(200)
+  expect(statusRes.body).not.toHaveProperty('calculator')
+
+  const templatesRes = await admin.get('/api/passauth/role-templates').expect(200)
+  const legacyTpl = templatesRes.body.templates.find((tpl: { id: string }) => tpl.id === 'tpl-legacy-calc')
+  expect(legacyTpl).toMatchObject({
+    id: 'tpl-legacy-calc',
+    name: '历史测算岗位',
+    moduleKeys: ['folio'],
+    modulePermissions: { folio: ['records.read'] },
+  })
+
+  const savedRes = await admin
+    .put(`/api/passauth/role-templates/${legacyTpl.id}`)
+    .send({
+      name: legacyTpl.name,
+      description: '已重新保存',
+      moduleKeys: legacyTpl.moduleKeys,
+      moduleRoles: legacyTpl.moduleRoles,
+      modulePermissions: legacyTpl.modulePermissions,
+    })
+    .expect(200)
+  expect(savedRes.body.template).toMatchObject({
+    id: 'tpl-legacy-calc',
+    description: '已重新保存',
+    moduleKeys: ['folio'],
+    modulePermissions: { folio: ['records.read'] },
+  })
+
+  const verifyDb = new DatabaseSync(sqlitePath, { readOnly: true })
+  try {
+    const historicalGrant = verifyDb
+      .prepare("select account_id, module_key, enabled, display_label from module_grants where account_id = ? and module_key = 'calculator'")
+      .get(member.id)
+    expect(historicalGrant).toEqual({
+      account_id: member.id,
+      module_key: 'calculator',
+      enabled: 1,
+      display_label: '历史测算',
+    })
+  } finally {
+    verifyDb.close()
+  }
 })

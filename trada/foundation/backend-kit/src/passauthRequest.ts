@@ -57,7 +57,7 @@ export function authorizePassAuthPreviewRequest(input: {
 
 export interface AuthenticatePassAuthModuleRequestOptions {
   cookieHeader: string | undefined
-  moduleKey: Extract<ModuleKey, 'seal' | 'expenses' | 'richer' | 'calculator' | 'folio' | 'label' | 'pacta'>
+  moduleKey: Extract<ModuleKey, 'seal' | 'expenses' | 'richer' | 'folio' | 'label' | 'pacta'>
   appLabel: string
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string

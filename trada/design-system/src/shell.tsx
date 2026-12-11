@@ -280,7 +280,7 @@ function isCurrentWorkflowLocation(overviewHref: string): boolean {
   }
 }
 
-const WORKFLOW_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka', 'formdesk', 'calculator', 'seal'])
+const WORKFLOW_RETURN_SOURCES = new Set(['pacta', 'richer', 'folio', 'stoka', 'formdesk', 'seal'])
 const FLOW_SWITCH_CATEGORY_KEY = 'foundation'
 
 type SwitchDisplayOption = {

@@ -88,7 +88,6 @@ export function backupBeforeApply(
     seal: path.join(options.backupDir, `seal-${stamp}.sqlite`),
     expenses: path.join(options.backupDir, `expenses-${stamp}.sqlite`),
     expensesFiles: path.join(options.backupDir, `expenses-batch-files-${stamp}.sqlite`),
-    calculator: path.join(options.backupDir, `calculator-${stamp}.sqlite`),
     label: path.join(options.backupDir, `label-${stamp}.sqlite`),
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
@@ -126,7 +125,6 @@ export function backupBeforeApply(
     },
     expenses: null,
     expensesFiles: null,
-    calculator: null,
     label: null,
     stoka: null,
   }

@@ -70,7 +70,7 @@ test('verify.mjs maps frontend integrations, docs/ops contracts, config-presets 
   for (const ws of ['frontend/apps/folio', 'frontend/apps/formdesk', 'frontend/apps/richer', 'frontend/apps/stoka', 'frontend/apps/label', 'frontend/apps/seal']) {
     assert.ok(folioCatalogPlan.workspaces.includes(ws), `expected ${ws} in folioCatalog plan`)
   }
-  assert.ok(!folioCatalogPlan.workspaces.includes('frontend/apps/calculator'))
+  assert.ok(!folioCatalogPlan.workspaces.includes('frontend/apps/expenses'))
   assert.ok(folioCatalogPlan.commands.length > 0)
 
   const passAuthSessionPlan = plan('frontend/integrations/passAuthSession.ts')

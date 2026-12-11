@@ -225,7 +225,6 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'seal', enabled: false },
       { accountId: target.id, moduleKey: 'expenses', enabled: false },
       { accountId: target.id, moduleKey: 'richer', enabled: false },
-      { accountId: target.id, moduleKey: 'calculator', enabled: false },
       { accountId: target.id, moduleKey: 'folio', enabled: false },
       { accountId: target.id, moduleKey: 'label', enabled: false },
       { accountId: target.id, moduleKey: 'pacta', enabled: false },

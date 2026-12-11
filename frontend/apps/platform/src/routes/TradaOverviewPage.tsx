@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, type ComponentType, type MouseEvent } from 'react'
 import {
-  Calculator,
   FileSignature,
   FileText,
   FolderOpen,
@@ -59,7 +58,6 @@ function accountDisplayName(account: CurrentAccount) {
 
 const APP_ICON_BY_KEY: Record<RuntimeEnabledAppKey, ComponentType<{ size?: number; strokeWidth?: number }>> = {
   formdesk: FileText,
-  calculator: Calculator,
   label: Tag,
   expenses: ReceiptText,
   seal: Stamp,

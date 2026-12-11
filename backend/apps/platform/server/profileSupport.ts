@@ -257,7 +257,6 @@ const MODULE_PROFILE_STRATEGIES = {
   seal: 'seal',
   expenses: 'profileless',
   richer: 'richer',
-  calculator: 'profileless',
   folio: 'profileless',
   label: 'profileless',
   pacta: 'pacta',

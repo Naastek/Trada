@@ -94,7 +94,7 @@ describe('read-only preview HTTP lifecycle', () => {
     expect(repository.getModuleGrant(target, 'seal').enabled).toBe(true)
     await request(server).delete('/api/passauth/readonly-preview').set('Cookie', cookie).expect(200)
     await request(server).get('/internal/passauth/module-access/seal').set('Cookie', cookie).expect(403)
-    const actual = await request(server).get('/internal/passauth/module-access/calculator').set('Cookie', `passauth_session=${login}`).expect(200)
+    const actual = await request(server).get('/internal/passauth/module-access/label').set('Cookie', `passauth_session=${login}`).expect(200)
     expect(actual.body.access.accountId).toBe(admin)
     expect(repository.listAuditLogs().filter((entry) => entry.action === 'end_readonly_preview')).toHaveLength(1)
   })

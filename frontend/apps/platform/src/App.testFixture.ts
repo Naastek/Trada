@@ -15,7 +15,6 @@ const adminAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'richer', enabled: false },
-    { accountId: 'auth-user-admin', moduleKey: 'calculator', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'folio', enabled: false },
   ],
 }
@@ -28,7 +27,6 @@ const adminListAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'richer', enabled: false },
-    { accountId: 'auth-user-admin', moduleKey: 'calculator', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'folio', enabled: false },
   ],
 }
@@ -47,7 +45,6 @@ const operatorAccount = {
     { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'expenses', enabled: true },
     { accountId: 'auth-user-operator', moduleKey: 'richer', enabled: false },
-    { accountId: 'auth-user-operator', moduleKey: 'calculator', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'folio', enabled: false },
   ],
 }
@@ -66,7 +63,6 @@ const disabledAccount = {
     { accountId: 'auth-user-disabled', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'expenses', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'richer', enabled: false },
-    { accountId: 'auth-user-disabled', moduleKey: 'calculator', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'folio', enabled: false },
   ],
 }
@@ -178,7 +174,7 @@ function mockFetchForAdmin() {
     const url = (typeof input === 'string' ? input : input.toString()).split('?')[0]
     const method = init?.method ?? 'GET'
 
-    const capabilityMatch = /^\/api\/passauth\/accounts\/([^/]+)\/capabilities\/(folio|expenses|calculator|label)$/.exec(url)
+    const capabilityMatch = /^\/api\/passauth\/accounts\/([^/]+)\/capabilities\/(folio|expenses|label)$/.exec(url)
     if (capabilityMatch && method === 'GET') {
       const key = capabilityMatch[2]
       const admin = capabilityMatch[1] === 'auth-user-admin'

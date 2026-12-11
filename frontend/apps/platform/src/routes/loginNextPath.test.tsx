@@ -22,7 +22,6 @@ describe('login destination paths', () => {
   it('keeps the App switch and safe-next allowlist equal to runtime-enabled manifest Apps', () => {
     expect(TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)).toEqual([
       'formdesk',
-      'calculator',
       'label',
       'expenses',
       'seal',

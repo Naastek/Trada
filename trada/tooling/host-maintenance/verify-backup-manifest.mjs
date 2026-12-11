@@ -117,17 +117,20 @@ function keysExactly(object, expected) {
     Object.keys(object).sort().join(',') === [...expected].sort().join(',')
 }
 
-// Historical v3 (pre-ButterCheck retirement) requires buttercheck.sqlite for full checkpoints.
-// Current v4 (post-ButterCheck retirement) requires the active 10-app set and rejects retired buttercheck.
+// Historical v3 (pre-ButterCheck retirement) requires buttercheck.sqlite and calculator.sqlite for full checkpoints.
+// Historical v4 (post-ButterCheck, pre-Calculator retirement) requires calculator.sqlite and rejects buttercheck.
+// Current v5 (post-Calculator retirement) requires the active 9-app set and rejects retired calculator/buttercheck.
 const V3_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'buttercheck', 'label', 'core-pg']
 const V4_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'label', 'core-pg']
+const V5_FULL_REQUIRED = ['passauth', 'formdesk', 'seal', 'expenses', 'label', 'core-pg']
 const V3_ALLOWED_KEYS = new Set([...V3_FULL_REQUIRED, 'feishu-identity'])
 const V4_ALLOWED_KEYS = new Set([...V4_FULL_REQUIRED, 'feishu-identity'])
+const V5_ALLOWED_KEYS = new Set([...V5_FULL_REQUIRED, 'feishu-identity'])
 
 function verifyTradaUnified(root, manifest, releaseId) {
   const version = manifest.schemaVersion
-  const requiredFull = version === 3 ? V3_FULL_REQUIRED : V4_FULL_REQUIRED
-  const allowedKeys = version === 3 ? V3_ALLOWED_KEYS : V4_ALLOWED_KEYS
+  const requiredFull = version === 3 ? V3_FULL_REQUIRED : version === 4 ? V4_FULL_REQUIRED : V5_FULL_REQUIRED
+  const allowedKeys = version === 3 ? V3_ALLOWED_KEYS : version === 4 ? V4_ALLOWED_KEYS : V5_ALLOWED_KEYS
   if (!keysExactly(manifest, ['schemaVersion', 'operation', 'createdAt', 'artifacts']) ||
       typeof manifest.createdAt !== 'string' || !manifest.createdAt) {
     fail(`Trada v${version} backup manifest identity mismatch`)
@@ -195,7 +198,7 @@ function verifyTrada(root) {
   const backupId = path.basename(root.absolute)
   const quiesced = backupId.endsWith('-quiesced')
   const releaseId = quiesced ? backupId.slice(0, -'-quiesced'.length) : backupId
-  if (releasePattern.test(releaseId) && !quiesced && (manifest?.schemaVersion === 3 || manifest?.schemaVersion === 4)) {
+  if (releasePattern.test(releaseId) && !quiesced && (manifest?.schemaVersion === 3 || manifest?.schemaVersion === 4 || manifest?.schemaVersion === 5)) {
     return verifyTradaUnified(root, manifest, releaseId)
   }
   if (!releasePattern.test(releaseId) || manifest?.schemaVersion !== 2 ||
@@ -342,7 +345,7 @@ const dailyV5BaseFiles = [
 ]
 const dailyV6BaseFiles = [
   'passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite',
-  'calculator.sqlite', 'label.sqlite', 'folio-attachments.tar.gz',
+  'label.sqlite', 'folio-attachments.tar.gz',
   'seal-files.tar', 'expenses-uploads.tar.gz', 'metadata.env',
 ]
 const dailyBaseComponents = 'passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
@@ -352,6 +355,8 @@ const dailyV5BaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,
 const dailyV5IdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyV6NoButtercheckBaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyV6NoButtercheckIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV6NoCalculatorBaseComponents = 'passauth,formdesk,seal,expenses,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV6NoCalculatorIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,label,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyStates = new Set(['disabled-uninitialized', 'disabled-existing', 'enabled-existing'])
 
 function privateText(filePath, label) {
@@ -394,16 +399,20 @@ function parseDailyMetadata(text, date) {
     if (metadata.components !== expectedV5) {
       fail('Trada policy v5 daily component list is inconsistent with identity state')
     }
-    return { policyVersion: 5, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+    return { policyVersion: 5, hasIdentity, hasCapabilities: true, hasCalculator: false, textOnly, state: metadata.feishu_identity_state }
   }
   if (policyVersion === '6') {
-    const legacyV6 = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
-    const currentV6 = hasIdentity ? dailyV6NoButtercheckIdentityComponents : dailyV6NoButtercheckBaseComponents
-    if (metadata.components === legacyV6) {
-      return { policyVersion: 6, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+    const legacyV6WithButtercheck = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
+    const legacyV6WithCalculator = hasIdentity ? dailyV6NoButtercheckIdentityComponents : dailyV6NoButtercheckBaseComponents
+    const currentV6 = hasIdentity ? dailyV6NoCalculatorIdentityComponents : dailyV6NoCalculatorBaseComponents
+    if (metadata.components === legacyV6WithButtercheck) {
+      return { policyVersion: 6, hasIdentity, hasCapabilities: true, hasCalculator: true, textOnly, state: metadata.feishu_identity_state }
+    }
+    if (metadata.components === legacyV6WithCalculator) {
+      return { policyVersion: 6, hasIdentity, hasCapabilities: false, hasCalculator: true, textOnly, state: metadata.feishu_identity_state }
     }
     if (metadata.components === currentV6) {
-      return { policyVersion: 6, hasIdentity, hasCapabilities: false, textOnly, state: metadata.feishu_identity_state }
+      return { policyVersion: 6, hasIdentity, hasCapabilities: false, hasCalculator: false, textOnly, state: metadata.feishu_identity_state }
     }
     fail('Trada policy v6 daily component list is inconsistent with identity state')
   }
@@ -411,7 +420,7 @@ function parseDailyMetadata(text, date) {
   if (!hasCapabilities && metadata.components !== (hasIdentity ? dailyIdentityComponents : dailyBaseComponents)) {
     fail('Trada policy v4 daily component list is inconsistent with identity state')
   }
-  return { policyVersion: 4, hasIdentity, hasCapabilities, textOnly, state: metadata.feishu_identity_state }
+  return { policyVersion: 4, hasIdentity, hasCapabilities, hasCalculator: false, textOnly, state: metadata.feishu_identity_state }
 }
 
 function verifyIdentitySqlite(filePath) {
@@ -477,13 +486,13 @@ function verifyTradaDaily(root) {
   if (!match) fail('Trada policy daily directory name is invalid')
   const date = match[1]
   const dirPolicyVersion = Number(match[2])
-  const { policyVersion, hasIdentity, hasCapabilities, textOnly, state } = parseDailyMetadata(privateText(path.join(root.absolute, 'metadata.env'), 'Trada daily metadata'), date)
+  const { policyVersion, hasIdentity, hasCapabilities, hasCalculator, textOnly, state } = parseDailyMetadata(privateText(path.join(root.absolute, 'metadata.env'), 'Trada daily metadata'), date)
   if (policyVersion !== dirPolicyVersion) fail('Trada daily directory policy version differs from metadata')
   const baseList = policyVersion === 6 ? dailyV6BaseFiles : policyVersion === 5 ? dailyV5BaseFiles : dailyBaseFiles
   const files = baseList.filter(file => !textOnly || file !== 'expenses-uploads.tar.gz')
   const richerName = `trada-richer-daily-${date}`
   const richerFiles = ['database.dump', 'attachments.tar', 'attachments-manifest.json', 'backup-manifest.json']
-  const expected = [...files, ...(hasCapabilities ? ['buttercheck.sqlite'] : []), ...(hasIdentity ? ['feishu-identity.sqlite', identityMarkerFilename] : []),
+  const expected = [...files, ...(hasCalculator ? ['calculator.sqlite'] : []), ...(hasCapabilities ? ['buttercheck.sqlite'] : []), ...(hasIdentity ? ['feishu-identity.sqlite', identityMarkerFilename] : []),
     ...richerFiles.map(file => `${richerName}/${file}`)]
   const sums = privateText(path.join(root.absolute, 'SHA256SUMS'), 'Trada daily checksums')
   if (!sums.endsWith('\n') || sums.endsWith('\n\n')) fail('Trada daily checksums have invalid line endings')
@@ -496,7 +505,7 @@ function verifyTradaDaily(root) {
   if ([...hashes.keys()].sort().join(',') !== expected.sort().join(',')) {
     fail('Trada policy v4 daily checksum artifact set is incomplete or has extras')
   }
-  const topExpected = [...files, ...(hasCapabilities ? ['buttercheck.sqlite'] : []), ...(hasIdentity ? ['feishu-identity.sqlite', identityMarkerFilename] : []), richerName, 'SHA256SUMS']
+  const topExpected = [...files, ...(hasCalculator ? ['calculator.sqlite'] : []), ...(hasCapabilities ? ['buttercheck.sqlite'] : []), ...(hasIdentity ? ['feishu-identity.sqlite', identityMarkerFilename] : []), richerName, 'SHA256SUMS']
   if (readdirSync(root.absolute).sort().join(',') !== topExpected.sort().join(',')) {
     fail('Trada policy v4 daily directory has missing or extra entries')
   }

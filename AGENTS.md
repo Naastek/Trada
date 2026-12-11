@@ -1,6 +1,6 @@
 # Agent 工作指南
 
-Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Label、Pacta）；端口、路径与运行状态以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源。技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta 共用 Core PostgreSQL（按 schema 隔离），其余各自独立 SQLite。
+Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Folio、Label、Pacta）；端口、路径与运行状态以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源。技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka / Pacta 共用 Core PostgreSQL（按 schema 隔离），其余各自独立 SQLite。
 
 ## 文档入口（按需读取）
 
@@ -25,7 +25,7 @@ Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、
 ## 常用命令
 
 ```bash
-npm run dev:<app>                        # platform/formdesk/stoka/seal/expenses/richer/calculator/folio/label/pacta
+npm run dev:<app>                        # platform/formdesk/stoka/seal/expenses/richer/folio/label/pacta
 npm run verify:affected -- --base <sha>  # 按改动范围验证（verify:release 同一入口）
 npm run check:boundaries && npm run check:architecture && npm run lint
 npm run deploy:status && npm run deploy:plan  # 只读：生产状态与发布建议

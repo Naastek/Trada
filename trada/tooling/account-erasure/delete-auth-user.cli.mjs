@@ -13,7 +13,7 @@ import { runStokaPsql } from './delete-auth-user.stoka-runtime.mjs'
 import { purgePlatformSqlite, freezePlatformAccountForDeletion } from './delete-auth-user.platform.mjs'
 import { purgeFormdeskSqlite } from './delete-auth-user.formdesk.mjs'
 import { purgeSealSqlite } from './delete-auth-user.seal.mjs'
-import { inspectCalculatorDeletion, inspectLabelDeletion, purgeLabelSqlite, ACCOUNT_ERASURE_ADAPTERS, purgeCalculatorSqlite } from './delete-auth-user.label-calculator.mjs'
+import { inspectLabelDeletion, purgeLabelSqlite, ACCOUNT_ERASURE_ADAPTERS } from './delete-auth-user.label-calculator.mjs'
 import { purgeExpensesSqlite, recoverExpensesQuarantineBeforeBackup } from './delete-auth-user.expenses-5.mjs'
 import { buildStokaUserReferenceContractSql, assertStokaUserReferenceContract, assertStokaErasureSummary } from './delete-auth-user.stoka-contract.mjs'
 import { openExpensesSqlite, assertExpensesStoragePathsSafe } from './delete-auth-user.expenses-1.mjs'
@@ -27,7 +27,7 @@ import { backupBeforeApply } from './delete-auth-user.backups.mjs'
 export function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node trada/tooling/account-erasure/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> --label-sqlite path [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
+    throw new Error('Usage: node trada/tooling/account-erasure/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> --label-sqlite path [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--expenses-sqlite path] [--expenses-storage-dir path]')
   }
 
   const defaultExpensesSqlite = defaultSqlitePath(
@@ -50,10 +50,6 @@ export function parseArgs(argv) {
       'backend/apps/seal/data/seal.sqlite',
     ),
     expensesSqlite: defaultExpensesSqlite,
-    calculatorSqlite: process.env.CALCULATOR_SQLITE_PATH
-      || process.env.TRADA_CALCULATOR_SQLITE_PATH
-      || path.join(repoRoot, 'backend/apps/calculator/data/calculator.sqlite'),
-    calculatorRequired: Boolean(process.env.CALCULATOR_SQLITE_PATH || process.env.TRADA_CALCULATOR_SQLITE_PATH),
     labelSqlite: process.env.TRADA_LABEL_SQLITE_PATH || process.env.LABEL_SQLITE_PATH || '',
     labelRequired: true,
     folioSqlite: process.env.TRADA_FOLIO_SQLITE_PATH || '',
@@ -92,9 +88,6 @@ export function parseArgs(argv) {
     } else if (arg === '--expenses-storage-dir') {
       options.expensesStorageDir = next()
       expensesStorageDirFlag = true
-    } else if (arg === '--calculator-sqlite') {
-      options.calculatorSqlite = next()
-      options.calculatorRequired = true
     } else if (arg === '--label-sqlite') {
       options.labelSqlite = next()
       options.labelRequired = true
@@ -159,9 +152,6 @@ function inspectAccountErasureTargets(options) {
       storageDir: options.expensesStorageDir,
       authUserId: options.authUserId,
       apply: false,
-    }),
-    calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
-      required: options.calculatorRequired,
     }),
     label: inspectLabelDeletion(options.labelSqlite, options.authUserId, {
       required: options.labelRequired,
@@ -308,12 +298,6 @@ function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
     return result
   }
   if (phase === 'platform') {
-    purgeCalculatorSqlite({
-      sqlitePath: options.calculatorSqlite,
-      authUserId: options.authUserId,
-      apply: true,
-      metadataBackupPath: backups.artifacts.calculator?.path ?? null,
-    })
     return purgePlatformSqlite({
       sqlitePath: options.platformSqlite,
       authUserId: options.authUserId,
@@ -487,9 +471,6 @@ function runCliUnlocked(options) {
     formdesk: checkpoint.results.formdesk,
     seal: checkpoint.results.seal,
     expenses: checkpoint.results.expenses,
-    calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
-      required: options.calculatorRequired,
-    }),
     label: checkpoint.results.label,
     stoka: checkpoint.stokaEnabled ? checkpoint.results.stoka : null,
   }

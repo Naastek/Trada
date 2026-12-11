@@ -13,14 +13,14 @@ let installNetworkFixture
 const themeNames = { turquoise: '松石绿', indigo: '靛蓝', terracotta: '赭石', graphite: '石墨' }
 const themes = Object.keys(themeNames)
 const expectedNormalRoles = { passauth: '普通用户', formdesk: '普通用户', stoka: '总览看板',
-  seal: '用印员', expenses: '普通用户', richer: '业务员', calculator: '普通用户', folio: '普通用户',
+  seal: '用印员', expenses: '普通用户', richer: '业务员', folio: '普通用户',
   label: '普通用户' }
 const expectedRoleRemarks = new Set(['formdesk', 'stoka', 'seal'])
 const help = `R1 browser acceptance (existing dependencies only)
   node --import tsx trada/design-system/test/browser/r1/run.mjs --plan
   node --import tsx trada/design-system/test/browser/r1/run.mjs --run [--apps passauth,folio] [--samples-only|--guard-only] [--playwright-module PATH] [--screenshots]
 --plan is read-only. --run creates a fresh .codex-local/design-system-r1-20261023/<run>/ receipt.
-10 App × admin/normal × 1366/390 × normal/reduced-motion; each case clicks all four presets.
+9 App × admin/normal × 1366/390 × normal/reduced-motion; each case clicks all four presets.
 PassAuth login, auth/me and theme GET/PUT use real isolated HTTP+SQLite; business bootstraps are synthetic.
 No existing or production database, external OAuth, container, env file or browser session is used.\n`
 
@@ -47,7 +47,7 @@ function parseArgs(argv) {
 async function manifestApps(selection) {
   const manifest = JSON.parse(await readFile(resolve(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
   const all = manifest.apps.filter(entry => entry.runtimeEnabled && entry.frontend)
-  assert.equal(all.length, 10, 'R1 contract expects exactly ten runtime Apps')
+  assert.equal(all.length, 9, 'R1 contract expects exactly nine runtime Apps')
   const requested = selection?.split(',') || all.map(entry => entry.key)
   assert.ok(requested.length && requested.every(key => all.some(entry => entry.key === key)), 'Unknown runtime App')
   assert.equal(new Set(requested).size, requested.length, 'Duplicate App key')
@@ -197,7 +197,7 @@ async function checkSharedChrome(page, entry, allApps, account, width, result) {
     if (await page.locator('.mobile-menu').isVisible()) await page.locator('.mobile-menu-toggle').click()
   }
   result.checks.push('one-real-account-identity', 'effective-role-line',
-    ...(width === 1366 ? ['desktop-role-text-fits-identity'] : []), 'ten-brand-app-switch',
+    ...(width === 1366 ? ['desktop-role-text-fits-identity'] : []), 'nine-brand-app-switch',
     'current-app-marker', 'current-app-no-navigation')
 }
 
@@ -221,7 +221,7 @@ async function runMatrix(run, apps, backend) {
   run.report.suites.push(logoutSuite)
   const deniedSuite = { suite: 'r1-permission-403-per-app', expectedCases: apps.length,
     real: ['PassAuth ordinary account admin API 403 for platform'],
-    synthetic: ['Business App entry API 403 for nine workbenches'],
+    synthetic: ['Business App entry API 403 for eight workbenches'],
     contract: 'Denied entry does not mount the workspace or read theme; ordinary PassAuth has no management navigation' }
   run.report.suites.push(deniedSuite)
   for (const entry of apps) {
@@ -250,7 +250,7 @@ async function runMatrix(run, apps, backend) {
           const page = await context.newPage()
           await page.goto(`${service.origin}/`, { waitUntil: 'networkidle' })
           await run.environment(page, result)
-          await checkSharedChrome(page, entry, apps.length === 10 ? apps : await manifestApps(null), account, width, result)
+          await checkSharedChrome(page, entry, apps.length === 9 ? apps : await manifestApps(null), account, width, result)
           result.firstAuthenticatedFrame = await page.evaluate(() => window.__r1FirstAuthenticatedTheme ?? null)
           assert.ok(result.firstAuthenticatedFrame?.brand, 'First authenticated workspace style was not captured')
           const expectedAtOpen = expectedComputed.get(result.beforeTheme)
@@ -597,8 +597,8 @@ async function runBrowserLogin(run, backend) {
       await page.getByRole('button', { name: '登录', exact: true }).click()
       await page.getByRole('heading', { name: '选择要打开的软件' }).waitFor()
       const picker = page.getByRole('radiogroup', { name: '软件选择' })
-      await picker.getByRole('radio').nth(9).waitFor()
-      assert.equal(await picker.getByRole('radio').count(), 10)
+      await picker.getByRole('radio').nth(8).waitFor()
+      assert.equal(await picker.getByRole('radio').count(), 9)
       for (const entry of allApps) {
         const destination = picker.locator(`[role="radio"][data-radio-value^="/trada/${entry.key}/"]`)
         assert.equal(await destination.count(), 1, `${entry.key}: destination must be unique`)
@@ -622,7 +622,7 @@ async function runBrowserLogin(run, backend) {
       await page.locator('.sidebar-user-menu__identity strong').waitFor()
       assert.equal((await page.locator('.sidebar-user-menu__identity strong').textContent()).trim(), me.body.account.displayName)
       result.checks.push('browser-form-credentials-submitted', 'httpOnly-session-cookie',
-        'browser-auth-me-same-real-account', 'admin-ten-enabled-Chinese-categorized-destinations',
+        'browser-auth-me-same-real-account', 'admin-nine-enabled-Chinese-categorized-destinations',
         'software-picker-opens-PassAuth-workspace')
       await run.capture(page, 'r1-passauth-form-login')
     })
@@ -648,17 +648,17 @@ async function runUnopenedTargetPicker(run, backend) {
       await page.getByRole('button', { name: '登录', exact: true }).click()
       await page.getByRole('heading', { name: '选择要打开的软件' }).waitFor()
       const picker = page.getByRole('radiogroup', { name: '软件选择' })
-      await picker.getByRole('radio').nth(9).waitFor()
-      assert.equal(await picker.getByRole('radio').count(), 10)
+      await picker.getByRole('radio').nth(8).waitFor()
+      assert.equal(await picker.getByRole('radio').count(), 9)
       const destination = key => picker.locator(`[role="radio"][data-radio-value^="/trada/${key}/"]`)
       assert.equal(await destination('passauth').isDisabled(), false)
       for (const key of ['folio', 'stoka', 'richer']) assert.equal(await destination(key).isDisabled(), true,
         `${key}: ungranted ordinary account must see a disabled destination`)
       const categories = await page.locator('.login-destination-category-name').allTextContents()
       assert.deepEqual(categories, ['效率工具', '流程办理', '业务管理', '基础服务'])
-      result.picker = { options: 10, enabled: ['passauth'], disabledExamples: ['folio', 'stoka', 'richer'],
+      result.picker = { options: 9, enabled: ['passauth'], disabledExamples: ['folio', 'stoka', 'richer'],
         categoryNames: categories }
-      result.checks.push('real-ordinary-form-login', 'ten-Chinese-categorized-destinations',
+      result.checks.push('real-ordinary-form-login', 'nine-Chinese-categorized-destinations',
         'PassAuth-enabled', 'Folio-Stoka-Richer-disabled-before-grant')
       await run.capture(page, 'r1-ordinary-authorized-picker-before-grant')
     })

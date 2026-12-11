@@ -26,7 +26,6 @@ export const TRADA_FRONTEND_DEV_PORTS: Readonly<Record<AppKey, number>> = {
   seal: 5177,
   expenses: 5179,
   richer: 5180,
-  calculator: 5181,
   folio: 5182,
   label: 5184,
   pacta: 5185,

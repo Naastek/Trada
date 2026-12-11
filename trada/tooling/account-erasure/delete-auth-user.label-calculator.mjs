@@ -1,17 +1,11 @@
 import { normalizeAuthUserId } from './delete-auth-user.stoka-sql.mjs'
 import { lstatSync } from 'node:fs'
-import { openSqlite, LABEL_ERASURE_SCHEMA, targetSnapshotFingerprint, runTransaction, sqliteTableExists } from './delete-auth-user-core.mjs'
+import { openSqlite, LABEL_ERASURE_SCHEMA, targetSnapshotFingerprint, runTransaction } from './delete-auth-user-core.mjs'
 import { validateCapabilityTables } from './account-capability-erasure.mjs'
 import { pathEntryExistsNoFollow } from './backup-integrity.mjs'
 import { backupSqliteDatabase } from './delete-auth-user.expenses-3.mjs'
 import path from 'node:path'
 import { backupExpensesErasureAdapter, purgeExpensesSqlite } from './delete-auth-user.expenses-5.mjs'
-
-function calculatorTargetRows(db, authUserId) {
-  return db.prepare(
-    'select * from calculator_saved_calculations where owner_auth_user_id = ? order by id',
-  ).all(normalizeAuthUserId(authUserId))
-}
 
 function openLabelErasureSqlite(sqlitePath, { readOnly = false, databaseIdentity = 'Label account erasure' } = {}) {
   const source = lstatSync(sqlitePath)
@@ -121,91 +115,12 @@ export function purgeLabelSqlite({ sqlitePath, authUserId, apply, metadataBackup
   }
 }
 
-function calculatorTargetFingerprint(db, authUserId) {
-  return targetSnapshotFingerprint('calculator-target-v1', calculatorTargetRows(db, authUserId))
-}
-
-function inspectCalculatorDeletion(sqlitePath, authUserId, { required = false } = {}) {
-  if (typeof sqlitePath !== 'string' || sqlitePath.length === 0 || !pathEntryExistsNoFollow(sqlitePath)) {
-    if (required) throw new Error(`Calculator database does not exist: ${sqlitePath || '<unset>'}`)
-    return { skipped: true, savedCalculations: 0 }
-  }
-  const db = openSqlite(sqlitePath, {
-    databaseIdentity: 'Calculator account erasure',
-    readOnly: true,
-  })
-  try {
-    if (!sqliteTableExists(db, 'calculator_saved_calculations')) {
-      throw new Error('Calculator account erasure schema identity is missing calculator_saved_calculations')
-    }
-    return { skipped: false, savedCalculations: calculatorTargetRows(db, authUserId).length }
-  } finally {
-    db.close()
-  }
-}
-
-function backupCalculatorErasureAdapter({ options, paths }) {
-  if (
-    typeof options.calculatorSqlite !== 'string'
-    || options.calculatorSqlite.length === 0
-    || !pathEntryExistsNoFollow(options.calculatorSqlite)
-  ) return { calculator: null }
-  return {
-    calculator: {
-      ...backupSqliteDatabase(options.calculatorSqlite, paths.calculator, {
-        databaseIdentity: 'calculator',
-        requiredTable: 'calculator_saved_calculations',
-      }),
-      databaseIdentity: 'calculator',
-      format: 'sqlite3',
-      schemaIdentity: 'calculator_saved_calculations',
-      source: 'calculator-sqlite',
-    },
-  }
-}
-
-export function purgeCalculatorSqlite({ sqlitePath, authUserId, apply, metadataBackupPath }) {
-  const inspection = inspectCalculatorDeletion(sqlitePath, authUserId)
-  if (inspection.skipped || !apply) return inspection
-  if (!metadataBackupPath) throw new Error('Calculator deletion requires its verified SQLite backup')
-  const backup = openSqlite(metadataBackupPath, {
-    databaseIdentity: 'Calculator account erasure backup',
-    readOnly: true,
-  })
-  const db = openSqlite(sqlitePath, { databaseIdentity: 'Calculator account erasure' })
-  try {
-    const expectedFingerprint = calculatorTargetFingerprint(backup, authUserId)
-    return runTransaction(db, () => {
-      const currentRows = calculatorTargetRows(db, authUserId)
-      if (currentRows.length === 0) {
-        return { skipped: false, savedCalculations: 0 }
-      }
-      if (targetSnapshotFingerprint('calculator-target-v1', currentRows) !== expectedFingerprint) {
-        throw new Error('Calculator target changed after its deletion backup was captured')
-      }
-      db.prepare('delete from calculator_saved_calculations where owner_auth_user_id = ?')
-        .run(normalizeAuthUserId(authUserId))
-      if (calculatorTargetRows(db, authUserId).length !== 0) {
-        throw new Error('Calculator account erasure postcondition failed')
-      }
-      return inspection
-    })
-  } finally {
-    db.close()
-    backup.close()
-  }
-}
-
 // The orchestrator owns only deletion invariants. Each App adapter owns its local
 // tables, files, and retention semantics; no App business code is shared here.
 const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
   {
     key: 'label',
     backup: backupLabelErasureAdapter,
-  },
-  {
-    key: 'calculator',
-    backup: backupCalculatorErasureAdapter,
   },
   {
     key: 'expenses',
@@ -225,4 +140,4 @@ const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
 ])
 
 
-export { openLabelErasureSqlite, labelTargetRows, labelTargetFingerprint, inspectLabelDeletion, inspectCalculatorDeletion, ACCOUNT_ERASURE_ADAPTERS }
+export { openLabelErasureSqlite, labelTargetRows, labelTargetFingerprint, inspectLabelDeletion, ACCOUNT_ERASURE_ADAPTERS }

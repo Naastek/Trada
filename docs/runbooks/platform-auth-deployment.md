@@ -1,6 +1,6 @@
 # PassAuth 与全站运行时部署约束
 
-PassAuth 是 Trada 的共享账号宿主，仅持久化共享账号、密码哈希、状态、会话、两档系统身份、9 个可授权业务 App 的 `module_grants`、岗位模板/汇报树与平台审计；各业务应用的数据、细分权限、附件与日志保持独立。
+PassAuth 是 Trada 的共享账号宿主，仅持久化共享账号、密码哈希、状态、会话、两档系统身份、8 个可授权业务 App 的 `module_grants`、岗位模板/汇报树与平台审计；各业务应用的数据、细分权限、附件与日志保持独立。
 
 > 真实服务器地址、Nginx 模板、目录路径、systemd 单元与生产凭据均保存在仓库外目录：
 > - `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md`
@@ -10,7 +10,7 @@ PassAuth 是 Trada 的共享账号宿主，仅持久化共享账号、密码哈�
 
 ## 1. 公开路由与环境门禁
 
-- **公开路由前缀**：以 `trada/foundation/shared/src/app-manifest.json` 全部 10 个运行中应用（PassAuth + FormDesk / Stoka / Seal / Expenses / Richer / Calculator / Folio / Label / Pacta）为准，统一收口于 `/trada/` 与 `/trada/<app>/api/*`；旧根 `/api/*` 与站点根路径已退役，未注册工作区统一返回 `404`。
+- **公开路由前缀**：以 `trada/foundation/shared/src/app-manifest.json` 全部 9 个运行中应用（PassAuth + FormDesk / Stoka / Seal / Expenses / Richer / Folio / Label / Pacta）为准，统一收口于 `/trada/` 与 `/trada/<app>/api/*`；旧根 `/api/*` 与站点根路径已退役，未注册工作区统一返回 `404`。
 - **生产 `NODE_ENV` 判定（Fail-Closed）**：仅空值、`development`、`test` 视为非生产，其余任何非空值（含 `production`、`staging`、`qa`）均触发全部生产硬门禁：
   - 所有密钥与 `TRADA_INTERNAL_TOKEN` 必须 `>= 32` UTF-8 字节且拒绝仓库占位值；
   - 必须显式配置 `PLATFORM_AUTH_MODE=required`（拒绝 `bridge` / `off`）；

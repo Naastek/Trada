@@ -21,7 +21,6 @@ describe('runtime topology defaults', () => {
       seal: 8792,
       expenses: 8794,
       richer: 8795,
-      calculator: 8796,
       passauth: 5176,
       folio: 8797,
       label: 8799,
@@ -36,7 +35,6 @@ describe('runtime topology defaults', () => {
       seal: '/trada/seal/',
       expenses: '/trada/expenses/',
       richer: '/trada/richer/',
-      calculator: '/trada/calculator/',
       passauth: '/trada/passauth/',
       folio: '/trada/folio/',
       label: '/trada/label/',
@@ -48,7 +46,6 @@ describe('runtime topology defaults', () => {
       seal: '/trada/seal/api',
       expenses: '/trada/expenses/api',
       richer: '/trada/richer/api',
-      calculator: '/trada/calculator/api',
       passauth: '/trada/passauth/api',
       folio: '/trada/folio/api',
       label: '/trada/label/api',
@@ -59,7 +56,6 @@ describe('runtime topology defaults', () => {
     expect(defaultViteApiProxyTarget('seal')).toBe('http://127.0.0.1:8792')
     expect(defaultViteApiProxyTarget('expenses')).toBe('http://127.0.0.1:8794')
     expect(defaultViteApiProxyTarget('richer')).toBe('http://127.0.0.1:8795')
-    expect(defaultViteApiProxyTarget('calculator')).toBe('http://127.0.0.1:8796')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultViteApiProxyTarget('folio')).toBe('http://127.0.0.1:8797')
     expect(defaultViteApiProxyTarget('label')).toBe('http://127.0.0.1:8799')
