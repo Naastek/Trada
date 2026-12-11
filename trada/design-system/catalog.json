@@ -2236,8 +2236,49 @@
           ]
         }
       ],
-      "requiresTwoAdapters": false,
-      "adapters": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/components/PactaManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "richer",
+          "source": "frontend/apps/richer/src/views/RicherManualView.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "stoka",
+          "source": "frontend/apps/stoka/src/pages/manual/StokaManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/apps/folio/src/FolioManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "expenses",
+          "source": "frontend/apps/expenses/src/components/ExpensesManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "seal",
+          "source": "frontend/apps/seal/src/views/ManualView.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "label",
+          "source": "frontend/apps/label/src/LabelManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/routes/PassAuthManualPage.tsx",
+          "import": "@trada/ui/visualManual"
+        }
+      ],
       "evidence": [
         {
           "kind": "source",
@@ -2618,6 +2659,7 @@
       "entry": "frontend/apps/platform/src/App.tsx",
       "urlState": [
         "view",
+        "manualTab",
         "next",
         "feishuSettings"
       ],
@@ -2653,6 +2695,10 @@
         {
           "id": "passauth.feishu-integration",
           "urlState": "view=feishu&integration=:integrationSection&connection=:connectionId&integrationPage=:integrationPage"
+        },
+        {
+          "id": "passauth.manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -2722,6 +2768,7 @@
       "urlState": [
         "view",
         "subview",
+        "manualTab",
         "sdtContext",
         "各 workspace 的子状态 (仍需逐项)"
       ],
@@ -2781,6 +2828,10 @@
         {
           "id": "stoka-sku-trend",
           "urlState": "view=sku_trend&sdtContext=:drilldownContext"
+        },
+        {
+          "id": "stoka-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -2790,6 +2841,7 @@
       "entry": "frontend/apps/seal/src/App.tsx",
       "urlState": [
         "view",
+        "manualTab",
         "case",
         "飞书一次性参数 feishuBound/feishuAccount"
       ],
@@ -2825,6 +2877,10 @@
         {
           "id": "seal-feishu-bound-callback",
           "urlState": "feishuBound=:connectionId"
+        },
+        {
+          "id": "seal-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -2834,6 +2890,7 @@
       "entry": "frontend/apps/expenses/src/App.tsx",
       "urlState": [
         "view",
+        "manualTab",
         "connection",
         "batch"
       ],
@@ -2873,6 +2930,10 @@
         {
           "id": "expenses-feishu-identities",
           "urlState": "view=feishu-identities&connection=:connectionId&integrationEmbed=1"
+        },
+        {
+          "id": "expenses-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -2883,6 +2944,7 @@
       "urlState": [
         "view",
         "subview",
+        "manualTab",
         "layout",
         "ledgerView",
         "customerGroup",
@@ -2951,6 +3013,10 @@
         {
           "id": "richer-input-draft",
           "urlState": "inputDraftId=:inputDraftId"
+        },
+        {
+          "id": "richer-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -2960,6 +3026,7 @@
       "entry": "frontend/apps/folio/src/App.tsx",
       "urlState": [
         "view (kind 兼容)",
+        "manualTab",
         "record",
         "q",
         "status",
@@ -3001,6 +3068,10 @@
         {
           "id": "folio-embedded",
           "urlState": "view=:catalogKey&embed=1"
+        },
+        {
+          "id": "folio-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -3009,7 +3080,8 @@
       "owner": "frontend/apps/label",
       "entry": "frontend/apps/label/src/App.tsx",
       "urlState": [
-        "view=editor",
+        "view=editor|manual",
+        "manualTab",
         "sample (1..50)"
       ],
       "unknowns": [
@@ -3020,6 +3092,10 @@
         {
           "id": "label-editor",
           "urlState": "view=editor&sample=:sampleNumber"
+        },
+        {
+          "id": "label-manual",
+          "urlState": "view=manual&manualTab=:manualTab"
         }
       ]
     },
@@ -3028,7 +3104,8 @@
       "owner": "frontend/apps/pacta",
       "entry": "frontend/apps/pacta/src/App.tsx",
       "urlState": [
-        "view=contract-entry|groups|contracts|draft|orders|dispatch|pending|freight|other-costs|variances|folio-groups|folio-counterparties|folio-own-entities|folio-products|folio-locations|folio-signing-assets|preferences|settings",
+        "view=contract-entry|groups|contracts|draft|orders|dispatch|pending|freight|other-costs|variances|folio-groups|folio-counterparties|folio-own-entities|folio-products|folio-locations|folio-signing-assets|preferences|settings|manual",
+        "manualTab",
         "kind=all|sale|purchase"
       ],
       "unknowns": [
