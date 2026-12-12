@@ -253,8 +253,11 @@ function buildScopedBatchAuthSqlPredicate(
   batchAlias: string,
   params: unknown[],
 ): string {
-  if (!allowedCustomerGroupIds || allowedCustomerGroupIds.length === 0) {
+  if (allowedCustomerGroupIds === null) {
     return 'TRUE'
+  }
+  if (allowedCustomerGroupIds.length === 0) {
+    return 'FALSE'
   }
   const startIdx = params.length + 1
   const gPh = allowedCustomerGroupIds

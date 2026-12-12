@@ -272,7 +272,7 @@ function isGlobalScope(actor: PactaActor): boolean {
 
 function canAccessGroupStrict(actor: PactaActor, groupId: string | null | undefined): boolean {
   if (isGlobalScope(actor)) return true
-  if (actor.customerGroupIds.length === 0) return true
+  if (actor.customerGroupIds.length === 0) return false
   if (!groupId) return false
   return actor.customerGroupIds.includes(groupId)
 }
@@ -281,12 +281,13 @@ function canAccessContractNode(
   actor: PactaActor,
   contract: Pick<RawFolioContractRow, 'contractKind' | 'customerGroupId'>,
 ): boolean {
-  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) return true
+  if (isGlobalScope(actor)) return true
+  if (actor.customerGroupIds.length === 0) return false
   if (contract.customerGroupId) {
     return actor.customerGroupIds.includes(contract.customerGroupId)
   }
-  // Shared purchase contracts without a specific customer_group_id are visible as upstream anchors,
-  // while downstream sales/order branches are pruned individually by customerGroupIds.
+  // Shared purchase contracts without a specific customer_group_id are visible as upstream anchors
+  // ONLY for actors that hold at least one authorized customer group; downstream branches are pruned individually.
   return contract.contractKind === 'purchase'
 }
 
@@ -295,7 +296,8 @@ function canAccessBatch(
   batchCustomerGroupId: string | null,
   linkedSaleGroupIds: ReadonlyArray<string | null>,
 ): boolean {
-  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) return true
+  if (isGlobalScope(actor)) return true
+  if (actor.customerGroupIds.length === 0) return false
   if (batchCustomerGroupId && !actor.customerGroupIds.includes(batchCustomerGroupId)) {
     return false
   }
@@ -316,7 +318,8 @@ function isExpenseOrderAllocAuthorized(
   saleGroupsByBatch: ReadonlyMap<string, ReadonlyArray<string | null>>,
 ): boolean {
   if (batchDeleted) return false
-  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) return true
+  if (isGlobalScope(actor)) return true
+  if (actor.customerGroupIds.length === 0) return false
   if (!resolvedBatchId) return false
   return canAccessBatch(actor, batchCustomerGroupId, saleGroupsByBatch.get(resolvedBatchId) ?? [])
 }
@@ -356,8 +359,11 @@ function buildBatchAuthSqlPredicate(
   batchAlias: string,
   params: unknown[],
 ): string {
-  if (isGlobalScope(actor) || actor.customerGroupIds.length === 0) {
+  if (isGlobalScope(actor)) {
     return 'TRUE'
+  }
+  if (actor.customerGroupIds.length === 0) {
+    return 'FALSE'
   }
   const startIdx = params.length + 1
   const gPh = actor.customerGroupIds.map((gid, i) => {
@@ -829,7 +835,6 @@ export async function loadFulfillmentLineage(
 
     if (
       !isGlobalScope(actor) &&
-      actor.customerGroupIds.length > 0 &&
       (visibleLinkCount === 0 || (allocRows.length > 0 && visibleAllocCount === 0 && !dealAuthorized && !hasVisibleGroupScopedContract))
     ) {
       throw new HttpError(403, '无权访问该业务费用的关联链路')
@@ -1035,7 +1040,7 @@ export async function loadFulfillmentLineage(
           authParams,
         )
         .then((r) => r.rows[0]),
-      !isGlobalScope(actor) && actor.customerGroupIds.length > 0 && !hasPrunedBranches
+      !isGlobalScope(actor) && !hasPrunedBranches
         ? pool
             .query<QueryResultRow>(
               `SELECT 1 FROM pacta.dispatch_batches db WHERE ${matchWhere} AND NOT (${authPred}) LIMIT 1`,
@@ -1370,8 +1375,7 @@ export async function loadFulfillmentLineage(
     // Discover related other_cost_item ids via strictly price-free @trada/core-db bridge
     const directBatchIds = [...new Set([...seedBatchIds, ...visibleBatchIds])]
     const allVisibleContractIds = [...visibleContractMap.keys()]
-    const allowedCustomerGroupIds =
-      isGlobalScope(actor) || actor.customerGroupIds.length === 0 ? null : actor.customerGroupIds
+    const allowedCustomerGroupIds = isGlobalScope(actor) ? null : actor.customerGroupIds
 
     const expenseTargetIds = await discoverLineageOtherCostIds(pool, {
       seedExpenseIds,
@@ -1453,7 +1457,6 @@ export async function loadFulfillmentLineage(
           : null
         const dealAuthorized =
           isGlobalScope(actor) ||
-          actor.customerGroupIds.length === 0 ||
           Boolean(dealGroupId && canAccessGroupStrict(actor, dealGroupId))
 
         // Reuse exact batch-level authorization (batch customer_group_id + linked sale contracts)
@@ -1480,13 +1483,12 @@ export async function loadFulfillmentLineage(
 
         if (
           !isGlobalScope(actor) &&
-          actor.customerGroupIds.length > 0 &&
           (visibleLinks === 0 || (allAllocs.length > 0 && visibleAllocs.length === 0 && !dealAuthorized && !hasVisibleGroupScopedContract))
         ) {
           hasPrunedBranches = true
           continue
         }
-        const isScopeTruncated = !isGlobalScope(actor) && actor.customerGroupIds.length > 0 && visibleLinks < totalLinks
+        const isScopeTruncated = !isGlobalScope(actor) && visibleLinks < totalLinks
         if (isScopeTruncated) hasPrunedBranches = true
 
         const entrySet = entryTypesByExp.get(eid) ?? new Set<string>()
@@ -1666,7 +1668,7 @@ export async function loadFulfillmentLineage(
     if (!r.folioContractId || !r.dealId) continue
     const rawGroup = r.dealCustomerGroupId
     const resolvedDealGroup = rawGroup ? (dealRicherToFolio.get(rawGroup) ?? rawGroup) : null
-    if (!isGlobalScope(actor) && actor.customerGroupIds.length > 0 && !canAccessGroupStrict(actor, resolvedDealGroup)) {
+    if (!isGlobalScope(actor) && !canAccessGroupStrict(actor, resolvedDealGroup)) {
       hasPrunedBranches = true
       continue
     }
@@ -1708,7 +1710,6 @@ export async function loadFulfillmentLineage(
     // MUST hide remainingAvailableQty/Ton for scoped actors to prevent subtracting visible qty to infer other groups' volume.
     const hideRemainingForScope =
       !isGlobalScope(actor) &&
-      actor.customerGroupIds.length > 0 &&
       ((c.contractKind === 'purchase' && !c.customerGroupId) ||
         contractHasHiddenAllocs.has(c.id) ||
         contractHasHiddenSupplyLinks.has(c.id))

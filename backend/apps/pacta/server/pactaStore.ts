@@ -2855,10 +2855,11 @@ export class PactaStore {
   }
 
   async countPendingAttributions(actor: PactaActor): Promise<number> {
-    const restrictedGroups =
-      !actor.isPlatformAdmin && actor.role !== 'admin' && actor.customerGroupIds.length > 0
-        ? actor.customerGroupIds
-        : null
+    const isGlobal = actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')
+    if (!isGlobal && actor.customerGroupIds.length === 0) {
+      return 0
+    }
+    const restrictedGroups = isGlobal ? null : actor.customerGroupIds
     const sql = restrictedGroups
       ? `SELECT COUNT(*)::int AS cnt
          FROM pacta.dispatch_batches
@@ -3800,8 +3801,11 @@ export class PactaStore {
   }
 
   private async loadVisibleContractIds(actor: PactaActor): Promise<Set<string> | null> {
-    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all') || actor.customerGroupIds.length === 0) {
+    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')) {
       return null
+    }
+    if (actor.customerGroupIds.length === 0) {
+      return new Set()
     }
     const contracts = await listPriceFreeFolioContracts(this.pool, {
       status: 'active',

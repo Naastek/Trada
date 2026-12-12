@@ -878,6 +878,17 @@ describe('Allocation math, reconciliation schedule & price-free M2M matrix isola
     expect(rowNull.salesReservedPendingQty).toBeNull()
     expect(rowNull.salesAllocatedQty).toBeNull()
     expect(rowNull.unallocatedBalanceQty).toBeNull()
+    // [Redline Blocker 2] Summary MUST NOT silently coerce null row metrics to 0!
+    const singleNullMatrix = await buildPriceFreeAllocationMatrix(pool, {
+      perspective: 'purchase',
+      allowedContractIds: new Set([pNull.id, sNull.id]),
+    })
+    expect(singleNullMatrix.rows).toHaveLength(1)
+    expect(singleNullMatrix.summary.totalAgreedQty).toBe(200)
+    expect(singleNullMatrix.summary.totalSalesAllocatedQty).toBeNull()
+    expect(singleNullMatrix.summary.totalUnallocatedBalanceQty).toBeNull()
+    expect(matrixNull.summary.totalSalesAllocatedQty).toBeNull()
+    expect(matrixNull.summary.totalUnallocatedBalanceQty).toBeNull()
 
     // Read path MUST execute ZERO DDL (no CREATE/ALTER/UPDATE during listFolioContractSupplyLinks / buildPriceFreeAllocationMatrix)
     const executedSql: string[] = []
@@ -989,5 +1000,103 @@ describe('Allocation math, reconciliation schedule & price-free M2M matrix isola
     expect(sMatrixScoped.rows).toHaveLength(1)
     expect(sMatrixScoped.rows[0]!.salesDeliveredQty).toBe(50)
     expect(sMatrixScoped.rows[0]!.children.filter((c) => c.rowType === 'contract_link')).toHaveLength(0)
+  })
+
+  it('[V2 Redline Blocker 3A] shared purchase matrix preserves full conservation math while hiding out-of-scope counterpart contracts, customer names, and volumes', async () => {
+    const pool = createTestPool()
+    await seedMaster(pool)
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('grp-b', 'groups', 'FG-000002', '{"集团名称":"B机密集团"}'::jsonb),
+        ('cust-b', 'entities', 'FE-000004', '{"全名":"B机密客户有限公司","简称":"B机密客户","主体角色":["客户"],"所属集团":["grp-b"]}'::jsonb)
+    `)
+
+    const sharedPurchase = await createFolioContract(pool, {
+      title: '共享采购合同 100吨',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['sup-1'],
+      customerGroupId: null,
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 100, agreedUnit: '吨' }],
+    })
+    const saleA = await createFolioContract(pool, {
+      title: 'A集团销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-1',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 60, agreedUnit: '吨' }],
+    })
+    const saleB = await createFolioContract(pool, {
+      title: 'B机密销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-b'],
+      customerGroupId: 'grp-b',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 60, agreedUnit: '吨' }],
+    })
+
+    const batchA = await createPactaOrderBatch(pool, {
+      actorAuthUserId: 'u-a',
+      customerGroupId: 'grp-1',
+      businessType: 'normal_trade',
+      lines: [
+        {
+          productId: 'prod-1',
+          orderedBoxQty: 30,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: sharedPurchase.id, allocatedOrderedBoxQty: 30 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 30 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batchA.dispatchBatchId, {
+      pickupDate: '2026-04-15',
+      vehicles: [{ vehicleNumber: '沪A30001', lineUpdates: [{ fulfillmentLineId: batchA.lineIds[0]!, pickupBoxQty: 30 }] }],
+    })
+
+    const batchB = await createPactaOrderBatch(pool, {
+      actorAuthUserId: 'u-b',
+      customerGroupId: 'grp-b',
+      businessType: 'normal_trade',
+      lines: [
+        {
+          productId: 'prod-1',
+          orderedBoxQty: 40,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: sharedPurchase.id, allocatedOrderedBoxQty: 40 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 40 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batchB.dispatchBatchId, {
+      pickupDate: '2026-04-16',
+      vehicles: [{ vehicleNumber: '沪B40001', lineUpdates: [{ fulfillmentLineId: batchB.lineIds[0]!, pickupBoxQty: 40 }] }],
+    })
+
+    // Group A actor sees sharedPurchase + saleA, MUST NOT see Group B's sale contract, customer name, or 40t child row
+    const scopedMatrix = await buildPriceFreeAllocationMatrix(pool, {
+      perspective: 'purchase',
+      allowedContractIds: new Set([sharedPurchase.id, saleA.id]),
+    })
+    expect(scopedMatrix.rows).toHaveLength(1)
+    const pRow = scopedMatrix.rows[0]!
+    expect(pRow.salesDeliveredQty).toBe(70)
+    expect(pRow.unallocatedBalanceQty).toBe(30)
+    expect(pRow.children).toHaveLength(1)
+    expect(pRow.children[0]!.counterpartContractId).toBe(saleA.id)
+    expect(pRow.children[0]!.deliveredQty).toBe(30)
+
+    const serialized = JSON.stringify(scopedMatrix)
+    expect(serialized).not.toContain(saleB.id)
+    expect(serialized).not.toContain(saleB.code)
+    expect(serialized).not.toContain('B机密销售合同')
+    expect(serialized).not.toContain('B机密客户')
+    expect(pRow.children.some((c) => c.deliveredQty === 40)).toBe(false)
   })
 })

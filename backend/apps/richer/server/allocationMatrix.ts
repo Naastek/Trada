@@ -185,11 +185,12 @@ export async function buildRicherAllocationMatrix(
     query?: string | null
     productId?: string | null
     warehouseId?: string | null
+    readonlyPreview?: unknown
   },
 ): Promise<RicherAllocationMatrixResult> {
   const [contracts, executions, otherCosts, mwacMap] = await Promise.all([
-    repository.listLegalContracts(actor),
-    repository.listExecutions(actor),
+    repository.listLegalContracts(actor, undefined, { readonlyPreview: params.readonlyPreview }),
+    repository.listExecutions(actor, undefined, { readonlyPreview: params.readonlyPreview }),
     repository.listOtherCosts(actor),
     getWarehousePoolMwacMap(pool),
   ])

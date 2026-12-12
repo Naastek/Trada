@@ -858,6 +858,19 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
           : false
         const canSyncCommercial = folioNewer && !hasConfirmedSettlement && row.lc_status !== 'terminated'
 
+        const hasStagePriceHistory =
+          canSyncCommercial && hasContractLinesTable
+            ? Boolean(
+                (
+                  await client.query(
+                    'select 1 from contract_lines where contract_id = $1 and (valid_from is not null or valid_to is not null) limit 1',
+                    [row.lc_id],
+                  )
+                ).rowCount,
+              )
+            : false
+        const canSyncHeaderLineSummary = canSyncCommercial && !hasStagePriceHistory
+
         const nextStatus: LegalContract['status'] =
           row.fc_status === 'archived' && row.lc_status !== 'terminated'
             ? 'archived'
@@ -983,6 +996,19 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
               nextCurrency, nextTotalAmount, nextTaxBasis, nextPriceBasis, nextPaymentDays,
               nextStatus, nextUpdatedAt,
             ],
+          )
+        }
+
+        if (canSyncHeaderLineSummary && singleLine) {
+          await client.query(
+            `update legal_contracts
+             set quantity = $2,
+                 quantity_unit = $3,
+                 pricing_mode = $4,
+                 unit_price = $5,
+                 tax_rate = $6
+             where id = $1`,
+            [row.lc_id, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, headerTaxRate],
           )
         }
 

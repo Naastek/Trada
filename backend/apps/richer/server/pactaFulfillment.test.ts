@@ -4,7 +4,7 @@ import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { applyOverrideAddendumToParent, createFolioContract } from '@trada/core-db/folio-master'
+import { applyOverrideAddendumToParent, createFolioContract, updateFolioContract } from '@trada/core-db/folio-master'
 import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
@@ -1234,6 +1234,8 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     try {
       const { pool, repo, profiles } = await createPactaRicherFixture()
       await seedMasterData(pool)
+      // Simulate server startup sync (index.ts) before serving read traffic
+      await repo.ensureExternalDataSynced()
       const app = createApp({
         coreDbPool: pool,
         profileRepository: profiles,
@@ -1260,6 +1262,174 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag).expect(304)
       const writeSqlOn304 = executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s))
       expect(writeSqlOn304).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[V2 Redline Blocker 1] reflects unlocked Folio price edit (120 -> 220, 120,000 -> 220,000) immediately via watermark probe while keeping unchanged reads, 304, and readonlyPreview at ZERO write SQL', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-folio-price-wm-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+
+      const folioPurchase = await createFolioContract(pool, {
+        title: '爱味客未锁账采购合同 WM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 120000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 120,
+            lineTotalAmount: 120000,
+            taxRate: 13,
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+
+      // Startup sync primes Richer & watermarks
+      await repo.ensureExternalDataSynced()
+
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+
+      const executedSql: string[] = []
+      const spyQuery = <T extends { query: (...args: unknown[]) => unknown }>(q: T): T => {
+        const orig = q.query.bind(q)
+        q.query = ((sql: unknown, ...rest: unknown[]) => {
+          if (typeof sql === 'string') executedSql.push(sql)
+          return orig(sql, ...rest)
+        }) as T['query']
+        return q
+      }
+      spyQuery(pool)
+      const origConnect = pool.connect.bind(pool)
+      pool.connect = (async () => spyQuery(await origConnect())) as typeof pool.connect
+      const writeSqlCount = () =>
+        executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s)).length
+
+      // 1. Initial reads see 120 / 120,000 with ZERO write SQL
+      executedSql.length = 0
+      const boot1 = await request(app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+      const etag1 = boot1.headers.etag
+      expect(etag1).toBeTruthy()
+      const list1 = await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      const c1 = (list1.body.legalContracts as LegalContract[]).find((c) => c.folioContractId === folioPurchase.id)!
+      expect(Number(c1.unitPrice)).toBe(120)
+      expect(Number(c1.lines?.[0]?.unitPrice)).toBe(120)
+      expect(Number(c1.totalAmount)).toBe(120000)
+      expect(writeSqlCount()).toBe(0)
+
+      // Unchanged If-None-Match hits 304 with ZERO write SQL
+      executedSql.length = 0
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag1).expect(304)
+      expect(writeSqlCount()).toBe(0)
+
+      // 2. Folio updates unlocked contract price 120 -> 220 (total 120,000 -> 220,000)
+      await updateFolioContract(pool, folioPurchase.id, {
+        expectedVersion: folioPurchase.version,
+        title: '爱味客未锁账采购合同 WM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 220000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 220,
+            lineTotalAmount: 220000,
+            taxRate: 13,
+          },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+
+      // 3. Old ETag MUST NOT return stale 304; immediately busts to 200 and refreshes!
+      const boot2 = await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag1).expect(200)
+      const etag2 = boot2.headers.etag
+      expect(etag2).toBeTruthy()
+      expect(etag2).not.toBe(etag1)
+
+      // 4. GET /api/legal-contracts immediately reflects 220 / 220,000
+      const list2 = await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      const c2 = (list2.body.legalContracts as LegalContract[]).find((c) => c.folioContractId === folioPurchase.id)!
+      expect(Number(c2.unitPrice)).toBe(220)
+      expect(Number(c2.lines?.[0]?.unitPrice)).toBe(220)
+      expect(Number(c2.totalAmount)).toBe(220000)
+
+      // 5. Subsequent unchanged reads & 304 return strictly to ZERO write SQL
+      executedSql.length = 0
+      await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag2).expect(304)
+      expect(writeSqlCount()).toBe(0)
+
+      // 6. In readonlyPreview mode after another Folio edit (220 -> 250), ZERO write SQL is executed AND 250 / 250,000 is shown!
+      await updateFolioContract(pool, folioPurchase.id, {
+        expectedVersion: folioPurchase.version + 1,
+        title: '爱味客未锁账采购合同 WM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 250000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 250,
+            lineTotalAmount: 250000,
+            taxRate: 13,
+          },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+
+      executedSql.length = 0
+      const previewList = await repo.listLegalContracts(admin, undefined, { readonlyPreview: true })
+      const cPreview = previewList.find((c) => c.folioContractId === folioPurchase.id)!
+      expect(Number(cPreview.unitPrice)).toBe(250)
+      expect(Number(cPreview.lines?.[0]?.unitPrice)).toBe(250)
+      expect(Number(cPreview.totalAmount)).toBe(250000)
+      expect(writeSqlCount()).toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

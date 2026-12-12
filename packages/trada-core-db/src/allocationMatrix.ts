@@ -118,11 +118,11 @@ export interface PriceFreeAllocationMatrixRow {
 export interface PriceFreeAllocationMatrixSummary {
   perspective: AllocationMatrixPerspective
   contractProductRowCount: number
-  totalAgreedQty: number
+  totalAgreedQty: number | null
   openEndedRowCount: number
   totalPurchaseUsedQty: number
-  totalSalesAllocatedQty: number
-  totalUnallocatedBalanceQty: number
+  totalSalesAllocatedQty: number | null
+  totalUnallocatedBalanceQty: number | null
   overAllocatedRowCount: number
   /** Strictly deduplicated by (folioWarehouseId, folioProductId) to prevent multi-contract double-counting. */
   deduplicatedAvailableStockTon: number | null
@@ -1141,6 +1141,12 @@ export async function buildPriceFreeAllocationMatrix(
         totalReservedPending = round3(totalReservedPending + reservedPending)
       }
 
+      // Compute full-data conservation totals above first, then prune out-of-scope counterpart details
+      // so scoped actors on a shared purchase contract never see other groups' contracts/customers/volumes.
+      const counterpartVisible =
+        !options.allowedContractIds || !counterpartId || options.allowedContractIds.has(counterpartId)
+      if (!counterpartVisible) continue
+
       if (link.deliveryMode === 'port_warehouse' || link.targetWarehouseFolioId) {
         isPortWarehouseMode = true
         if (link.targetWarehouseFolioId && !detectedWarehouseId) detectedWarehouseId = link.targetWarehouseFolioId
@@ -1203,6 +1209,11 @@ export async function buildPriceFreeAllocationMatrix(
       const pairMatchedTotal = round3(rem.delivered + rem.pendingOrder)
       totalDelivered = round3(totalDelivered + rem.delivered)
       totalReservedPending = round3(totalReservedPending + rem.pendingOrder)
+
+      // Full-data conservation totals are already accounted above; hide out-of-scope counterpart rows.
+      const counterpartVisible =
+        !options.allowedContractIds || !counterpartId || options.allowedContractIds.has(counterpartId)
+      if (!counterpartVisible) continue
 
       if (pair.supplyMode === 'port_warehouse' || pair.warehouseFolioId) {
         isPortWarehouseMode = true
@@ -1434,14 +1445,19 @@ export async function buildPriceFreeAllocationMatrix(
     }
   }
 
+  const sumOrNull = (values: Array<number | null>): number | null => {
+    if (values.some((v) => v === null)) return null
+    return round3(values.reduce<number>((acc, v) => acc + v!, 0))
+  }
+
   const summary: PriceFreeAllocationMatrixSummary = {
     perspective,
     contractProductRowCount: rows.length,
-    totalAgreedQty: round3(rows.reduce((acc, r) => acc + (r.agreedQty ?? 0), 0)),
+    totalAgreedQty: sumOrNull(rows.map((r) => r.agreedQty)),
     openEndedRowCount: rows.filter((r) => r.agreedQty === null).length,
     totalPurchaseUsedQty: round3(rows.reduce((acc, r) => acc + r.purchaseUsedQty, 0)),
-    totalSalesAllocatedQty: round3(rows.reduce((acc, r) => acc + (r.salesAllocatedQty ?? 0), 0)),
-    totalUnallocatedBalanceQty: round3(rows.reduce((acc, r) => acc + (r.unallocatedBalanceQty ?? 0), 0)),
+    totalSalesAllocatedQty: sumOrNull(rows.map((r) => r.salesAllocatedQty)),
+    totalUnallocatedBalanceQty: sumOrNull(rows.map((r) => r.unallocatedBalanceQty)),
     overAllocatedRowCount: rows.filter((r) => r.isOverAllocated).length,
     deduplicatedAvailableStockTon: dedupValidPairs > 0 ? dedupStockSum : null,
     deduplicatedWarehouseProductPairs: seenWarehouseProducts.size,

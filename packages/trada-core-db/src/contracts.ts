@@ -1730,6 +1730,9 @@ export async function updateFolioContract(
   const paymentAnchor =
     input.paymentAnchor !== undefined ? normalizePaymentAnchor(input.paymentAnchor) : existing.paymentAnchor
 
+  const existingUpdatedMs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0
+  const nextUpdatedAt = new Date(Math.max(Date.now(), Number.isFinite(existingUpdatedMs) ? existingUpdatedMs + 1 : 0))
+
   await client.query(
     `UPDATE folio.contracts
      SET title = $2,
@@ -1760,7 +1763,7 @@ export async function updateFolioContract(
          party_roles_summary = $27,
          notes = $28,
          version = $29,
-         updated_at = now()
+         updated_at = $30
      WHERE id = $1`,
     [
       id,
@@ -1792,6 +1795,7 @@ export async function updateFolioContract(
       input.partyRolesSummary?.trim() || null,
       input.notes?.trim() || null,
       nextVersion,
+      nextUpdatedAt,
     ],
   )
 
