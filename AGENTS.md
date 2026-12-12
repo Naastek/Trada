@@ -9,6 +9,7 @@ Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、
 - 认证与权限边界：[docs/architecture/auth-boundaries.md](docs/architecture/auth-boundaries.md)
 - 单应用业务规则：`docs/domain/<app>-rules.md`（按所改应用读取）
 - 发布、回滚与运维手册：[docs/runbooks/release-quickstart.md](docs/runbooks/release-quickstart.md)、[docs/README.md](docs/README.md)
+- 共享陷阱记忆：[trada-traps.md](.ai-memory/trada-traps.md)（跨 worktree 统一读主仓路径；现行代码胜过记忆，历史授权不可复用）
 
 ## 硬约束（违反会损坏数据或生产）
 
@@ -19,7 +20,8 @@ Trada 多 App 统一工作区（PassAuth、FormDesk、Stoka、Seal、Expenses、
 
 ## 工作方式与规则治理
 
-- 改动小而聚焦；修 bug 先复现，涉数据/金额/权限/认证补最小回归测试；同类 UI 复用 `@trada/ui`；改动影响可见流程或后端行为时做本地隔离验收并停掉本任务所启服务。计划、执行报告、审计不进仓库，仅留对话或仓库外归档目录。
+- 改动小而聚焦；修 bug 先复现，涉数据/金额/权限/认证补最小回归测试；同类 UI 复用 `@trada/ui`；改动影响可见流程或后端行为时做本地隔离验收并停掉本任务所启服务。
+- **活文档随改同步边界**：纯修 Bug、样式微调、补测试与内部重构不改文档；改业务规则/口径/契约顺手同步 `docs/domain/<app>-rules.md`（涉定名同步 `CONTEXT.md`），改共享 UI/权限/发布同步对应活文档；计划、执行报告与审计不进仓库，仅留对话或 `/Users/junyu/DevProjects/Trada-Docs-Archive/`。
 - **规则治理**：加一条就要减一条或写明退役条件；测试只测代码行为不测文档措辞；一次性迁移工具用完即删；事故优先修代码/补门禁而非堆散文。
 
 ## 常用命令
