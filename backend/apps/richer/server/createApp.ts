@@ -13,10 +13,12 @@ import {
   queryCustomerBusinessCosts,
   queryCustomerBusinessCustomers,
   queryCustomerBusinessLineage,
+  queryCustomerBusinessLineageOptions,
   queryCustomerBusinessOrders,
   queryCustomerBusinessWorkspace,
   type CustomerBusinessScope,
   type CustomerBusinessStatusFilter,
+  type LineageAnchorKind,
 } from '@trada/core-db/customer-business'
 import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
@@ -181,6 +183,13 @@ export function createApp(options: CreateAppOptions = {}) {
       throw new HttpError(400, 'scopeKind/anchorType 必须是 deal、sub_business 或 contract')
     }
 
+    const parseRicherLineageAnchorKind = (raw: unknown): LineageAnchorKind => {
+      if (raw === 'deal' || raw === 'sub_business') return 'deal'
+      if (raw === 'contract') return 'contract'
+      if (raw === 'batch' || raw === 'order' || raw === 'dispatch_batch') return 'batch'
+      throw new HttpError(400, 'anchorKind 必须是 deal、sub_business、contract 或 batch')
+    }
+
     const resolveCanAccessPacta = async (actor: ReturnType<typeof requireRicherActor>): Promise<boolean> => {
       if (actor.isPlatformAdmin) return true
       if (!corePool) return false
@@ -311,12 +320,44 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     })
 
+    app.get('/api/customer-business/lineage-options', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        if (!corePool) {
+          response.json({
+            customers: [],
+            deals: [],
+            contracts: [],
+            batches: [],
+            defaultAnchor: null,
+          })
+          return
+        }
+        const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+        const dealId = typeof request.query.dealId === 'string' ? request.query.dealId.trim() : undefined
+        const contractId = typeof request.query.contractId === 'string' ? request.query.contractId.trim() : undefined
+        const query = typeof request.query.q === 'string' ? request.query.q : undefined
+        const statusFilter = parseRicherPanoramaStatus(request.query.status)
+        const payload = await queryCustomerBusinessLineageOptions(corePool, resolveRicherPanoramaScope(actor), {
+          customerKey,
+          dealId,
+          contractId,
+          query,
+          statusFilter,
+        })
+        response.json(payload)
+      } catch (error) {
+        next(error)
+      }
+    })
+
     app.get('/api/customer-business/lineage', async (request: RicherAuthenticatedRequest, response, next) => {
       try {
         const actor = requireRicherActor(request)
         if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
         if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
-        const anchorKind = parseRicherPanoramaScopeKind(
+        const anchorKind = parseRicherLineageAnchorKind(
           request.query.anchorKind ?? request.query.scopeKind ?? request.query.anchorType,
         )
         const anchorId = String(request.query.anchorId ?? request.query.scopeId ?? '').trim()

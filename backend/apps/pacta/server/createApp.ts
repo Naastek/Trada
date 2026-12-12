@@ -20,10 +20,12 @@ import {
   queryCustomerBusinessCosts,
   queryCustomerBusinessCustomers,
   queryCustomerBusinessLineage,
+  queryCustomerBusinessLineageOptions,
   queryCustomerBusinessOrders,
   queryCustomerBusinessWorkspace,
   type CustomerBusinessScope,
   type CustomerBusinessStatusFilter,
+  type LineageAnchorKind,
 } from '@trada/core-db/customer-business'
 import {
   requireActor,
@@ -893,6 +895,13 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     throw new HttpError(400, 'scopeKind/anchorType 必须是 deal、sub_business 或 contract')
   }
 
+  const parseLineageAnchorKind = (raw: unknown): LineageAnchorKind => {
+    if (raw === 'deal' || raw === 'sub_business') return 'deal'
+    if (raw === 'contract') return 'contract'
+    if (raw === 'batch' || raw === 'order' || raw === 'dispatch_batch') return 'batch'
+    throw new HttpError(400, 'anchorKind 必须是 deal、sub_business、contract 或 batch')
+  }
+
   // --- 客户业务全景 (Customer Business Panorama — bounded scoped queries) ---
   app.get('/api/customer-business/customers', async (request, response, next) => {
     try {
@@ -996,6 +1005,31 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  app.get('/api/customer-business/lineage-options', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+      const dealId = typeof request.query.dealId === 'string' ? request.query.dealId.trim() : undefined
+      const contractId = typeof request.query.contractId === 'string' ? request.query.contractId.trim() : undefined
+      const query = typeof request.query.q === 'string' ? request.query.q : undefined
+      const statusFilter = parsePanoramaStatus(request.query.status)
+      const payload = await queryCustomerBusinessLineageOptions(store.pool, resolvePactaPanoramaScope(actor), {
+        customerKey,
+        dealId,
+        contractId,
+        query,
+        statusFilter,
+      })
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.get('/api/customer-business/lineage', async (request, response, next) => {
     try {
       const actor = requirePermission(
@@ -1003,7 +1037,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         'pacta.contracts.read',
         '没有合同与客户业务查看权限',
       )
-      const anchorKind = parsePanoramaScopeKind(
+      const anchorKind = parseLineageAnchorKind(
         request.query.anchorKind ?? request.query.scopeKind ?? request.query.anchorType,
       )
       const anchorId = String(request.query.anchorId ?? request.query.scopeId ?? '').trim()

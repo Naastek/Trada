@@ -28,6 +28,7 @@ describe('Richer pure read-only navigation shell', () => {
     expect(screen.getAllByRole('button', { name: '经营透视' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '应收应付' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '客户业务' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '业务链路看板' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '履约核算' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
@@ -36,6 +37,18 @@ describe('Richer pure read-only navigation shell', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '客户业务' })[0]!)
     expect(await screen.findByTestId('customer-business-workbench')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument()
+
+    // Clicking 业务链路看板 mounts the shared CustomerBusinessLineageBoard and syncs ?view=businessLineage
+    fireEvent.click(screen.getAllByRole('button', { name: '业务链路看板' })[0]!)
+    expect(await screen.findByTestId('customer-business-lineage-board')).toBeInTheDocument()
+    expect(await screen.findByTestId('cbp-ln-customer-ledger')).toHaveTextContent('广州往来集团')
+    expect(window.location.search).toContain('view=businessLineage')
+    expect(screen.getAllByRole('button', { name: '业务链路看板' })[0]).toHaveAttribute('aria-current', 'page')
+
+    // Navigating away cleans up lineage-dedicated URL query params
+    fireEvent.click(screen.getAllByRole('button', { name: '客户业务' })[0]!)
+    expect(window.location.search).toContain('view=business')
+    expect(window.location.search).not.toContain('lineageAnchorKind=')
   })
 
   it('keeps the current page selected when the app reloads', async () => {

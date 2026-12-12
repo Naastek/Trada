@@ -865,6 +865,103 @@ function installFetchMock(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
+    if (url.includes('/customer-business/lineage-options')) {
+      return new Response(
+        JSON.stringify({
+          customers: [
+            {
+              key: 'group:grp-zx',
+              kind: 'group',
+              code: 'FG-ZX',
+              name: '正新集团',
+              dealCount: 1,
+              saleContractCount: 1,
+              purchaseContractCount: 1,
+            },
+          ],
+          deals: [
+            {
+              id: 'deal-1',
+              code: '20260601-ZXJT-001',
+              name: '正新薯条业务',
+              customerKey: 'group:grp-zx',
+              customerName: '正新集团',
+              saleContractCount: 1,
+              purchaseContractCount: 1,
+              orderCount: 1,
+            },
+          ],
+          contracts: [
+            {
+              folioContractId: 'c-old',
+              code: 'XS-2026-01',
+              contractNumber: 'XS-2026-01',
+              title: '正新销售合同 XS-2026-01',
+              kind: 'sale',
+              counterpartyName: '正新食品',
+              dealId: 'deal-1',
+              dealName: '正新薯条业务',
+              customerKey: 'group:grp-zx',
+              quantityTon: 10,
+            },
+          ],
+          batches: [],
+          defaultAnchor: {
+            anchorKind: 'deal',
+            anchorId: 'deal-1',
+            label: '正新薯条业务',
+            customerKey: 'group:grp-zx',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/customer-business/lineage')) {
+      return new Response(
+        JSON.stringify({
+          anchor: {
+            anchorKind: 'deal',
+            anchorId: 'deal-1',
+            folioContractId: null,
+            contractKind: null,
+            dealId: 'deal-1',
+            code: '20260601-ZXJT-001',
+            title: '正新薯条业务',
+            customerKey: 'group:grp-zx',
+            customerName: '正新集团',
+          },
+          upstreamPurchases: [],
+          fulfillmentHub: {
+            batches: [],
+            totalBatchCount: 0,
+            hasMoreBatches: false,
+            batchLimit: 5,
+            supplyPlans: [],
+            contractLinkBridges: [],
+            costSummaryByBorneAndCurrency: [],
+            costs: [],
+            dealBundleCostCount: 0,
+          },
+          downstreamSales: [],
+          attribution: {
+            nodeId: 'customer:group:grp-zx',
+            customerKey: 'group:grp-zx',
+            kind: 'group',
+            code: 'FG-ZX',
+            name: '正新集团',
+            entityNames: ['正新食品'],
+            shareSummary: {
+              tonnage: { totalTon: 10, coveredCount: 1, missingCount: 0, segments: [] },
+              currencies: [],
+              amountMissingCount: 0,
+            },
+            subBusinesses: [],
+          },
+          edges: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/customer-business/costs')) {
       return new Response(
         JSON.stringify({
@@ -1076,6 +1173,7 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByText('订单与运输').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同录入' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '业务链路看板' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '制单台' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
 
@@ -1124,6 +1222,29 @@ describe('Pacta App workspace', () => {
     expect(ordersNav).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('button', { name: /提货与运输/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /待归属单据/ })).not.toBeInTheDocument()
+  })
+
+  it('mounts 业务链路看板 under 合同与业务 via ?view=business-lineage and cleans up dedicated params on leave', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await screen.findByText('正新销售合同 XS-2026-01')
+    await user.click(screen.getAllByRole('button', { name: '业务链路看板' })[0]!)
+
+    expect(await screen.findByTestId('customer-business-lineage-board')).toBeInTheDocument()
+    expect(await screen.findByTestId('cbp-ln-customer-ledger')).toHaveTextContent('正新集团')
+    await waitFor(() => {
+      expect(window.location.search).toContain('view=business-lineage')
+      expect(window.location.search).toContain('lineageAnchorKind=deal')
+    })
+
+    // Leaving business-lineage cleans up lineage-dedicated URL params
+    await user.click(screen.getAllByRole('button', { name: '合同管理' })[0]!)
+    await waitFor(() => {
+      expect(window.location.search).toContain('view=contracts')
+      expect(window.location.search).not.toContain('lineageAnchorKind=')
+      expect(window.location.search).not.toContain('lineageAnchorId=')
+    })
   })
 
   it('switches to Preferences and admin Pacta Settings from the bottom sidebar tray', async () => {

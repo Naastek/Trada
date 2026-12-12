@@ -11,6 +11,7 @@ import {
   FilePenLine,
   FileSpreadsheet,
   FileText,
+  GitBranch,
   LogOut,
   Package,
   Settings,
@@ -50,6 +51,7 @@ import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrat
 import { FOLIO_SESSION_EXPIRED_EVENT, prefetchFolioBootstrap } from '../../../integrations/folioCatalog/api'
 import { clearAllSwrCaches, readActiveShellAuthUserId } from '@trada/ui/sessionDataCache'
 import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
+import { createCustomerBusinessApi } from '../../../integrations/customerBusiness/api'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import {
   clearAllPactaCaches,
@@ -72,6 +74,8 @@ import type { PactaBootstrapResponse } from './types'
 const loadContractEntryPage = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage }))
 const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace }))
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
+const loadCustomerBusinessLineageBoard = () =>
+  import('../../../integrations/customerBusiness').then((m) => ({ default: m.CustomerBusinessLineageBoard }))
 const loadAllocationMatrixPage = () => import('./components/AllocationMatrixPage').then((m) => ({ default: m.AllocationMatrixPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
 const loadInvoiceSubmissionsPage = () => import('./components/InvoiceSubmissionsPage').then((m) => ({ default: m.InvoiceSubmissionsPage }))
@@ -84,6 +88,7 @@ const loadPactaManualPage = () => import('./components/PactaManualPage').then((m
 const ContractEntryPage = lazy(loadContractEntryPage)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
+const CustomerBusinessLineageBoard = lazy(loadCustomerBusinessLineageBoard)
 const AllocationMatrixPage = lazy(loadAllocationMatrixPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
 const InvoiceSubmissionsPage = lazy(loadInvoiceSubmissionsPage)
@@ -98,6 +103,7 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   orders: { load: loadOrdersPage, priority: 0 },
   'contract-entry': { load: loadContractEntryPage, priority: 1 },
   contracts: { load: loadContractsOrdersPage, priority: 1 },
+  'business-lineage': { load: loadCustomerBusinessLineageBoard, priority: 1 },
   'allocation-matrix': { load: loadAllocationMatrixPage, priority: 1 },
   costs: { load: loadCostsVariancesPage, priority: 1 },
   invoices: { load: loadInvoiceSubmissionsPage, priority: 1 },
@@ -114,6 +120,7 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
 type PactaView =
   | 'contract-entry'
   | 'contracts'
+  | 'business-lineage'
   | 'allocation-matrix'
   | 'draft'
   | 'orders'
@@ -136,6 +143,7 @@ const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/
 const VALID_VIEWS: readonly PactaView[] = [
   'contract-entry',
   'contracts',
+  'business-lineage',
   'allocation-matrix',
   'draft',
   'orders',
@@ -301,6 +309,14 @@ export default function App() {
 
   const actor = bootstrap?.actor ?? null
   const isAdmin = Boolean(actor && (actor.isPlatformAdmin || actor.role === 'admin'))
+  const pactaCustomerBusinessApi = useMemo(
+    () =>
+      createCustomerBusinessApi({
+        apiBasePath: TRADA_API_BASE_PATHS.pacta,
+        sessionExpiredEventName: SESSION_EXPIRED_EVENT,
+      }),
+    [],
+  )
 
   const refreshReturnedInvoiceCount = useCallback(async (authUserIdOverride?: string | null) => {
     const uid = authUserIdOverride ?? pactaBootstrapCache.read()?.actor.authUserId
@@ -458,6 +474,12 @@ export default function App() {
       else params.delete('contractId')
     } else if (!keepCostsContract) {
       params.delete('contractId')
+    }
+    if (effectiveView !== 'business-lineage') {
+      params.delete('lineageCustomer')
+      params.delete('lineageAnchorKind')
+      params.delete('lineageAnchorId')
+      params.delete('lineageStatus')
     }
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -628,6 +650,7 @@ export default function App() {
       'orders',
       'contract-entry',
       'contracts',
+      'business-lineage',
       'costs',
       'invoices',
       'folio-groups',
@@ -711,7 +734,14 @@ export default function App() {
 
   if (loading && shellSnapshot) {
     const shellGroups = [
-      { label: '合同与业务', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同管理', icon: FileCheck2 }] },
+      {
+        label: '合同与业务',
+        items: [
+          { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
+          { key: 'contracts', label: '合同管理', icon: FileCheck2 },
+          { key: 'business-lineage', label: '业务链路看板', icon: GitBranch },
+        ],
+      },
       { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }] },
       { label: '费用与票据', items: [{ key: 'costs', label: '费用管理', icon: Coins }, { key: 'invoices', label: '发票提交', icon: FileSpreadsheet }] },
     ]
@@ -814,6 +844,7 @@ export default function App() {
   const contractNavItems: NavItem[] = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
     { key: 'contracts', label: '合同管理', icon: FileCheck2 },
+    { key: 'business-lineage', label: '业务链路看板', icon: GitBranch },
     { key: 'allocation-matrix', label: '配货看板', icon: BarChart3 },
   ]
 
@@ -1050,6 +1081,18 @@ export default function App() {
                     onLaunchOrderEntry={launchOrderEntry}
                     onInvoiceSubmitted={() => void refreshReturnedInvoiceCount()}
                     onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
+
+            {effectiveVisitedViews.has('business-lineage') ? (
+              <div hidden={view !== 'business-lineage'} style={view === 'business-lineage' ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载业务链路看板…" />}>
+                  <CustomerBusinessLineageBoard
+                    host="pacta"
+                    api={pactaCustomerBusinessApi}
+                    active={view === 'business-lineage'}
                   />
                 </Suspense>
               </div>

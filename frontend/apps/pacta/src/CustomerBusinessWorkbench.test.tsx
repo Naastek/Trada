@@ -4,12 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ALL_CUSTOMERS_KEY,
   createCustomerBusinessApi,
+  CustomerBusinessLineageBoard,
   CustomerBusinessWorkbench,
   PENDING_ATTRIBUTION_BUCKET_KEY,
   STOCKPILE_PURCHASE_BUCKET_KEY,
   UNGROUPED_SUB_BUSINESS_ID,
   type CustomerBusinessApiClient,
   type CustomerBusinessCostsPayload,
+  type CustomerBusinessLineageOptionsPayload,
   type CustomerBusinessLineagePayload,
   type CustomerBusinessOrdersPayload,
   type CustomerBusinessWorkspacePayload,
@@ -859,13 +861,23 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
       )
 
       await richerApi.fetchLineage?.({
-        anchorKind: 'contract',
-        anchorId: 'fc-s1',
+        anchorKind: 'batch',
+        anchorId: 'batch-1',
         customerKey: 'group:grp-hd',
         batchLimit: 5,
       })
       expect(fetchSpy).toHaveBeenLastCalledWith(
-        '/trada/richer/api/customer-business/lineage?anchorKind=contract&anchorId=fc-s1&customerKey=group%3Agrp-hd&batchLimit=5',
+        '/trada/richer/api/customer-business/lineage?anchorKind=batch&anchorId=batch-1&customerKey=group%3Agrp-hd&batchLimit=5',
+        expect.objectContaining({ credentials: 'include' }),
+      )
+
+      await pactaApi.fetchLineageOptions?.({
+        customerKey: 'group:grp-hd',
+        dealId: 'deal-1',
+        status: 'active',
+      })
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        '/trada/pacta/api/customer-business/lineage-options?customerKey=group%3Agrp-hd&dealId=deal-1&status=active',
         expect.objectContaining({ credentials: 'include' }),
       )
     } finally {
@@ -934,6 +946,122 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     await waitFor(() => {
       expect(api.fetchLineage).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'contract', anchorId: 'fc-p1' }),
+      )
+    })
+  })
+
+  it('[Item #17] CustomerBusinessLineageBoard auto-renders default 4-ring graph in expanded mode and cascades customer/contract/batch filters', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+    const optionsPayload: CustomerBusinessLineageOptionsPayload = {
+      customers: [
+        {
+          key: 'group:grp-hd',
+          kind: 'group',
+          code: 'FG-HD',
+          name: '华东烘焙集团',
+          dealCount: 2,
+          saleContractCount: 2,
+          purchaseContractCount: 1,
+        },
+      ],
+      deals: [
+        {
+          id: 'deal-1',
+          code: 'D-001',
+          name: '黄油直供业务',
+          customerKey: 'group:grp-hd',
+          customerName: '华东烘焙集团',
+          saleContractCount: 1,
+          purchaseContractCount: 1,
+          orderCount: 1,
+        },
+      ],
+      contracts: [
+        {
+          folioContractId: 'fc-s1',
+          code: 'SA-2026-01',
+          contractNumber: 'SA-2026-01',
+          title: '华东黄油年度销售协议',
+          kind: 'sale',
+          counterpartyName: '华东食品厂',
+          dealId: 'deal-1',
+          dealName: '黄油直供业务',
+          customerKey: 'group:grp-hd',
+          quantityTon: 90,
+        },
+        {
+          folioContractId: 'fc-p1',
+          code: 'PO-2026-01',
+          contractNumber: 'PO-2026-01',
+          title: '新西兰黄油采购协议',
+          kind: 'purchase',
+          counterpartyName: '恒天然',
+          dealId: 'deal-1',
+          dealName: '黄油直供业务',
+          customerKey: 'group:grp-hd',
+          quantityTon: 100,
+        },
+      ],
+      batches: [
+        {
+          batchId: 'batch-1',
+          batchCode: 'PD-000101',
+          dispatchDate: '2026-04-12',
+          status: 'received',
+          summaryLabel: '无盐黄油 · 沪A88888',
+          saleContractNumbers: ['SA-2026-01'],
+          purchaseContractNumbers: ['PO-2026-01'],
+          quantityTon: 20,
+        },
+      ],
+      defaultAnchor: {
+        anchorKind: 'deal',
+        anchorId: 'deal-1',
+        label: '黄油直供业务',
+        customerKey: 'group:grp-hd',
+      },
+    }
+    const api: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineageOptions: vi.fn().mockResolvedValue(optionsPayload),
+    }
+
+    render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
+
+    // 1. Auto-picks defaultAnchor (deal-1) and renders all 4 rings expanded by default
+    const board = await screen.findByTestId('customer-business-lineage-board')
+    expect(await within(board).findByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-ln-customer-ledger')).toBeInTheDocument()
+    expect(api.fetchLineage).toHaveBeenCalledWith(
+      expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-1' }),
+    )
+
+    // 2. Select contract from filter dropdown -> queries contract anchor
+    await user.click(screen.getByRole('combobox', { name: '按合同筛选' }))
+    await user.click(await screen.findByRole('option', { name: /SA-2026-01/ }))
+    await waitFor(() => {
+      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'contract', anchorId: 'fc-s1' }),
+      )
+    })
+
+    // 3. Select dispatch batch from filter dropdown -> queries batch anchor
+    await user.click(screen.getByRole('combobox', { name: '按订单批次筛选' }))
+    await user.click(await screen.findByRole('option', { name: /PD-000101/ }))
+    await waitFor(() => {
+      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'batch', anchorId: 'batch-1' }),
+      )
+    })
+
+    // 4. Click 清除筛选 -> restores default deal anchor
+    await user.click(screen.getByTestId('lineage-filter-reset'))
+    await waitFor(() => {
+      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-1' }),
       )
     })
   })

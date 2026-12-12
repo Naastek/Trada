@@ -31,6 +31,7 @@ import {
 export type PactaManualTargetView =
   | 'contract-entry'
   | 'contracts'
+  | 'business-lineage'
   | 'allocation-matrix'
   | 'draft'
   | 'orders'

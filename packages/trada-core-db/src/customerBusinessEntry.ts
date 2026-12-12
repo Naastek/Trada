@@ -6,4 +6,7 @@ export {
   queryCustomerBusinessOrders,
   queryCustomerBusinessCosts,
 } from './customerBusiness.js'
-export { queryCustomerBusinessLineage } from './customerBusinessLineage.js'
+export {
+  queryCustomerBusinessLineage,
+  queryCustomerBusinessLineageOptions,
+} from './customerBusinessLineage.js'
