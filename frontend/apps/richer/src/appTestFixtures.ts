@@ -463,6 +463,84 @@ function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logo
           summary: { totalOrderCount: 0, totalOrderedTon: null, totalReceivedTon: null, contractAmountsByCurrency: [], missingAmountCount: 0 },
         })
       }
+      if (url.includes('/customer-business/lineage-options')) {
+        return json(configured ?? {
+          customers: [
+            {
+              key: 'group:cg-1',
+              kind: 'group',
+              code: 'FG-GZ',
+              name: '广州往来集团',
+              dealCount: 1,
+              saleContractCount: 1,
+              purchaseContractCount: 1,
+            },
+          ],
+          deals: [
+            {
+              id: deal.id,
+              code: deal.code,
+              name: '华南现货',
+              customerKey: 'group:cg-1',
+              customerName: '广州往来集团',
+              saleContractCount: 1,
+              purchaseContractCount: 1,
+              orderCount: 1,
+            },
+          ],
+          contracts: [],
+          batches: [],
+          defaultAnchor: {
+            anchorKind: 'deal',
+            anchorId: deal.id,
+            label: '华南现货',
+            customerKey: 'group:cg-1',
+          },
+        })
+      }
+      if (url.includes('/customer-business/lineage')) {
+        return json(configured ?? {
+          anchor: {
+            anchorKind: 'deal',
+            anchorId: deal.id,
+            folioContractId: null,
+            contractKind: null,
+            dealId: deal.id,
+            code: deal.code,
+            title: '华南现货',
+            customerKey: 'group:cg-1',
+            customerName: '广州往来集团',
+          },
+          upstreamPurchases: [],
+          fulfillmentHub: {
+            batches: [],
+            totalBatchCount: 0,
+            hasMoreBatches: false,
+            batchLimit: 5,
+            supplyPlans: [],
+            contractLinkBridges: [],
+            costSummaryByBorneAndCurrency: [],
+            costs: [],
+            dealBundleCostCount: 0,
+          },
+          downstreamSales: [],
+          attribution: {
+            nodeId: 'customer:group:cg-1',
+            customerKey: 'group:cg-1',
+            kind: 'group',
+            code: 'FG-GZ',
+            name: '广州往来集团',
+            entityNames: ['广州客户'],
+            shareSummary: {
+              tonnage: { totalTon: 10, coveredCount: 1, missingCount: 0, segments: [] },
+              currencies: [{ currency: 'CNY', totalAmount: '13000.00', coveredCount: 1, segments: [] }],
+              amountMissingCount: 0,
+            },
+            subBusinesses: [],
+          },
+          edges: [],
+        })
+      }
       if (url.includes('/customer-business/costs')) {
         return json(configured ?? {
           scopeKind: 'deal',

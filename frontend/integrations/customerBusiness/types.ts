@@ -2,6 +2,12 @@ export const ALL_CUSTOMERS_KEY = '__all__'
 export const STOCKPILE_PURCHASE_BUCKET_KEY = '__stockpile_purchase__'
 export const PENDING_ATTRIBUTION_BUCKET_KEY = '__pending_attribution__'
 export const UNGROUPED_SUB_BUSINESS_ID = '__ungrouped__'
+export const LINEAGE_BOARD_URL_PARAMS = [
+  'lineageCustomer',
+  'lineageAnchorKind',
+  'lineageAnchorId',
+  'lineageStatus',
+] as const
 
 export type CustomerBusinessHost = 'pacta' | 'richer'
 export type CustomerBusinessMetric = 'sale_tonnage' | 'sale_tax_inclusive_amount'
@@ -376,12 +382,15 @@ export interface CustomerBusinessCostsPayload {
 
 export type LineageEvidenceKind = 'fulfilled' | 'supply_link' | 'contract_link' | 'same_deal'
 
+export type LineageAnchorKind = 'deal' | 'contract' | 'batch'
+
 export interface LineageAnchorInfo {
-  anchorKind: 'deal' | 'contract'
+  anchorKind: LineageAnchorKind
   anchorId: string
   folioContractId: string | null
   contractKind: 'sale' | 'purchase' | 'transport' | 'tripartite' | 'other' | null
   dealId: string | null
+  dispatchBatchId?: string | null
   code: string | null
   title: string
   customerKey: string
@@ -460,6 +469,7 @@ export interface LineageCostBrief {
 
 export interface LineageFulfillmentBatchNode {
   nodeId: string
+  isAnchor?: boolean
   sourceKind: 'pacta_line' | 'legacy_execution'
   dispatchBatchId: string | null
   fulfillmentLineId: string | null
@@ -605,6 +615,66 @@ export interface CustomerBusinessLineagePayload {
   edges: LineageEdge[]
 }
 
+export interface LineageOptionCustomer {
+  key: string
+  kind: 'group' | 'standalone_entity' | 'stockpile_purchase' | 'pending_attribution'
+  code: string | null
+  name: string
+  dealCount: number
+  saleContractCount: number
+  purchaseContractCount: number
+}
+
+export interface LineageOptionDeal {
+  id: string
+  code: string | null
+  name: string
+  customerKey: string
+  customerName: string
+  saleContractCount: number
+  purchaseContractCount: number
+  orderCount: number
+}
+
+export interface LineageOptionContract {
+  folioContractId: string
+  code: string
+  contractNumber: string
+  title: string
+  kind: 'sale' | 'purchase'
+  counterpartyName: string | null
+  dealId: string | null
+  dealName: string | null
+  customerKey: string
+  quantityTon: number | null
+}
+
+export interface LineageOptionBatch {
+  batchId: string
+  batchCode: string
+  dispatchDate: string | null
+  status: string
+  summaryLabel: string
+  saleContractNumbers: string[]
+  purchaseContractNumbers: string[]
+  quantityTon: number | null
+}
+
+export interface LineageDefaultAnchor {
+  anchorKind: LineageAnchorKind
+  anchorId: string
+  label: string
+  customerKey: string
+}
+
+export interface CustomerBusinessLineageOptionsPayload {
+  customers: LineageOptionCustomer[]
+  deals: LineageOptionDeal[]
+  contracts: LineageOptionContract[]
+  batches: LineageOptionBatch[]
+  defaultAnchor: LineageDefaultAnchor | null
+}
+
 export interface CustomerBusinessApiClient {
   fetchCustomers: (params?: { q?: string; status?: CustomerBusinessStatusFilter }) => Promise<CustomerDirectoryPayload>
   fetchWorkspace: (params: {
@@ -624,11 +694,18 @@ export interface CustomerBusinessApiClient {
     customerKey?: string
   }) => Promise<CustomerBusinessCostsPayload>
   fetchLineage?: (params: {
-    anchorKind: 'deal' | 'contract'
+    anchorKind: LineageAnchorKind
     anchorId: string
     customerKey?: string
     batchLimit?: number
   }) => Promise<CustomerBusinessLineagePayload>
+  fetchLineageOptions?: (params?: {
+    customerKey?: string
+    dealId?: string
+    contractId?: string
+    q?: string
+    status?: CustomerBusinessStatusFilter
+  }) => Promise<CustomerBusinessLineageOptionsPayload>
 }
 
 export interface CustomerBusinessHostContext {

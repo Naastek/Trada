@@ -11,7 +11,10 @@ import {
   summarizePanoramaCosts,
   type DenominatorContractCandidate,
 } from './customerBusinessMath.js'
+import { toDateOnly } from './contracts.js'
 import {
+  collectCustomerPurchases,
+  computeScopedLineTonnage,
   getCustomerDisplayInfo,
   isCustomerKeyAllowedByScope,
   isScopeEmpty,
@@ -21,6 +24,7 @@ import {
   queryCustomerBusinessCosts,
   queryCustomerBusinessOrders,
   resolveAnchorContracts,
+  toNumberOrNull,
   type EnrichedContract,
   type LoadedCoreGraph,
 } from './customerBusiness.js'
@@ -30,15 +34,23 @@ import {
   STOCKPILE_PURCHASE_BUCKET_KEY,
   UNGROUPED_SUB_BUSINESS_ID,
   type CurrencyAmountItem,
+  type CustomerBusinessLineageOptionsPayload,
   type CustomerBusinessLineagePayload,
   type CustomerBusinessScope,
+  type CustomerBusinessStatusFilter,
+  type LineageAnchorKind,
   type LineageContractAddendumRef,
   type LineageContractLinkBridgeNode,
   type LineageCostBrief,
+  type LineageDefaultAnchor,
   type LineageDownstreamSaleNode,
   type LineageEdge,
   type LineageEvidenceKind,
   type LineageFulfillmentBatchNode,
+  type LineageOptionBatch,
+  type LineageOptionContract,
+  type LineageOptionCustomer,
+  type LineageOptionDeal,
   type LineagePurchaseDestinationRef,
   type LineageSubBusinessNode,
   type LineageSupplyPlanNode,
@@ -207,7 +219,7 @@ async function countOutOfScopePurchaseDestinations(
 }
 
 /**
- * Structured 4-ring lineage query centered on a single deal (sub-business) or contract:
+ * Structured 4-ring lineage query centered on a single deal (sub-business), contract, or dispatch batch:
  * Ring 1 (Left): Upstream purchase contracts & warehouse stockpile pools
  * Ring 2 (Mid-left): Fulfillment batches (full multi-contract splits, paginated) + active supply plans + deduplicated costs
  * Ring 3 (Mid-right): Downstream sales contracts & parent/addendum breakdown
@@ -217,7 +229,7 @@ export async function queryCustomerBusinessLineage(
   pool: Queryable,
   scope: CustomerBusinessScope,
   options: {
-    anchorKind: 'deal' | 'contract'
+    anchorKind: LineageAnchorKind
     anchorId: string
     customerKey?: string | null
     batchLimit?: number
@@ -237,15 +249,56 @@ export async function queryCustomerBusinessLineage(
   const anchorGraph = await loadScopedGraph(pool, scope, 'all', {
     anchorContractId: options.anchorKind === 'contract' ? anchorId : null,
     anchorDealId: options.anchorKind === 'deal' ? anchorId : null,
+    anchorBatchId: options.anchorKind === 'batch' ? anchorId : null,
     targetCustomerKey: options.customerKey ?? null,
   })
-  const anchorResolved = resolveAnchorContracts(
-    anchorGraph,
-    options.anchorKind,
-    anchorId,
-    options.customerKey,
-  )
-  if (!anchorResolved.found) return null
+
+  const isBatchAnchor = options.anchorKind === 'batch'
+  let preloadedBatchOrders: Awaited<ReturnType<typeof queryCustomerBusinessOrders>> = null
+  let anchorResolved: ReturnType<typeof resolveAnchorContracts>
+
+  if (options.anchorKind === 'batch') {
+    preloadedBatchOrders = await queryCustomerBusinessOrders(pool, scope, {
+      scopeKind: 'batch',
+      scopeId: anchorId,
+      customerKey: options.customerKey,
+    })
+    if (!preloadedBatchOrders || preloadedBatchOrders.orders.length === 0) return null
+
+    const batchContracts = new Map<string, EnrichedContract>()
+    for (const o of preloadedBatchOrders.orders) {
+      for (const pa of o.purchaseAllocations) {
+        if (pa.folioContractId) {
+          const c = anchorGraph.contractsByFolioId.get(pa.folioContractId)
+          if (c) batchContracts.set(c.folioContractId, c)
+        }
+      }
+      for (const sa of o.saleAllocations) {
+        if (sa.folioContractId) {
+          const c = anchorGraph.contractsByFolioId.get(sa.folioContractId)
+          if (c) batchContracts.set(c.folioContractId, c)
+        }
+      }
+    }
+    if (batchContracts.size === 0) return null
+    const targetContracts = [...batchContracts.values()]
+    anchorResolved = {
+      found: true,
+      scopeLabel: preloadedBatchOrders.scopeLabel,
+      customerName: preloadedBatchOrders.customerName,
+      parentDeal: preloadedBatchOrders.parentDeal,
+      targetContracts,
+      targetDealId: preloadedBatchOrders.parentDeal?.id ?? null,
+    }
+  } else {
+    anchorResolved = resolveAnchorContracts(
+      anchorGraph,
+      options.anchorKind,
+      anchorId,
+      options.customerKey,
+    )
+    if (!anchorResolved.found) return null
+  }
 
   const anchorContract =
     options.anchorKind === 'contract'
@@ -256,7 +309,9 @@ export async function queryCustomerBusinessLineage(
       ? (anchorGraph.dealsById.get(anchorId) ?? null)
       : anchorContract?.dealId
         ? (anchorGraph.dealsById.get(anchorContract.dealId) ?? null)
-        : null
+        : anchorResolved.targetDealId
+          ? (anchorGraph.dealsById.get(anchorResolved.targetDealId) ?? null)
+          : null
 
   // Determine the customer key for Ring 4 100% customer denominator
   const requestedCustKey =
@@ -266,7 +321,26 @@ export async function queryCustomerBusinessLineage(
 
   let effectiveCustomerKey = requestedCustKey
   if (!effectiveCustomerKey) {
-    if (anchorContract) {
+    if (isBatchAnchor) {
+      const batchSales = anchorResolved.targetContracts.filter((c) => c.contractKind === 'sale')
+      const concreteSale = batchSales.find(
+        (c) => c.resolvedCustomerKey.startsWith('group:') || c.resolvedCustomerKey.startsWith('entity:'),
+      )
+      if (concreteSale) {
+        effectiveCustomerKey = concreteSale.resolvedCustomerKey
+      } else {
+        const concreteAny = anchorResolved.targetContracts.find(
+          (c) => c.resolvedCustomerKey.startsWith('group:') || c.resolvedCustomerKey.startsWith('entity:'),
+        )
+        if (concreteAny) {
+          effectiveCustomerKey = concreteAny.resolvedCustomerKey
+        } else if (anchorDeal) {
+          effectiveCustomerKey = anchorGraph.dealPrimaryBucket.get(anchorDeal.id) ?? ALL_CUSTOMERS_KEY
+        } else {
+          effectiveCustomerKey = anchorResolved.targetContracts[0]?.resolvedCustomerKey ?? ALL_CUSTOMERS_KEY
+        }
+      }
+    } else if (anchorContract) {
       if (
         anchorContract.resolvedCustomerKey !== STOCKPILE_PURCHASE_BUCKET_KEY &&
         anchorContract.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY
@@ -277,7 +351,7 @@ export async function queryCustomerBusinessLineage(
         const linkedCustKeys = new Set<string>()
         for (const sid of anchorContract.linkedSaleFolioIds) {
           const sc = anchorGraph.contractsByFolioId.get(sid)
-          if (sc && sc.resolvedCustomerKey.startsWith('group:') || sc?.resolvedCustomerKey.startsWith('entity:')) {
+          if ((sc && sc.resolvedCustomerKey.startsWith('group:')) || sc?.resolvedCustomerKey.startsWith('entity:')) {
             linkedCustKeys.add(sc.resolvedCustomerKey)
           }
         }
@@ -314,11 +388,13 @@ export async function queryCustomerBusinessLineage(
 
   // Step 3: Reuse queryCustomerBusinessOrders & queryCustomerBusinessCosts for 100% consistent splits & cost redaction
   const [ordersPayload, costsPayload] = await Promise.all([
-    queryCustomerBusinessOrders(pool, scope, {
-      scopeKind: options.anchorKind,
-      scopeId: anchorId,
-      customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
-    }),
+    preloadedBatchOrders
+      ? Promise.resolve(preloadedBatchOrders)
+      : queryCustomerBusinessOrders(pool, scope, {
+          scopeKind: options.anchorKind,
+          scopeId: anchorId,
+          customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
+        }),
     queryCustomerBusinessCosts(pool, scope, {
       scopeKind: options.anchorKind,
       scopeId: anchorId,
@@ -379,12 +455,14 @@ export async function queryCustomerBusinessLineage(
     return key
   }
 
-  // Anchor contracts seed
-  for (const tc of anchorResolved.targetContracts) {
-    if (tc.contractKind === 'purchase') {
-      purchaseEvidence.set(tc.folioContractId, upgradeEvidence(purchaseEvidence.get(tc.folioContractId), 'same_deal'))
-    } else if (tc.contractKind === 'sale') {
-      saleEvidence.set(tc.folioContractId, upgradeEvidence(saleEvidence.get(tc.folioContractId), 'same_deal'))
+  // Anchor contracts seed (for batch anchor, contracts come strictly from the batch's own allocations below)
+  if (!isBatchAnchor) {
+    for (const tc of anchorResolved.targetContracts) {
+      if (tc.contractKind === 'purchase') {
+        purchaseEvidence.set(tc.folioContractId, upgradeEvidence(purchaseEvidence.get(tc.folioContractId), 'same_deal'))
+      } else if (tc.contractKind === 'sale') {
+        saleEvidence.set(tc.folioContractId, upgradeEvidence(saleEvidence.get(tc.folioContractId), 'same_deal'))
+      }
     }
   }
 
@@ -420,13 +498,14 @@ export async function queryCustomerBusinessLineage(
     }
   }
 
-  // From active folio.contract_supply_links (evidence: 'supply_link')
+  // From active folio.contract_supply_links (evidence: 'supply_link') — skipped when focused on a concrete batch
   const anchorFolioSet = new Set(anchorResolved.targetContracts.map((c) => c.folioContractId))
   const seenSupplyLinkIds = new Set<string>()
   const supplyPlans: LineageSupplyPlanNode[] = []
 
   const allSupplyLinkDetails = [...anchorGraph.supplyLinkDetails, ...customerGraph.supplyLinkDetails]
-  for (const sl of allSupplyLinkDetails) {
+  if (!isBatchAnchor) {
+    for (const sl of allSupplyLinkDetails) {
     if (seenSupplyLinkIds.has(sl.id)) continue
     const saleContract = mergedContractsByFolioId.get(sl.salesContractId)
     const purchaseContract = sl.purchaseContractId ? mergedContractsByFolioId.get(sl.purchaseContractId) : undefined
@@ -490,27 +569,30 @@ export async function queryCustomerBusinessLineage(
       note: sl.note,
     })
   }
+  }
 
-  // From explicit public.contract_links (evidence: 'contract_link')
+  // From explicit public.contract_links (evidence: 'contract_link') — skipped when focused on a concrete batch
   const explicitContractLinkPairs: Array<{ purchaseFolioId: string; saleFolioId: string }> = []
   const seenClPair = new Set<string>()
-  for (const pairMap of [anchorGraph.contractLinkPairs, customerGraph.contractLinkPairs]) {
-    for (const [pFid, sSet] of pairMap.entries()) {
-      for (const sFid of sSet) {
-        const key = `${pFid}::${sFid}`
-        if (seenClPair.has(key)) continue
-        if (!anchorFolioSet.has(pFid) && !anchorFolioSet.has(sFid)) continue
-        if (!mergedContractsByFolioId.has(pFid) || !mergedContractsByFolioId.has(sFid)) continue
-        seenClPair.add(key)
-        explicitContractLinkPairs.push({ purchaseFolioId: pFid, saleFolioId: sFid })
-        purchaseEvidence.set(pFid, upgradeEvidence(purchaseEvidence.get(pFid), 'contract_link'))
-        saleEvidence.set(sFid, upgradeEvidence(saleEvidence.get(sFid), 'contract_link'))
+  if (!isBatchAnchor) {
+    for (const pairMap of [anchorGraph.contractLinkPairs, customerGraph.contractLinkPairs]) {
+      for (const [pFid, sSet] of pairMap.entries()) {
+        for (const sFid of sSet) {
+          const key = `${pFid}::${sFid}`
+          if (seenClPair.has(key)) continue
+          if (!anchorFolioSet.has(pFid) && !anchorFolioSet.has(sFid)) continue
+          if (!mergedContractsByFolioId.has(pFid) || !mergedContractsByFolioId.has(sFid)) continue
+          seenClPair.add(key)
+          explicitContractLinkPairs.push({ purchaseFolioId: pFid, saleFolioId: sFid })
+          purchaseEvidence.set(pFid, upgradeEvidence(purchaseEvidence.get(pFid), 'contract_link'))
+          saleEvidence.set(sFid, upgradeEvidence(saleEvidence.get(sFid), 'contract_link'))
+        }
       }
     }
   }
 
   // Also include same-deal peer contracts (marked honestly as 'same_deal', NEVER falsely labeled as 'supply'!)
-  if (anchorDeal) {
+  if (!isBatchAnchor && anchorDeal) {
     for (const c of mergedContractsByFolioId.values()) {
       if (c.dealId !== anchorDeal.id) continue
       if (c.contractKind === 'purchase' && !purchaseEvidence.has(c.folioContractId)) {
@@ -565,8 +647,11 @@ export async function queryCustomerBusinessLineage(
   }))
   const { eligibility, bySubBusiness, shareSummary } = computeCustomerShareSummary(denomCandidates, subMetaList)
 
-  // Step 6: Build Ring 2 batches (paginated to batchLimit) & match order-allocated costs
-  const visibleBatchesRaw = allOrders.slice(0, batchLimit)
+  // Step 6: Build Ring 2 batches (paginated to batchLimit; batch anchor shows all lines of that batch up to MAX_BATCH_LIMIT)
+  const effectiveBatchLimit = isBatchAnchor
+    ? Math.min(MAX_BATCH_LIMIT, Math.max(batchLimit, allOrders.length))
+    : batchLimit
+  const visibleBatchesRaw = allOrders.slice(0, effectiveBatchLimit)
   const costsByLineId = new Map<string, PanoramaCostRow[]>()
   const costsByExecId = new Map<string, PanoramaCostRow[]>()
   for (const cost of allCosts) {
@@ -615,6 +700,7 @@ export async function queryCustomerBusinessLineage(
 
     return {
       nodeId: order.fulfillmentLineId ? `batch:${order.fulfillmentLineId}` : `exec:${order.executionId ?? order.id}`,
+      isAnchor: isBatchAnchor && order.dispatchBatchId === anchorId,
       sourceKind: order.sourceKind,
       dispatchBatchId: order.dispatchBatchId,
       fulfillmentLineId: order.fulfillmentLineId,
@@ -1092,6 +1178,12 @@ export async function queryCustomerBusinessLineage(
   }
 
   const customerInfo = getCustomerDisplayInfo(effectiveCustomerKey, customerGraph)
+  const batchProducts = isBatchAnchor
+    ? [...new Set(batches.map((b) => b.productName).filter((name) => Boolean(name && name !== '未指定产品')))]
+    : []
+  const batchAnchorTitle = isBatchAnchor
+    ? (batchProducts.length > 0 ? `${anchorResolved.scopeLabel} · ${batchProducts.join('、')}` : anchorResolved.scopeLabel)
+    : null
 
   return {
     anchor: {
@@ -1100,12 +1192,17 @@ export async function queryCustomerBusinessLineage(
       folioContractId: anchorContract?.folioContractId ?? null,
       contractKind: anchorContract?.contractKind ?? null,
       dealId: anchorDeal?.id ?? null,
-      code: anchorContract?.code ?? anchorDeal?.code ?? null,
-      title: anchorContract
-        ? `${anchorContract.code} · ${anchorContract.title}`
-        : anchorDeal
-          ? anchorDeal.name
-          : anchorResolved.scopeLabel,
+      dispatchBatchId: isBatchAnchor ? anchorId : null,
+      code: isBatchAnchor
+        ? anchorResolved.scopeLabel
+        : (anchorContract?.code ?? anchorDeal?.code ?? null),
+      title: isBatchAnchor
+        ? (batchAnchorTitle ?? anchorResolved.scopeLabel)
+        : anchorContract
+          ? `${anchorContract.code} · ${anchorContract.title}`
+          : anchorDeal
+            ? anchorDeal.name
+            : anchorResolved.scopeLabel,
       customerKey: customerInfo.key,
       customerName: customerInfo.name,
     },
@@ -1114,7 +1211,7 @@ export async function queryCustomerBusinessLineage(
       batches,
       totalBatchCount: allOrders.length,
       hasMoreBatches: allOrders.length > batches.length,
-      batchLimit,
+      batchLimit: effectiveBatchLimit,
       supplyPlans,
       contractLinkBridges,
       costSummaryByBorneAndCurrency: costsPayload?.summaryByBorneAndCurrency ?? [],
@@ -1133,5 +1230,525 @@ export async function queryCustomerBusinessLineage(
       subBusinesses: attributionSubBusinesses,
     },
     edges,
+  }
+}
+
+const MAX_LINEAGE_OPTION_CONTRACTS = 100
+const MAX_LINEAGE_OPTION_BATCHES = 80
+
+/**
+ * Lightweight cascading filter directory for the standalone Business Lineage Board.
+ * Strictly respects CustomerBusinessScope and never leaks out-of-scope customers, deals, contracts, or batches.
+ */
+export async function queryCustomerBusinessLineageOptions(
+  pool: Queryable,
+  scope: CustomerBusinessScope,
+  options: {
+    customerKey?: string | null
+    dealId?: string | null
+    contractId?: string | null
+    query?: string | null
+    statusFilter?: CustomerBusinessStatusFilter
+  } = {},
+): Promise<CustomerBusinessLineageOptionsPayload> {
+  const emptyPayload: CustomerBusinessLineageOptionsPayload = {
+    customers: [],
+    deals: [],
+    contracts: [],
+    batches: [],
+    defaultAnchor: null,
+  }
+  if (isScopeEmpty(scope)) return emptyPayload
+
+  const statusFilter: CustomerBusinessStatusFilter = options.statusFilter ?? 'active'
+  const graph = await loadScopedGraph(pool, scope, statusFilter)
+
+  const allowedGroupSet =
+    scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
+  const isConcreteCustomerAuthorized = (key: string): boolean => {
+    if (!key.startsWith('group:') && !key.startsWith('entity:')) return false
+    if (allowedGroupSet && key.startsWith('group:')) {
+      return allowedGroupSet.has(key.slice('group:'.length))
+    }
+    return true
+  }
+
+  // 1. Build full authorized customer list (always returned so user can switch customers)
+  const customerKeySet = new Set<string>()
+  for (const c of graph.contracts) {
+    if (isConcreteCustomerAuthorized(c.resolvedCustomerKey)) {
+      customerKeySet.add(c.resolvedCustomerKey)
+    }
+  }
+  for (const keys of graph.dealCustomerKeys.values()) {
+    for (const k of keys) {
+      if (isConcreteCustomerAuthorized(k)) customerKeySet.add(k)
+    }
+  }
+
+  const customers: LineageOptionCustomer[] = []
+  for (const key of customerKeySet) {
+    const info = getCustomerDisplayInfo(key, graph)
+    const sales = graph.salesByCustomerKey.get(key) ?? []
+    const customerDealIds = graph.dealIdsByCustomerKey.get(key) ?? new Set<string>()
+    const purchases = collectCustomerPurchases(graph, key, customerDealIds, sales)
+    customers.push({
+      key,
+      kind: info.kind === 'standalone_entity' ? 'standalone_entity' : 'group',
+      code: info.code,
+      name: info.name,
+      dealCount: customerDealIds.size,
+      saleContractCount: sales.length,
+      purchaseContractCount: purchases.length,
+    })
+  }
+  customers.sort((a, b) => {
+    const cntDiff = (b.saleContractCount + b.purchaseContractCount) - (a.saleContractCount + a.purchaseContractCount)
+    if (cntDiff !== 0) return cntDiff
+    return a.name.localeCompare(b.name, 'zh-CN')
+  })
+
+  // Append non-empty special fallback buckets
+  const stockpileDeals = [...graph.dealPrimaryBucket.entries()].filter(([, b]) => b === STOCKPILE_PURCHASE_BUCKET_KEY)
+  const stockpileContracts = graph.contractsByCustomerKey.get(STOCKPILE_PURCHASE_BUCKET_KEY) ?? []
+  if (stockpileDeals.length > 0 || stockpileContracts.length > 0) {
+    customers.push({
+      key: STOCKPILE_PURCHASE_BUCKET_KEY,
+      kind: 'stockpile_purchase',
+      code: null,
+      name: '备货与公共采购',
+      dealCount: stockpileDeals.length,
+      saleContractCount: stockpileContracts.filter((c) => c.contractKind === 'sale').length,
+      purchaseContractCount: stockpileContracts.filter((c) => c.contractKind === 'purchase').length,
+    })
+  }
+
+  const pendingDeals = [...graph.dealPrimaryBucket.entries()].filter(([, b]) => b === PENDING_ATTRIBUTION_BUCKET_KEY)
+  const pendingContracts = graph.contractsByCustomerKey.get(PENDING_ATTRIBUTION_BUCKET_KEY) ?? []
+  if (pendingDeals.length > 0 || pendingContracts.length > 0) {
+    customers.push({
+      key: PENDING_ATTRIBUTION_BUCKET_KEY,
+      kind: 'pending_attribution',
+      code: null,
+      name: '待确认归属',
+      dealCount: pendingDeals.length,
+      saleContractCount: pendingContracts.filter((c) => c.contractKind === 'sale').length,
+      purchaseContractCount: pendingContracts.filter((c) => c.contractKind === 'purchase').length,
+    })
+  }
+
+  // 2. Validate & apply optional customerKey filter
+  const requestedCustKey = options.customerKey?.trim()
+    ? normalizeCustomerKey(options.customerKey)
+    : ALL_CUSTOMERS_KEY
+
+  if (requestedCustKey !== ALL_CUSTOMERS_KEY) {
+    if (!isCustomerKeyAllowedByScope(requestedCustKey, scope, graph)) {
+      return {
+        customers,
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: null,
+      }
+    }
+    const isSpecial =
+      requestedCustKey === STOCKPILE_PURCHASE_BUCKET_KEY ||
+      requestedCustKey === PENDING_ATTRIBUTION_BUCKET_KEY
+    if (!isSpecial && !customerKeySet.has(requestedCustKey)) {
+      return {
+        customers,
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: null,
+      }
+    }
+  }
+
+  // Resolve contracts scoped to requestedCustKey
+  let customerScopedContracts: EnrichedContract[]
+  let customerScopedDealIdSet: Set<string>
+
+  if (requestedCustKey === ALL_CUSTOMERS_KEY) {
+    customerScopedContracts = graph.contracts.filter(
+      (c) => c.contractKind === 'sale' || c.contractKind === 'purchase',
+    )
+    customerScopedDealIdSet = new Set(graph.dealsById.keys())
+  } else if (
+    requestedCustKey === STOCKPILE_PURCHASE_BUCKET_KEY ||
+    requestedCustKey === PENDING_ATTRIBUTION_BUCKET_KEY
+  ) {
+    customerScopedContracts = (graph.contractsByCustomerKey.get(requestedCustKey) ?? []).filter(
+      (c) => c.contractKind === 'sale' || c.contractKind === 'purchase',
+    )
+    customerScopedDealIdSet = new Set(
+      [...graph.dealPrimaryBucket.entries()]
+        .filter(([, bucket]) => bucket === requestedCustKey)
+        .map(([did]) => did),
+    )
+  } else {
+    const sales = graph.salesByCustomerKey.get(requestedCustKey) ?? []
+    const dealIds = graph.dealIdsByCustomerKey.get(requestedCustKey) ?? new Set<string>()
+    const purchases = collectCustomerPurchases(graph, requestedCustKey, dealIds, sales)
+    const dedup = new Map<string, EnrichedContract>()
+    for (const s of sales) dedup.set(s.folioContractId, s)
+    for (const p of purchases) dedup.set(p.folioContractId, p)
+    customerScopedContracts = [...dedup.values()]
+    customerScopedDealIdSet = new Set(dealIds)
+  }
+
+  // 3. Build deals list scoped to requestedCustKey
+  const deals: LineageOptionDeal[] = []
+  for (const dealId of customerScopedDealIdSet) {
+    const deal = graph.dealsById.get(dealId)
+    if (!deal) continue
+    const primaryKey =
+      requestedCustKey !== ALL_CUSTOMERS_KEY
+        ? requestedCustKey
+        : (graph.dealPrimaryBucket.get(dealId) ?? PENDING_ATTRIBUTION_BUCKET_KEY)
+    const custInfo = getCustomerDisplayInfo(primaryKey, graph)
+    const dealContracts = customerScopedContracts.filter((c) => c.dealId === dealId)
+    const saleCount = dealContracts.filter((c) => c.contractKind === 'sale').length
+    const purchaseCount = dealContracts.filter((c) => c.contractKind === 'purchase').length
+    const orderIdSet = new Set<string>()
+    for (const c of dealContracts) {
+      const f = graph.fulfillmentByFolioContractId.get(c.folioContractId)
+      if (f) {
+        for (const oid of f.orderIds) orderIdSet.add(oid)
+      }
+    }
+    deals.push({
+      id: deal.id,
+      code: deal.code,
+      name: deal.name,
+      customerKey: primaryKey,
+      customerName: custInfo.name,
+      saleContractCount: saleCount,
+      purchaseContractCount: purchaseCount,
+      orderCount: orderIdSet.size,
+    })
+  }
+  deals.sort((a, b) => {
+    const ordDiff = b.orderCount - a.orderCount
+    if (ordDiff !== 0) return ordDiff
+    const cntDiff = (b.saleContractCount + b.purchaseContractCount) - (a.saleContractCount + a.purchaseContractCount)
+    if (cntDiff !== 0) return cntDiff
+    return a.name.localeCompare(b.name, 'zh-CN')
+  })
+
+  // 4. Filter contracts by dealId (and keep pre-query set for batch lookup!)
+  const requestedDealId = options.dealId?.trim() || null
+  let dealScopedContracts: EnrichedContract[]
+  if (requestedDealId) {
+    if (requestedDealId === UNGROUPED_SUB_BUSINESS_ID) {
+      dealScopedContracts = customerScopedContracts.filter((c) => !c.dealId)
+    } else if (!customerScopedDealIdSet.has(requestedDealId)) {
+      dealScopedContracts = []
+    } else {
+      const directInDeal = customerScopedContracts.filter((c) => c.dealId === requestedDealId)
+      const saleIdsInDeal = new Set(
+        directInDeal.filter((c) => c.contractKind === 'sale').map((c) => c.folioContractId),
+      )
+      const dedup = new Map<string, EnrichedContract>()
+      for (const c of directInDeal) dedup.set(c.folioContractId, c)
+      // Include visible purchase contracts linked to sales in this deal
+      for (const c of customerScopedContracts) {
+        if (c.contractKind === 'purchase' && [...c.linkedSaleFolioIds].some((sid) => saleIdsInDeal.has(sid))) {
+          dedup.set(c.folioContractId, c)
+        }
+      }
+      dealScopedContracts = [...dedup.values()]
+    }
+  } else {
+    dealScopedContracts = customerScopedContracts
+  }
+
+  const searchQ = options.query?.trim().toLowerCase() ?? ''
+  const sortedContracts = [...dealScopedContracts].sort((a, b) => {
+    const ordA = graph.fulfillmentByFolioContractId.get(a.folioContractId)?.orderIds.size ?? 0
+    const ordB = graph.fulfillmentByFolioContractId.get(b.folioContractId)?.orderIds.size ?? 0
+    if (ordB !== ordA) return ordB - ordA
+    if (a.contractKind !== b.contractKind) return a.contractKind === 'sale' ? -1 : 1
+    return a.code.localeCompare(b.code)
+  })
+
+  const allMappedContracts: LineageOptionContract[] = sortedContracts.map((c) => ({
+    folioContractId: c.folioContractId,
+    code: c.code,
+    contractNumber: c.contractNumber,
+    title: c.title,
+    kind: c.contractKind === 'purchase' ? 'purchase' : 'sale',
+    counterpartyName: c.counterpartyEntityNames.length > 0 ? c.counterpartyEntityNames.join('、') : null,
+    dealId: c.dealId,
+    dealName: c.dealId ? (graph.dealsById.get(c.dealId)?.name ?? null) : null,
+    customerKey: c.resolvedCustomerKey,
+    quantityTon: c.agreedTon,
+  }))
+
+  const filteredContracts = searchQ
+    ? allMappedContracts.filter(
+        (c) =>
+          c.code.toLowerCase().includes(searchQ) ||
+          c.contractNumber.toLowerCase().includes(searchQ) ||
+          c.title.toLowerCase().includes(searchQ) ||
+          (c.counterpartyName && c.counterpartyName.toLowerCase().includes(searchQ)) ||
+          (c.dealName && c.dealName.toLowerCase().includes(searchQ)),
+      )
+    : allMappedContracts
+  const contracts = filteredContracts.slice(0, MAX_LINEAGE_OPTION_CONTRACTS)
+
+  // 5. Query visible dispatch batches matching customerKey / dealId / contractId (strictly scope-filtered)
+  const requestedContractId = options.contractId?.trim() || null
+  let batchSeedFolioIds: string[]
+  if (requestedContractId) {
+    const matched = dealScopedContracts.find(
+      (c) => c.folioContractId === requestedContractId || c.legalContractId === requestedContractId,
+    )
+    batchSeedFolioIds = matched ? [matched.folioContractId] : []
+  } else {
+    batchSeedFolioIds = dealScopedContracts.map((c) => c.folioContractId)
+  }
+
+  const batches: LineageOptionBatch[] = []
+  if (
+    batchSeedFolioIds.length > 0 &&
+    (await safeCoreTableExists(pool, 'pacta', 'dispatch_batches')) &&
+    (await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')) &&
+    (await safeCoreTableExists(pool, 'pacta', 'contract_allocations'))
+  ) {
+    const [dbCols, hasVehicles] = await Promise.all([
+      safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
+      safeCoreTableExists(pool, 'pacta', 'vehicle_groups'),
+    ])
+    const hasDbDeleted = dbCols.has('deleted_at')
+    const hasDbCreatedAt = dbCols.has('created_at')
+
+    // Step 5a: Bounded lookup of matching dispatch_batch IDs touching candidate visible contracts
+    const matchedBatchRes = await pool.query<QueryResultRow & { dispatch_batch_id: string }>(
+      `SELECT DISTINCT fl.dispatch_batch_id
+       FROM pacta.contract_allocations ca
+       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+       WHERE ca.folio_contract_id IN (${placeholders(batchSeedFolioIds.length)})
+         AND ca.allocation_status <> 'cancelled'
+         AND db.fulfillment_status <> 'cancelled'
+         ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+      batchSeedFolioIds,
+    )
+    const matchedBatchIds = matchedBatchRes.rows.map((r) => String(r.dispatch_batch_id))
+
+    if (matchedBatchIds.length > 0) {
+      // Step 5b: Load batch metadata + allocations for matched batches, computing visible contract numbers & tonnage
+      // strictly against actor scope (`graph.contractsByFolioId`) so dropdown & batch canvas share 100% identical numbers.
+      const rows = (
+        await pool.query<QueryResultRow>(
+          `SELECT db.id AS batch_id,
+                  db.code AS batch_code,
+                  db.fulfillment_status,
+                  db.order_date,
+                  db.pickup_date,
+                  db.shipping_date,
+                  ${hasDbCreatedAt ? 'db.created_at' : 'NULL::timestamptz AS created_at'},
+                  fl.id AS fulfillment_line_id,
+                  fl.product_id,
+                  fl.ordered_qty_ton,
+                  fl.pickup_qty_ton,
+                  fl.received_qty_ton,
+                  ${hasVehicles ? 'vg.vehicle_number' : 'NULL::text AS vehicle_number'},
+                  ca.contract_direction,
+                  ca.folio_contract_id,
+                  ca.allocated_ordered_qty_ton,
+                  ca.allocated_pickup_qty_ton,
+                  ca.allocated_received_qty_ton
+           FROM pacta.dispatch_batches db
+           JOIN pacta.fulfillment_lines fl ON fl.dispatch_batch_id = db.id
+           JOIN pacta.contract_allocations ca ON ca.fulfillment_line_id = fl.id
+           ${hasVehicles ? 'LEFT JOIN pacta.vehicle_groups vg ON vg.id = fl.vehicle_group_id' : ''}
+           WHERE db.id IN (${placeholders(matchedBatchIds.length)})
+             AND ca.allocation_status <> 'cancelled'
+             AND db.fulfillment_status <> 'cancelled'
+             ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+          matchedBatchIds,
+        )
+      ).rows
+
+      interface LineAllocTons {
+        saleTons: Array<number | null>
+        purchaseTons: Array<number | null>
+        lineFallbackTon: number | null
+      }
+      interface BatchAgg {
+        batchId: string
+        batchCode: string
+        dispatchDate: string | null
+        sortTs: string
+        status: string
+        products: Set<string>
+        vehicles: Set<string>
+        saleContractNumbers: Set<string>
+        purchaseContractNumbers: Set<string>
+        lineAllocsByLineId: Map<string, LineAllocTons>
+      }
+      const byBatch = new Map<string, BatchAgg>()
+      const hiddenLineIds = new Set<string>()
+
+      for (const r of rows) {
+        const lineId = String(r.fulfillment_line_id)
+        const fid = String(r.folio_contract_id)
+        const contract = graph.contractsByFolioId.get(fid)
+        if (!contract) {
+          hiddenLineIds.add(lineId)
+          continue
+        }
+
+        const bid = String(r.batch_id)
+        let agg = byBatch.get(bid)
+        if (!agg) {
+          const dispatchDate =
+            toDateOnly(r.shipping_date) ?? toDateOnly(r.pickup_date) ?? toDateOnly(r.order_date)
+          const createdIso =
+            r.created_at instanceof Date
+              ? r.created_at.toISOString()
+              : typeof r.created_at === 'string'
+                ? r.created_at
+                : ''
+          agg = {
+            batchId: bid,
+            batchCode: String(r.batch_code ?? bid),
+            dispatchDate,
+            sortTs: `${dispatchDate ?? '0000-00-00'}|${createdIso}|${String(r.batch_code ?? bid)}`,
+            status: String(r.fulfillment_status ?? 'ordered'),
+            products: new Set<string>(),
+            vehicles: new Set<string>(),
+            saleContractNumbers: new Set<string>(),
+            purchaseContractNumbers: new Set<string>(),
+            lineAllocsByLineId: new Map<string, LineAllocTons>(),
+          }
+          byBatch.set(bid, agg)
+        }
+
+        const pid = r.product_id ? String(r.product_id) : null
+        if (pid) {
+          const prodName = graph.catalog.productsById.get(pid)?.name
+          if (prodName) agg.products.add(prodName)
+        }
+        if (r.vehicle_number && String(r.vehicle_number).trim()) {
+          agg.vehicles.add(String(r.vehicle_number).trim())
+        }
+        const contractLabel = contract.contractNumber || contract.code
+        if (r.contract_direction === 'purchase') {
+          agg.purchaseContractNumbers.add(contractLabel)
+        } else {
+          agg.saleContractNumbers.add(contractLabel)
+        }
+
+        let lineAllocs = agg.lineAllocsByLineId.get(lineId)
+        if (!lineAllocs) {
+          const lineFallbackTon =
+            toNumberOrNull(r.received_qty_ton) ??
+            toNumberOrNull(r.pickup_qty_ton) ??
+            toNumberOrNull(r.ordered_qty_ton)
+          lineAllocs = { saleTons: [], purchaseTons: [], lineFallbackTon }
+          agg.lineAllocsByLineId.set(lineId, lineAllocs)
+        }
+        const allocTon =
+          toNumberOrNull(r.allocated_received_qty_ton) ??
+          toNumberOrNull(r.allocated_pickup_qty_ton) ??
+          toNumberOrNull(r.allocated_ordered_qty_ton)
+        if (r.contract_direction === 'purchase') {
+          lineAllocs.purchaseTons.push(allocTon)
+        } else {
+          lineAllocs.saleTons.push(allocTon)
+        }
+      }
+
+      const aggList = [...byBatch.values()].sort((a, b) => b.sortTs.localeCompare(a.sortTs))
+      for (const agg of aggList) {
+        const prodSummary = [...agg.products].join('、')
+        const vehicleSummary = [...agg.vehicles].join('/')
+        const summaryLabel = [prodSummary, vehicleSummary].filter(Boolean).join(' · ') || '发运批次'
+
+        let tonSum = 0
+        let hasMatchedLine = false
+        let hasMissingTon = false
+        for (const [lineId, lineAllocs] of agg.lineAllocsByLineId.entries()) {
+          const lineTon = computeScopedLineTonnage({
+            visibleSaleTons: lineAllocs.saleTons,
+            visiblePurchaseTons: lineAllocs.purchaseTons,
+            hasHiddenAllocation: hiddenLineIds.has(lineId),
+            lineFallbackTon: lineAllocs.lineFallbackTon,
+          })
+          hasMatchedLine = true
+          if (lineTon === null) {
+            hasMissingTon = true
+            break
+          }
+          tonSum += lineTon
+        }
+        const saleNumbers = [...agg.saleContractNumbers]
+        const purchaseNumbers = [...agg.purchaseContractNumbers]
+
+        if (searchQ) {
+          const matchesSearch =
+            agg.batchCode.toLowerCase().includes(searchQ) ||
+            summaryLabel.toLowerCase().includes(searchQ) ||
+            saleNumbers.some((n) => n.toLowerCase().includes(searchQ)) ||
+            purchaseNumbers.some((n) => n.toLowerCase().includes(searchQ))
+          if (!matchesSearch) continue
+        }
+
+        batches.push({
+          batchId: agg.batchId,
+          batchCode: agg.batchCode,
+          dispatchDate: agg.dispatchDate,
+          status: agg.status,
+          summaryLabel,
+          saleContractNumbers: saleNumbers,
+          purchaseContractNumbers: purchaseNumbers,
+          quantityTon: hasMatchedLine && !hasMissingTon ? round3(tonSum) : null,
+        })
+        if (batches.length >= MAX_LINEAGE_OPTION_BATCHES) break
+      }
+    }
+  }
+
+  // 6. Compute automatic defaultAnchor so first entry renders a complete 4-ring lineage immediately
+  let defaultAnchor: LineageDefaultAnchor | null = null
+  const preferredDeal =
+    deals.find((d) => d.orderCount > 0) ??
+    deals.find((d) => d.saleContractCount + d.purchaseContractCount > 0) ??
+    null
+  if (preferredDeal) {
+    defaultAnchor = {
+      anchorKind: 'deal',
+      anchorId: preferredDeal.id,
+      label: preferredDeal.name,
+      customerKey: preferredDeal.customerKey,
+    }
+  } else if (contracts.length > 0) {
+    const preferredContract = contracts[0]!
+    defaultAnchor = {
+      anchorKind: 'contract',
+      anchorId: preferredContract.folioContractId,
+      label: preferredContract.code,
+      customerKey: preferredContract.customerKey,
+    }
+  } else if (batches.length > 0) {
+    const preferredBatch = batches[0]!
+    defaultAnchor = {
+      anchorKind: 'batch',
+      anchorId: preferredBatch.batchId,
+      label: preferredBatch.batchCode,
+      customerKey: requestedCustKey,
+    }
+  }
+
+  return {
+    customers,
+    deals,
+    contracts,
+    batches,
+    defaultAnchor,
   }
 }

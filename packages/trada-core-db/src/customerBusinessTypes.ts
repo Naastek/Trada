@@ -297,7 +297,7 @@ export interface PanoramaOrderRow {
 }
 
 export interface CustomerBusinessOrdersPayload {
-  scopeKind: 'deal' | 'contract'
+  scopeKind: 'deal' | 'contract' | 'batch'
   scopeId: string
   scopeLabel: string
   customerName: string | null
@@ -374,7 +374,7 @@ export interface PanoramaCostSummaryItem {
 }
 
 export interface CustomerBusinessCostsPayload {
-  scopeKind: 'deal' | 'contract'
+  scopeKind: 'deal' | 'contract' | 'batch'
   scopeId: string
   scopeLabel: string
   customerName: string | null
@@ -391,12 +391,15 @@ export interface CustomerBusinessCostsPayload {
 
 export type LineageEvidenceKind = 'fulfilled' | 'supply_link' | 'contract_link' | 'same_deal'
 
+export type LineageAnchorKind = 'deal' | 'contract' | 'batch'
+
 export interface LineageAnchorInfo {
-  anchorKind: 'deal' | 'contract'
+  anchorKind: LineageAnchorKind
   anchorId: string
   folioContractId: string | null
   contractKind: 'sale' | 'purchase' | 'transport' | 'tripartite' | 'other' | null
   dealId: string | null
+  dispatchBatchId?: string | null
   code: string | null
   title: string
   customerKey: string
@@ -476,6 +479,7 @@ export interface LineageCostBrief {
 
 export interface LineageFulfillmentBatchNode {
   nodeId: string
+  isAnchor?: boolean
   sourceKind: 'pacta_line' | 'legacy_execution'
   dispatchBatchId: string | null
   fulfillmentLineId: string | null
@@ -619,4 +623,68 @@ export interface CustomerBusinessLineagePayload {
   downstreamSales: LineageDownstreamSaleNode[]
   attribution: LineageCustomerAttribution
   edges: LineageEdge[]
+}
+
+/* ============================================================================
+ * Lineage Board Cascading Filter Options (Customer / Deal / Contract / Batch)
+ * ============================================================================ */
+
+export interface LineageOptionCustomer {
+  key: string
+  kind: 'group' | 'standalone_entity' | 'stockpile_purchase' | 'pending_attribution'
+  code: string | null
+  name: string
+  dealCount: number
+  saleContractCount: number
+  purchaseContractCount: number
+}
+
+export interface LineageOptionDeal {
+  id: string
+  code: string | null
+  name: string
+  customerKey: string
+  customerName: string
+  saleContractCount: number
+  purchaseContractCount: number
+  orderCount: number
+}
+
+export interface LineageOptionContract {
+  folioContractId: string
+  code: string
+  contractNumber: string
+  title: string
+  kind: 'sale' | 'purchase'
+  counterpartyName: string | null
+  dealId: string | null
+  dealName: string | null
+  customerKey: string
+  quantityTon: number | null
+}
+
+export interface LineageOptionBatch {
+  batchId: string
+  batchCode: string
+  dispatchDate: string | null
+  status: string
+  summaryLabel: string
+  saleContractNumbers: string[]
+  purchaseContractNumbers: string[]
+  quantityTon: number | null
+}
+
+export interface LineageDefaultAnchor {
+  anchorKind: LineageAnchorKind
+  anchorId: string
+  label: string
+  customerKey: string
+}
+
+export interface CustomerBusinessLineageOptionsPayload {
+  customers: LineageOptionCustomer[]
+  deals: LineageOptionDeal[]
+  contracts: LineageOptionContract[]
+  batches: LineageOptionBatch[]
+  defaultAnchor: LineageDefaultAnchor | null
 }

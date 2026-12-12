@@ -21,7 +21,7 @@ import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import type { ManualDefaultTabKey } from "@trada/ui/visualManual"
-import { BarChart3,BookOpen,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookOpen,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,GitBranch,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { useIdleChunkPreload, type ChunkPreloadItem } from "@trada/ui/chunkPreload"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
@@ -103,6 +103,7 @@ const NAV: Array<{
   { view: "allocationMatrix", label: "配货与毛利看板", icon: BarChart3, group: "经营与财务" },
   { view: "finance", label: "应收应付", icon: CalendarClock, group: "经营与财务" },
   { view: "business", label: "客户业务", icon: FolderKanban, group: "合同与业务" },
+  { view: "businessLineage", label: "业务链路看板", icon: GitBranch, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "fulfillmentCosting", label: "履约核算", icon: Calculator, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
@@ -213,6 +214,12 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews, manual
     params.delete("from");
     params.delete("tab");
     params.delete("filter");
+  }
+  if (view !== "businessLineage") {
+    params.delete("lineageCustomer");
+    params.delete("lineageAnchorKind");
+    params.delete("lineageAnchorId");
+    params.delete("lineageStatus");
   }
   const query = params.toString();
   window.history.replaceState(

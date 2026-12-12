@@ -9,6 +9,7 @@ export type View =
   | "allocationMatrix"
   | "finance"
   | "business"
+  | "businessLineage"
   | "globalLedger"
   | "fulfillmentCosting"
   | "folioGroups"

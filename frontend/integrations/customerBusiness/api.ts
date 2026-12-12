@@ -2,11 +2,13 @@ import { createBrowserTransport } from '@trada/shared/browserTransport'
 import type {
   CustomerBusinessApiClient,
   CustomerBusinessCostsPayload,
+  CustomerBusinessLineageOptionsPayload,
   CustomerBusinessLineagePayload,
   CustomerBusinessOrdersPayload,
   CustomerBusinessStatusFilter,
   CustomerBusinessWorkspacePayload,
   CustomerDirectoryPayload,
+  LineageAnchorKind,
 } from './types'
 
 export interface CreateCustomerBusinessApiOptions {
@@ -85,7 +87,7 @@ export function createCustomerBusinessApi(
     },
 
     fetchLineage(params: {
-      anchorKind: 'deal' | 'contract'
+      anchorKind: LineageAnchorKind
       anchorId: string
       customerKey?: string
       batchLimit?: number
@@ -97,6 +99,23 @@ export function createCustomerBusinessApi(
         batchLimit: params.batchLimit !== undefined ? String(params.batchLimit) : undefined,
       })
       return transport.requestJson<CustomerBusinessLineagePayload>(`/customer-business/lineage${qs}`)
+    },
+
+    fetchLineageOptions(params?: {
+      customerKey?: string
+      dealId?: string
+      contractId?: string
+      q?: string
+      status?: CustomerBusinessStatusFilter
+    }) {
+      const qs = buildQuery({
+        customerKey: params?.customerKey,
+        dealId: params?.dealId,
+        contractId: params?.contractId,
+        q: params?.q,
+        status: params?.status,
+      })
+      return transport.requestJson<CustomerBusinessLineageOptionsPayload>(`/customer-business/lineage-options${qs}`)
     },
   }
 }

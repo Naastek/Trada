@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState, type ReactNode } from "react"
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
 import { LoadingState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
 import type { ManualDefaultTabKey } from "@trada/ui/visualManual"
+import { createCustomerBusinessApi } from "../../../../integrations/customerBusiness/api"
 import type { FolioCatalogKey, FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatalog/api"
 import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
@@ -18,6 +19,8 @@ const loadAccessView = () =>
   import("./AccessView").then((mod) => ({ default: mod.AccessView }))
 const loadDealsView = () =>
   import("./DealsView").then((mod) => ({ default: mod.DealsView }))
+const loadBusinessLineageBoard = () =>
+  import("../../../../integrations/customerBusiness").then((mod) => ({ default: mod.CustomerBusinessLineageBoard }))
 const loadArApWorkspaceView = () =>
   import("./arAp/ArApWorkspaceView").then((mod) => ({ default: mod.ArApWorkspaceView }))
 const loadAllocationMatrixView = () =>
@@ -37,6 +40,7 @@ const ContractEditorModal = lazy(loadContractEditorModal)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const AccessView = lazy(loadAccessView)
 const DealsView = lazy(loadDealsView)
+const CustomerBusinessLineageBoard = lazy(loadBusinessLineageBoard)
 const ArApWorkspaceView = lazy(loadArApWorkspaceView)
 const AllocationMatrixView = lazy(loadAllocationMatrixView)
 const GlobalLedgerView = lazy(loadGlobalLedgerView)
@@ -49,6 +53,7 @@ export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Prom
   analysis: { load: loadManagementCockpitView, priority: 0 },
   allocationMatrix: { load: loadAllocationMatrixView, priority: 1 },
   business: { load: loadDealsView, priority: 0 },
+  businessLineage: { load: loadBusinessLineageBoard, priority: 1 },
   globalLedger: { load: loadGlobalLedgerView, priority: 0 },
   fulfillmentCosting: { load: loadFulfillmentCostingView, priority: 0 },
   finance: { load: loadArApWorkspaceView, priority: 1 },
@@ -127,6 +132,14 @@ export function ViewContent({
 }) {
   const [visitedKeepAliveViews, setVisitedKeepAliveViews] = useState<Set<View>>(() => new Set([view]))
   const [lastFolioConfig, setLastFolioConfig] = useState<(typeof FOLIO_VIEW_CONFIG)[View]>(() => FOLIO_VIEW_CONFIG[view])
+  const richerLineageApi = useMemo(
+    () =>
+      createCustomerBusinessApi({
+        apiBasePath: TRADA_API_BASE_PATHS.richer,
+        sessionExpiredEventName: RICHER_SESSION_EXPIRED_EVENT,
+      }),
+    [],
+  )
   const effectiveKeepAliveViews = visitedKeepAliveViews.has(view)
     ? visitedKeepAliveViews
     : new Set([...visitedKeepAliveViews, view])
@@ -152,6 +165,19 @@ export function ViewContent({
       {effectiveKeepAliveViews.has("business") ? (
         <div hidden={view !== "business"} style={view === "business" ? undefined : { display: "none" }}>
           {businessNode}
+        </div>
+      ) : null}
+      {effectiveKeepAliveViews.has("businessLineage") ? (
+        <div hidden={view !== "businessLineage"} style={view === "businessLineage" ? undefined : { display: "none" }}>
+          <Suspense fallback={fallback}>
+            <CustomerBusinessLineageBoard
+              host="richer"
+              api={richerLineageApi}
+              active={view === "businessLineage"}
+              pageActions={pageActions}
+              pageNotices={pageNotices}
+            />
+          </Suspense>
         </div>
       ) : null}
       {effectiveKeepAliveViews.has("globalLedger") ? (
@@ -265,7 +291,7 @@ export function ViewContent({
         />
       </Suspense>
     )
-  } else if (!folioConfig && view !== "business" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "allocationMatrix" && view !== "finance" && view !== "settings") {
+  } else if (!folioConfig && view !== "business" && view !== "businessLineage" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "allocationMatrix" && view !== "finance" && view !== "settings") {
     content = (
       <Page title={pageTitle ?? "Richer"} action={pageActions}>
         {pageNotices}

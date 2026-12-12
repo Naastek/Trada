@@ -403,4 +403,54 @@ describe('Richer customer-business panorama routes', () => {
       .query({ anchorKind: 'contract', anchorId: saleB.id })
       .expect(404)
   })
+
+  it('serves GET /api/customer-business/lineage-options and batch-anchored lineage under Richer reporting-tree scope', async () => {
+    const { pool, finApp, mgrApp, saleA, saleB, batchA } = await createRicherPanoramaFixture()
+
+    const batchB = await createPactaOrderBatch(pool, {
+      customerGroupId: 'grp-b',
+      customerEntityId: 'cust-b',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'wh-a',
+      orderDate: '2026-04-22',
+      actorAuthUserId: 'u-sales-b',
+      lines: [
+        {
+          productId: 'prod-butter',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+
+    // Finance (global scope) sees both groups and both batches
+    const finOpts = await request(finApp).get('/api/customer-business/lineage-options').expect(200)
+    expect(finOpts.body.customers.map((c: { key: string }) => c.key)).toEqual(
+      expect.arrayContaining(['group:grp-a', 'group:grp-b']),
+    )
+    expect(finOpts.body.batches.map((b: { batchId: string }) => b.batchId)).toEqual(
+      expect.arrayContaining([batchA.dispatchBatchId, batchB.dispatchBatchId]),
+    )
+
+    // Manager of salesA sees only Group A & batchA, gets 404 for batchB
+    const mgrOpts = await request(mgrApp).get('/api/customer-business/lineage-options').expect(200)
+    expect(mgrOpts.body.customers.map((c: { key: string }) => c.key)).toEqual(['group:grp-a'])
+    expect(mgrOpts.body.batches.map((b: { batchId: string }) => b.batchId)).toContain(batchA.dispatchBatchId)
+    expect(mgrOpts.body.batches.map((b: { batchId: string }) => b.batchId)).not.toContain(batchB.dispatchBatchId)
+
+    const mgrBatchA = await request(mgrApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'batch', anchorId: batchA.dispatchBatchId })
+      .expect(200)
+    expect(mgrBatchA.body.anchor.anchorKind).toBe('batch')
+    expect(mgrBatchA.body.downstreamSales.map((s: { folioContractId: string }) => s.folioContractId)).toEqual([saleA.id])
+
+    await request(mgrApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'batch', anchorId: batchB.dispatchBatchId })
+      .expect(404)
+  })
 })

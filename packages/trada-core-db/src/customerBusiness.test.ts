@@ -17,7 +17,10 @@ import {
   queryCustomerBusinessOrders,
   queryCustomerBusinessWorkspace,
 } from './customerBusiness.js'
-import { queryCustomerBusinessLineage } from './customerBusinessLineage.js'
+import {
+  queryCustomerBusinessLineage,
+  queryCustomerBusinessLineageOptions,
+} from './customerBusinessLineage.js'
 import {
   PENDING_ATTRIBUTION_BUCKET_KEY,
   STOCKPILE_PURCHASE_BUCKET_KEY,
@@ -1890,5 +1893,196 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
       { customerKey: 'group:fg-alpha' },
     )
     expect(emptyWs).toBeNull()
+  })
+
+  it('[Item #17] supports batch-anchored 4-ring lineage with strict scope isolation and cascading lineage-options filtering', async () => {
+    const { pool, saleA, saleB, buyShared, batchA, batchB } = await createFixturePool()
+
+    // 1. Admin batch anchor on warehouse-dispatched batchA: Ring 1 warehouse_pool -> Ring 2 batchA -> Ring 3 saleA -> Ring 4 deal-alpha-1 & fg-alpha
+    const adminBatchLineage = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: batchA.dispatchBatchId },
+    )
+    expect(adminBatchLineage).not.toBeNull()
+    expect(adminBatchLineage!.anchor.anchorKind).toBe('batch')
+    expect(adminBatchLineage!.anchor.anchorId).toBe(batchA.dispatchBatchId)
+    expect(adminBatchLineage!.anchor.dispatchBatchId).toBe(batchA.dispatchBatchId)
+    expect(adminBatchLineage!.fulfillmentHub.batches).toHaveLength(1)
+    expect(adminBatchLineage!.fulfillmentHub.batches[0]?.isAnchor).toBe(true)
+    expect(adminBatchLineage!.fulfillmentHub.batches[0]?.dispatchBatchId).toBe(batchA.dispatchBatchId)
+    expect(adminBatchLineage!.upstreamPurchases.map((u) => u.kind)).toEqual(['warehouse_pool'])
+    expect(adminBatchLineage!.downstreamSales.map((s) => s.folioContractId)).toEqual([saleA.id])
+    expect(adminBatchLineage!.attribution.customerKey).toBe('group:fg-alpha')
+    expect(adminBatchLineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual(['deal-alpha-1'])
+    // Batch-focused lineage must NOT dump unrelated supplyPlans or other batches
+    expect(adminBatchLineage!.fulfillmentHub.supplyPlans).toEqual([])
+    expect(adminBatchLineage!.edges.some((e) => e.fromNodeId === 'warehouse:fl-wh')).toBe(true)
+    expect(adminBatchLineage!.edges.some((e) => e.toNodeId === `sale:${saleA.id}`)).toBe(true)
+
+    // 2. Scope isolation on batch anchor: Alpha-scoped user can read batchA, CANNOT read Beta-only batchB
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const alphaBatchA = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: batchA.dispatchBatchId },
+    )
+    expect(alphaBatchA).not.toBeNull()
+    expect(alphaBatchA!.attribution.customerKey).toBe('group:fg-alpha')
+
+    const alphaBatchB = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: batchB.dispatchBatchId },
+    )
+    expect(alphaBatchB).toBeNull()
+
+    // Alpha-scoped user passing unauthorized customerKey with visible batchA MUST also return null
+    const alphaCrossCust = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: batchA.dispatchBatchId, customerKey: 'group:fg-beta' },
+    )
+    expect(alphaCrossCust).toBeNull()
+
+    // Cross-group mixed batch: Alpha user sees only Alpha's sale allocation, Beta sale is masked
+    const mixedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-25',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 500,
+          orderedQtyTon: 10,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+    const alphaMixed = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: mixedBatch.dispatchBatchId },
+    )
+    expect(alphaMixed).not.toBeNull()
+    expect(alphaMixed!.upstreamPurchases.map((u) => u.folioContractId)).toEqual([buyShared.id])
+    expect(alphaMixed!.downstreamSales.map((s) => s.folioContractId)).toEqual([saleA.id])
+    expect(alphaMixed!.fulfillmentHub.batches[0]?.maskedSaleAllocationCount).toBe(1)
+    expect(alphaMixed!.edges.some((e) => e.fromNodeId === `purchase:${buyShared.id}`)).toBe(true)
+
+    // 3. Cascading lineage-options query & unauthorized pruning
+    const adminAllOptions = await queryCustomerBusinessLineageOptions(pool, { mode: 'all' })
+    expect(adminAllOptions.customers.map((c) => c.key)).toEqual(
+      expect.arrayContaining(['group:fg-alpha', 'group:fg-beta']),
+    )
+    expect(adminAllOptions.deals.map((d) => d.id)).toEqual(expect.arrayContaining(['deal-alpha-1', 'deal-beta-1']))
+    expect(adminAllOptions.batches.map((b) => b.batchId)).toEqual(
+      expect.arrayContaining([batchA.dispatchBatchId, batchB.dispatchBatchId, mixedBatch.dispatchBatchId]),
+    )
+    expect(adminAllOptions.defaultAnchor).not.toBeNull()
+
+    // Filter by customerKey = group:fg-alpha -> narrows deals, contracts, batches cleanly
+    const alphaFilterOptions = await queryCustomerBusinessLineageOptions(pool, { mode: 'all' }, {
+      customerKey: 'group:fg-alpha',
+    })
+    expect(alphaFilterOptions.deals.map((d) => d.id)).toEqual(['deal-alpha-1'])
+    expect(alphaFilterOptions.contracts.some((c) => c.folioContractId === saleB.id)).toBe(false)
+    expect(alphaFilterOptions.batches.some((b) => b.batchId === batchB.dispatchBatchId)).toBe(false)
+    expect(alphaFilterOptions.batches.some((b) => b.batchId === batchA.dispatchBatchId)).toBe(true)
+
+    // Filter by contractId = saleA.id -> narrows batches to those touching saleA
+    const saleAOptions = await queryCustomerBusinessLineageOptions(pool, { mode: 'all' }, {
+      customerKey: 'group:fg-alpha',
+      dealId: 'deal-alpha-1',
+      contractId: saleA.id,
+    })
+    expect(saleAOptions.batches.map((b) => b.batchId).sort()).toEqual(
+      [batchA.dispatchBatchId, mixedBatch.dispatchBatchId].sort(),
+    )
+
+    // Alpha-scoped user: Beta customer/deal/contract/batch MUST be completely pruned even when queried directly!
+    const alphaScopedOptions = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    expect(alphaScopedOptions.customers.map((c) => c.key)).toEqual(['group:fg-alpha'])
+    expect(alphaScopedOptions.deals.map((d) => d.id)).toEqual(['deal-alpha-1'])
+    expect(alphaScopedOptions.contracts.some((c) => c.folioContractId === saleB.id)).toBe(false)
+    expect(alphaScopedOptions.batches.some((b) => b.batchId === batchB.dispatchBatchId)).toBe(false)
+    // On mixedBatch (Alpha 6t visible, Beta 4t hidden), saleB contract number must NOT leak AND quantityTon must match visible 6t (never 10t whole-truck!)
+    const mixedOpt = alphaScopedOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
+    expect(mixedOpt.saleContractNumbers).not.toContain(saleB.code)
+    expect(mixedOpt.quantityTon).toBe(6)
+    expect(alphaMixed!.fulfillmentHub.batches[0]?.orderedQtyTon).toBe(6)
+
+    // Admin has Alpha + Beta scope: filtering by customerKey=group:fg-alpha finds mixedBatch,
+    // and BOTH dropdown quantityTon and batch-anchored canvas report admin's full visible 10t (100% consistent!)
+    const adminMixedOpt = adminAllOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
+    expect(adminMixedOpt.quantityTon).toBe(10)
+    const adminAlphaMixedOpt = alphaFilterOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
+    expect(adminAlphaMixedOpt.quantityTon).toBe(10)
+    const adminAlphaMixedCanvas = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: mixedBatch.dispatchBatchId, customerKey: 'group:fg-alpha' },
+    )
+    expect(adminAlphaMixedCanvas!.fulfillmentHub.batches[0]?.orderedQtyTon).toBe(10)
+
+    // Cross-customer batch where visible Alpha allocation lacks tonnage while whole-line ordered_qty_ton=10t (includes hidden Beta 4t):
+    // BOTH dropdown quantityTon AND batch canvas orderedQtyTon MUST be null (NEVER fall back to whole-line 10t!)
+    const truncatedUnweighedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-26',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 500,
+          orderedQtyTon: 10,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `UPDATE pacta.contract_allocations
+       SET allocated_ordered_qty_ton = NULL, allocated_pickup_qty_ton = NULL, allocated_received_qty_ton = NULL
+       WHERE fulfillment_line_id = $1 AND folio_contract_id = $2`,
+      [truncatedUnweighedBatch.lineIds[0], saleA.id],
+    )
+    const truncatedOptions = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    const truncatedOpt = truncatedOptions.batches.find((b) => b.batchId === truncatedUnweighedBatch.dispatchBatchId)!
+    expect(truncatedOpt.quantityTon).toBeNull()
+    const truncatedCanvas = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: truncatedUnweighedBatch.dispatchBatchId },
+    )
+    expect(truncatedCanvas!.fulfillmentHub.batches[0]?.orderedQtyTon).toBeNull()
+
+    // Alpha-scoped user requesting unauthorized customerKey=group:fg-beta -> returns empty deals/contracts/batches
+    const alphaProbeBeta = await queryCustomerBusinessLineageOptions(pool, alphaScope, {
+      customerKey: 'group:fg-beta',
+    })
+    expect(alphaProbeBeta.customers.map((c) => c.key)).toEqual(['group:fg-alpha'])
+    expect(alphaProbeBeta.deals).toEqual([])
+    expect(alphaProbeBeta.contracts).toEqual([])
+    expect(alphaProbeBeta.batches).toEqual([])
+    expect(alphaProbeBeta.defaultAnchor).toBeNull()
   })
 })

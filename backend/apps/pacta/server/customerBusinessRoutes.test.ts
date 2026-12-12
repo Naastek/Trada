@@ -332,7 +332,7 @@ async function createPanoramaFixture() {
     authOverride: { authUserId: 'u-grp-a', username: 'disp_a', displayName: '华东调度员', isPlatformAdmin: false },
   })
 
-  return { adminApp, emptyApp, grpAApp, pool, saleA, saleB, purchaseShared }
+  return { adminApp, emptyApp, grpAApp, pool, saleA, saleB, purchaseShared, batchA, batchB }
 }
 
 describe('Pacta customer-business panorama routes & empty-scope security', () => {
@@ -501,5 +501,51 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
     // Pacta boundary: never expose net profit / gross margin / cash flow keys
     const bodyText = JSON.stringify(res.body)
     expect(bodyText).not.toMatch(/grossProfit|netMargin|maxCashOccupied|verifiedProfit/i)
+  })
+
+  it('serves GET /api/customer-business/lineage-options and batch-anchored lineage with strict Pacta scope isolation', async () => {
+    const { adminApp, grpAApp, emptyApp, saleA, saleB, purchaseShared, batchA, batchB } = await createPanoramaFixture()
+
+    // Empty-scope user gets empty options and 404 on batch lineage
+    const emptyOpts = await request(emptyApp).get('/api/customer-business/lineage-options').expect(200)
+    expect(emptyOpts.body).toEqual({
+      customers: [],
+      deals: [],
+      contracts: [],
+      batches: [],
+      defaultAnchor: null,
+    })
+    await request(emptyApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'batch', anchorId: batchA.dispatchBatchId })
+      .expect(404)
+
+    // Group A user sees only Group A in options and can trace batchA, but gets 404 for batchB
+    const grpAOpts = await request(grpAApp).get('/api/customer-business/lineage-options').expect(200)
+    expect(grpAOpts.body.customers.map((c: { key: string }) => c.key)).toEqual(['group:grp-a'])
+    expect(grpAOpts.body.batches.map((b: { batchId: string }) => b.batchId)).toContain(batchA.dispatchBatchId)
+    expect(grpAOpts.body.batches.map((b: { batchId: string }) => b.batchId)).not.toContain(batchB.dispatchBatchId)
+    expect(grpAOpts.body.defaultAnchor).not.toBeNull()
+
+    const grpABatchRes = await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'order', anchorId: batchA.dispatchBatchId })
+      .expect(200)
+    expect(grpABatchRes.body.anchor.anchorKind).toBe('batch')
+    expect(grpABatchRes.body.fulfillmentHub.batches[0]?.isAnchor).toBe(true)
+    expect(grpABatchRes.body.upstreamPurchases.map((u: { folioContractId: string }) => u.folioContractId)).toEqual([purchaseShared.id])
+    expect(grpABatchRes.body.downstreamSales.map((s: { folioContractId: string }) => s.folioContractId)).toEqual([saleA.id])
+
+    await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'batch', anchorId: batchB.dispatchBatchId })
+      .expect(404)
+
+    // Admin sees both batches and can filter options by contractId
+    const adminFiltered = await request(adminApp)
+      .get('/api/customer-business/lineage-options')
+      .query({ customerKey: 'group:grp-b', contractId: saleB.id })
+      .expect(200)
+    expect(adminFiltered.body.batches.map((b: { batchId: string }) => b.batchId)).toEqual([batchB.dispatchBatchId])
   })
 })
