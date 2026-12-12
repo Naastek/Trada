@@ -15,7 +15,7 @@ import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
 import { PageActions } from "@trada/ui/layout"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
-import { checkPassAuthSession } from '../../../integrations/passAuthSession'
+import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { useConfirmDialog } from "@trada/ui/surfaces"
@@ -33,7 +33,6 @@ import { selectionFromInputDraft } from "./workflowDraftState"
 import { type Selection } from "./workflowTypes"
 import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type FinanceSubview, type GlobalLedgerTab, type View } from "./workspaceModel";
 import { RICHER_VIEW_PRELOAD_CONFIG, ViewContent } from "./views/ViewContent";
-import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from "./shellSessionSnapshot";
 
 const loadContractEditorModal = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal }));
 const loadContractDetails = () => import("./ContractDetails").then((m) => ({ default: m.ContractDetails }));

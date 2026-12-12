@@ -7,7 +7,7 @@ import {
   writeCachedStokaEndpoint,
 } from '../../sessionDataCache'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { compactDateTime, displayDate, todayLocalDate, ton } from '../../utils/format'
+import { compactDateTime, displayDate, todayLocalDate, ton, tonWithUnit } from '../../utils/format'
 import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from './CoverageBoardPage'
@@ -83,11 +83,11 @@ function riskMatches(riskLevel: WarehouseInventoryRow['riskLevel'], filter: Risk
 }
 
 function forecastQuantityLabel(value: string, forecastKnown: boolean | undefined) {
-  return forecastKnown !== false ? `${ton(value)} 吨` : '待确认'
+  return forecastKnown !== false ? tonWithUnit(value) : '待确认'
 }
 
 function currentInventoryLabel(value: string | null) {
-  return value === null ? '待确认' : `${ton(value)} 吨`
+  return value === null ? '待确认' : tonWithUnit(value)
 }
 
 function shortageLabel(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'currentShortageQtyTon' | 'futureShortageQtyTon' | 'forecastKnown'>) {
@@ -441,9 +441,9 @@ export function WarehouseInventoryPage({
               rowClassName={(row) => demandCustomerRiskRowClass(row, selectedPool.forecastKnown)}
               columns={[
                 { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') },
-                { key: 'required', title: '需求', width: 'quantity', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
-                { key: 'allocated', title: '已覆盖', width: 'quantity', render: (row) => `${ton(row.allocatedQtyTon)} 吨` },
-                { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'required', title: '需求', width: 'quantity', render: (row) => tonWithUnit(row.requiredQtyTon) },
+                { key: 'allocated', title: '已覆盖', width: 'quantity', render: (row) => tonWithUnit(row.allocatedQtyTon) },
+                { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => tonWithUnit(row.shortageQtyTon) },
                 { key: 'date', title: '最近缺口', width: 'date', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
                 { key: 'accepted', title: '供应/备选产品', width: 'wide-content', render: (row) => {
                   const ids = new Set((row.acceptedProductIds as string[]) ?? [])
@@ -597,10 +597,10 @@ export function WarehouseInventoryPage({
               { key: 'kind', title: '类型', width: 'status', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },
               { key: 'source', title: '来源', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryHistoryPoint).sourceLabel || (row as unknown as WarehouseInventoryHistoryPoint).source) },
               { key: 'effective', title: '生效日期', width: 'date', render: (row) => displayDate(String((row as unknown as WarehouseInventoryHistoryPoint).effectiveDate)) },
-              { key: 'qty', title: '数量', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryHistoryPoint).qtyTon)} 吨` },
+              { key: 'qty', title: '数量', width: 'quantity', render: (row) => tonWithUnit((row as unknown as WarehouseInventoryHistoryPoint).qtyTon) },
               { key: 'balance', title: '结余', width: 'quantity', render: (row) => {
                 const point = row as unknown as WarehouseInventoryHistoryPoint
-                return point.balanceQtyTon == null ? '-' : `${ton(point.balanceQtyTon)} 吨`
+                return point.balanceQtyTon == null ? '-' : tonWithUnit(point.balanceQtyTon)
               } },
               { key: 'shipment', title: '船期', width: 'identity', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).shipmentCode ?? '-' },
               { key: 'happened', title: '记录时间', width: 'date', render: (row) => compactDateTime(String((row as unknown as WarehouseInventoryHistoryPoint).happenedAt)) },

@@ -6,6 +6,7 @@ import {
 } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import {
+  readShellSessionSnapshot,
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
@@ -14,7 +15,6 @@ import {
   readCachedSealBootstrapEntry,
   writeCachedSealBootstrap,
 } from '../sessionDataCache'
-import { readShellSessionSnapshot } from '../shellSessionSnapshot'
 import type {
   FeishuAdminConnection,
   FeishuBindingStatus,

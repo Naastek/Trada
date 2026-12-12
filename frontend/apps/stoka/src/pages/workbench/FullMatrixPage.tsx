@@ -30,6 +30,7 @@ import {
   planningProducts,
   todayLocalDate,
   ton,
+  tonWithUnit,
 } from '../../utils/format'
 
 export type { FullMatrixContext } from './fullMatrixHelpers'
@@ -526,7 +527,7 @@ export function FullMatrixPage({
               onClick: summaryReadState ? undefined : () => openSummaryDrawer('观察范围预计入仓', '按同仓 SKU 的预计入仓吨数汇总，不代表船舶或航次数量。', inboundRows, (cell) => (cell.inboundEvents ?? []).some((event) => event.date >= from && event.date <= to)),
             },
             {
-              id: 'lowest-projected-balance', label: '最低期末余量', value: `${ton(summary.lowestProjectedBalanceQtyTon)} 吨`,
+              id: 'lowest-projected-balance', label: '最低期末余量', value: tonWithUnit(summary.lowestProjectedBalanceQtyTon),
               description: summaryReadState ? undefined : lowestRow ? `${lowestRow.productName}，${lowestRow.warehouseName}` : '当前筛选范围暂无组合',
               icon: <TrendingDown aria-hidden="true" size={16} />, severity: summary.lowestProjectedBalanceQtyTon !== null && n(summary.lowestProjectedBalanceQtyTon) < 0 ? 'warning' : 'info',
               state: summaryReadState ?? (hasUnknownProjection || summary.lowestProjectedBalanceQtyTon === null ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel, active: !summaryReadState && summary.lowestProjectedBalanceQtyTon !== null,
@@ -742,7 +743,7 @@ export function FullMatrixPage({
                       <span className="full-matrix-dimension__product">
                         <span title={row.productName}>{row.productName}</span>
                         <span className="full-matrix-dimension__stock">
-                          {ton(row.currentInventoryQtyTon)}吨
+                          {tonWithUnit(row.currentInventoryQtyTon, { compact: true })}
                         </span>
                       </span>
                     </th>
@@ -931,7 +932,7 @@ export function FullMatrixPage({
                           </span>
                           <span>
                             <small>订单量</small>
-                            <strong>{ton(order.qtyTon)} 吨</strong>
+                            <strong>{tonWithUnit(order.qtyTon)}</strong>
                           </span>
                           <span>
                             <small>到港</small>
@@ -986,7 +987,7 @@ export function FullMatrixPage({
                 {detail.inventories.length ? (
                   <div className="full-matrix-inventory-strip" aria-label="库存快照">
                     <span>库存快照</span>
-                    <strong>{ton(detail.inventories[0].onHandQtyTon)} 吨</strong>
+                    <strong>{tonWithUnit(detail.inventories[0].onHandQtyTon)}</strong>
                     <small>库存有效日期 {displayDate(detail.inventories[0].balanceDate)}，来源 {detail.inventories[0].updateSource}</small>
                   </div>
                 ) : null}
@@ -1023,7 +1024,7 @@ export function FullMatrixPage({
               columns={[
                 { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productName) },
                 { key: 'warehouse', title: '大仓', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
-                { key: 'current', title: '当前库存', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
+                { key: 'current', title: '当前库存', width: 'quantity', render: (row) => tonWithUnit((row as unknown as FullMatrixRow).currentInventoryQtyTon) },
                 { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${forecastBalanceLabel((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
                 { key: 'date', title: summaryDrawer.dateKind === 'stockout' ? '最早断货日' : '最早风险日', width: 'date', render: (row) => displayDate(summaryDrawer.dateKind === 'stockout' ? stockoutDate(row as unknown as FullMatrixRow) : (row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { clearAllPactaCaches } from './dataCache'
-import { clearShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import type { PactaBootstrapResponse } from './types'
 
 const nonAdminBootstrap: PactaBootstrapResponse = {

@@ -27,7 +27,7 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
-import { checkPassAuthSession } from '../../../integrations/passAuthSession'
+import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { formatDate, formatDateTime } from '@trada/ui/format'
 import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
@@ -49,7 +49,6 @@ import { SupplierSubtypeCreateModal } from '../../../integrations/folioCatalog/S
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 import { clearAllSwrCaches, readActiveShellAuthUserId } from '../../../integrations/folioCatalog/sessionDataCache'
 import { folioHistoryDefaultCache, folioTasksDefaultCache } from './pageCaches'
-import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import * as taskApi from './taskApi'
 
 const loadCatalogEditorFields = () => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields }))

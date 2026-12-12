@@ -1,6 +1,6 @@
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
-import { TableViewSyncProvider } from './components/TableViewSyncProvider'
+import { TableViewSyncProvider } from '../../../integrations/tableViewPreference'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'

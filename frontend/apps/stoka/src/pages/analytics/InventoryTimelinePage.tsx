@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeWarehouses, displayDate, n, planningCustomers, planningProducts, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, displayDate, n, planningCustomers, planningProducts, productName, todayLocalDate, ton, tonWithUnit, warehouseName } from '../../utils/format'
 import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -167,7 +167,7 @@ function sumKnown(points: TrendPoint[], read: (point: TrendPoint) => unknown) {
 
 function balanceLabel(value: unknown) {
   const quantity = knownBalance(value)
-  return quantity === null ? '待确认' : `${ton(quantity)} 吨`
+  return quantity === null ? '待确认' : tonWithUnit(quantity)
 }
 
 function boundedDate(value: string, min: string, max: string) {
@@ -583,7 +583,7 @@ export function InventoryTimelinePage({
               onClick: summaryDataState ? undefined : selectMinBalancePoint,
             },
             {
-              id: 'orders', label: '订单需求', value: `${ton(trendSummary.orders)} 吨`,
+              id: 'orders', label: '订单需求', value: tonWithUnit(trendSummary.orders),
               description: summaryDataState ? undefined : '查询窗口内已发布客户订单吨数', severity: 'info', state: summaryDataState ?? 'ready', statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : undefined, active: !summaryDataState && trendSummary.orders > 0,
               onClick: summaryDataState ? undefined : () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0),
             },

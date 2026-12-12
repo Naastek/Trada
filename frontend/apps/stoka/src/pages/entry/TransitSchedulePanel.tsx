@@ -17,7 +17,7 @@ import {
   type DataTableColumn,
   type TableFilterChip,
 } from '../../components/Primitives'
-import { displayDate, displayDateRange, n, ton } from '../../utils/format'
+import { displayDate, displayDateRange, n, ton, tonWithUnit } from '../../utils/format'
 import {
   defaultTransitSorts,
   emptyTransitFilters,
@@ -308,7 +308,7 @@ export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data:
         )}
       />
       <FormSummary tone="stats">
-        当前筛选 {rows.length} 条到港记录。{currentSnapshot ? `当前快照：${snapshotDateLabel}，${currentSnapshot.line_count} 条，${ton(currentSnapshot.total_quantity_ton)} 吨。` : null}
+        当前筛选 {rows.length} 条到港记录。{currentSnapshot ? `当前快照：${snapshotDateLabel}，${currentSnapshot.line_count} 条，${tonWithUnit(currentSnapshot.total_quantity_ton)}。` : null}
       </FormSummary>
       {snapshotError ? <FormSummary>{snapshotError}</FormSummary> : null}
     </Panel>

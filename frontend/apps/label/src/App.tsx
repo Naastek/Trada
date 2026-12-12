@@ -14,12 +14,11 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
-import { checkPassAuthSession } from '../../../integrations/passAuthSession'
+import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, takeLatestLabelEtags, toast } from './api'
 import { LabelWorkspaceContent, type LabelFolioEditorState } from './LabelWorkspaceContent'
 import { LabelManualPage } from './LabelManualPage'
 import { contentDateError, labelContents, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
-import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearLabelSessionCache, readCachedLabelBootstrap, writeCachedLabelBootstrap } from './sessionDataCache'
 
 const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/')}`

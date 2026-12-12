@@ -49,7 +49,7 @@ import {
 import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { FOLIO_SESSION_EXPIRED_EVENT, prefetchFolioBootstrap } from '../../../integrations/folioCatalog/api'
 import { clearAllSwrCaches, readActiveShellAuthUserId } from '@trada/ui/sessionDataCache'
-import { checkPassAuthSession } from '../../../integrations/passAuthSession'
+import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import {
   clearAllPactaCaches,
@@ -67,7 +67,6 @@ import type {
   VarianceClaimDeepLink,
 } from './components/CostsVariancesPage'
 import type { OrderEntryLaunch } from './draftLaunch'
-import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
 
 const loadContractEntryPage = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage }))

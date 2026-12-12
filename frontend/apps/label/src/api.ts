@@ -2,6 +2,7 @@ import { createBrowserTransport, isReadOnlyPreviewActive } from '@trada/shared/b
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { createToastDispatcher } from '@trada/ui/toast'
 import {
+  readShellSessionSnapshot,
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../integrations/passAuthSession'
@@ -12,7 +13,6 @@ import {
   readCachedLabelCatalogEntry,
   writeCachedLabelCatalog,
 } from './sessionDataCache'
-import { readShellSessionSnapshot } from './shellSessionSnapshot'
 
 export const SESSION_EXPIRED_EVENT = 'label:session-expired'
 export const TOAST_EVENT = 'label:toast'

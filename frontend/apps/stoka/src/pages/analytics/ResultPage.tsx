@@ -14,7 +14,7 @@ import { AppData, User } from '../../types'
 import { getPlanViewToken } from '../../planViewContext'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { normalizeShortageStatus, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
-import { activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, planningCustomers, ton, warehouseName } from '../../utils/format'
+import { activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, planningCustomers, ton, tonWithUnit, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type ShortageWorklistRow = CoverageContext & {
@@ -608,7 +608,7 @@ export function ResultPage({
       sortField: 'shortage',
       render: (row) => (
         <span className={n(row.shortageQtyTon) > 0 ? 'shortage-quantity shortage-quantity--danger' : 'shortage-quantity'}>
-          {ton(row.shortageQtyTon)} 吨
+          {tonWithUnit(row.shortageQtyTon)}
         </span>
       ),
     },
@@ -658,7 +658,7 @@ export function ResultPage({
               {
                 id: 'shortage-quantity',
                 label: '待补总吨数',
-                value: `${ton(totals.shortage)} 吨`,
+                value: tonWithUnit(totals.shortage),
                 description: '当前筛选条件下所有缺口的合计吨数',
                 icon: <Scale size={14} aria-hidden="true" />,
                 severity: totals.shortage > 0 ? 'critical' : 'normal', active: totals.shortage > 0,
@@ -677,7 +677,7 @@ export function ResultPage({
               {
                 id: 'covered-supply',
                 label: '已覆盖来源',
-                value: `${ton(totals.allocated)} 吨`,
+                value: tonWithUnit(totals.allocated),
                 description: '已由当前库存或船期安排分配覆盖的吨数',
                 icon: <PackageCheck size={14} aria-hidden="true" />,
                 severity: 'info', active: totals.allocated > 0,
@@ -762,7 +762,7 @@ export function ResultPage({
           <>
             <Panel
               title={`安排建议：${selected.customerName} / ${selected.productName}`}
-              hint={`${displayDate(selected.demandDate)} 前入仓 ${ton(selected.shortageQtyTon)} 吨`}
+              hint={`${displayDate(selected.demandDate)} 前入仓 ${tonWithUnit(selected.shortageQtyTon)}`}
               actions={(
                 <PageActions>
                   {canOpenTrend ? (
@@ -777,9 +777,9 @@ export function ResultPage({
               <div className="drawer-metrics">
                 <div><span>到仓截止</span><strong>{displayDate(selected.demandDate)}</strong></div>
                 <div><span>建议生产</span><strong>{suggestedProductionLabel(selected.demandDate, productionLeadDayCount)}</strong></div>
-                <div><span>需安排</span><strong>{ton(selected.shortageQtyTon)} 吨</strong></div>
-                <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
-                <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
+                <div><span>需安排</span><strong>{tonWithUnit(selected.shortageQtyTon)}</strong></div>
+                <div><span>应供量</span><strong>{tonWithUnit(selected.requiredQtyTon)}</strong></div>
+                <div><span>已覆盖</span><strong>{tonWithUnit(selected.allocatedQtyTon)}</strong></div>
               </div>
               {(selected.reason || selected.suggestedAction) ? <p className="muted">{[selected.reason, selected.suggestedAction].filter(Boolean).join('，')}</p> : null}
             </Panel>
@@ -807,7 +807,7 @@ export function ResultPage({
                     { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
                     { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
                     { key: 'required', title: '需求吨数', width: 'quantity', render: (row) => String(row.required_qty_ton ?? '-') },
-                    { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
+                    { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => tonWithUnit(row.shortage_qty_ton) },
                   ]} />
                 </Panel>
               </>
@@ -826,7 +826,7 @@ export function ResultPage({
           >
             <FormSummary tone="plain">
               <strong>{editingShortage.row.customerName} / {editingShortage.row.productName}</strong>
-              <p>{editingShortage.row.warehouseName}，{displayDate(editingShortage.row.demandDate)} 前入仓，{ton(editingShortage.row.shortageQtyTon)} 吨</p>
+              <p>{editingShortage.row.warehouseName}，{displayDate(editingShortage.row.demandDate)} 前入仓，{tonWithUnit(editingShortage.row.shortageQtyTon)}</p>
             </FormSummary>
             <Field
               label="负责人"

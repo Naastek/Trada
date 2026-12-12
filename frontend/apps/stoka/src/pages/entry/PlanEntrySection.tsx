@@ -4,7 +4,7 @@ import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import type { AppData, CustomerPlanRow, User } from '../../types'
 import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, TableFilterNumber, TableControlSummary, type TableFilterChip, type DataTableColumn } from '../../components/Primitives'
 import { formatPlanPeriod, PLAN_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
-import { percent, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { percent, productName, todayLocalDate, ton, tonWithUnit, warehouseName } from '../../utils/format'
 import { createPlanAchievementReader, type PlanAchievement } from './planAchievement'
 import { filterAndSortPlanRows, planTableStateUpdates, readPlanTableState, type PlanTableFilters, type PlanTableRow, type PlanTableSortField } from '../../planTableControls'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -53,7 +53,7 @@ function fulfillmentLabel(value: PlanAchievement) {
   if (value.originalQtyTon === 0) return '无计划基数'
   const variance = Number((value.orderedQtyTon - value.originalQtyTon).toFixed(6))
   if (variance === 0) return '正好'
-  return `${variance > 0 ? '超出' : '不足'} ${ton(Math.abs(variance))} 吨`
+  return `${variance > 0 ? '超出' : '不足'} ${tonWithUnit(Math.abs(variance))}`
 }
 
 function Achievement({ value, ended = false }: { value: PlanAchievement; ended?: boolean }) {
@@ -127,7 +127,7 @@ export function PlanEntrySection({
   function sum(field: 'originalQtyTon' | 'remainingQtyTon' | 'adjustedQtyTon' | 'extraQtyTon') {
     if (!currentRows.length) return '—'
     const values = currentRows.map((row) => row[field])
-    return values.some((value) => value === null) ? '待确认' : `${ton(values.reduce<number>((total, value) => total + (value ?? 0), 0))} 吨`
+    return values.some((value) => value === null) ? '待确认' : tonWithUnit(values.reduce<number>((total, value) => total + (value ?? 0), 0))
   }
   const options = (key: 'product' | 'month' | 'warehouse') => [...new Map(rows.map((row) => key === 'product' ? [row.plan.productId, row.productName] : key === 'warehouse' ? [row.split?.warehouseId ?? 'unassigned', row.warehouseName] : [row.plan.planStartDate.slice(0, 7), row.plan.planStartDate.slice(0, 7)])).entries()].map(([value, label]) => ({ value, label }))
 

@@ -1,5 +1,5 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
-import { TableViewSyncProvider } from './components/TableViewSyncProvider'
+import { TableViewSyncProvider } from '../../../integrations/tableViewPreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'

@@ -2,6 +2,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { ModuleGrant } from '@trada/shared/moduleAccess'
 import { createBrowserTransport, isReadOnlyPreviewActive, parseContentDispositionFilename, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import {
+  readShellSessionSnapshot,
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
@@ -10,7 +11,6 @@ import {
   readCachedExpensesEndpoint,
   writeCachedExpensesEndpoint,
 } from '../sessionDataCache'
-import { readShellSessionSnapshot } from '../shellSessionSnapshot'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'

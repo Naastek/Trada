@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyData, type Product } from '../types'
-import { activeProducts, customerProducts, displayDate, percent, productSpec, ton } from './format'
+import { activeProducts, boxRate, customerProducts, displayDate, kg, n, percent, productSpec, ratio, ton, tonWithUnit } from './format'
 
 describe('business quantity formatting', () => {
   it('excludes pending records from operational product choices even with a stale binding', () => {
@@ -43,5 +43,36 @@ describe('business quantity formatting', () => {
     expect(percent(null)).toBe('—')
     expect(percent(85.25, 1)).toBe('85.3%')
     expect(percent(120, 2)).toBe('120%')
+  })
+
+  it('shows em dash instead of silent zero for missing quantities while preserving valid zero and numeric n()', () => {
+    expect(ton(null)).toBe('—')
+    expect(ton(undefined)).toBe('—')
+    expect(ton('')).toBe('—')
+    expect(ton('   ')).toBe('—')
+    expect(ton(0)).toBe('0')
+    expect(ton('0')).toBe('0')
+    expect(ton('0.000')).toBe('0')
+
+    expect(tonWithUnit(null)).toBe('—')
+    expect(tonWithUnit(undefined)).toBe('—')
+    expect(tonWithUnit('')).toBe('—')
+    expect(tonWithUnit('   ', { compact: true })).toBe('—')
+    expect(tonWithUnit(0)).toBe('0 吨')
+    expect(tonWithUnit('0')).toBe('0 吨')
+    expect(tonWithUnit('12.500')).toBe('12.5 吨')
+    expect(tonWithUnit('12.500', { compact: true })).toBe('12.5吨')
+
+    expect(kg(null)).toBe('—')
+    expect(kg('')).toBe('—')
+    expect(kg(0)).toBe('0')
+    expect(boxRate(undefined)).toBe('—')
+    expect(ratio('')).toBe('—')
+    expect(ratio('1.250')).toBe('1.25')
+
+    expect(n(null)).toBe(0)
+    expect(n(undefined)).toBe(0)
+    expect(n('')).toBe(0)
+    expect(n('12.5')).toBe(12.5)
   })
 })

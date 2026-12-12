@@ -53,7 +53,7 @@ import {
   orderedWorkspaceCustomers,
   resolveWorkspaceCustomerId,
 } from '../../demandOrderWorkspace'
-import { activeWarehouses, displayDate, planningCustomers, todayLocalDate, ton } from '../../utils/format'
+import { activeWarehouses, displayDate, planningCustomers, todayLocalDate, ton, tonWithUnit } from '../../utils/format'
 import './customerOrders.css'
 
 type DefaultCustomerPreference = Pick<
@@ -109,7 +109,7 @@ function contractNumbersLabel(order: CustomerOrderOverviewRow): string {
 }
 
 function formatQtyPair(boxes: number, qtyTon: string, unit: string): string {
-  return `${boxes.toLocaleString('zh-CN')} ${unit} · ${ton(qtyTon)} 吨`
+  return `${boxes.toLocaleString('zh-CN')} ${unit} · ${tonWithUnit(qtyTon)}`
 }
 
 function downloadOrderDetailsCsv(rows: CustomerOrderOverviewRow[], startDate: string, endDate: string) {
@@ -439,7 +439,7 @@ export function CustomerOrdersPage({
             ) : null}
             <div className="co-cell-stack">
               {row.agreedQtyTon !== null ? (
-                <span>{ton(row.agreedQtyTon)} 吨</span>
+                <span>{tonWithUnit(row.agreedQtyTon)}</span>
               ) : row.hasFrameworkContract ? (
                 <MicroStatus tone="info">框架协议</MicroStatus>
               ) : (
@@ -448,8 +448,8 @@ export function CustomerOrdersPage({
               {row.contractRemainingTon !== null ? (
                 <small className={Number(row.contractRemainingTon) < 0 ? 'co-over-dispatched' : 'muted'}>
                   {Number(row.contractRemainingTon) < 0
-                    ? `超发 ${ton(Math.abs(Number(row.contractRemainingTon)))} 吨`
-                    : `剩余可用 ${ton(row.contractRemainingTon)} 吨`}
+                    ? `超发 ${tonWithUnit(Math.abs(Number(row.contractRemainingTon)))}`
+                    : `剩余可用 ${tonWithUnit(row.contractRemainingTon)}`}
                 </small>
               ) : row.contractCount > 0 ? (
                 <small className="muted">{row.contractCount} 份合同</small>
@@ -513,7 +513,7 @@ export function CustomerOrdersPage({
       width: 'quantity',
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
-        return Number(row.periodPlanTon) > 0 ? `${ton(row.periodPlanTon)} 吨` : '—'
+        return Number(row.periodPlanTon) > 0 ? tonWithUnit(row.periodPlanTon) : '—'
       },
     },
     {
@@ -575,26 +575,26 @@ export function CustomerOrdersPage({
       width: 'quantity',
       render: (raw) => {
         const c = raw as CustomerOrderContractSummaryRow['contracts'][number]
-        return c.isFrameworkUnlimited ? '框架不限量' : c.agreedQtyTon != null ? `${ton(c.agreedQtyTon)} 吨` : '—'
+        return c.isFrameworkUnlimited ? '框架不限量' : c.agreedQtyTon != null ? tonWithUnit(c.agreedQtyTon) : '—'
       },
     },
     {
       key: 'pending',
       title: '整单累计未提货',
       width: 'quantity',
-      render: (raw) => `${ton((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeOrderedPendingPickupTon)} 吨`,
+      render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeOrderedPendingPickupTon),
     },
     {
       key: 'pickedUp',
       title: '整单累计已提货',
       width: 'quantity',
-      render: (raw) => `${ton((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeActualPickedUpTon)} 吨`,
+      render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeActualPickedUpTon),
     },
     {
       key: 'received',
       title: '整单累计已实收',
       width: 'quantity',
-      render: (raw) => `${ton((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeReceivedTon)} 吨`,
+      render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeReceivedTon),
     },
     {
       key: 'remaining',
@@ -606,15 +606,15 @@ export function CustomerOrdersPage({
         if (c.remainingAvailableTon == null) return '—'
         const num = Number(c.remainingAvailableTon)
         return num < 0
-          ? <span className="co-over-dispatched">超发 {ton(Math.abs(num))} 吨</span>
-          : `${ton(c.remainingAvailableTon)} 吨`
+          ? <span className="co-over-dispatched">超发 {tonWithUnit(Math.abs(num))}</span>
+          : tonWithUnit(c.remainingAvailableTon)
       },
     },
     {
       key: 'periodOrdered',
       title: '所选期间拿货',
       width: 'quantity',
-      render: (raw) => `${ton((raw as CustomerOrderContractSummaryRow['contracts'][number]).periodOrderedTon)} 吨`,
+      render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).periodOrderedTon),
     },
   ]
 
@@ -766,7 +766,7 @@ export function CustomerOrdersPage({
         const row = raw as CustomerOrderOverviewRow
         if (!row.coverageKnown) return <span className="muted">—</span>
         if (row.hasCoverageRisk && row.coverageShortageQtyTon) {
-          return <MicroStatus tone="danger" blocker>缺口 {ton(row.coverageShortageQtyTon)} 吨</MicroStatus>
+          return <MicroStatus tone="danger" blocker>缺口 {tonWithUnit(row.coverageShortageQtyTon)}</MicroStatus>
         }
         return <MicroStatus tone="ok">可覆盖</MicroStatus>
       },

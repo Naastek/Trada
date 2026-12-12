@@ -34,7 +34,7 @@ import {
 } from '../../components/Primitives'
 import type { TableViewConfig, TableViewPresetInput } from '@trada/ui/table'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeWarehouses, alertTypeLabel, displayDate, planningCustomers, planningProducts, statusLabels, ton } from '../../utils/format'
+import { activeWarehouses, alertTypeLabel, displayDate, planningCustomers, planningProducts, statusLabels, tonWithUnit } from '../../utils/format'
 import type { AppData, User } from '../../types'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort } from '../../tableControls'
 import { readInspectionContext, writeInspectionContext } from '../../inspectionContext'
@@ -251,7 +251,7 @@ function sourceFactText(fact: SupplyDemandSource['facts'][number]) {
   return String(fact.value)
 }
 function SupplyDemandSourceList({ sources }: { sources: SupplyDemandSource[] }) {
-  return <ul>{sources.map((source) => <li key={source.id}><strong>{source.label}</strong>，{sourceKindLabel(source.kind)}，{source.date ? displayDate(source.date) : '日期待确认'}，{source.qtyTon === null ? '数量未知' : `${ton(source.qtyTon)} 吨`}{source.customerName ? `，${source.customerName}` : ''}{source.facts.length ? <dl>{source.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{sourceFactText(fact)}</dd></div>)}</dl> : null}</li>)}</ul>
+  return <ul>{sources.map((source) => <li key={source.id}><strong>{source.label}</strong>，{sourceKindLabel(source.kind)}，{source.date ? displayDate(source.date) : '日期待确认'}，{source.qtyTon === null ? '数量未知' : tonWithUnit(source.qtyTon)}{source.customerName ? `，${source.customerName}` : ''}{source.facts.length ? <dl>{source.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{sourceFactText(fact)}</dd></div>)}</dl> : null}</li>)}</ul>
 }
 function groupSummaryText(summary: SupplyDemandSummary, pageCount: number) {
   return `全组 ${summary.comboCount} 组合 / ${summary.recordCount} 记录，本页 ${pageCount} 条，风险 ${summary.riskComboCount}，断货 ${summary.stockoutComboCount}，未处理预警 ${summary.openAlertCount}，最早断货 ${summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '—'}`
@@ -775,7 +775,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
               severity: response.summary.openAlertCount > 0 ? 'attention' : 'normal', active: alertFreshnessStatus === 'current' && response.summary.openAlertCount > 0,
             },
             {
-              id: 'lowest-balance', label: '最低库存', value: response.summary.lowestBalanceQtyTon === null ? '待确认' : `${ton(response.summary.lowestBalanceQtyTon)} 吨`,
+              id: 'lowest-balance', label: '最低库存', value: response.summary.lowestBalanceQtyTon === null ? '待确认' : tonWithUnit(response.summary.lowestBalanceQtyTon),
               description: '来自当前供需快照的最低预测库存余额',
               state: response.summary.lowestBalanceQtyTon === null ? 'unknown' : 'ready', statusLabel: '待确认',
               severity: response.summary.lowestBalanceQtyTon !== null && response.summary.lowestBalanceQtyTon < 0 ? 'warning' : 'info', active: response.summary.lowestBalanceQtyTon !== null,

@@ -1,4 +1,4 @@
-import { MISSING_VALUE, formatPercent, formatQuantity } from '@trada/ui/format'
+import { MISSING_VALUE, type DecimalInput, formatPercent, formatQuantity } from '@trada/ui/format'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
 export function dateOnly(value: unknown) {
   return value === null || value === undefined || value === '' ? '' : String(value).slice(0, 10)
@@ -34,20 +34,33 @@ export function numberInputText(value: unknown) {
   return Number.isFinite(parsed) ? String(parsed) : String(value)
 }
 
+function toDecimalInput(value: unknown): DecimalInput {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'number' || typeof value === 'bigint') return value
+  if (typeof value === 'string') return value.trim() === '' ? null : value
+  return null
+}
+
 export function ton(value: unknown) {
-  return formatQuantity(n(value), { scale: 3, trimZeros: true })
+  return formatQuantity(toDecimalInput(value), { scale: 3, trimZeros: true })
+}
+
+export function tonWithUnit(value: unknown, options?: { compact?: boolean }) {
+  const formatted = ton(value)
+  if (formatted === MISSING_VALUE) return MISSING_VALUE
+  return options?.compact ? `${formatted}吨` : `${formatted} 吨`
 }
 
 export function kg(value: unknown) {
-  return formatQuantity(n(value), { scale: 3, trimZeros: true })
+  return formatQuantity(toDecimalInput(value), { scale: 3, trimZeros: true })
 }
 
 export function boxRate(value: unknown) {
-  return formatQuantity(n(value), { scale: 3, trimZeros: true })
+  return formatQuantity(toDecimalInput(value), { scale: 3, trimZeros: true })
 }
 
 export function ratio(value: unknown) {
-  return formatQuantity(n(value), { scale: 2, trimZeros: true })
+  return formatQuantity(toDecimalInput(value), { scale: 2, trimZeros: true })
 }
 
 export function percent(value: unknown, digits = 1) {

@@ -5,7 +5,7 @@ import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
-import { displayDate, displayDateRange, percent, todayLocalDate, ton } from '../utils/format'
+import { displayDate, displayDateRange, percent, todayLocalDate, tonWithUnit } from '../utils/format'
 import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
 
 type PlanOrderComparisonSummary = {
@@ -403,7 +403,7 @@ export function PlanOrderComparisonPanel({
                 key: 'qtyTon',
                 title: '订单量',
                 width: 'quantity',
-                render: (row) => `${ton((row as unknown as PlanOrderComparisonOrderDetail).qtyTon)} 吨`,
+                render: (row) => tonWithUnit((row as unknown as PlanOrderComparisonOrderDetail).qtyTon),
               },
             ]}
           />
@@ -451,10 +451,10 @@ export function PlanOrderComparisonPanel({
         />
       </FilterGrid>
       <div className="plan-order-summary">
-        <span>计划 {ton(summary?.plannedQtyTon ?? 0)} 吨</span>
-        <span>订单 {ton(summary?.orderQtyTon ?? 0)} 吨</span>
+        <span>计划 {tonWithUnit(summary?.plannedQtyTon ?? 0)}</span>
+        <span>订单 {tonWithUnit(summary?.orderQtyTon ?? 0)}</span>
         <span>叫货率 {percent(summary?.fillRatePct, 1)}</span>
-        <span>差异 {ton(summary?.varianceQtyTon ?? 0)} 吨</span>
+        <span>差异 {tonWithUnit(summary?.varianceQtyTon ?? 0)}</span>
         <span>行数 {summary?.rowCount ?? 0}</span>
       </div>
       {error ? <p className="inline-error">{error}</p> : null}
@@ -476,7 +476,7 @@ export function PlanOrderComparisonPanel({
           },
           { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as ComparisonTableRow).productName) },
           { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => String((row as unknown as ComparisonTableRow).warehouseName) },
-          { key: 'planned', title: '计划量', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.plannedQtyTon)} 吨` },
+          { key: 'planned', title: '计划量', width: 'quantity', render: (row) => tonWithUnit((row as unknown as ComparisonTableRow).cell.plannedQtyTon) },
           {
             key: 'orders',
             title: '订单量',
@@ -485,7 +485,7 @@ export function PlanOrderComparisonPanel({
               const current = row as unknown as ComparisonTableRow
               const orders = current.cell.orders ?? []
               const active = activeDetailRowId === current.id
-              const label = `${ton(current.cell.orderQtyTon)} 吨`
+              const label = tonWithUnit(current.cell.orderQtyTon)
               if (orders.length === 0) return label
               return (
                 <button
@@ -513,7 +513,7 @@ export function PlanOrderComparisonPanel({
               )
             },
           },
-          { key: 'variance', title: '差异量', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.varianceQtyTon)} 吨` },
+          { key: 'variance', title: '差异量', width: 'quantity', render: (row) => tonWithUnit((row as unknown as ComparisonTableRow).cell.varianceQtyTon) },
           {
             key: 'fillRate',
             title: '叫货率',
@@ -523,7 +523,7 @@ export function PlanOrderComparisonPanel({
               return percent(fillRate, 1)
             },
           },
-          { key: 'uncovered', title: '未下单计划', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.uncoveredPlannedQtyTon)} 吨` },
+          { key: 'uncovered', title: '未下单计划', width: 'quantity', render: (row) => tonWithUnit((row as unknown as ComparisonTableRow).cell.uncoveredPlannedQtyTon) },
           {
             key: 'status',
             title: '状态',

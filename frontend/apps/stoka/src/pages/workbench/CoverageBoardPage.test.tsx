@@ -601,4 +601,32 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('renders em dash without unit when period detail tonnage is missing and keeps explicit zero with unit', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('/period-detail')) {
+        return jsonResponse({
+          demands: [
+            { demand_date: '2026-04-15', customer_name: '甲客户', product_name: 'SKU-A', warehouse_name: '上海仓', quantity_ton: null },
+            { demand_date: '2026-04-16', customer_name: '乙客户', product_name: 'SKU-B', warehouse_name: '上海仓', quantity_ton: '0' },
+          ],
+          allocations: [],
+          shortages: [
+            { demand_date: '2026-04-15', customer_name: '甲客户', product_name: 'SKU-A', warehouse_name: '上海仓', shortage_qty_ton: '', reason: '待核实' },
+          ],
+          replenishmentRequirements: [],
+          alerts: [],
+        })
+      }
+      if (String(input).includes('/coverage/overview')) return jsonResponse(overviewResponse)
+      return jsonResponse({ rows: [] })
+    })
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getAllByText('—').length).toBeGreaterThan(0)
+    expect(within(dialog).getByText('0 吨')).toBeInTheDocument()
+    expect(within(dialog).queryByText('— 吨')).not.toBeInTheDocument()
+  })
+
 })

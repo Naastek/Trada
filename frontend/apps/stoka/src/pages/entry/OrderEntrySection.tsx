@@ -7,7 +7,7 @@ import { Download } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, type DataTableColumn } from '../../components/Primitives'
 import { ORDER_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
-import { displayDate, kg, productName, productPackageUnit, ton, warehouseName } from '../../utils/format'
+import { displayDate, kg, productName, productPackageUnit, ton, tonWithUnit, warehouseName } from '../../utils/format'
 
 type OrderRow = {
   id: string
@@ -128,7 +128,7 @@ export function OrderEntrySection({ data, customerId }: {
   )
   return (
     <div id={ORDER_TABLE_PANEL_ID}>
-      <Panel title="客户订单记录" actions={<PageActions><span className="muted" role="status">{visibleRows.length ? `共 ${visibleRows.length} 笔，合计 ${ton(totalQuantityTon)} 吨` : '共 0 笔'}</span><SearchField ariaLabel="搜索客户订单" clearable placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={() => downloadOrders(visibleRows)}>导出 CSV</Button></PageActions>}>
+      <Panel title="客户订单记录" actions={<PageActions><span className="muted" role="status">{visibleRows.length ? `共 ${visibleRows.length} 笔，合计 ${tonWithUnit(totalQuantityTon)}` : '共 0 笔'}</span><SearchField ariaLabel="搜索客户订单" clearable placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={() => downloadOrders(visibleRows)}>导出 CSV</Button></PageActions>}>
         <DataTable tableId="stoka.demands.orders" viewMode="full" resizable ariaLabel="客户订单记录表" rows={visibleRows} columns={columns} emptyTitle="当前筛选下没有客户订单。" />
       </Panel>
     </div>

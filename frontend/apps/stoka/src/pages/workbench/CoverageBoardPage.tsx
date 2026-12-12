@@ -9,7 +9,7 @@ import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import type { ShortageStatus } from '../../shortageWorklist'
-import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
+import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton, tonWithUnit } from '../../utils/format'
 import { WarehouseInventoryPage } from './WarehouseInventoryPage'
 import './CoverageBoardPage.css'
 
@@ -300,7 +300,7 @@ export function CoverageBoardPage({
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-        { key: 'qty', title: '需求吨数', width: 'quantity', render: (row) => `${ton(row.quantity_ton ?? row.required_qty_ton)} 吨` },
+        { key: 'qty', title: '需求吨数', width: 'quantity', render: (row) => tonWithUnit(row.quantity_ton ?? row.required_qty_ton) },
       ]} />
     )
   }
@@ -312,7 +312,7 @@ export function CoverageBoardPage({
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
-        { key: 'qty', title: '缺口吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton ?? row.shortageQtyTon)} 吨` },
+        { key: 'qty', title: '缺口吨数', width: 'quantity', render: (row) => tonWithUnit(row.shortage_qty_ton ?? row.shortageQtyTon) },
         { key: 'reason', title: '原因', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
@@ -326,7 +326,7 @@ export function CoverageBoardPage({
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-        { key: 'qty', title: '影响吨数', width: 'quantity', render: (row) => `${ton(row.affected_qty_ton)} 吨` },
+        { key: 'qty', title: '影响吨数', width: 'quantity', render: (row) => tonWithUnit(row.affected_qty_ton) },
         { key: 'reason', title: '说明', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
@@ -337,7 +337,7 @@ export function CoverageBoardPage({
       <DataTable tableId="stoka.coverage_board.detail_allocations" viewMode="compact" rows={rows} emptyTitle="当前周期没有已覆盖来源" columns={[
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
         { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
-        { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
+        { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => tonWithUnit(row.allocated_qty_ton) },
         { key: 'source', title: '来源', width: 'content', render: (row) => sourceLabel(row.source_type) },
       ]} />
     )
@@ -350,8 +350,8 @@ export function CoverageBoardPage({
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
         { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
-        { key: 'required', title: '应补基准', width: 'quantity', render: (row) => `${ton(row.required_qty_ton)} 吨` },
-        { key: 'shortage', title: '缺口吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
+        { key: 'required', title: '应补基准', width: 'quantity', render: (row) => tonWithUnit(row.required_qty_ton) },
+        { key: 'shortage', title: '缺口吨数', width: 'quantity', render: (row) => tonWithUnit(row.shortage_qty_ton) },
       ]} />
     )
   }
@@ -424,7 +424,7 @@ export function CoverageBoardPage({
               { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouseName ?? '-') },
               { key: 'period', title: '所属周期', width: 'content', render: (raw) => { const row = raw as unknown as ShortageWorklistRow; return row.demandDate ? visiblePeriods.filter((period) => shortageInPeriod(row, period)).map(summaryPeriodLabel).join(' / ') || '周期外' : '日期待确认' } },
               { key: 'stockout', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demandDate, planModel) },
-              { key: 'shortage', title: '缺口（吨）', width: 'quantity', render: (row) => shortageForecastKnown(row as unknown as ShortageWorklistRow) ? `${ton(row.shortageQtyTon)} 吨` : '待确认' },
+              { key: 'shortage', title: '缺口（吨）', width: 'quantity', render: (row) => shortageForecastKnown(row as unknown as ShortageWorklistRow) ? tonWithUnit(row.shortageQtyTon) : '待确认' },
               { key: 'reason', title: '缺口原因', width: 'wide-content', render: (row) => String(row.reason || '待核对') },
             ]} /> : <EmptyState title="当前没有已知客户缺口" />}
           </>}
