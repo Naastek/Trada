@@ -936,6 +936,45 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(share.eligibility.get('c-partial')?.included).toBe(true)
     expect(share.shareSummary.tonnage.totalTon).toBeNull()
     expect(share.shareSummary.tonnage.missingCount).toBe(1)
+
+    // 3. Active incremental addendum whose parent contract is archived (not in active slice) MUST still be included in tonnage & amount denominator
+    const archivedParentShare = computeCustomerShareSummary(
+      [
+        {
+          folioContractId: 'inc-active-child',
+          subBusinessId: 'deal-a',
+          subBusinessName: '业务A',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'addendum',
+          addendumMode: 'incremental',
+          parentContractId: 'archived-parent-not-in-active-list',
+          agreedTon: 5,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 50_000n,
+        },
+      ],
+      [{ id: 'deal-a', name: '业务A', isVirtual: false }],
+    )
+    expect(archivedParentShare.eligibility.get('inc-active-child')?.included).toBe(true)
+    expect(archivedParentShare.shareSummary.tonnage.totalTon).toBe(5)
+    expect(archivedParentShare.shareSummary.currencies).toEqual([
+      {
+        currency: 'CNY',
+        totalAmount: '500.00',
+        coveredCount: 1,
+        segments: [
+          {
+            subBusinessId: 'deal-a',
+            name: '业务A',
+            amount: '500.00',
+            sharePercent: 100,
+            isVirtual: false,
+          },
+        ],
+      },
+    ])
   })
 
   it('[Blocker #5 Regression] pushes SQL WHERE filters down for restricted scopes & executes bounded anchor-only SQL for orders/costs drawers', async () => {

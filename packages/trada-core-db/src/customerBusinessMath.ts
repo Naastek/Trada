@@ -428,8 +428,8 @@ export interface DenominatorContractCandidate {
  *     fulfilled via child executable contracts).
  *   - `documentNature === 'addendum' && addendumMode === 'override'` merges into parent and is NEVER
  *     counted additively (even if parent is outside the current slice).
- *   - `documentNature === 'addendum' && addendumMode === 'incremental'` is included ONLY when its parent
- *     contract (if referenced) belongs to the same customer slice.
+ *   - `documentNature === 'addendum' && addendumMode === 'incremental'` (and executable child contracts)
+ *     are included on their own executable terms even if the parent contract is archived.
  */
 export function evaluateDenominatorEligibility(
   contracts: ReadonlyArray<DenominatorContractCandidate>,
@@ -459,13 +459,6 @@ export function evaluateDenominatorEligibility(
           c.parentContractId && saleIdSet.has(c.parentContractId)
             ? '覆盖型补充协议不与原合同重复累加'
             : '覆盖型补充协议父合同不在当前客户范围内，不可孤立计入分母',
-      })
-      continue
-    }
-    if (c.documentNature === 'addendum' && c.parentContractId && !saleIdSet.has(c.parentContractId)) {
-      result.set(c.folioContractId, {
-        included: false,
-        reason: '补充协议父合同不在当前客户范围内，不可孤立计入分母',
       })
       continue
     }
