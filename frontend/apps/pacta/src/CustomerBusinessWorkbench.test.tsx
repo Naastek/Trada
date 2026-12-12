@@ -920,28 +920,26 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(costDetail).toHaveTextContent('4,500.00 CNY')
     expect(costDetail).toHaveTextContent('范围外拼车分摊（已脱敏')
 
-    // 3. Open 4-ring Lineage Modal from contract row button -> starts in focus mode (hub + downstream), step-expand upstream & attribution
+    // 3. Open 4-column Finder Lineage Modal -> shows all 4 columns immediately with plain business labels & zero SVG web
     await user.click(screen.getByTestId('cbp-contract-lineage-fc-s1'))
     const modalBody = await screen.findByTestId('cbp-lineage-modal-body')
-    expect(within(modalBody).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(modalBody).queryByTestId('cbp-lineage-svg')).toBeNull()
+    expect(within(modalBody).getByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
     expect(within(modalBody).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
-    // Upstream & attribution rings start collapsed in focus mode
-    expect(within(modalBody).queryByTestId('cbp-lineage-node-purchase:fc-p1')).toBeNull()
-    expect(within(modalBody).queryByTestId('cbp-ln-customer-ledger')).toBeNull()
+    expect(within(modalBody).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(modalBody).getByTestId('cbp-ln-customer-ledger')).toHaveTextContent('120 吨')
+    expect(within(modalBody).getByTestId('cbp-lineage-node-sub:deal-1')).toHaveTextContent('占该客户 75.0%')
 
-    // Click button to step-expand upstream purchase ring
-    await user.click(within(modalBody).getByTestId('cbp-ln-expand-ring-upstream'))
-    expect(await within(modalBody).findByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
-    // Expand purchase destinations and verify out-of-scope masking note
+    // Plain language check: zero technical jargon leaks
+    expect(modalBody.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对/)
+
+    // Expand purchase destinations ("看供给了谁") and verify plain-language out-of-scope note
     await user.click(within(modalBody).getByTestId('cbp-ln-dest-toggle-purchase:fc-p1'))
-    expect(within(modalBody).getByTestId('cbp-ln-dest-masked-purchase:fc-p1')).toHaveTextContent('1 项范围外关联去向（已脱敏')
+    expect(within(modalBody).getByTestId('cbp-ln-dest-masked-purchase:fc-p1')).toHaveTextContent(
+      '另有 1 笔其他客户订单（不在当前查看范围）',
+    )
 
-    // Click button to step-expand attribution ring & inspect 100% customer ledger + sub-business share
-    await user.click(within(modalBody).getByTestId('cbp-ln-expand-ring-attribution'))
-    expect(await within(modalBody).findByTestId('cbp-ln-customer-ledger')).toHaveTextContent('120 吨')
-    expect(within(modalBody).getByTestId('cbp-lineage-node-sub:deal-1')).toHaveTextContent('75.0%')
-
-    // Re-anchor on upstream purchase contract PO-2026-01
+    // Switch top view to upstream purchase contract PO-2026-01 via subtle secondary link
     await user.click(within(modalBody).getByTestId('cbp-ln-reanchor-purchase:fc-p1'))
     await waitFor(() => {
       expect(api.fetchLineage).toHaveBeenLastCalledWith(
@@ -950,9 +948,111 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     })
   })
 
-  it('[Item #17] CustomerBusinessLineageBoard auto-renders default 4-ring graph in expanded mode and cascades customer/contract/batch filters', async () => {
+  it('[Item #17/#18] CustomerBusinessLineageBoard renders 4-column Finder view (zero SVG web), cascades filters, and cross-filters other 3 columns with plain-language quantity badges on card click', async () => {
     const user = userEvent.setup()
     const baseApi = buildMockApi()
+    const multiBranchPayload = async (params: {
+      anchorKind: 'deal' | 'contract' | 'batch'
+      anchorId: string
+      customerKey?: string
+      batchLimit?: number
+    }): Promise<CustomerBusinessLineagePayload> => {
+      const base = await baseApi.fetchLineage!(params)
+      return {
+        ...base,
+        upstreamPurchases: [
+          ...base.upstreamPurchases,
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p2',
+            isAnchor: false,
+            folioContractId: 'fc-p2',
+            code: 'PO-2026-02',
+            title: '奶酪备货采购合同',
+            supplierNames: ['澳洲乳业'],
+            agreedTon: 50,
+            evidenceKind: 'fulfilled',
+            linkedFulfilledTon: 15,
+            linkedPlannedQty: null,
+            otherDestinations: [],
+            outOfScopeDestinationCount: 0,
+          },
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p3',
+            isAnchor: false,
+            folioContractId: 'fc-p3',
+            code: 'PO-2026-03',
+            title: '同业务待排车采购合同',
+            supplierNames: ['本地冷链商'],
+            agreedTon: 30,
+            evidenceKind: 'same_deal',
+            linkedFulfilledTon: null,
+            linkedPlannedQty: null,
+            otherDestinations: [],
+            outOfScopeDestinationCount: 0,
+          },
+        ],
+        fulfillmentHub: {
+          ...base.fulfillmentHub,
+          batches: [
+            ...base.fulfillmentHub.batches,
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-2',
+              dispatchBatchId: 'batch-2',
+              fulfillmentLineId: 'line-2',
+              batchCode: 'PD-000102',
+              productName: '马苏里拉奶酪',
+              orderedQtyTon: 15,
+              receivedQtyTon: 15,
+            },
+          ],
+          totalBatchCount: 2,
+          supplyPlans: [],
+        },
+        downstreamSales: [
+          ...base.downstreamSales,
+          {
+            ...base.downstreamSales[0]!,
+            nodeId: 'sale:fc-s2',
+            isAnchor: false,
+            folioContractId: 'fc-s2',
+            code: 'SA-2026-02',
+            title: '华东奶酪销售合同',
+            dealId: 'deal-2',
+            dealName: '华东奶酪专线',
+            subBusinessId: 'deal-2',
+            agreedTon: 30,
+            relatedAddendums: [],
+          },
+        ],
+        attribution: {
+          ...base.attribution,
+          subBusinesses: [
+            ...base.attribution.subBusinesses,
+            {
+              ...base.attribution.subBusinesses[0]!,
+              nodeId: 'sub:deal-2',
+              subBusinessId: 'deal-2',
+              isAnchor: false,
+              code: '20260402-HDHB-002',
+              name: '华东奶酪专线',
+              saleTon: 30,
+              saleTonSharePercent: 25,
+              saleNodeIds: ['sale:fc-s2'],
+            },
+          ],
+        },
+        edges: [
+          ...base.edges,
+          { id: 'e:p2->b2', fromNodeId: 'purchase:fc-p2', toNodeId: 'batch:line-2', kind: 'fulfilled', label: '15吨' },
+          { id: 'e:b2->s2', fromNodeId: 'batch:line-2', toNodeId: 'sale:fc-s2', kind: 'fulfilled', label: '15吨' },
+          { id: 'e:s2->sub2', fromNodeId: 'sale:fc-s2', toNodeId: 'sub:deal-2', kind: 'attribution', label: '30吨' },
+        ],
+      }
+    }
+    const fetchLineageMock = vi.fn(multiBranchPayload)
     const optionsPayload: CustomerBusinessLineageOptionsPayload = {
       customers: [
         {
@@ -962,7 +1062,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
           name: '华东烘焙集团',
           dealCount: 2,
           saleContractCount: 2,
-          purchaseContractCount: 1,
+          purchaseContractCount: 2,
         },
       ],
       deals: [
@@ -1024,43 +1124,83 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     }
     const api: CustomerBusinessApiClient = {
       ...baseApi,
+      fetchLineage: fetchLineageMock,
       fetchLineageOptions: vi.fn().mockResolvedValue(optionsPayload),
     }
 
     render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
 
-    // 1. Auto-picks defaultAnchor (deal-1) and renders all 4 rings expanded by default
+    // 1. Auto-picks defaultAnchor and renders all 4 plain-language Finder columns without SVG connectors
     const board = await screen.findByTestId('customer-business-lineage-board')
     expect(await within(board).findByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).toBeInTheDocument()
     expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toBeInTheDocument()
     expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s2')).toBeInTheDocument()
     expect(within(board).getByTestId('cbp-ln-customer-ledger')).toBeInTheDocument()
-    expect(api.fetchLineage).toHaveBeenCalledWith(
-      expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-1' }),
-    )
+    expect(within(board).queryByTestId('cbp-lineage-svg')).toBeNull()
+    expect(within(board).getByText('从哪买进（采购）')).toBeInTheDocument()
+    expect(within(board).getByText('发货订单与费用')).toBeInTheDocument()
+    expect(within(board).getByText('卖给哪家（销售）')).toBeInTheDocument()
+    expect(within(board).getByText('归属哪块业务与客户')).toBeInTheDocument()
+    expect(within(board).queryByText('全景四环展开')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-guide')).toHaveTextContent('点击下方任意采购单、发货订单或销售合同')
+    expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|聚焦主干/)
 
-    // 2. Select contract from filter dropdown -> queries contract anchor
+    // 2. Click left-column purchase PO-2026-01 -> keeps sibling purchases visible, filters other 3 columns & shows quantity badge
+    await user.click(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1'))
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveAttribute('aria-pressed', 'true')
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-2')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-1')).toHaveTextContent('从该采购单提货 12.5吨')
+    expect(within(board).getByTestId('cbp-ln-col-count-2')).toHaveTextContent('关联 1 项（共 2 项）')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-sale:fc-s2')).toBeNull()
+    expect(within(board).getByTestId('cbp-lineage-node-sub:deal-1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-sub:deal-2')).toBeNull()
+
+    // 3. Click same_deal purchase PO-2026-03 -> keeps same-deal sale & displays "同业务未指定车次"
+    await user.click(within(board).getByTestId('cbp-lineage-node-purchase:fc-p3'))
+    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-1')).toBeNull()
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('同业务未指定车次')
+
+    // 4. Reset selection via "显示全部单据", then click middle-column batch PD-000101 -> filters left & right with badges
+    await user.click(within(board).getByTestId('cbp-ln-clear-selection'))
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toBeInTheDocument()
+
+    await user.click(within(board).getByTestId('cbp-lineage-node-batch:line-1'))
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-purchase:fc-p2')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')).toHaveTextContent('供本车 12.5吨')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-sale:fc-s2')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('本车送达 20吨')
+
+    // 5. Select contract from filter dropdown -> queries contract anchor
     await user.click(screen.getByRole('combobox', { name: '按合同筛选' }))
     await user.click(await screen.findByRole('option', { name: /SA-2026-01/ }))
     await waitFor(() => {
-      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'contract', anchorId: 'fc-s1' }),
       )
     })
 
-    // 3. Select dispatch batch from filter dropdown -> queries batch anchor
-    await user.click(screen.getByRole('combobox', { name: '按订单批次筛选' }))
+    // 6. Select dispatch order from filter dropdown -> queries batch anchor
+    await user.click(screen.getByRole('combobox', { name: '按发货订单筛选' }))
     await user.click(await screen.findByRole('option', { name: /PD-000101/ }))
     await waitFor(() => {
-      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'batch', anchorId: 'batch-1' }),
       )
     })
 
-    // 4. Click 清除筛选 -> restores default deal anchor
+    // 7. Click 清除筛选 -> restores default deal anchor
     await user.click(screen.getByTestId('lineage-filter-reset'))
     await waitFor(() => {
-      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-1' }),
       )
     })

@@ -33,10 +33,10 @@ export function CustomerBusinessLineageModal({
   }, [])
 
   const modalTitle = loadedTitle
-    ? `上下游拆分与归属链路 · ${loadedTitle}`
+    ? `业务往来链路 · ${loadedTitle}`
     : anchor
-      ? `上下游拆分与归属链路 · ${anchor.label}`
-      : '上下游拆分与归属链路'
+      ? `业务往来链路 · ${anchor.label}`
+      : '业务往来链路'
 
   return (
     <Modal
@@ -52,7 +52,6 @@ export function CustomerBusinessLineageModal({
         anchor={anchor}
         onSwitchAnchor={onSwitchAnchor}
         onPayloadLoaded={handlePayloadLoaded}
-        defaultViewMode="focus"
         variant="modal"
         active={Boolean(anchor)}
       />

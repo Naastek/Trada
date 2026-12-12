@@ -9,7 +9,6 @@ import { Page } from '@trada/ui/surfaces'
 import {
   CustomerBusinessLineageCanvas,
   type CustomerBusinessLineageAnchor,
-  type LineageViewMode,
 } from './CustomerBusinessLineageCanvas'
 import {
   ALL_CUSTOMERS_KEY,
@@ -34,11 +33,6 @@ const STATUS_OPTIONS: Array<{ value: CustomerBusinessStatusFilter; label: string
   { value: 'active', label: '执行中' },
   { value: 'all', label: '全部' },
   { value: 'archived', label: '已归档' },
-]
-
-const VIEW_MODE_OPTIONS: Array<{ value: LineageViewMode; label: string }> = [
-  { value: 'all', label: '全景四环展开' },
-  { value: 'focus', label: '聚焦主干' },
 ]
 
 function parseUrlAnchorKind(raw: string | null): LineageAnchorKind | null {
@@ -115,7 +109,6 @@ export function CustomerBusinessLineageBoard({
   const [selectedBatchId, setSelectedBatchId] = useState<string>(initialState.batchId)
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
-  const [viewMode, setViewMode] = useState<LineageViewMode>('all')
   const [anchor, setAnchor] = useState<CustomerBusinessLineageAnchor | null>(initialState.anchor)
 
   const [optionsPayload, setOptionsPayload] = useState<CustomerBusinessLineageOptionsPayload | null>(null)
@@ -217,7 +210,7 @@ export function CustomerBusinessLineageBoard({
   }, [active, selectedCustomerKey, anchor, statusFilter])
 
   const customerChoices = useMemo(() => {
-    const base = [{ value: ALL_CUSTOMERS_KEY, label: '全部可见客户' }]
+    const base = [{ value: ALL_CUSTOMERS_KEY, label: '全部客户' }]
     for (const c of optionsPayload?.customers ?? []) {
       const countText = `销${c.saleContractCount}·采${c.purchaseContractCount}`
       base.push({
@@ -254,7 +247,7 @@ export function CustomerBusinessLineageBoard({
   }, [optionsPayload])
 
   const batchChoices = useMemo(() => {
-    const base = [{ value: '', label: '全部订单批次' }]
+    const base = [{ value: '', label: '全部发货订单' }]
     for (const b of optionsPayload?.batches ?? []) {
       const dateStr = b.dispatchDate ? formatDate(b.dispatchDate, { timeZone: 'Asia/Shanghai' }) : ''
       const tonStr = b.quantityTon !== null ? `${formatQuantity(b.quantityTon, { scale: 2, trimZeros: true, unit: '吨' })}` : ''
@@ -401,7 +394,6 @@ export function CustomerBusinessLineageBoard({
     setSearchInput('')
     setDebouncedQuery('')
     setStatusFilter('active')
-    setViewMode('all')
     autoPickNextRef.current = true
   }, [])
 
@@ -411,8 +403,7 @@ export function CustomerBusinessLineageBoard({
     Boolean(selectedContractId) ||
     Boolean(selectedBatchId) ||
     Boolean(searchInput.trim()) ||
-    statusFilter !== 'active' ||
-    viewMode !== 'all'
+    statusFilter !== 'active'
 
   return (
     <Page title="业务链路看板" action={pageActions}>
@@ -460,8 +451,8 @@ export function CustomerBusinessLineageBoard({
 
             <div className="cbp-ln-board__select cbp-ln-board__select--wide" data-testid="lineage-filter-batch">
               <ChoiceSelectControl
-                label="订单批次"
-                ariaLabel="按订单批次筛选"
+                label="发货订单"
+                ariaLabel="按发货订单筛选"
                 options={batchChoices}
                 selectedValues={[selectedBatchId]}
                 onSelectedValuesChange={handleBatchChange}
@@ -473,8 +464,8 @@ export function CustomerBusinessLineageBoard({
           <div className="cbp-ln-board__control-row">
             <div className="cbp-ln-board__search">
               <SearchField
-                ariaLabel="搜索合同号或发运单号"
-                placeholder="搜合同号 / 发运单号 / 往来方…"
+                ariaLabel="搜索合同号或发货单号"
+                placeholder="搜合同号 / 发货单号 / 往来方…"
                 value={searchInput}
                 onValueChange={setSearchInput}
               />
@@ -486,13 +477,6 @@ export function CustomerBusinessLineageBoard({
                 value={statusFilter}
                 onChange={handleStatusChange}
                 options={STATUS_OPTIONS}
-              />
-
-              <SegmentedControl<LineageViewMode>
-                ariaLabel="四环链路展示模式"
-                value={viewMode}
-                onChange={setViewMode}
-                options={VIEW_MODE_OPTIONS}
               />
 
               <Button
@@ -508,30 +492,26 @@ export function CustomerBusinessLineageBoard({
           </div>
         </section>
 
-        {/* Full-Width 4-Ring Lineage Canvas */}
+        {/* Full-Width 4-Column Finder Lineage Canvas */}
         <div className="cbp-ln-board__body">
           {optionsError ? (
             <ErrorState message={optionsError} />
           ) : optionsLoading && !optionsPayload && !anchor ? (
-            <LoadingState message="正在加载业务链路筛选目录与默认四环图谱..." />
+            <LoadingState message="正在加载筛选选项与业务链路..." />
           ) : !anchor && !optionsLoading ? (
             <EmptyState
-              title="当前筛选范围内暂无业务链路"
-              message="请切换客户、状态（如「全部」）或清除筛选条件后查看上下游采销与发运链路。"
+              title="当前筛选下暂无关联单据"
+              message="请切换客户、合同状态（如「全部」）或点「清除筛选」查看其他单据。"
             />
           ) : (
             <CustomerBusinessLineageCanvas
               api={api}
               anchor={anchor}
               onSwitchAnchor={handleSwitchAnchorFromCanvas}
-              defaultViewMode="all"
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
               variant="board"
-              hideModeToggle
               active={active}
-              emptyTitle="当前筛选范围内暂无业务链路"
-              emptyMessage="请选择客户、子业务、合同或订单批次查看四环上下游链路。"
+              emptyTitle="当前筛选下暂无关联单据"
+              emptyMessage="请选择客户、子业务、合同或发货订单查看采销与发货往来。"
             />
           )}
         </div>

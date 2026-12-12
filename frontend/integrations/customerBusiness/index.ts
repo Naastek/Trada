@@ -4,7 +4,6 @@ export {
   CustomerBusinessLineageCanvas,
   type CustomerBusinessLineageAnchor,
   type CustomerBusinessLineageCanvasProps,
-  type LineageViewMode,
 } from './CustomerBusinessLineageCanvas'
 export {
   CustomerBusinessLineageBoard,
