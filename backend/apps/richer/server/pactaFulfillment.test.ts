@@ -1393,16 +1393,17 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag2).expect(304)
       expect(writeSqlCount()).toBe(0)
 
-      // 6. In readonlyPreview mode after another Folio edit (220 -> 250), ZERO write SQL is executed AND 250 / 250,000 is shown!
-      await updateFolioContract(pool, folioPurchase.id, {
-        expectedVersion: folioPurchase.version + 1,
-        title: '爱味客未锁账采购合同 WM-01',
+      // 6. Exact Verifier counterexample: unlocked contract at 1000 boxes @ 120 = 120,000 is updated in Folio
+      // simultaneously to 800 boxes @ 220 = 176,000; first HTTP readonlyPreview read via /api/bootstrap and
+      // /api/legal-contracts MUST return 800 / 220 / 176,000 consistently on both header & line with ZERO write SQL!
+      const folioPreviewContract = await createFolioContract(pool, {
+        title: '只读预览双改采购合同 WM-PV-02',
         contractKind: 'purchase',
         documentNature: 'formal',
         ownEntityIds: ['f-own-1'],
         counterpartyEntityIds: ['f-sup-1'],
         currency: 'CNY',
-        totalAmount: 250000,
+        totalAmount: 120000,
         taxBasis: 'tax_inclusive',
         tradeTerm: 'DDP',
         priceBasis: 'delivered',
@@ -1414,8 +1415,37 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
             agreedUnit: '箱',
             unitWeightKg: 16,
             pricingMode: 'unit_price',
-            unitPrice: 250,
-            lineTotalAmount: 250000,
+            unitPrice: 120,
+            lineTotalAmount: 120000,
+            taxRate: 13,
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+      await repo.ensureExternalDataSynced()
+
+      await updateFolioContract(pool, folioPreviewContract.id, {
+        expectedVersion: folioPreviewContract.version,
+        title: '只读预览双改采购合同 WM-PV-02',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 176000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 45,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 800,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 220,
+            lineTotalAmount: 176000,
             taxRate: 13,
           },
         ],
@@ -1423,12 +1453,51 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
         actorAuthUserId: admin.authUserId,
       })
 
+      const previewApp = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: {
+          platformAuthMode: 'required',
+          verifyPlatformAccess: async () => ({
+            moduleKey: 'richer',
+            accountId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            isPlatformAdmin: true,
+            readonlyPreview: {
+              id: 'pv-richer-1',
+              actor: { accountId: 'root-admin', username: 'root', displayName: '总管', isPlatformAdmin: true },
+              target: { accountId: admin.authUserId, username: 'admin', displayName: admin.displayName },
+              readOnly: true,
+              expiresAt: '2099-01-01T00:00:00.000Z',
+            },
+          }),
+        },
+      })
+
+      const previewHeaders = {
+        Cookie: 'passauth_session=ok; passauth_readonly_preview=ok',
+        'x-trada-preview-id': 'pv-richer-1',
+      }
       executedSql.length = 0
-      const previewList = await repo.listLegalContracts(admin, undefined, { readonlyPreview: true })
-      const cPreview = previewList.find((c) => c.folioContractId === folioPurchase.id)!
-      expect(Number(cPreview.unitPrice)).toBe(250)
-      expect(Number(cPreview.lines?.[0]?.unitPrice)).toBe(250)
-      expect(Number(cPreview.totalAmount)).toBe(250000)
+      const previewBoot = await request(previewApp).get('/api/bootstrap').set(previewHeaders).expect(200)
+      expect(previewBoot.headers['cache-control']).toBe('no-store')
+
+      const previewContractsRes = await request(previewApp).get('/api/legal-contracts').set(previewHeaders).expect(200)
+      expect(previewContractsRes.headers['cache-control']).toBe('no-store')
+      const cPreview = (previewContractsRes.body.legalContracts as LegalContract[]).find(
+        (c) => c.folioContractId === folioPreviewContract.id,
+      )!
+      expect(Number(cPreview.quantity)).toBe(800)
+      expect(cPreview.quantityUnit).toBe('箱')
+      expect(Number(cPreview.unitPrice)).toBe(220)
+      expect(Number(cPreview.totalAmount)).toBe(176000)
+      expect(cPreview.paymentDays).toBe(45)
+      expect(Number(cPreview.lines?.[0]?.quantity)).toBe(800)
+      expect(cPreview.lines?.[0]?.quantityUnit).toBe('箱')
+      expect(Number(cPreview.lines?.[0]?.unitPrice)).toBe(220)
       expect(writeSqlCount()).toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })

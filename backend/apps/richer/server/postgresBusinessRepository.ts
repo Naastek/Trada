@@ -177,15 +177,36 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const folioPh = folioIds.map((_, idx) => `$${idx + 1}`).join(', ')
     const localPh = localIds.map((_, idx) => `$${idx + 1}`).join(', ')
 
-    let folioContractsRes: { rows: Array<QueryResultRow & { id: string; title: string | null; currency: Currency | null; total_amount: string | number | null; updated_at: Date | string | null }> }
+    let folioContractsRes: {
+      rows: Array<
+        QueryResultRow & {
+          id: string
+          title: string | null
+          currency: Currency | null
+          total_amount: string | number | null
+          tax_basis?: string | null
+          trade_term?: string | null
+          price_basis?: string | null
+          payment_days?: number | string | null
+          updated_at: Date | string | null
+        }
+      >
+    }
     try {
       folioContractsRes = await this.pool.query(
-        `select id, title, currency, total_amount, updated_at from folio.contracts where id in (${folioPh}) and status <> 'deleted'`,
+        `select id, title, currency, total_amount, tax_basis, trade_term, price_basis, payment_days, updated_at from folio.contracts where id in (${folioPh}) and status <> 'deleted'`,
         folioIds,
       )
     } catch (error) {
       if (isMissingRelationOrSchemaError(error)) return contracts
-      throw error
+      if (isUndefinedColumnError(error)) {
+        folioContractsRes = await this.pool.query(
+          `select id, title, currency, total_amount, updated_at from folio.contracts where id in (${folioPh}) and status <> 'deleted'`,
+          folioIds,
+        )
+      } else {
+        throw error
+      }
     }
     if (!folioContractsRes.rows.length) return contracts
     const fcById = new Map(folioContractsRes.rows.map((r) => [String(r.id), r]))
@@ -203,14 +224,32 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!isMissingRelationOrSchemaError(error) && !isUndefinedColumnError(error)) throw error
     }
 
+    const normalizeTaxBasis = (v: unknown): LegalContract['taxBasis'] =>
+      v === 'tax_inclusive' || v === 'tax_exclusive' ? v : null
+    const normalizePriceBasis = (v: unknown): LegalContract['priceBasis'] =>
+      v === 'delivered' || v === 'ex_works' ? v : null
+    const normalizePaymentDays = (v: unknown): number | null => {
+      if (v === null || v === undefined || v === '') return null
+      const num = typeof v === 'number' ? v : Number(v)
+      return Number.isInteger(num) ? num : null
+    }
+
     const folioProductsByContract = new Map<
       string,
       Array<{
         id: string | null
         productId: string
+        quantity: string | null
+        quantityUnit: string | null
+        unitWeightKg: string | null
         pricingMode: 'unit_price' | 'total_amount'
         unitPrice: string | null
         lineTotalAmount: string | null
+        taxRate: string | null
+        taxBasis: LegalContract['taxBasis']
+        tradeTerm: LegalContract['tradeTerm']
+        priceBasis: LegalContract['priceBasis']
+        paymentDays: number | null
       }>
     >()
     try {
@@ -219,13 +258,21 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           id?: string | null
           contract_id: string
           product_id: string
+          agreed_quantity?: string | number | null
+          agreed_unit?: string | null
+          unit_weight_kg?: string | number | null
           pricing_mode?: string | null
           unit_price?: string | number | null
           line_total_amount?: string | number | null
+          tax_rate?: string | number | null
+          tax_basis?: string | null
+          trade_term?: string | null
+          price_basis?: string | null
+          payment_days?: number | string | null
           sort_order?: number | null
         }
       >(
-        `select id, contract_id, product_id, pricing_mode, unit_price, line_total_amount, sort_order from folio.contract_products where contract_id in (${folioPh}) order by sort_order asc, product_id asc`,
+        `select id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order from folio.contract_products where contract_id in (${folioPh}) order by sort_order asc, product_id asc`,
         folioIds,
       )
       for (const fp of fpRes.rows) {
@@ -235,9 +282,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         list.push({
           id: fp.id ? String(fp.id) : null,
           productId: String(fp.product_id),
+          quantity: formatOptionalDecimal(fp.agreed_quantity, 3),
+          quantityUnit: typeof fp.agreed_unit === 'string' && fp.agreed_unit.trim() ? fp.agreed_unit.trim() : null,
+          unitWeightKg: formatOptionalDecimal(fp.unit_weight_kg, 4),
           pricingMode: mode,
           unitPrice: mode === 'unit_price' ? formatOptionalDecimal(fp.unit_price, 6) : null,
           lineTotalAmount: mode === 'total_amount' ? formatOptionalDecimal(fp.line_total_amount, 2) : null,
+          taxRate: formatOptionalDecimal(fp.tax_rate, 2),
+          taxBasis: normalizeTaxBasis(fp.tax_basis),
+          tradeTerm: (fp.trade_term as LegalContract['tradeTerm']) ?? null,
+          priceBasis: normalizePriceBasis(fp.price_basis),
+          paymentDays: normalizePaymentDays(fp.payment_days),
         })
         folioProductsByContract.set(cid, list)
       }
@@ -267,10 +322,23 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const nextTotalAmount = formatOptionalDecimal(fc.total_amount, 2) ?? contract.totalAmount
       const nextCurrency = fc.currency ?? contract.currency
       const nextTitle = fc.title ?? contract.title
+      const nextTaxBasis = normalizeTaxBasis(fc.tax_basis) ?? contract.taxBasis
+      const nextTradeTerm = (fc.trade_term as LegalContract['tradeTerm']) ?? contract.tradeTerm
+      const nextPriceBasis = normalizePriceBasis(fc.price_basis) ?? contract.priceBasis
+      const nextPaymentDays = normalizePaymentDays(fc.payment_days) ?? contract.paymentDays
       const hasStageHistory = Boolean(contract.lines?.some((l) => l.validFrom || l.validTo))
       const fps = folioProductsByContract.get(contract.folioContractId) ?? []
       if (hasStageHistory || !fps.length) {
-        return { ...contract, title: nextTitle, currency: nextCurrency, totalAmount: nextTotalAmount }
+        return {
+          ...contract,
+          title: nextTitle,
+          currency: nextCurrency,
+          totalAmount: nextTotalAmount,
+          taxBasis: nextTaxBasis,
+          tradeTerm: nextTradeTerm,
+          priceBasis: nextPriceBasis,
+          paymentDays: nextPaymentDays,
+        }
       }
 
       const nextLines = (contract.lines ?? []).map((line) => {
@@ -280,9 +348,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         if (!matched) return line
         return {
           ...line,
+          quantity: matched.quantity,
+          quantityUnit: matched.quantityUnit,
+          unitWeightKg: matched.unitWeightKg,
           pricingMode: matched.pricingMode,
           unitPrice: matched.unitPrice,
           totalAmount: matched.lineTotalAmount,
+          taxRate: matched.taxRate,
+          taxBasis: matched.taxBasis ?? nextTaxBasis ?? line.taxBasis,
+          tradeTerm: matched.tradeTerm ?? nextTradeTerm ?? line.tradeTerm,
+          priceBasis: matched.priceBasis ?? nextPriceBasis ?? line.priceBasis,
+          paymentDays: matched.paymentDays ?? nextPaymentDays ?? line.paymentDays,
         }
       })
       const soleFp = fps.length === 1 ? fps[0]! : null
@@ -291,7 +367,15 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         title: nextTitle,
         currency: nextCurrency,
         totalAmount: nextTotalAmount,
+        taxBasis: nextTaxBasis,
+        tradeTerm: nextTradeTerm,
+        priceBasis: nextPriceBasis,
+        paymentDays: nextPaymentDays,
+        quantity: soleFp ? soleFp.quantity : contract.quantity,
+        quantityUnit: soleFp ? soleFp.quantityUnit : contract.quantityUnit,
+        pricingMode: soleFp ? soleFp.pricingMode : contract.pricingMode,
         unitPrice: soleFp ? soleFp.unitPrice : contract.unitPrice,
+        taxRate: soleFp ? soleFp.taxRate : contract.taxRate,
         lines: nextLines,
       }
     })
