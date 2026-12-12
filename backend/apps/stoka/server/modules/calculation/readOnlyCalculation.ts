@@ -5,6 +5,7 @@ import { addDays, isDateOnly } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
+import { isPactaOrderSourceActive } from '../actualPickup/pactaOrderReader.js'
 import {
   expandPlanSupplyDemands,
   listPlanSupplyInputs,
@@ -89,7 +90,10 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
   return result.rows
 }
 
-async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
+export async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
+  if (await isPactaOrderSourceActive(pool)) {
+    return []
+  }
   const result = await pool.query<{
     id: string
     customer_id: string

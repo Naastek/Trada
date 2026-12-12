@@ -13,6 +13,7 @@ import {
   type PlanModel,
 } from '../customerPlan/customerPlanService.js'
 import { listOrderCoverageInputs } from '../actualPickup/actualPickupService.js'
+import { isPactaOrderSourceActive } from '../actualPickup/pactaOrderReader.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 
@@ -335,7 +336,10 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
         && (customerIds.length === 0 || customerIds.includes(order.customerId))
       )
     })
-    const legacyOrderIds = scopedOrders.filter((order) => !order.customerName).map((order) => order.id)
+    const pactaActive = await isPactaOrderSourceActive(client)
+    const legacyOrderIds = pactaActive
+      ? []
+      : scopedOrders.filter((order) => order.source !== 'pacta' && !order.customerName).map((order) => order.id)
     const orderDetailResult = legacyOrderIds.length
       ? await client.query<OrderDetailRow>(
         `select ap.id, c.customer_name

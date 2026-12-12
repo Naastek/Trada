@@ -63,6 +63,7 @@ export {
   type UpsertFolioFileInput,
 } from './contracts.js'
 export * from './contractEditor.js'
+export * from './contractEditorKernel.js'
 export * from './contractDeletion.js'
 export {
   applyOverrideAddendumToParent,

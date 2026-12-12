@@ -9,16 +9,16 @@ import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { BookOpen, Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, RotateCcw, Save, Server, Stamp, Trash2, UsersRound, Warehouse } from 'lucide-react'
+import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
+import { BookOpen, Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, RotateCcw, Save, Server, Stamp, Trash2, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { ChoiceSelectControl, ChoiceSelectField } from '@trada/ui/choiceSelect'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
-import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
+import { DisplayField, FormGrid } from '@trada/ui/form'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/deletionNotices'
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
@@ -33,20 +33,45 @@ import { formatDate, formatDateTime } from '@trada/ui/format'
 import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type ContractDeleteBlocker, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
 import { FolioCatalogTable, FolioCellText, FolioLocationTable, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
-import { FolioGroupComboBox } from './FolioGroupComboBox'
+import {
+  SKU_PACKAGING_FIELDS,
+  applyInitialEntityRolePreset,
+  applyStageFieldDrafts,
+  applySupplierSubtypeOptionsToBoot,
+  buildWarehouseGroupTabs,
+  catalogFieldText,
+  changeDraftField,
+  draftChanged,
+  editableFields,
+  editorFieldLabel,
+  emptyFor,
+  fieldLabel,
+  fieldText,
+  filterEligibleStageFillRecords,
+  isInactive,
+  isUnifiedProduct,
+  linkOptionLabel,
+  normalizedFields,
+  recordName,
+  recordOptionLabel,
+  resolveCatalogCellValue,
+  resolveCatalogSortValue,
+  type FolioDraft,
+  type FolioRowDraft,
+} from '../../../integrations/folioCatalog/catalogUtils'
+import { FolioDynamicField, FolioSkuEditorFields } from '../../../integrations/folioCatalog/FolioDynamicField'
+import { isOwnEntityRecord } from '../../../integrations/folioCatalog/EntityStampsPanel'
 import {
   FOLIO_ROLE_FIELD,
   FOLIO_SUPPLIER_SUBTYPE_FIELD,
-  applyEntityRoleLinkage,
   entityFieldDescription,
   isEntityRoleRequired,
   isOwnEntityFields,
   shouldClearEntityRoleError,
   shouldShowSupplierSubtypeField,
-  validateEntityUsageAndRoles,
 } from '../../../integrations/folioCatalog/entityRoleRules'
 import { SupplierSubtypeCreateModal } from '../../../integrations/folioCatalog/SupplierSubtypeCreateModal'
-import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
+import { catalogColumnField, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 import { clearAllSwrCaches, readActiveShellAuthUserId } from '../../../integrations/folioCatalog/sessionDataCache'
 import { folioHistoryDefaultCache, folioTasksDefaultCache } from './pageCaches'
 import * as taskApi from './taskApi'
@@ -73,10 +98,6 @@ const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const EntityContacts = lazy(loadEntityContacts)
 const FolioManualPage = lazy(loadFolioManualPage)
 
-function isOwnEntityRecord(record: FolioRecord | null | undefined): boolean {
-  return Boolean(record && record.kind === 'entities' && isOwnEntityFields(record.fields))
-}
-
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
 const toast = createToastDispatcher(TOAST_EVENT)
@@ -87,53 +108,14 @@ function urlManualTab(): ManualDefaultTabKey {
   return requested === 'anatomy' || requested === 'rules' ? requested : 'flow'
 }
 type View = string
-type Draft = Record<string, unknown>
-type RowDraft = {
-  record: FolioRecord
-  fields: Draft
-  errors: Record<string, string>
-  error?: string
-  conflict?: FolioRecord | null
-}
-const emptyFor = (field: CatalogField): unknown => field.type === 'attachment' || field.type === 'link' || field.type === 'multiSelect' ? [] : null
-const DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/
-const isUnifiedProduct = (catalog: Catalog) => catalog.key === 'products' && catalog.nameField === '产品全名'
-const isGeneratedSkuName = (catalog: Catalog, field: CatalogField) => catalog.key === 'skus' && field.name === '规格名称'
-const SKU_PACKAGING_FIELDS = new Set(['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'])
-function fieldLabel(catalog: Catalog | undefined, name: string) {
-  return catalog?.key === 'locations' && name === '仓库名称' ? '地点名称' : name
-}
-
-function editorFieldLabel(catalog: Catalog, name: string) {
-  return isUnifiedProduct(catalog) && name === '计量单位' ? '净含量单位' : fieldLabel(catalog, name)
-}
+type Draft = FolioDraft
+type RowDraft = FolioRowDraft
 
 function locationDeliveryLabel(record: FolioRecord, sync: Bootstrap['sync']) {
   if (!sync.primary?.backupConfigured) return '已保存 · 飞书备份未配置'
   const receipt = sync.primary.deliveries.find(job => job.target === 'backup' && job.recordId === record.id && job.version === record.version)
   const state = receipt ? { pending: '待备份', succeeded: '备份成功', failed: '备份失败' }[receipt.state] : '备份待确认'
   return `已保存 · 飞书${state}`
-}
-
-function normalizedFields(catalog: Catalog, draft: Draft) {
-  const errors: Record<string, string> = {}
-  const fields = Object.fromEntries(catalog.fields.filter(field => !field.derived && !isGeneratedSkuName(catalog, field)).map(field => {
-    const value = draft[field.name]
-    if (field.required && (value == null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length))) {
-      errors[field.name] = `${field.type === 'attachment' ? '请上传' : ['link', 'multiSelect', 'select'].includes(field.type) ? '请选择' : '请填写'}${fieldLabel(catalog, field.name)}。`
-    }
-    if (field.type === 'attachment' || field.type === 'link' || field.type === 'multiSelect') return [field.name, Array.isArray(value) ? value : []]
-    if (field.type === 'number') {
-      const raw = String(value ?? '').trim()
-      if (!raw) return [field.name, null]
-      if (!DECIMAL.test(raw) || !Number.isFinite(Number(raw))) { errors[field.name] = '请输入有效数字。'; return [field.name, null] }
-      return [field.name, Number(raw)]
-    }
-    if (typeof value === 'string') return [field.name, value.trim() || null]
-    return [field.name, value ?? null]
-  }))
-  Object.assign(errors, validateEntityUsageAndRoles(catalog.key, fields))
-  return { fields, errors }
 }
 
 function urlView(catalogs: Catalog[]): View {
@@ -174,57 +156,6 @@ function updateLocation(view: string, record?: string | null, mode: 'replace' | 
     if (mode === 'push') window.history.pushState(window.history.state, '', target)
     else window.history.replaceState(window.history.state, '', target)
   }
-}
-function recordName(record: FolioRecord, catalog?: Catalog) {
-  const value = record.fields[catalog?.nameField ?? '']
-  return typeof value === 'string' && value.trim() ? value : '未命名资料'
-}
-function recordOptionLabel(record: FolioRecord, catalog: Catalog | undefined, catalogs: Catalog[], records: FolioRecord[]) {
-  const name = recordName(record, catalog)
-  if (record.kind === 'locations') {
-    const groupCatalog = catalogs.find(item => item.key === 'groups')
-    const groupIds = record.fields['所属集团']
-    const groupNames = Array.isArray(groupIds) ? groupIds.flatMap(id => {
-      const group = records.find(item => item.kind === 'groups' && item.id === id)
-      return group ? [recordName(group, groupCatalog)] : []
-    }) : []
-    return [groupNames.join('、'), name, record.code ?? '待编号'].filter(Boolean).join(' · ')
-  }
-  if (catalog?.key !== 'skus') return name
-  const productField = catalog.fields.find((field) => field.type === 'link' && field.target === 'products')
-  const linkedProducts = productField ? record.fields[productField.name] : null
-  const productId = Array.isArray(linkedProducts) && typeof linkedProducts[0] === 'string' ? linkedProducts[0] : null
-  const product = productId ? records.find((item) => item.id === productId) : undefined
-  const productCatalog = catalogs.find((item) => item.key === 'products')
-  const productName = product ? recordName(product, productCatalog) : null
-  return productName ? `${productName}，${name}` : name
-}
-function linkOptionLabel(record: FolioRecord, catalog: Catalog | undefined, catalogs: Catalog[], records: FolioRecord[]) {
-  const label = recordOptionLabel(record, catalog, catalogs, records)
-  return (record.kind === 'groups' || record.kind === 'entities') && record.code ? `${label} · ${record.code}` : label
-}
-function fieldText(value: unknown) { return Array.isArray(value) ? value.length ? value.map(String).slice(0, 2).join('；') + (value.length > 2 ? ` 等 ${value.length} 项` : '') : '—' : value == null || value === '' ? '—' : String(value) }
-function quantityWithUnit(quantity: unknown, unit: unknown) { return quantity == null || quantity === '' ? '—' : `${fieldText(quantity)}${unit == null || unit === '' ? '' : ` ${fieldText(unit)}`}` }
-function catalogFieldText(kind: string | undefined, field: string, value: unknown) {
-  return fieldText(kind === 'locations' && field === '资料状态' ? canonicalFolioStatus(value) : value)
-}
-function isInactive(fields: Draft) { return canonicalFolioStatus(fields['资料状态']) === '归档' }
-function editableFields(record: FolioRecord): Draft {
-  const fields = structuredClone(record.fields)
-  fields['资料状态'] = folioRecordStatus(record)
-  return fields
-}
-function draftChanged(record: FolioRecord, draft: Draft) {
-  const original = editableFields(record)
-  return [...new Set([...Object.keys(original), ...Object.keys(draft)])]
-    .some(key => JSON.stringify(original[key]) !== JSON.stringify(draft[key]))
-}
-function changeDraftField(catalog: Catalog | undefined, current: Draft, name: string, value: unknown): Draft {
-  const next = applyEntityRoleLinkage(catalog?.key, current, name, value)
-  const contentChanged = name === '计量单位' || name === '每包装净含量'
-  const deriveWeight = catalog && contentChanged
-    && (usesDerivedNetWeight(catalog, current['计量单位']) || (name === '计量单位' && usesDerivedNetWeight(catalog, value)))
-  return deriveWeight ? { ...next, 每包装净重: null, 净重单位: null } : next
 }
 function syncStatusLabel(status: FolioRecord['syncStatus']) { return ({ pending: '待同步', synced: '已同步', conflict: '冲突', error: '异常', missing: '来源缺失', uncertain: '待确认' })[status] }
 function sourceAppLabel(app: string) { return ({ formdesk: '制单', stoka: '计划', richer: '管理会计' })[app] ?? '业务应用' }
@@ -460,33 +391,21 @@ export default function App() {
     return () => { stopped = true; window.clearInterval(timer); window.removeEventListener('focus', resume) }
   }, [primaryMode, currentRecords])
   const availableRecords = useMemo(() => boot?.records.filter((record) => record.availability !== 'archived' && record.availability !== 'deleted') ?? [], [boot])
-  const warehouseTabs = useMemo(() => {
-    if (view !== 'locations' || !boot) return []
-    const groupCatalog = boot.catalogs.find(item => item.key === 'groups')
-    const groups = boot.records.filter(record => record.kind === 'groups')
-      .map(record => ({ value: record.id, label: recordName(record, groupCatalog) }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'))
-    return [{ value: '', label: '全部地点' }, ...groups]
-  }, [boot, view])
+  const warehouseTabs = useMemo(() => (view === 'locations' ? buildWarehouseGroupTabs(boot) : []), [boot, view])
   const activeWarehouseGroup = warehouseTabs.some(tab => tab.value === warehouseGroup) ? warehouseGroup : ''
   const records = useMemo(() => (boot?.records ?? []).filter(record => {
     if (record.kind !== view) return false
     const groupIds = record.fields['所属集团']
     return !activeWarehouseGroup || (Array.isArray(groupIds) && groupIds.includes(activeWarehouseGroup))
   }), [boot, view, activeWarehouseGroup])
-  const catalogSortValue = useCallback((record: FolioRecord, field: string) => {
-    if (field === 'code') return record.code ?? '待编号'
-    if (field === 'sync') return primaryMode && record.kind === 'locations' && boot ? locationDeliveryLabel(record, boot.sync) : syncStatusLabel(record.syncStatus)
-    if (field === 'product') return record.fields['所属产品']
-    if (field === 'name' || field === catalog?.nameField) return recordOptionLabel(record, catalog, boot?.catalogs ?? [], boot?.records ?? [])
-    if (field === 'net') return quantityWithUnit(record.fields['每包装净含量'], record.fields['计量单位'])
-    if (field === 'pack') return record.fields['包装单位']
-    if (field === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
-    if (field === 'status' || field === '资料状态') return folioRecordStatus(record)
-    if (field === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai', empty: '' })
-    if (field === 'createdBy') return record.createdByDisplayName?.trim() || ''
-    return record.fields[field]
-  }, [boot, catalog, primaryMode])
+  const catalogSortValue = useCallback(
+    (record: FolioRecord, field: string) =>
+      resolveCatalogSortValue(record, field, catalog, boot?.catalogs ?? [], boot?.records ?? [], {
+        resolveSyncValue: (item) =>
+          primaryMode && item.kind === 'locations' && boot ? locationDeliveryLabel(item, boot.sync) : syncStatusLabel(item.syncStatus),
+      }),
+    [boot, catalog, primaryMode],
+  )
   const visibleRecords = useMemo(() => {
     if (catalog?.key === 'locations') return records
     const filtered = records.filter(record => matchesStatusScope(record.fields, statusScope, record.availability)
@@ -720,31 +639,12 @@ export default function App() {
     const fields = Object.fromEntries(target.fields.map(field => [field.name, emptyFor(field)]))
     if (Object.hasOwn(fields, '资料状态')) fields['资料状态'] = '正常'
     if (target.key === 'locations' && availableRecords.some(row => row.kind === 'groups' && row.id === group)) fields['所属集团'] = [group]
-    const role = params.get('role')
-    const usage = params.get('usage')
-    const subRole = params.get('subRole')
-    if (target.key === 'groups') {
-      const mapped = role === '我方主体' ? '我方' : role
-      if (mapped === '我方' || mapped === '客户' || mapped === '供应商') fields[FOLIO_ROLE_FIELD] = [mapped]
-    }
-    if (target.key === 'entities') {
-      const nextRoles: string[] = []
-      if (usage === '我方主体' || usage === '我方') nextRoles.push('我方')
-      if (role) {
-        const mapped = role === '我方主体' ? '我方' : role === '物流商' ? '供应商' : role
-        if ((mapped === '我方' || mapped === '客户' || mapped === '供应商') && !nextRoles.includes(mapped)) {
-          nextRoles.push(mapped)
-        }
-      }
-      if (nextRoles.length > 0) fields[FOLIO_ROLE_FIELD] = nextRoles
-      if (subRole) {
-        fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = [subRole]
-      } else if (role === '物流商') {
-        fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = ['物流']
-      } else if (nextRoles.includes('供应商')) {
-        fields[FOLIO_SUPPLIER_SUBTYPE_FIELD] = ['货品']
-      }
-    }
+    applyInitialEntityRolePreset(fields, {
+      targetKey: target.key,
+      role: params.get('role'),
+      usage: params.get('usage'),
+      subRole: params.get('subRole'),
+    })
     formDeskDraft.current?.dispose()
     formDeskDraft.current = null
     setHandoffActive(false)
@@ -791,9 +691,12 @@ export default function App() {
   function stageFieldDrafts(records: readonly FolioRecord[], field: CatalogField, value: unknown, range = false) {
     if (!catalog || !masterDataWritable || !hasCapability('records.edit') || saving || uploading
       || (editingRow && !selected) || field.derived) return
-    const eligible = records.filter(record => record.kind === catalog.key && !record.readonlyFields.includes(field.name)
-      && !((field.name === '净重单位' || field.name === '每包装净重') && usesDerivedNetWeight(catalog,
-        (record.id === selected?.id && editingRow ? draft : parkedDrafts[record.id]?.fields ?? record.fields)['计量单位'])))
+    const eligible = filterEligibleStageFillRecords(records, catalog, field, {
+      editingRow,
+      selectedId: selected?.id ?? null,
+      draft,
+      parkedDrafts,
+    })
     if (!eligible.length) return
     if (range) {
       fillPreviousBatch.current = batchIds
@@ -801,19 +704,7 @@ export default function App() {
     }
     const active = editingRow && selected && eligible.some(record => record.id === selected.id) ? selected : null
     const activeDraft = active ? { record: active, fields: draft, errors: fieldErrors, error, conflict: conflictRecord } : null
-    setParkedDrafts(current => {
-      const next = { ...current }
-      for (const record of eligible) {
-        const previous = activeDraft?.record.id === record.id ? activeDraft : current[record.id] ?? { record, fields: editableFields(record), errors: {} }
-        if (sameFillValue(field, previous.fields[field.name], value)) continue
-        const fields = changeDraftField(catalog, previous.fields, field.name, value)
-        const errors = { ...previous.errors }
-        delete errors[field.name]
-        if (range || draftChanged(previous.record, fields)) next[record.id] = { ...previous, fields, errors }
-        else delete next[record.id]
-      }
-      return next
-    })
+    setParkedDrafts(current => applyStageFieldDrafts(current, eligible, catalog, field, value, range, activeDraft))
     setBatchIds(current => [...new Set([...current, ...eligible.map(record => record.id)])])
     setBatchSummary(null)
     if (active && !sameFillValue(field, draft[field.name], value)) {
@@ -1025,18 +916,6 @@ export default function App() {
   async function resolveUncertain(externalId: string) { if (!canEditMasterData || !uncertain) return; try { await folioApi.resolveUncertain(uncertain.record.id, uncertain.record.version, externalId); setUncertain(null); void load() } catch { setError('核对结果保存失败，请重试。') } }
   async function resolveProjection(conflict: NonNullable<ProjectionStatus>['conflicts'][number], choice: 'folio' | 'source') { if (!canEditMasterData) return; try { await folioApi.resolveProjectionConflict(conflict, choice); toast(choice === 'folio' ? '已采用 Folio 当前值' : '已采用来源当前值', 'success'); await Promise.all([loadProjection(), load()]) } catch (cause) { setProjectionError(cause instanceof ApiError && cause.status === 409 ? '该冲突已发生变化，请刷新后重试。' : '应用同步冲突处理失败，请重试。') } }
   async function retryProjection() { if (readonlyPreview || !readModelMode || !boot?.actor.isPlatformAdmin || retryingProjection) return; setRetryingProjection(true); try { await folioApi.retryReadModelProjection(); await load(); await loadProjection() } catch { setProjectionError('应用同步重试失败，请重试。') } finally { setRetryingProjection(false) } }
-  function referenceValue(field: CatalogField, value: unknown) {
-    if (field.type === 'attachment') return Array.isArray(value) && value.length > 0 ? `${value.length} 个附件` : '—'
-    if (field.type !== 'link' || !Array.isArray(value)) return fieldText(value)
-    const catalogs = boot?.catalogs ?? []
-    const records = boot?.records ?? []
-    const target = catalogs.find(item => item.key === field.target)
-    const labels = value.map(id => {
-      const record = records.find(item => item.id === id && item.kind === field.target)
-      return record ? linkOptionLabel(record, target, catalogs, records) : '关联资料已失效'
-    })
-    return fieldText(labels)
-  }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); clearAllSwrCaches(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   const renderShellHost = (authUserId: string | null, disabled: boolean, children: import('react').ReactNode) => (
     <AccountThemeProvider toastEventName="folio:toast" authUserId={authUserId}>
@@ -1092,40 +971,11 @@ export default function App() {
 
   const editorLabel = catalog?.label
   const editorOpen = contractEditorModal.open || (Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0))
-  const catalogCell = (record: FolioRecord, columnKey: string) => {
-    if (columnKey === 'code') return record.code ?? '待编号'
-    if (record.kind === 'contracts') {
-      if (columnKey === '合同名称') {
-        return recordName(record, catalog)
-      }
-      if (columnKey === '合同到期日') {
-        const eff = typeof record.fields['约定生效日'] === 'string' ? record.fields['约定生效日'] : ''
-        const exp = typeof record.fields['合同到期日'] === 'string' ? record.fields['合同到期日'] : ''
-        if (eff && exp) return `${eff} ~ ${exp}`
-        return exp || eff || '—'
-      }
-      if (columnKey === '合同原件') {
-        const files = record.fields['合同原件']
-        return Array.isArray(files) && files.length > 0 ? `${files.length} 份` : '待补件'
-      }
-      if (columnKey === 'createdAt') return formatDateTime(record.createdAt, { timeZone: 'Asia/Shanghai' })
-      if (columnKey === 'createdBy') return record.createdByDisplayName?.trim() || '—'
-    }
-    if (columnKey === 'sync') {
-      if (primaryMode && record.kind === 'locations') return locationDeliveryLabel(record, boot.sync)
-      return primaryMode ? '已保存' : syncStatusLabel(record.syncStatus)
-    }
-    if (columnKey === 'product') return referenceValue(catalog?.fields.find((field) => field.name === '所属产品') ?? { name: '所属产品', type: 'link', target: 'products' }, record.fields['所属产品'])
-    if (columnKey === 'name') return recordOptionLabel(record, catalog, boot.catalogs, boot.records)
-    if (columnKey === 'net') return quantityWithUnit(record.fields['每包装净含量'], record.fields['计量单位'])
-    if (columnKey === 'pack') return fieldText(record.fields['包装单位'])
-    if (columnKey === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
-    if (columnKey === 'status' || columnKey === '资料状态') return folioRecordStatus(record)
-    const field = catalog?.fields.find((item) => item.name === columnKey)
-    if (!field || !catalog) return '—'
-    if (record.kind === 'locations' && field.name === catalog.nameField) return recordName(record, catalog)
-    return field.name === catalog.nameField ? recordOptionLabel(record, catalog, boot.catalogs, boot.records) : referenceValue(field, record.fields[field.name])
-  }
+  const catalogCell = (record: FolioRecord, columnKey: string) =>
+    resolveCatalogCellValue(record, columnKey, catalog, boot.catalogs, boot.records, {
+      resolveSyncValue: (item) =>
+        primaryMode && item.kind === 'locations' ? locationDeliveryLabel(item, boot.sync) : primaryMode ? '已保存' : syncStatusLabel(item.syncStatus),
+    })
   const canEditContracts = masterDataWritable && hasCapability('records.edit')
 
   async function requestContractDelete(target: { id: string; code: string; title: string; version: number }) {
@@ -1432,11 +1282,11 @@ export default function App() {
         return <FolioCellText value={fieldText(draft[name] ?? derivedValue)} wrap={folioCellWraps(catalog, name)} />
       }
       return <div className="folio-cell-editor" title={fieldErrors[name]} data-focus-cell={focusedField === name ? '' : undefined}>
-        <DynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}
+        <FolioDynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}
           catalogs={boot.catalogs} records={availableRecords} disabled={!canEditMasterData || saving || uploading}
           inline={!mobileEditor || !selected} groupCombo openGroup={name === '所属集团' && focusedField === name}
           error={fieldErrors[name]} onCreateSupplierSubtype={catalog.key === 'entities' && name === FOLIO_SUPPLIER_SUBTYPE_FIELD && canEditMasterData ? () => setSubtypeModalOpen(true) : undefined} onChange={value => updateDraft(name, value)}
-          onFiles={files => void addFiles(field, files)} />
+          onFiles={files => void addFiles(field, files)} onDownloadError={() => toast('附件下载失败，请重试。', 'error')} />
       </div>
     },
     actions: <div className="folio-row-actions" onMouseDown={event => {
@@ -1479,7 +1329,7 @@ export default function App() {
         : catalog?.key === 'contracts' && field.name === '前序合同' && selected
           ? availableRecords.filter((r) => r.id !== selected.id)
           : availableRecords
-    return <DynamicField catalogs={boot.catalogs} description={entityFieldDescription(catalog?.key, field.name)} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={fieldRecords} requiredOverride={isEntityRoleRequired(catalog?.key, field.name, draft)} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onCreateSupplierSubtype={catalog?.key === 'entities' && field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD && canEditMasterData ? () => setSubtypeModalOpen(true) : undefined} onChange={(value) => {
+    return <FolioDynamicField catalogs={boot.catalogs} description={entityFieldDescription(catalog?.key, field.name)} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={fieldRecords} requiredOverride={isEntityRoleRequired(catalog?.key, field.name, draft)} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onCreateSupplierSubtype={catalog?.key === 'entities' && field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD && canEditMasterData ? () => setSubtypeModalOpen(true) : undefined} onChange={(value) => {
       updateDraft(field.name, value)
       if (catalog?.key === 'contracts' && field.name === '签约相对方' && Array.isArray(value) && value.length > 0) {
         const currentGroup = draft['客户集团']
@@ -1489,7 +1339,7 @@ export default function App() {
           if (Array.isArray(groupIds) && groupIds.length > 0) updateDraft('客户集团', [groupIds[0]])
         }
       }
-    }} onFiles={(files) => void addFiles(field, files)} />
+    }} onFiles={(files) => void addFiles(field, files)} onDownloadError={() => toast('附件下载失败，请重试。', 'error')} />
   }
   const showHistory = Boolean(selected) && hasCapability('history.view')
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
@@ -1510,7 +1360,7 @@ export default function App() {
       <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
         <Stack>
           {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
-          <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} /> : creatingEntity ? <div className="folio-entity-create">
+          <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <FolioSkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} onDownloadError={() => toast('附件下载失败，请重试。', 'error')} /> : creatingEntity ? <div className="folio-entity-create">
     <div className="folio-entity-create__fields">{catalog.fields.filter(field => field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD ? shouldShowSupplierSubtypeField('entities', draft) : ['全名', '简称', FOLIO_ROLE_FIELD].includes(field.name)).map(renderEditorField)}</div>
     {duplicateEntity ? <ErrorState message="Folio 已有同名主体，请先核对档案，必要时补充角色。" action={<Button onClick={() => openRecord(duplicateEntity)}>查看已有主体</Button>} /> : null}
     <details open={catalog.fields.some(field => !['全名', '简称', FOLIO_ROLE_FIELD, FOLIO_SUPPLIER_SUBTYPE_FIELD].includes(field.name) && Boolean(fieldErrors[field.name])) || undefined}>
@@ -1658,7 +1508,7 @@ export default function App() {
                 {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
                 <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
                   {(catalog.key === 'skus' || isUnifiedProduct(catalog))
-                    ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} />
+                    ? <FolioSkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} onDownloadError={() => toast('附件下载失败，请重试。', 'error')} />
                     : catalog.key === 'entities'
                       ? <Suspense fallback={<LoadingState message="正在加载表单…" />}><CatalogEditorFields catalog={catalog} renderField={renderEditorField} /></Suspense>
                       : catalog.fields.map(renderEditorField)}
@@ -1791,23 +1641,7 @@ export default function App() {
       open={subtypeModalOpen}
       onClose={() => setSubtypeModalOpen(false)}
       onCreated={({ option, options }) => {
-        setBoot((current) =>
-          current
-            ? {
-                ...current,
-                catalogs: current.catalogs.map((cat) =>
-                  cat.key !== 'entities'
-                    ? cat
-                    : {
-                        ...cat,
-                        fields: cat.fields.map((f) =>
-                          f.name === FOLIO_SUPPLIER_SUBTYPE_FIELD ? { ...f, options } : f,
-                        ),
-                      },
-                ),
-              }
-            : current,
-        )
+        setBoot((current) => applySupplierSubtypeOptionsToBoot(current, options))
         const existing = Array.isArray(draft[FOLIO_SUPPLIER_SUBTYPE_FIELD])
           ? draft[FOLIO_SUPPLIER_SUBTYPE_FIELD].map(String)
           : []
@@ -1907,120 +1741,4 @@ export default function App() {
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense>{subtypeModal}{contractDeleteModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}{subtypeModal}{contractDeleteModal}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell>)
-}
-
-async function downloadAttachment(attachment: Attachment) {
-  let url: string | undefined
-  try {
-    const blob = await folioApi.download(attachment.fileToken)
-    url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = attachment.name
-    link.click()
-  } catch {
-    toast('附件下载失败，请重试。', 'error')
-  } finally {
-    if (url) URL.revokeObjectURL(url)
-  }
-}
-
-function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonlyFields, errors, onChange, onFiles }: { catalog: Catalog; draft: Draft; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; readonlyFields: string[]; errors: Record<string, string>; onChange: (name: string, value: unknown) => void; onFiles: (field: CatalogField, files: File[]) => void }) {
-  const fields = new Map(catalog.fields.map((field) => [field.name, field]))
-  const rendered = new Set<string>()
-  const field = (name: string) => fields.get(name)
-  const input = (name: string) => {
-    const current = field(name)
-    if (!current) return null
-    rendered.add(name)
-    if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={isUnifiedProduct(catalog) && name === '规格名称' ? '原规格描述' : current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
-    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={editorFieldLabel(catalog, name)} key={current.name} records={records} value={draft[current.name]} onChange={value => onChange(name, value)} onFiles={(files) => onFiles(current, files)} />
-  }
-  const basicFields = [input('产品名称'), input('品牌'), input('所属产品'), input('产品全名')].filter(Boolean)
-  const netContentPair = (field('每包装净含量') || field('计量单位'))
-    ? <div key="net-content" className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
-    : null
-  const netWeightPair = (!usesDerivedNetWeight(catalog, draft['计量单位']) && (field('每包装净重') || field('净重单位')))
-    ? <div key="net-weight" className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>
-    : null
-  const specFields = [netContentPair, netWeightPair, input('规格名称')].filter(Boolean)
-  const packagingStatusFields = [input('包装单位'), input('资料状态')].filter(Boolean)
-  const extraFields = catalog.fields
-    .filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name)))
-    .map((item) => input(item.name))
-    .filter(Boolean)
-  const sections = [
-    { title: '基本信息', items: basicFields },
-    { title: '重量规格', items: specFields },
-    { title: '包装与状态', items: packagingStatusFields },
-    { title: '其他资料', items: extraFields },
-  ].filter((section) => section.items.length > 0)
-
-  return <div className="folio-entity-editor">
-    {sections.map((section) => <section key={section.title} aria-label={section.title}>
-      <h3>{section.title}</h3>
-      <div className="folio-entity-editor__fields">{section.items}</div>
-    </section>)}
-  </div>
-}
-
-function DynamicField({ field, label = field.name, value, records, catalogs, disabled, description, error, inline, groupCombo, openGroup, requiredOverride, onCreateSupplierSubtype, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; description?: string; error?: string; inline?: boolean; groupCombo?: boolean; openGroup?: boolean; requiredOverride?: boolean; onCreateSupplierSubtype?: () => void; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
-  const string = typeof value === 'string' ? value : ''
-  if (field.type === 'select') {
-    const isStatus = field.name === '资料状态'
-    const values = isStatus
-      ? [...new Set((field.options ?? []).map(option => String(canonicalFolioStatus(option))))]
-      : field.options ?? []
-    return <SelectField error={error} disabled={disabled}
-      emptyLabel={field.required ? '请选择' : '未选择'}
-      label={label} options={values.map(item => ({ value: item, label: item }))}
-      required={field.required || isStatus} sortOptions={false} value={string} onChange={onChange} />
-  }
-  if (field.type === 'multiSelect' || field.type === 'link') {
-    const selectedValues = Array.isArray(value) ? value.map(String) : []
-    const target = catalogs.find((item) => item.key === field.target)
-    const choices = field.type === 'link'
-      ? (() => {
-          const active = records.filter((item) => item.kind === field.target).map((item) => ({ value: item.id, label: linkOptionLabel(item, target, catalogs, records) }))
-          const activeIds = new Set(active.map((item) => item.value))
-          return [...active, ...selectedValues.filter((id) => !activeIds.has(id)).map((id) => ({ value: id, label: '关联资料已失效', disabled: true }))]
-        })()
-      : (field.options ?? []).map((item) => ({ value: item, label: item }))
-    if (groupCombo && field.type === 'link' && field.single && field.target === 'groups') {
-      return <FolioGroupComboBox options={choices.map(choice => ({ id: choice.value, label: choice.label, disabled: 'disabled' in choice && choice.disabled === true }))}
-        value={value} disabled={disabled} error={error} openOnMount={openGroup} onChange={onChange} />
-    }
-    const isRoleMultiField = field.name === FOLIO_ROLE_FIELD || field.name === FOLIO_SUPPLIER_SUBTYPE_FIELD
-    const control = <ChoiceSelectField description={!inline ? description : undefined} error={error} allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'} allowMultiSelect={field.type === 'multiSelect' || !field.single} defaultMultiSelect={isRoleMultiField} disabled={disabled} label={field.name} options={choices} required={field.required || Boolean(requiredOverride)} selectedValues={selectedValues} sortOptions={false} createAction={onCreateSupplierSubtype && !disabled ? { label: '新增供应商细分', onSelect: onCreateSupplierSubtype } : undefined} onSelectedValuesChange={onChange} />
-    return control
-  }
-  if (field.type === 'attachment' && isReadOnlyPreviewActive()) return <DisplayField label={field.name} value="附件不可在模拟中查看" />
-  if (field.type === 'attachment') {
-    const attachments = Array.isArray(value)
-      ? value.filter((item): item is Attachment => Boolean(item && typeof item === 'object' && 'fileToken' in item))
-      : []
-    const attachmentEditor = <div className="folio-attachments">
-      <FileInput
-        accept="image/*,.pdf" disabled={disabled} error={error} formats={['图片', 'PDF']}
-        label={field.name} multiple placeholder="未选择文件" onFilesSelect={onFiles}
-      />
-      {attachments.map(item => <div key={item.fileToken}>
-        <TextAction className="folio-attachment-name" title={item.name} onClick={() => void downloadAttachment(item)}><span>{item.name}</span></TextAction>
-        {!disabled ? <TextAction danger aria-label={`移除 ${item.name}`} onClick={() => onChange(attachments.filter(current => current.fileToken !== item.fileToken))}>移除</TextAction> : null}
-      </div>)}
-    </div>
-    return inline ? <DialogTrigger>
-      <PopoverButton className="folio-attachment-trigger text-action" aria-label={`${field.name}附件，${attachments.length} 个`} aria-invalid={Boolean(error) || undefined}>
-        <Paperclip size={14} />{attachments.length ? `${attachments.length} 个附件` : '添加附件'}
-      </PopoverButton>
-      <Popover className="folio-table-popover folio-attachment-popover" placement="bottom start">
-        <Dialog aria-label={field.name} className="folio-attachment-dialog">
-          {attachmentEditor}
-          <PopoverButton className="text-action" slot="close">关闭</PopoverButton>
-        </Dialog>
-      </Popover>
-    </DialogTrigger> : attachmentEditor
-  }
-  if (field.type === 'number') return <>{<Field disabled={disabled} error={error} inputMode="decimal" label={field.name} required={field.required} value={value == null ? '' : String(value)} onChange={onChange} />}</>
-  return <Field error={error} disabled={disabled} label={label} required={field.required} type={field.type === 'date' ? 'date' : 'text'} value={string} onChange={onChange} />
 }

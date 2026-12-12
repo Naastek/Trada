@@ -322,4 +322,17 @@ describe('customer plan matrix routes', () => {
     expect(existing.rows).toHaveLength(1)
     expect(existing.rows[0]).toEqual({ status: 'active', total_box_qty: 500 })
   })
+
+  it('returns 410 with updated Pacta/matrix guidance (no stale Feishu copy) on retired bulk-delete and split-template routes', async () => {
+    const { app } = await createSeededTestApp()
+    const admin = await login(app, 'admin')
+
+    const bulkDelete = await admin.post('/api/customer-plans/bulk-delete').send({ ids: ['PLAN-1'] }).expect(410)
+    expect(String(bulkDelete.body.message)).not.toContain('飞书')
+    expect(String(bulkDelete.body.message)).toContain('Pacta')
+
+    const splitTemplates = await admin.get('/api/customer-plan-split-templates').expect(410)
+    expect(String(splitTemplates.body.message)).not.toContain('飞书')
+    expect(String(splitTemplates.body.message)).toContain('自然月矩阵')
+  })
 })

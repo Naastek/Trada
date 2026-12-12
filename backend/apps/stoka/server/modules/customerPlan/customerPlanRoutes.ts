@@ -163,10 +163,10 @@ export function createCustomerPlanRoutes() {
   })
 
   router.post('/customer-plans/bulk-delete', ...writePlans, (_request, response) => {
-    response.status(410).json({ message: '请在飞书中删除计划，再同步计划与订单；此处不再提供删除。' })
+    response.status(410).json({ message: '客户计划请通过网页端自然月矩阵维护，客户订单由 Pacta 合同履约唯一维护并自动同步投影；此处不再提供删除。' })
   })
 
-  const retiredSplitTemplateMessage = '客户计划分摊模板及 Excel 导入已退役；请在飞书多维表格中维护每条计划的港口大仓'
+  const retiredSplitTemplateMessage = '客户计划分摊模板及 Excel 导入已退役；请在网页端自然月矩阵中维护每条计划的港口大仓'
   router.get('/customer-plan-split-templates', requireAuth, readPlans, (_request, response) => {
     response.status(410).json({ message: retiredSplitTemplateMessage })
   })

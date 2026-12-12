@@ -1,3 +1,4 @@
+import { HttpError } from '@trada/backend-kit/httpError'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import express from 'express'
 
@@ -5,14 +6,7 @@ import { type ModuleKey } from '@trada/shared/moduleAccess'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { type PlatformRepository } from './db/repository.js'
 
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message)
-  }
-}
+export { HttpError }
 
 export class InternalTokenRejectedError extends HttpError {}
 
