@@ -58,6 +58,8 @@ export function round2(value: number): number {
 }
 
 export interface ContractLinePricingInput {
+  contractProductId?: string | null
+  contractLineId?: string | null
   productId: string
   agreedQuantity: number | string | null
   agreedUnit: string | null
@@ -163,7 +165,7 @@ export function computeContractAgreedTon(input: ContractValuationInput): Compute
 
     if (missingWeightLineCount > 0) {
       return {
-        agreedQuantity: totalQty > 0 && units.size <= 1 ? round3(totalQty) : null,
+        agreedQuantity: null,
         agreedUnit: units.size === 1 ? [...units][0]! : null,
         agreedTon: null,
         isFrameworkUnlimited: false,
@@ -178,6 +180,18 @@ export function computeContractAgreedTon(input: ContractValuationInput): Compute
         agreedTon: null,
         isFrameworkUnlimited: isFramework,
         tonMissingReason: isFramework ? '框架协议未约定总量' : '未填写约定数量',
+      }
+    }
+
+    // Zero silent-zero guard: when known-tonnage lines mix with unknown/blank-quantity lines,
+    // never silently treat unknown lines as 0 or report the contract as fully covered.
+    if (unlimitedLineCount > 0) {
+      return {
+        agreedQuantity: null,
+        agreedUnit: units.size === 1 ? [...units][0]! : null,
+        agreedTon: null,
+        isFrameworkUnlimited: false,
+        tonMissingReason: '部分产品行缺少约定数量',
       }
     }
 
@@ -408,12 +422,14 @@ export interface DenominatorContractCandidate {
 
 /**
  * Classifies which sales contracts belong to the 100% customer denominator (Redline #1):
- * - Strictly ONLY sales contracts (purchase/transport/other/costs never enter).
- * - Excludes pure framework headers without fixed quantity/amount or framework parents that have executable children.
- * - Addendum deduplication:
- *   - `override` addendum whose parent exists in the same customer set is excluded from additive summation
- *     (because its terms override rather than add to parent).
- *   - `incremental` addendum IS included and added.
+ * - Strictly ONLY executable sales contracts (purchase/transport/other/costs never enter).
+ * - Aligns strictly with `pacta.ts` `assertExecutableContractNature`:
+ *   - `documentNature === 'framework'` is NEVER executable on its own (always excluded from denominator,
+ *     fulfilled via child executable contracts).
+ *   - `documentNature === 'addendum' && addendumMode === 'override'` merges into parent and is NEVER
+ *     counted additively (even if parent is outside the current slice).
+ *   - `documentNature === 'addendum' && addendumMode === 'incremental'` is included ONLY when its parent
+ *     contract (if referenced) belongs to the same customer slice.
  */
 export function evaluateDenominatorEligibility(
   contracts: ReadonlyArray<DenominatorContractCandidate>,
@@ -422,36 +438,36 @@ export function evaluateDenominatorEligibility(
   const saleContracts = contracts.filter((c) => c.contractKind === 'sale')
   const saleIdSet = new Set(saleContracts.map((c) => c.folioContractId))
 
-  const parentIdsWithChildren = new Set<string>()
-  for (const c of saleContracts) {
-    if (c.parentContractId && saleIdSet.has(c.parentContractId)) {
-      // Child executable contract (non-override) under a framework parent
-      if (c.documentNature !== 'addendum' || c.addendumMode === 'incremental') {
-        parentIdsWithChildren.add(c.parentContractId)
-      }
-    }
-  }
-
   for (const c of contracts) {
     if (c.contractKind !== 'sale') {
       result.set(c.folioContractId, { included: false, reason: '非销售合同不计入销售分母' })
       continue
     }
     if (c.documentNature === 'framework') {
-      if (c.isFrameworkUnlimited && c.agreedTon === null && c.taxInclusiveAmountFen === null) {
-        result.set(c.folioContractId, { included: false, reason: '纯框架协议无定量定额，不计入分母' })
-        continue
-      }
-      if (parentIdsWithChildren.has(c.folioContractId)) {
-        result.set(c.folioContractId, { included: false, reason: '已由名下可执行子合同计入，框架主协议不重复计入' })
-        continue
-      }
+      result.set(c.folioContractId, {
+        included: false,
+        reason: c.isFrameworkUnlimited
+          ? '框架协议未约定总量，不计入可执行销售分母'
+          : '框架协议须由名下执行子合同履约，不独立计入销售分母',
+      })
+      continue
     }
     if (c.documentNature === 'addendum' && c.addendumMode === 'override') {
-      if (c.parentContractId && saleIdSet.has(c.parentContractId)) {
-        result.set(c.folioContractId, { included: false, reason: '覆盖型补充协议不与原合同重复累加' })
-        continue
-      }
+      result.set(c.folioContractId, {
+        included: false,
+        reason:
+          c.parentContractId && saleIdSet.has(c.parentContractId)
+            ? '覆盖型补充协议不与原合同重复累加'
+            : '覆盖型补充协议父合同不在当前客户范围内，不可孤立计入分母',
+      })
+      continue
+    }
+    if (c.documentNature === 'addendum' && c.parentContractId && !saleIdSet.has(c.parentContractId)) {
+      result.set(c.folioContractId, {
+        included: false,
+        reason: '补充协议父合同不在当前客户范围内，不可孤立计入分母',
+      })
+      continue
     }
     result.set(c.folioContractId, { included: true, reason: null })
   }

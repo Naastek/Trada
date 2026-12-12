@@ -108,6 +108,8 @@ async function createRicherPanoramaFixture() {
       quantity numeric(18,3),
       quantity_unit text,
       unit_weight_kg numeric(18,4),
+      frozen_sale_unit_price numeric(18,6),
+      frozen_purchase_unit_price numeric(18,6),
       execution_date date,
       reference text DEFAULT ''
     );
@@ -362,5 +364,23 @@ describe('Richer customer-business panorama routes', () => {
       .get('/api/customer-business/customers')
       .expect(200)
     expect(salesACustomers.body.hostCapabilities.canAccessPacta).toBe(true)
+  })
+
+  it('keeps strict sale/purchase price isolation and exact tier pricing on Richer orders endpoint', async () => {
+    const { pool, finApp, saleA } = await createRicherPanoramaFixture()
+    await pool.query(
+      `INSERT INTO public.executions (id, deal_id, sale_contract_id, reference, execution_date, quantity, quantity_unit, frozen_sale_unit_price, frozen_purchase_unit_price)
+       VALUES ('ex-sale-only', 'deal-a1', 'lc-sa', 'EX-S1', '2026-04-15', 100, '箱', NULL, 800.00)`,
+    )
+    // Remove contract product unit price so sale price is genuinely missing -> must NOT fall back to frozen_purchase_unit_price=800
+    await pool.query(`UPDATE folio.contract_products SET unit_price = NULL WHERE contract_id = $1`, [saleA.id])
+
+    const res = await request(finApp)
+      .get('/api/customer-business/orders')
+      .query({ anchorType: 'contract', anchorId: saleA.id, customerKey: 'group:grp-a' })
+      .expect(200)
+    const legacyRow = res.body.orders.find((o: { executionId: string | null }) => o.executionId === 'ex-sale-only')
+    expect(legacyRow).toBeTruthy()
+    expect(legacyRow.orderContractAmount).toBeNull()
   })
 })

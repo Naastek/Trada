@@ -629,9 +629,351 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     const richerOwnerScope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
     const pactaWs = await queryCustomerBusinessWorkspace(pool, alphaScope, { customerKey: 'group:fg-alpha' })
     const richerWs = await queryCustomerBusinessWorkspace(pool, richerOwnerScope, { customerKey: 'group:fg-alpha' })
-    expect(pactaWs.shareSummary).toEqual(richerWs.shareSummary)
-    expect(pactaWs.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount }))).toEqual(
-      richerWs.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount })),
+    expect(pactaWs!.shareSummary).toEqual(richerWs!.shareSummary)
+    expect(pactaWs!.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount }))).toEqual(
+      richerWs!.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount })),
     )
+  })
+
+  it('[Blocker #1 Regression] blocks cross-group sale contract IDOR when a Group B sale contract is placed inside a Group A deal', async () => {
+    const { pool, saleB } = await createFixturePool()
+    // Mix Group B's sale contract directly into Group A's deal
+    await pool.query(`UPDATE public.legal_contracts SET deal_id = 'deal-alpha-1' WHERE folio_contract_id = $1`, [saleB.id])
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const dir = await queryCustomerBusinessCustomers(pool, alphaScope)
+    expect(dir.customers.map((c) => c.recordId)).toEqual(['fg-alpha'])
+
+    const wsAlpha = await queryCustomerBusinessWorkspace(pool, alphaScope, { customerKey: 'group:fg-alpha' })
+    expect(wsAlpha).not.toBeNull()
+    expect(wsAlpha!.salesContracts.some((c) => c.folioContractId === saleB.id)).toBe(false)
+
+    // Direct drawer access to Group B's contract must be denied (null)
+    expect(await queryCustomerBusinessOrders(pool, alphaScope, { scopeKind: 'contract', scopeId: saleB.id })).toBeNull()
+    expect(await queryCustomerBusinessCosts(pool, alphaScope, { scopeKind: 'contract', scopeId: saleB.id })).toBeNull()
+
+    // Group A deal orders must NOT leak Group B's orders
+    const dealOrders = await queryCustomerBusinessOrders(pool, alphaScope, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    expect(dealOrders!.orders.every((o) => o.saleContractId !== saleB.id)).toBe(true)
+  })
+
+  it('[Blocker #2 Regression] prevents double-counting when an order-allocated cost or multi-contract shared cost is linked to 2 contracts', async () => {
+    const { pool, saleA } = await createFixturePool()
+
+    // Create a second sale contract B2 inside the same deal-alpha-1 (no orders under B2)
+    const saleA2 = await createFolioContract(pool, {
+      title: 'Alpha销售合同2',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 20000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        { productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '箱', unitWeightKg: 20, unitPrice: 200, taxBasis: 'tax_inclusive' },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, own_entity_id, party_id, contract_number, title, folio_contract_id, currency, tax_basis, status, owner_auth_user_id)
+       VALUES ('lc-sale-a2', 'deal-alpha-1', 'sale', 'oe-1', 'rp-alpha', 'SA-002', 'Alpha销售合同2', $1, 'CNY', 'tax_inclusive', 'effective', 'user-1')`,
+      [saleA2.id],
+    )
+
+    // Case 2a: 250 CNY cost allocated 100% to saleA's legacy execution (0 to saleA2), while also linked in other_cost_contracts to BOTH saleA and saleA2
+    await pool.query(`
+      INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by) VALUES
+        ('cost-alloc-both', 'BC-000201', 'deal-alpha-1', NULL, 'freight', '已按单分摊且挂双合同费用', 'CNY', 'order_allocated', 'company');
+      INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount) VALUES
+        ('ce-alloc-both', 'cost-alloc-both', 'actual', 250.00);
+      INSERT INTO public.other_cost_contracts (id, cost_item_id, legal_contract_id, folio_contract_id) VALUES
+        ('occ-ab-1', 'cost-alloc-both', 'lc-sale-a', $1),
+        ('occ-ab-2', 'cost-alloc-both', 'lc-sale-a2', $2);
+      INSERT INTO public.other_cost_order_allocations (id, cost_item_id, legacy_execution_id, allocated_amount) VALUES
+        ('oca-ab-1', 'cost-alloc-both', 'exec-legacy-a', 250.00);
+    `, [saleA.id, saleA2.id])
+
+    // Case 2b: 300 CNY pure contract_only cost shared by saleA and saleA2 with NO order allocations
+    await pool.query(`
+      INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by) VALUES
+        ('cost-shared-2c', 'BC-000202', 'deal-alpha-1', NULL, 'inspection', '双合同共享无拆分费', 'CNY', 'contract_only', 'company');
+      INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount) VALUES
+        ('ce-shared-2c', 'cost-shared-2c', 'actual', 300.00);
+      INSERT INTO public.other_cost_contracts (id, cost_item_id, legal_contract_id, folio_contract_id) VALUES
+        ('occ-s2-1', 'cost-shared-2c', 'lc-sale-a', $1),
+        ('occ-s2-2', 'cost-shared-2c', 'lc-sale-a2', $2);
+    `, [saleA.id, saleA2.id])
+
+    const costsA = await queryCustomerBusinessCosts(pool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleA.id })
+    const costsA2 = await queryCustomerBusinessCosts(pool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleA2.id })
+    const costsDeal = await queryCustomerBusinessCosts(pool, { mode: 'all' }, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+
+    // 2a: saleA gets 250.00, saleA2 gets 0.00 (NEVER 250.00 again!)
+    expect(costsA!.costs.find((c) => c.id === 'cost-alloc-both')?.scopedAmount).toBe('250.00')
+    expect(costsA2!.costs.find((c) => c.id === 'cost-alloc-both')?.scopedAmount).toBe('0.00')
+
+    // 2b: Single-contract view shows effectiveAmount=300.00 & scopedAmount=null (not summed per contract); deal view counts 300.00 once
+    const sharedInA = costsA!.costs.find((c) => c.id === 'cost-shared-2c')!
+    const sharedInA2 = costsA2!.costs.find((c) => c.id === 'cost-shared-2c')!
+    const sharedInDeal = costsDeal!.costs.find((c) => c.id === 'cost-shared-2c')!
+    expect(sharedInA.effectiveAmount).toBe('300.00')
+    expect(sharedInA.scopedAmount).toBeNull()
+    expect(sharedInA2.effectiveAmount).toBe('300.00')
+    expect(sharedInA2.scopedAmount).toBeNull()
+    expect(sharedInDeal.scopedAmount).toBe('300.00')
+  })
+
+  it('[Blocker #3 Regression] matches exact multi-tier contract_product_id unit price and never substitutes purchase price for missing sale price', async () => {
+    const { pool } = await createFixturePool()
+
+    // Multi-tier contract: same product fp-oil has Tier 0 = 200 CNY/box and Tier 1 = 300 CNY/box
+    const saleTiered = await createFolioContract(pool, {
+      title: '多档位销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 100000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        { productId: 'fp-oil', tierIndex: 0, agreedQuantity: 200, agreedUnit: '箱', unitWeightKg: 20, unitPrice: 200, taxBasis: 'tax_inclusive' },
+        { productId: 'fp-oil', tierIndex: 1, agreedQuantity: 200, agreedUnit: '箱', unitWeightKg: 20, unitPrice: 300, taxBasis: 'tax_inclusive' },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    const cpRows = (
+      await pool.query(`SELECT id, tier_index FROM folio.contract_products WHERE contract_id = $1 ORDER BY tier_index ASC`, [
+        saleTiered.id,
+      ])
+    ).rows
+    const tier1Id = String(cpRows.find((r) => Number(r.tier_index) === 1)!.id)
+
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, own_entity_id, party_id, contract_number, title, folio_contract_id, currency, tax_basis, status, owner_auth_user_id)
+       VALUES ('lc-tiered', 'deal-alpha-1', 'sale', 'oe-1', 'rp-alpha', 'SA-TIER', '多档位销售合同', $1, 'CNY', 'tax_inclusive', 'effective', 'user-1')`,
+      [saleTiered.id],
+    )
+
+    // Batch 1: explicitly binds Tier 1 (300 CNY * 200 boxes = 60,000.00 CNY)
+    const batchTier1 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-12',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          orderedBoxQty: 200,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: saleTiered.id,
+              folioContractProductId: tier1Id,
+              allocatedOrderedBoxQty: 200,
+            },
+          ],
+        },
+      ],
+    })
+
+    // Batch 2: no tier ID on an ambiguous multi-tier contract -> MUST return null instead of guessing Tier 0
+    const batchAmbig = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-13',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          orderedBoxQty: 100,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: saleTiered.id,
+              allocatedOrderedBoxQty: 100,
+            },
+          ],
+        },
+      ],
+    })
+
+    const tieredOrders = await queryCustomerBusinessOrders(pool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleTiered.id })
+    const o1 = tieredOrders!.orders.find((o) => o.fulfillmentLineId === batchTier1.lineIds[0])!
+    const o2 = tieredOrders!.orders.find((o) => o.fulfillmentLineId === batchAmbig.lineIds[0])!
+    expect(o1.orderContractAmount).toBe('60000.00')
+    expect(o2.orderContractAmount).toBeNull()
+
+    // Missing sale price with frozen_purchase_unit_price present -> MUST return null (NEVER substitute purchase price!)
+    const saleNoPrice = await createFolioContract(pool, {
+      title: '缺销售价合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, own_entity_id, party_id, contract_number, title, folio_contract_id, currency, tax_basis, status, owner_auth_user_id)
+       VALUES ('lc-sale-noprice', 'deal-alpha-1', 'sale', 'oe-1', 'rp-alpha', 'SA-NP', '缺销售价合同', $1, 'CNY', 'tax_inclusive', 'effective', 'user-1');
+       INSERT INTO public.executions (id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity, quantity_unit, product_id, frozen_sale_unit_price, frozen_purchase_unit_price)
+       VALUES ('exec-no-sale-price', 'deal-alpha-1', 'lc-sale-noprice', 'lc-buy-shared', 'EX-NP', '2026-04-14', 50, '箱', 'fp-oil', NULL, 180.00);`,
+      [saleNoPrice.id],
+    )
+
+    const npOrders = await queryCustomerBusinessOrders(pool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleNoPrice.id })
+    const npRow = npOrders!.orders.find((o) => o.executionId === 'exec-no-sale-price')!
+    expect(npRow.orderContractAmount).toBeNull()
+  })
+
+  it('[Blocker #4 Regression] excludes fixed-qty framework contracts & orphan override addendums, and refuses partial known+unknown lines without silent-zeroing', () => {
+    // 1. Contract with line 1 = 5t and line 2 = null quantity must NOT silently treat line 2 as 0t
+    const partialTon = computeContractAgreedTon({
+      folioContractId: 'c-partial',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      addendumMode: null,
+      parentContractId: null,
+      currency: 'CNY',
+      totalAmount: null,
+      taxBasis: 'tax_inclusive',
+      taxRate: 13,
+      lines: [
+        {
+          productId: 'p1',
+          agreedQuantity: 5,
+          agreedUnit: '吨',
+          unitWeightKg: null,
+          agreedQtyTon: 5,
+          pricingMode: 'unit_price',
+          unitPrice: 1000,
+          lineTotalAmount: null,
+          taxBasis: 'tax_inclusive',
+          taxRate: 13,
+        },
+        {
+          productId: 'p2',
+          agreedQuantity: null,
+          agreedUnit: '箱',
+          unitWeightKg: null,
+          agreedQtyTon: null,
+          pricingMode: 'unit_price',
+          unitPrice: null,
+          lineTotalAmount: null,
+          taxBasis: 'tax_inclusive',
+          taxRate: 13,
+        },
+      ],
+    })
+    expect(partialTon.agreedTon).toBeNull()
+    expect(partialTon.tonMissingReason).toContain('部分产品行缺少')
+
+    // 2. Fixed-qty framework without children + orphan override addendum (parent outside slice) + partial-null contract
+    const share = computeCustomerShareSummary(
+      [
+        {
+          folioContractId: 'fw-fixed',
+          subBusinessId: 'deal-a',
+          subBusinessName: '业务A',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'framework',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: 500,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 500_000n,
+        },
+        {
+          folioContractId: 'orphan-override',
+          subBusinessId: 'deal-a',
+          subBusinessName: '业务A',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'addendum',
+          addendumMode: 'override',
+          parentContractId: 'parent-in-other-customer',
+          agreedTon: 80,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 80_000n,
+        },
+        {
+          folioContractId: 'c-partial',
+          subBusinessId: 'deal-a',
+          subBusinessName: '业务A',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: partialTon.agreedTon,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: null,
+        },
+      ],
+      [{ id: 'deal-a', name: '业务A', isVirtual: false }],
+    )
+    expect(share.eligibility.get('fw-fixed')?.included).toBe(false)
+    expect(share.eligibility.get('orphan-override')?.included).toBe(false)
+    expect(share.eligibility.get('c-partial')?.included).toBe(true)
+    expect(share.shareSummary.tonnage.totalTon).toBeNull()
+    expect(share.shareSummary.tonnage.missingCount).toBe(1)
+  })
+
+  it('[Blocker #5 Regression] pushes SQL WHERE filters down for restricted scopes & executes bounded anchor-only SQL for orders/costs drawers', async () => {
+    const { pool, saleA } = await createFixturePool()
+    const executedSql: string[] = []
+    const spyPool = {
+      query: (text: string, params?: unknown[]) => {
+        executedSql.push(String(text).replace(/\s+/g, ' ').trim())
+        return pool.query(text, params)
+      },
+    } as unknown as Pool
+
+    const assertNoUnboundedScans = (label: string) => {
+      for (const sql of executedSql) {
+        if (/FROM\s+public\.trade_deals\b/i.test(sql)) {
+          expect(sql, `${label}: unbounded trade_deals scan`).toMatch(/\bWHERE\b/i)
+        }
+        if (/FROM\s+folio\.contracts\b/i.test(sql)) {
+          expect(sql, `${label}: unbounded folio.contracts scan`).toMatch(/\b(id\s*=|id\s+IN\s*\(|customer_group_id\s+IN\s*\()/i)
+        }
+      }
+    }
+
+    // 1. Single-contract orders drawer
+    executedSql.length = 0
+    await queryCustomerBusinessOrders(spyPool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleA.id })
+    assertNoUnboundedScans('contract orders drawer')
+
+    // 2. Single-deal costs drawer
+    executedSql.length = 0
+    await queryCustomerBusinessCosts(spyPool, { mode: 'all' }, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    assertNoUnboundedScans('deal costs drawer')
+
+    // 3. Restricted customer_groups directory & workspace
+    executedSql.length = 0
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    await queryCustomerBusinessCustomers(spyPool, alphaScope)
+    await queryCustomerBusinessWorkspace(spyPool, alphaScope, { customerKey: 'group:fg-alpha' })
+    assertNoUnboundedScans('restricted customer_groups queries')
   })
 })

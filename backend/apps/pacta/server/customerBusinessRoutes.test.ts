@@ -443,4 +443,23 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
       .send({ contractId: saleA.id, dealId: null })
       .expect(200)
   })
+
+  it('blocks Group B sale contract IDOR at HTTP boundary even when mixed into Group A deal', async () => {
+    const { pool, grpAApp, saleB } = await createPanoramaFixture()
+    await pool.query(`UPDATE public.legal_contracts SET deal_id = 'deal-a1' WHERE folio_contract_id = $1`, [saleB.id])
+
+    const dirRes = await request(grpAApp).get('/api/customer-business/customers').expect(200)
+    expect(dirRes.body.customers.map((c: { key: string }) => c.key)).toEqual(['group:grp-a'])
+
+    const wsRes = await request(grpAApp)
+      .get('/api/customer-business/workspace')
+      .query({ customerKey: 'group:grp-a' })
+      .expect(200)
+    expect(wsRes.body.salesContracts.some((c: { folioContractId: string }) => c.folioContractId === saleB.id)).toBe(false)
+
+    await request(grpAApp)
+      .get('/api/customer-business/orders')
+      .query({ anchorType: 'contract', anchorId: saleB.id })
+      .expect(404)
+  })
 })

@@ -329,10 +329,18 @@ function mergeFinanceMicroStatus(
   }
 }
 
+interface LoadScopedGraphHints {
+  anchorContractId?: string | null
+  anchorDealId?: string | null
+  targetCustomerKey?: string | null
+  skipFulfillmentAndCosts?: boolean
+}
+
 async function loadScopedGraph(
   pool: Queryable,
   scope: CustomerBusinessScope,
   statusFilter: CustomerBusinessStatusFilter,
+  hints: LoadScopedGraphHints = {},
 ): Promise<LoadedCoreGraph> {
   const emptyGraph: LoadedCoreGraph = {
     bindings: {
@@ -440,10 +448,369 @@ async function loadScopedGraph(
     for (const row of r.rows) richerGroupNameById.set(String(row.id), String(row.name))
   }
 
-  // Load all deals
+  const statusClause =
+    statusFilter === 'active'
+      ? `status = 'active'`
+      : statusFilter === 'archived'
+        ? `status = 'archived'`
+        : `status IN ('active', 'archived')`
+
+  // Bounded SQL pushdown: resolve narrow deal/contract ID sets whenever querying a drawer anchor,
+  // a restricted scope (customer_groups / owners), or a single concrete customer workspace.
+  let restrictedDealIds: Set<string> | null = null
+  let restrictedFolioIds: Set<string> | null = null
+
+  if (hints.anchorContractId) {
+    restrictedDealIds = new Set<string>()
+    restrictedFolioIds = new Set<string>()
+    const rawAnchorId = hints.anchorContractId
+    const directFc = await pool.query<QueryResultRow & { id: string; parent_contract_id: string | null }>(
+      `SELECT id, parent_contract_id FROM folio.contracts WHERE id = $1 AND ${statusClause}`,
+      [rawAnchorId],
+    )
+    let anchorFolioId: string | null = directFc.rows[0] ? String(directFc.rows[0].id) : null
+    if (directFc.rows[0]?.parent_contract_id) {
+      restrictedFolioIds.add(String(directFc.rows[0].parent_contract_id))
+    }
+    if (!anchorFolioId && hasLegalContracts) {
+      const lcMatch = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+        `SELECT folio_contract_id FROM public.legal_contracts WHERE id = $1 AND folio_contract_id IS NOT NULL`,
+        [rawAnchorId],
+      )
+      if (lcMatch.rows[0]?.folio_contract_id) {
+        anchorFolioId = String(lcMatch.rows[0].folio_contract_id)
+      }
+    }
+    if (!anchorFolioId) {
+      return { ...emptyGraph, bindings, catalog }
+    }
+    restrictedFolioIds.add(anchorFolioId)
+    if (hasLegalContracts) {
+      const lcRes = await pool.query<QueryResultRow & { id: string; deal_id: string | null }>(
+        `SELECT id, deal_id FROM public.legal_contracts WHERE folio_contract_id = $1`,
+        [anchorFolioId],
+      )
+      for (const r of lcRes.rows) {
+        if (r.deal_id) restrictedDealIds.add(String(r.deal_id))
+      }
+      if (restrictedDealIds.size > 0) {
+        const dArr = [...restrictedDealIds]
+        const sibRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+          `SELECT folio_contract_id FROM public.legal_contracts WHERE deal_id IN (${placeholders(dArr.length)}) AND folio_contract_id IS NOT NULL`,
+          dArr,
+        )
+        for (const r of sibRes.rows) {
+          if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+        }
+      }
+      if (hasContractLinks && lcRes.rows.length > 0) {
+        const lid = String(lcRes.rows[0]!.id)
+        const clRes = await pool.query<QueryResultRow & { sale_contract_id: string; purchase_contract_id: string }>(
+          `SELECT sale_contract_id, purchase_contract_id FROM public.contract_links WHERE purchase_contract_id = $1 OR sale_contract_id = $1`,
+          [lid],
+        )
+        const linkedLids = [...new Set(clRes.rows.flatMap((r) => [String(r.sale_contract_id), String(r.purchase_contract_id)]))]
+        if (linkedLids.length > 0) {
+          const lFolioRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+            `SELECT folio_contract_id FROM public.legal_contracts WHERE id IN (${placeholders(linkedLids.length)}) AND folio_contract_id IS NOT NULL`,
+            linkedLids,
+          )
+          for (const r of lFolioRes.rows) {
+            if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+          }
+        }
+      }
+    }
+    if (hasSupplyLinks) {
+      const slRes = await pool.query<QueryResultRow & { sales_contract_id: string | null; purchase_contract_id: string | null }>(
+        `SELECT sales_contract_id, purchase_contract_id FROM folio.contract_supply_links WHERE status = 'active' AND (purchase_contract_id = $1 OR sales_contract_id = $1)`,
+        [anchorFolioId],
+      )
+      for (const r of slRes.rows) {
+        if (r.sales_contract_id) restrictedFolioIds.add(String(r.sales_contract_id))
+        if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
+      }
+    }
+  } else if (hints.anchorDealId && hints.anchorDealId !== UNGROUPED_SUB_BUSINESS_ID) {
+    restrictedDealIds = new Set<string>([hints.anchorDealId])
+    restrictedFolioIds = new Set<string>()
+    if (hasLegalContracts) {
+      const lcRes = await pool.query<QueryResultRow & { id: string; folio_contract_id: string | null }>(
+        `SELECT id, folio_contract_id FROM public.legal_contracts WHERE deal_id = $1`,
+        [hints.anchorDealId],
+      )
+      const dealLegalIds: string[] = []
+      for (const r of lcRes.rows) {
+        dealLegalIds.push(String(r.id))
+        if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+      }
+      if (hasContractLinks && dealLegalIds.length > 0) {
+        const ph = placeholders(dealLegalIds.length)
+        const clRes = await pool.query<QueryResultRow & { sale_contract_id: string; purchase_contract_id: string }>(
+          `SELECT sale_contract_id, purchase_contract_id FROM public.contract_links WHERE purchase_contract_id IN (${ph}) OR sale_contract_id IN (${ph})`,
+          dealLegalIds,
+        )
+        const linkedLids = [...new Set(clRes.rows.flatMap((r) => [String(r.sale_contract_id), String(r.purchase_contract_id)]))]
+        if (linkedLids.length > 0) {
+          const lFolioRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+            `SELECT folio_contract_id FROM public.legal_contracts WHERE id IN (${placeholders(linkedLids.length)}) AND folio_contract_id IS NOT NULL`,
+            linkedLids,
+          )
+          for (const r of lFolioRes.rows) {
+            if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+          }
+        }
+      }
+    }
+    if (hasSupplyLinks && restrictedFolioIds.size > 0) {
+      const fArr = [...restrictedFolioIds]
+      const ph = placeholders(fArr.length)
+      const slRes = await pool.query<QueryResultRow & { sales_contract_id: string | null; purchase_contract_id: string | null }>(
+        `SELECT sales_contract_id, purchase_contract_id FROM folio.contract_supply_links WHERE status = 'active' AND (purchase_contract_id IN (${ph}) OR sales_contract_id IN (${ph}))`,
+        fArr,
+      )
+      for (const r of slRes.rows) {
+        if (r.sales_contract_id) restrictedFolioIds.add(String(r.sales_contract_id))
+        if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
+      }
+    }
+  } else {
+    const normCustKey = hints.targetCustomerKey ? normalizeCustomerKey(hints.targetCustomerKey) : null
+    const singleGroupId = normCustKey?.startsWith('group:') ? normCustKey.slice('group:'.length) : null
+    const singleEntityId = normCustKey?.startsWith('entity:') ? normCustKey.slice('entity:'.length) : null
+
+    if (scope.mode === 'customer_groups' || singleGroupId || singleEntityId) {
+      const targetGroupIds = new Set<string>()
+      const targetEntityIds = new Set<string>()
+      if (singleGroupId) {
+        if (scope.mode === 'customer_groups' && !scope.allowedFolioGroupIds.includes(singleGroupId)) {
+          return { ...emptyGraph, bindings, catalog }
+        }
+        targetGroupIds.add(singleGroupId)
+      } else if (singleEntityId) {
+        targetEntityIds.add(singleEntityId)
+        const ent = catalog.entitiesById.get(singleEntityId)
+        for (const gid of ent?.groupIds ?? []) targetGroupIds.add(gid)
+      } else if (scope.mode === 'customer_groups') {
+        for (const gid of scope.allowedFolioGroupIds) targetGroupIds.add(gid)
+      }
+
+      for (const [eid, ent] of catalog.entitiesById.entries()) {
+        if (ent.groupIds.some((gid) => targetGroupIds.has(gid))) targetEntityIds.add(eid)
+      }
+
+      const targetRicherGroupIds = new Set<string>()
+      for (const fgid of targetGroupIds) {
+        targetRicherGroupIds.add(fgid)
+        const rgid = bindings.folioGroupToRicherGroup.get(fgid)
+        if (rgid) targetRicherGroupIds.add(rgid)
+      }
+
+      const targetRicherPartyIds = new Set<string>()
+      for (const [pid, eid] of bindings.richerPartyToFolioEntity.entries()) {
+        if (targetEntityIds.has(eid)) targetRicherPartyIds.add(pid)
+      }
+      if (hasParties && targetRicherGroupIds.size > 0) {
+        const rgArr = [...targetRicherGroupIds]
+        const pRes = await pool.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM public.parties WHERE customer_group_id IN (${placeholders(rgArr.length)})`,
+          rgArr,
+        )
+        for (const r of pRes.rows) targetRicherPartyIds.add(String(r.id))
+      }
+
+      restrictedDealIds = new Set<string>()
+      restrictedFolioIds = new Set<string>()
+
+      if (hasTradeDeals && targetRicherGroupIds.size > 0) {
+        const dealColsCheck = await safeCoreTableColumns(pool, 'public', 'trade_deals')
+        if (dealColsCheck.has('customer_group_id')) {
+          const rgArr = [...targetRicherGroupIds]
+          const dRes = await pool.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM public.trade_deals WHERE customer_group_id IN (${placeholders(rgArr.length)})`,
+            rgArr,
+          )
+          for (const r of dRes.rows) restrictedDealIds.add(String(r.id))
+        }
+      }
+      if (targetGroupIds.size > 0) {
+        const gArr = [...targetGroupIds]
+        const cRes = await pool.query<QueryResultRow & { id: string }>(
+          `SELECT id FROM folio.contracts WHERE ${statusClause} AND customer_group_id IN (${placeholders(gArr.length)})`,
+          gArr,
+        )
+        for (const r of cRes.rows) restrictedFolioIds.add(String(r.id))
+      }
+      if (hasFolioContractParties && targetEntityIds.size > 0) {
+        const eArr = [...targetEntityIds]
+        const cpRes = await pool.query<QueryResultRow & { contract_id: string }>(
+          `SELECT DISTINCT contract_id FROM folio.contract_parties WHERE entity_id IN (${placeholders(eArr.length)})`,
+          eArr,
+        )
+        for (const r of cpRes.rows) restrictedFolioIds.add(String(r.contract_id))
+      }
+      if (hasLegalContracts && (restrictedDealIds.size > 0 || targetRicherPartyIds.size > 0)) {
+        const lcConds: string[] = []
+        const lcParams: unknown[] = []
+        if (restrictedDealIds.size > 0) {
+          const arr = [...restrictedDealIds]
+          const start = lcParams.length + 1
+          lcParams.push(...arr)
+          lcConds.push(`deal_id IN (${placeholders(arr.length, start)})`)
+        }
+        if (targetRicherPartyIds.size > 0) {
+          const arr = [...targetRicherPartyIds]
+          const start = lcParams.length + 1
+          lcParams.push(...arr)
+          lcConds.push(`party_id IN (${placeholders(arr.length, start)})`)
+        }
+        const lcRes = await pool.query<QueryResultRow & { folio_contract_id: string | null; deal_id: string | null }>(
+          `SELECT folio_contract_id, deal_id FROM public.legal_contracts WHERE ${lcConds.join(' OR ')}`,
+          lcParams,
+        )
+        for (const r of lcRes.rows) {
+          if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+          if (r.deal_id) restrictedDealIds.add(String(r.deal_id))
+        }
+      }
+      // Pull deal IDs for seed contracts + 1-hop paired purchase contracts on the same deal or supply link
+      if (hasLegalContracts && restrictedFolioIds.size > 0) {
+        const fArr = [...restrictedFolioIds]
+        const lcSeed = await pool.query<QueryResultRow & { id: string; deal_id: string | null }>(
+          `SELECT id, deal_id FROM public.legal_contracts WHERE folio_contract_id IN (${placeholders(fArr.length)})`,
+          fArr,
+        )
+        const seedLegalIds: string[] = []
+        for (const r of lcSeed.rows) {
+          seedLegalIds.push(String(r.id))
+          if (r.deal_id) restrictedDealIds.add(String(r.deal_id))
+        }
+        if (restrictedDealIds.size > 0) {
+          const dArr = [...restrictedDealIds]
+          const sibRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+            `SELECT folio_contract_id FROM public.legal_contracts WHERE deal_id IN (${placeholders(dArr.length)}) AND folio_contract_id IS NOT NULL`,
+            dArr,
+          )
+          for (const r of sibRes.rows) {
+            if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+          }
+        }
+        if (hasContractLinks && seedLegalIds.length > 0) {
+          const ph = placeholders(seedLegalIds.length)
+          const clRes = await pool.query<QueryResultRow & { purchase_contract_id: string; sale_contract_id: string }>(
+            `SELECT purchase_contract_id, sale_contract_id FROM public.contract_links WHERE sale_contract_id IN (${ph}) OR purchase_contract_id IN (${ph})`,
+            seedLegalIds,
+          )
+          const linkedLids = [...new Set(clRes.rows.flatMap((r) => [String(r.purchase_contract_id), String(r.sale_contract_id)]))]
+          if (linkedLids.length > 0) {
+            const lfRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+              `SELECT folio_contract_id FROM public.legal_contracts WHERE id IN (${placeholders(linkedLids.length)}) AND folio_contract_id IS NOT NULL`,
+              linkedLids,
+            )
+            for (const r of lfRes.rows) {
+              if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+            }
+          }
+        }
+      }
+      if (hasSupplyLinks && restrictedFolioIds.size > 0) {
+        const fArr = [...restrictedFolioIds]
+        const ph = placeholders(fArr.length)
+        const slRes = await pool.query<QueryResultRow & { purchase_contract_id: string | null; sales_contract_id: string | null }>(
+          `SELECT purchase_contract_id, sales_contract_id FROM folio.contract_supply_links WHERE status = 'active' AND (sales_contract_id IN (${ph}) OR purchase_contract_id IN (${ph}))`,
+          fArr,
+        )
+        for (const r of slRes.rows) {
+          if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
+          if (r.sales_contract_id) restrictedFolioIds.add(String(r.sales_contract_id))
+        }
+      }
+    } else if (scope.mode === 'owners') {
+      restrictedDealIds = new Set<string>()
+      restrictedFolioIds = new Set<string>()
+      const ownerIds = [...scope.visibleOwnerAuthUserIds]
+      if (hasTradeDeals && ownerIds.length > 0) {
+        const dealColsCheck = await safeCoreTableColumns(pool, 'public', 'trade_deals')
+        if (dealColsCheck.has('owner_auth_user_id')) {
+          const dRes = await pool.query<QueryResultRow & { id: string }>(
+            `SELECT id FROM public.trade_deals WHERE owner_auth_user_id IN (${placeholders(ownerIds.length)})`,
+            ownerIds,
+          )
+          for (const r of dRes.rows) restrictedDealIds.add(String(r.id))
+        }
+      }
+      if (hasRecordChanges && ownerIds.length > 0) {
+        const rcRes = await pool.query<QueryResultRow & { record_id: string }>(
+          `SELECT DISTINCT record_id FROM folio.record_changes WHERE kind = 'contracts' AND action = 'created' AND actor_auth_user_id IN (${placeholders(ownerIds.length)})`,
+          ownerIds,
+        )
+        for (const r of rcRes.rows) restrictedFolioIds.add(String(r.record_id))
+      }
+      if (hasLegalContracts && (restrictedDealIds.size > 0 || ownerIds.length > 0)) {
+        const lcColsCheck = await safeCoreTableColumns(pool, 'public', 'legal_contracts')
+        const lcConds: string[] = []
+        const lcParams: unknown[] = []
+        if (restrictedDealIds.size > 0) {
+          const arr = [...restrictedDealIds]
+          const start = lcParams.length + 1
+          lcParams.push(...arr)
+          lcConds.push(`deal_id IN (${placeholders(arr.length, start)})`)
+        }
+        if (lcColsCheck.has('owner_auth_user_id') && ownerIds.length > 0) {
+          const start = lcParams.length + 1
+          lcParams.push(...ownerIds)
+          lcConds.push(`owner_auth_user_id IN (${placeholders(ownerIds.length, start)})`)
+        }
+        if (lcConds.length > 0) {
+          const lcRes = await pool.query<QueryResultRow & { id: string; folio_contract_id: string | null; deal_id: string | null }>(
+            `SELECT id, folio_contract_id, deal_id FROM public.legal_contracts WHERE ${lcConds.join(' OR ')}`,
+            lcParams,
+          )
+          const seedLegalIds: string[] = []
+          for (const r of lcRes.rows) {
+            seedLegalIds.push(String(r.id))
+            if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+            if (r.deal_id) restrictedDealIds.add(String(r.deal_id))
+          }
+          if (hasContractLinks && seedLegalIds.length > 0) {
+            const ph = placeholders(seedLegalIds.length)
+            const clRes = await pool.query<QueryResultRow & { purchase_contract_id: string; sale_contract_id: string }>(
+              `SELECT purchase_contract_id, sale_contract_id FROM public.contract_links WHERE sale_contract_id IN (${ph}) OR purchase_contract_id IN (${ph})`,
+              seedLegalIds,
+            )
+            const linkedLids = [...new Set(clRes.rows.flatMap((r) => [String(r.purchase_contract_id), String(r.sale_contract_id)]))]
+            if (linkedLids.length > 0) {
+              const lfRes = await pool.query<QueryResultRow & { folio_contract_id: string | null }>(
+                `SELECT folio_contract_id FROM public.legal_contracts WHERE id IN (${placeholders(linkedLids.length)}) AND folio_contract_id IS NOT NULL`,
+                linkedLids,
+              )
+              for (const r of lfRes.rows) {
+                if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+              }
+            }
+          }
+        }
+      }
+      if (hasSupplyLinks && restrictedFolioIds.size > 0) {
+        const fArr = [...restrictedFolioIds]
+        const ph = placeholders(fArr.length)
+        const slRes = await pool.query<QueryResultRow & { purchase_contract_id: string | null; sales_contract_id: string | null }>(
+          `SELECT purchase_contract_id, sales_contract_id FROM folio.contract_supply_links WHERE status = 'active' AND (sales_contract_id IN (${ph}) OR purchase_contract_id IN (${ph}))`,
+          fArr,
+        )
+        for (const r of slRes.rows) {
+          if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
+          if (r.sales_contract_id) restrictedFolioIds.add(String(r.sales_contract_id))
+        }
+      }
+    }
+  }
+
+  // Load bounded deals
   const dealsById = new Map<string, DealMeta>()
-  if (hasTradeDeals) {
+  if (hasTradeDeals && (restrictedDealIds === null || restrictedDealIds.size > 0)) {
     const dealCols = await safeCoreTableColumns(pool, 'public', 'trade_deals')
+    const dealIdArr = restrictedDealIds ? [...restrictedDealIds] : null
     const r = await pool.query<QueryResultRow>(
       `SELECT id, code,
               ${dealCols.has('name') ? 'name' : 'NULL::text AS name'},
@@ -453,7 +820,9 @@ async function loadScopedGraph(
               status,
               ${dealCols.has('created_at') ? 'created_at' : 'now() AS created_at'}
        FROM public.trade_deals
+       ${dealIdArr ? `WHERE id IN (${placeholders(dealIdArr.length)})` : ''}
        ORDER BY created_at DESC, code DESC`,
+      dealIdArr ?? [],
     )
     for (const row of r.rows) {
       const richerGid = row.customer_group_id ? String(row.customer_group_id) : null
@@ -479,32 +848,31 @@ async function loadScopedGraph(
     }
   }
 
-  // Load folio.contracts filtered by status (avoiding pg-mem deleted_at index pitfall!)
+  // Load bounded folio.contracts filtered by status (avoiding pg-mem deleted_at index pitfall!)
   const folioCols = await safeCoreTableColumns(pool, 'folio', 'contracts')
-  const statusClause =
-    statusFilter === 'active'
-      ? `status = 'active'`
-      : statusFilter === 'archived'
-        ? `status = 'archived'`
-        : `status IN ('active', 'archived')`
-
-  const folioContractsRes = await pool.query<QueryResultRow>(
-    `SELECT id, code, title, contract_kind, document_nature, customer_group_id,
-            ${folioCols.has('parent_contract_id') ? 'parent_contract_id' : 'NULL::text AS parent_contract_id'},
-            ${folioCols.has('addendum_mode') ? 'addendum_mode' : 'NULL::text AS addendum_mode'},
-            ${folioCols.has('signed_date') ? 'signed_date' : 'NULL::date AS signed_date'},
-            ${folioCols.has('effective_date') ? 'effective_date' : 'NULL::date AS effective_date'},
-            ${folioCols.has('expiry_date') ? 'expiry_date' : 'NULL::date AS expiry_date'},
-            ${folioCols.has('currency') ? 'currency' : 'NULL::text AS currency'},
-            ${folioCols.has('total_amount') ? 'total_amount' : 'NULL::numeric AS total_amount'},
-            ${folioCols.has('tax_basis') ? 'tax_basis' : 'NULL::text AS tax_basis'},
-            status,
-            ${folioCols.has('version') ? 'version' : '1 AS version'},
-            created_at
-     FROM folio.contracts
-     WHERE ${statusClause}
-     ORDER BY created_at DESC, code DESC`,
-  )
+  const folioIdArr = restrictedFolioIds ? [...restrictedFolioIds] : null
+  const folioContractsRes =
+    folioIdArr !== null && folioIdArr.length === 0
+      ? { rows: [] as QueryResultRow[] }
+      : await pool.query<QueryResultRow>(
+          `SELECT id, code, title, contract_kind, document_nature, customer_group_id,
+                  ${folioCols.has('parent_contract_id') ? 'parent_contract_id' : 'NULL::text AS parent_contract_id'},
+                  ${folioCols.has('addendum_mode') ? 'addendum_mode' : 'NULL::text AS addendum_mode'},
+                  ${folioCols.has('signed_date') ? 'signed_date' : 'NULL::date AS signed_date'},
+                  ${folioCols.has('effective_date') ? 'effective_date' : 'NULL::date AS effective_date'},
+                  ${folioCols.has('expiry_date') ? 'expiry_date' : 'NULL::date AS expiry_date'},
+                  ${folioCols.has('currency') ? 'currency' : 'NULL::text AS currency'},
+                  ${folioCols.has('total_amount') ? 'total_amount' : 'NULL::numeric AS total_amount'},
+                  ${folioCols.has('tax_basis') ? 'tax_basis' : 'NULL::text AS tax_basis'},
+                  status,
+                  ${folioCols.has('version') ? 'version' : '1 AS version'},
+                  created_at
+           FROM folio.contracts
+           WHERE ${statusClause}
+             ${folioIdArr ? `AND id IN (${placeholders(folioIdArr.length)})` : ''}
+           ORDER BY created_at DESC, code DESC`,
+          folioIdArr ?? [],
+        )
 
   const folioContractIds = folioContractsRes.rows.map((r) => String(r.id))
   if (folioContractIds.length === 0 && dealsById.size === 0) {
@@ -585,12 +953,12 @@ async function loadScopedGraph(
     }
   }
 
-  // Load folio.contract_products (quotas & pricing)
+  // Load folio.contract_products (quotas & pricing, preserving exact row ID for tier matching)
   const productsByFolioContract = new Map<string, ContractLinePricingInput[]>()
   if (hasFolioContractProducts && folioContractIds.length > 0) {
     const cpCols = await safeCoreTableColumns(pool, 'folio', 'contract_products')
     const res = await pool.query<QueryResultRow>(
-      `SELECT contract_id, product_id,
+      `SELECT ${cpCols.has('id') ? 'id' : 'NULL::text AS id'}, contract_id, product_id,
               ${cpCols.has('agreed_quantity') ? 'agreed_quantity' : 'NULL::numeric AS agreed_quantity'},
               ${cpCols.has('agreed_unit') ? 'agreed_unit' : 'NULL::text AS agreed_unit'},
               ${cpCols.has('unit_weight_kg') ? 'unit_weight_kg' : 'NULL::numeric AS unit_weight_kg'},
@@ -611,6 +979,8 @@ async function loadScopedGraph(
       const masterProd = catalog.productsById.get(pid)
       const list = productsByFolioContract.get(cid) ?? []
       list.push({
+        contractProductId: r.id ? String(r.id) : null,
+        contractLineId: null,
         productId: pid,
         agreedQuantity: r.agreed_quantity,
         agreedUnit: r.agreed_unit ? String(r.agreed_unit) : null,
@@ -628,10 +998,13 @@ async function loadScopedGraph(
   }
 
   // Fallback contract_lines from Richer when folio.contract_products has no lines for a legal_contract
+  // (also attach contractLineId to matching folio.contract_products lines via folio_contract_product_id)
   const legalIds = [...legalById.keys()]
   if (hasContractLines && legalIds.length > 0) {
+    const clCols = await safeCoreTableColumns(pool, 'public', 'contract_lines')
     const clRes = await pool.query<QueryResultRow>(
-      `SELECT contract_id, product_id, quantity, quantity_unit, unit_weight_kg,
+      `SELECT id, contract_id, product_id, quantity, quantity_unit, unit_weight_kg,
+              ${clCols.has('folio_contract_product_id') ? 'folio_contract_product_id' : 'NULL::text AS folio_contract_product_id'},
               pricing_mode, unit_price, total_amount, tax_basis, tax_rate
        FROM public.contract_lines
        WHERE contract_id IN (${placeholders(legalIds.length)})
@@ -646,6 +1019,8 @@ async function loadScopedGraph(
       const masterProd = catalog.productsById.get(folioPid)
       const list = byLegal.get(lid) ?? []
       list.push({
+        contractProductId: r.folio_contract_product_id ? String(r.folio_contract_product_id) : null,
+        contractLineId: r.id ? String(r.id) : null,
         productId: folioPid,
         agreedQuantity: r.quantity,
         agreedUnit: r.quantity_unit ? String(r.quantity_unit) : null,
@@ -663,8 +1038,17 @@ async function loadScopedGraph(
     for (const [lid, lines] of byLegal.entries()) {
       const lc = legalById.get(lid)
       const fid = lc?.folio_contract_id ? String(lc.folio_contract_id) : null
-      if (fid && !(productsByFolioContract.get(fid)?.length)) {
+      if (!fid) continue
+      const existing = productsByFolioContract.get(fid)
+      if (!existing || existing.length === 0) {
         productsByFolioContract.set(fid, lines)
+      } else {
+        for (const cl of lines) {
+          if (cl.contractProductId && cl.contractLineId) {
+            const matched = existing.find((e) => e.contractProductId === cl.contractProductId)
+            if (matched && !matched.contractLineId) matched.contractLineId = cl.contractLineId
+          }
+        }
       }
     }
   }
@@ -697,12 +1081,15 @@ async function loadScopedGraph(
   }
 
   if (hasSupplyLinks && folioContractIds.length > 0) {
+    const fPh = placeholders(folioContractIds.length)
     const slRes = await pool.query<
       QueryResultRow & { purchase_contract_id: string | null; sales_contract_id: string | null }
     >(
       `SELECT purchase_contract_id, sales_contract_id
        FROM folio.contract_supply_links
-       WHERE status = 'active'`,
+       WHERE status = 'active'
+         AND (purchase_contract_id IN (${fPh}) OR sales_contract_id IN (${fPh}))`,
+      folioContractIds,
     )
     for (const r of slRes.rows) {
       if (r.purchase_contract_id && r.sales_contract_id) {
@@ -711,10 +1098,14 @@ async function loadScopedGraph(
     }
   }
   if (hasContractLinks && legalIds.length > 0) {
+    const lPh = placeholders(legalIds.length)
     const clRes = await pool.query<
       QueryResultRow & { purchase_contract_id: string; sale_contract_id: string }
     >(
-      `SELECT purchase_contract_id, sale_contract_id FROM public.contract_links`,
+      `SELECT purchase_contract_id, sale_contract_id
+       FROM public.contract_links
+       WHERE purchase_contract_id IN (${lPh}) OR sale_contract_id IN (${lPh})`,
+      legalIds,
     )
     for (const r of clRes.rows) {
       const pLc = legalById.get(String(r.purchase_contract_id))
@@ -925,6 +1316,28 @@ async function loadScopedGraph(
     allByFolioId.set(fid, enriched)
   }
 
+  // Reconcile addendum attribution with its parent contract (if parent is present):
+  // - Inherit parent's customer when addendum itself lacks customer info;
+  // - Route conflicting parent/addendum customer attribution to pending attribution bucket.
+  for (const c of allContracts) {
+    if (c.contractKind !== 'sale' || c.documentNature !== 'addendum' || !c.parentContractId) continue
+    const parent = allByFolioId.get(c.parentContractId)
+    if (!parent) continue
+    if (c.resolvedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY && parent.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY) {
+      c.resolvedCustomerKey = parent.resolvedCustomerKey
+      c.resolvedCustomerGroupId = parent.resolvedCustomerGroupId
+      c.resolvedCustomerGroupName = parent.resolvedCustomerGroupName
+    } else if (
+      c.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY &&
+      parent.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY &&
+      c.resolvedCustomerKey !== parent.resolvedCustomerKey
+    ) {
+      c.resolvedCustomerKey = PENDING_ATTRIBUTION_BUCKET_KEY
+      c.resolvedCustomerGroupId = null
+      c.resolvedCustomerGroupName = null
+    }
+  }
+
   // Scope filter contracts & deals
   const allowedGroupSet =
     scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
@@ -947,16 +1360,15 @@ async function loadScopedGraph(
   const isSaleOrOtherContractVisible = (c: EnrichedContract): boolean => {
     if (scope.mode === 'all') return true
     if (scope.mode === 'customer_groups') {
-      if (c.resolvedCustomerGroupId && allowedGroupSet!.has(c.resolvedCustomerGroupId)) return true
-      if (c.rawCustomerGroupId && allowedGroupSet!.has(c.rawCustomerGroupId)) return true
-      const deal = c.dealId ? dealsById.get(c.dealId) : null
-      if (deal?.folioCustomerGroupId && allowedGroupSet!.has(deal.folioCustomerGroupId)) return true
+      // Strictly check the contract's OWN resolved customer group (never leak another group's sale contract just because its deal is visible!)
+      if (c.resolvedCustomerGroupId) return allowedGroupSet!.has(c.resolvedCustomerGroupId)
+      if (c.rawCustomerGroupId) return allowedGroupSet!.has(c.rawCustomerGroupId)
       return false
     }
     if (scope.mode === 'owners') {
+      if (c.ownerAuthUserId) return visibleOwnerSet!.has(c.ownerAuthUserId) || createdByOwnerContractIds.has(c.folioContractId)
       const deal = c.dealId ? dealsById.get(c.dealId) : null
       if (deal && visibleOwnerSet!.has(deal.ownerAuthUserId)) return true
-      if (c.ownerAuthUserId && visibleOwnerSet!.has(c.ownerAuthUserId)) return true
       if (createdByOwnerContractIds.has(c.folioContractId)) return true
       return false
     }
@@ -1049,7 +1461,10 @@ async function loadScopedGraph(
       }
     }
     const keys = new Set<string>(saleKeys)
-    if (deal.folioCustomerGroupId) {
+    if (
+      deal.folioCustomerGroupId &&
+      (scope.mode !== 'customer_groups' || allowedGroupSet!.has(deal.folioCustomerGroupId))
+    ) {
       keys.add(`group:${deal.folioCustomerGroupId}`)
     }
     dealCustomerKeys.set(did, keys)
@@ -1058,8 +1473,14 @@ async function loadScopedGraph(
       dealPrimaryBucket.set(did, [...saleKeys][0]!)
     } else if (saleKeys.size > 1) {
       // Multi-customer deal: sliced into each customer via dealCustomerKeys
-      dealPrimaryBucket.set(did, deal.folioCustomerGroupId ? `group:${deal.folioCustomerGroupId}` : [...saleKeys][0]!)
-    } else if (deal.folioCustomerGroupId) {
+      const dealGroupAllowed =
+        deal.folioCustomerGroupId &&
+        (scope.mode !== 'customer_groups' || allowedGroupSet!.has(deal.folioCustomerGroupId))
+      dealPrimaryBucket.set(did, dealGroupAllowed ? `group:${deal.folioCustomerGroupId}` : [...saleKeys][0]!)
+    } else if (
+      deal.folioCustomerGroupId &&
+      (scope.mode !== 'customer_groups' || allowedGroupSet!.has(deal.folioCustomerGroupId))
+    ) {
       dealPrimaryBucket.set(did, `group:${deal.folioCustomerGroupId}`)
     } else if (dealContracts.some((c) => c.contractKind === 'sale' && c.resolvedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY)) {
       dealPrimaryBucket.set(did, PENDING_ATTRIBUTION_BUCKET_KEY)
@@ -1094,6 +1515,27 @@ async function loadScopedGraph(
     }
     if (!c.resolvedCustomerGroupId) {
       c.resolvedCustomerKey = STOCKPILE_PURCHASE_BUCKET_KEY
+    }
+  }
+
+  if (hints.skipFulfillmentAndCosts) {
+    return {
+      bindings,
+      catalog,
+      dealsById: visibleDealsById,
+      contracts: visibleContracts,
+      contractsByFolioId,
+      contractsByLegalId,
+      dealCustomerKeys,
+      dealPrimaryBucket,
+      supplyLinksByPurchase,
+      supplyLinksBySale,
+      fulfillmentByFolioContractId: new Map(),
+      costIdsByFolioContractId: new Map(),
+      costIdsByDealId: new Map(),
+      dealOnlyCostIdsByDealId: new Map(),
+      hasOtherCostRefsByDealId: new Map(),
+      hasExecRefsByDealId: new Map(),
     }
   }
 
@@ -1542,15 +1984,25 @@ export async function queryCustomerBusinessCustomers(
   const statusFilter = options.statusFilter ?? 'active'
   const graph = await loadScopedGraph(pool, scope, statusFilter)
 
+  const allowedGroupSetForDir =
+    scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
+  const isCustomerKeyAuthorized = (k: string): boolean => {
+    if (!k.startsWith('group:') && !k.startsWith('entity:')) return false
+    if (allowedGroupSetForDir && k.startsWith('group:')) {
+      return allowedGroupSetForDir.has(k.slice('group:'.length))
+    }
+    return true
+  }
+
   const customerKeys = new Set<string>()
   for (const c of graph.contracts) {
-    if (c.resolvedCustomerKey.startsWith('group:') || c.resolvedCustomerKey.startsWith('entity:')) {
+    if (isCustomerKeyAuthorized(c.resolvedCustomerKey)) {
       customerKeys.add(c.resolvedCustomerKey)
     }
   }
   for (const keys of graph.dealCustomerKeys.values()) {
     for (const k of keys) {
-      if (k.startsWith('group:') || k.startsWith('entity:')) customerKeys.add(k)
+      if (isCustomerKeyAuthorized(k)) customerKeys.add(k)
     }
   }
 
@@ -1678,7 +2130,9 @@ export async function queryCustomerBusinessWorkspace(
   if (isScopeEmpty(scope) && customerKey !== ALL_CUSTOMERS_KEY) {
     return null
   }
-  const graph = await loadScopedGraph(pool, scope, statusFilter)
+  const graph = await loadScopedGraph(pool, scope, statusFilter, {
+    targetCustomerKey: customerKey,
+  })
   const customerInfo = getCustomerDisplayInfo(customerKey, graph)
 
   // Determine which deals & contracts belong to this customer/bucket view
@@ -1890,6 +2344,50 @@ export async function queryCustomerBusinessWorkspace(
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
 
+  // For single-customer workspaces under full scope, check whether any paired purchase contract
+  // is also linked to sales contracts of OTHER customers (without pulling unrelated contracts into the graph).
+  const sharedPurchaseFolioIds = new Set<string>()
+  if (
+    scope.mode === 'all' &&
+    customerKey !== ALL_CUSTOMERS_KEY &&
+    purchaseContractsRaw.length > 0
+  ) {
+    const missingSaleIds = new Set<string>()
+    const purchaseToExternalSales = new Map<string, Set<string>>()
+    for (const pc of purchaseContractsRaw) {
+      const allSaleIds = graph.supplyLinksByPurchase.get(pc.folioContractId)
+      if (!allSaleIds) continue
+      for (const sid of allSaleIds) {
+        if (!graph.contractsByFolioId.has(sid)) {
+          missingSaleIds.add(sid)
+          const set = purchaseToExternalSales.get(pc.folioContractId) ?? new Set<string>()
+          set.add(sid)
+          purchaseToExternalSales.set(pc.folioContractId, set)
+        }
+      }
+    }
+    if (missingSaleIds.size > 0) {
+      const mArr = [...missingSaleIds]
+      const mRes = await pool.query<QueryResultRow & { id: string; customer_group_id: string | null }>(
+        `SELECT id, customer_group_id FROM folio.contracts WHERE id IN (${placeholders(mArr.length)}) AND status IN ('active', 'archived')`,
+        mArr,
+      )
+      const extGroupById = new Map<string, string | null>()
+      for (const r of mRes.rows) extGroupById.set(String(r.id), r.customer_group_id ? String(r.customer_group_id) : null)
+      for (const [pFid, extSids] of purchaseToExternalSales.entries()) {
+        for (const sid of extSids) {
+          if (!extGroupById.has(sid)) continue
+          const extGid = extGroupById.get(sid)
+          const extKey = extGid ? `group:${extGid}` : null
+          if (!extKey || extKey !== customerKey) {
+            sharedPurchaseFolioIds.add(pFid)
+            break
+          }
+        }
+      }
+    }
+  }
+
   const saleFolioSetInView = new Set(salesContractsRaw.map((s) => s.folioContractId))
 
   const toContractRow = (c: EnrichedContract): PanoramaContractRow => {
@@ -1924,7 +2422,7 @@ export async function queryCustomerBusinessWorkspace(
           })
         }
       }
-      if (customerKeysAcrossLinkedSales.size > 1) {
+      if (customerKeysAcrossLinkedSales.size > 1 || sharedPurchaseFolioIds.has(c.folioContractId)) {
         isSharedAcrossCustomers = true
       }
     }
@@ -2140,27 +2638,83 @@ function resolveAnchorContracts(
 
 function findUnitPriceForContractProduct(
   contract: EnrichedContract | undefined,
-  productId: string | null,
-): { unitPrice: number | string | null; agreedUnit: string | null; currency: string | null } {
-  if (!contract) return { unitPrice: null, agreedUnit: null, currency: null }
-  const matchedLine = productId
-    ? contract.lines.find((l) => l.productId === productId && l.unitPrice != null && l.unitPrice !== '')
-    : contract.lines.find((l) => l.unitPrice != null && l.unitPrice !== '')
-  if (matchedLine) {
-    return {
-      unitPrice: matchedLine.unitPrice,
-      agreedUnit: matchedLine.agreedUnit,
-      currency: contract.currency,
+  options: {
+    productId: string | null
+    contractProductId?: string | null
+    contractLineId?: string | null
+  },
+): { unitPrice: number | string | null; agreedUnit: string | null; currency: string | null; missingReason: string | null } {
+  if (!contract) return { unitPrice: null, agreedUnit: null, currency: null, missingReason: '缺少对应方向合同' }
+
+  // 1. Exact contract_product_id / contract_line_id tier match
+  if (options.contractProductId || options.contractLineId) {
+    const exactLine = contract.lines.find(
+      (l) =>
+        (options.contractProductId && l.contractProductId === options.contractProductId) ||
+        (options.contractLineId && l.contractLineId === options.contractLineId),
+    )
+    if (exactLine) {
+      if (exactLine.unitPrice != null && exactLine.unitPrice !== '') {
+        return {
+          unitPrice: exactLine.unitPrice,
+          agreedUnit: exactLine.agreedUnit,
+          currency: contract.currency,
+          missingReason: null,
+        }
+      }
+      return {
+        unitPrice: null,
+        agreedUnit: exactLine.agreedUnit,
+        currency: contract.currency,
+        missingReason: '该档位未约定落定单价',
+      }
     }
   }
-  if (contract.headerPricingMode !== 'total_amount' && contract.headerUnitPrice != null && contract.headerUnitPrice !== '') {
+
+  // 2. Product-level match ONLY when unambiguous (never blindly pick first tier across different prices!)
+  if (contract.lines.length > 0) {
+    const candidateLines = options.productId
+      ? contract.lines.filter((l) => l.productId === options.productId)
+      : contract.lines
+    if (candidateLines.length > 0) {
+      const pricedLines = candidateLines.filter((l) => l.unitPrice != null && l.unitPrice !== '')
+      if (pricedLines.length === 0) {
+        return { unitPrice: null, agreedUnit: null, currency: contract.currency, missingReason: '合同未约定落定单价' }
+      }
+      if (pricedLines.length < candidateLines.length) {
+        return { unitPrice: null, agreedUnit: null, currency: contract.currency, missingReason: '同产品存在多档价格且未指定档位' }
+      }
+      const distinctPriceKeys = new Set(
+        pricedLines.map((l) => `${Number(l.unitPrice)}::${(l.agreedUnit ?? '').trim()}`),
+      )
+      if (distinctPriceKeys.size > 1) {
+        return { unitPrice: null, agreedUnit: null, currency: contract.currency, missingReason: '同产品存在多档单价，未指定具体档位' }
+      }
+      const uniqueLine = pricedLines[0]!
+      return {
+        unitPrice: uniqueLine.unitPrice,
+        agreedUnit: uniqueLine.agreedUnit,
+        currency: contract.currency,
+        missingReason: null,
+      }
+    }
+  }
+
+  // 3. Header-level unit price fallback only when contract has no product lines
+  if (
+    contract.lines.length === 0 &&
+    contract.headerPricingMode !== 'total_amount' &&
+    contract.headerUnitPrice != null &&
+    contract.headerUnitPrice !== ''
+  ) {
     return {
       unitPrice: contract.headerUnitPrice,
       agreedUnit: contract.headerQuantityUnit,
       currency: contract.currency,
+      missingReason: null,
     }
   }
-  return { unitPrice: null, agreedUnit: null, currency: contract.currency }
+  return { unitPrice: null, agreedUnit: null, currency: contract.currency, missingReason: '合同未约定落定单价' }
 }
 
 /**
@@ -2176,7 +2730,12 @@ export async function queryCustomerBusinessOrders(
   },
 ): Promise<CustomerBusinessOrdersPayload | null> {
   if (isScopeEmpty(scope)) return null
-  const graph = await loadScopedGraph(pool, scope, 'all')
+  const graph = await loadScopedGraph(pool, scope, 'all', {
+    anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
+    anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
+    targetCustomerKey: options.customerKey ?? null,
+    skipFulfillmentAndCosts: true,
+  })
   const anchor = resolveAnchorContracts(graph, options.scopeKind, options.scopeId, options.customerKey)
   if (!anchor.found) return null
 
@@ -2200,12 +2759,17 @@ export async function queryCustomerBusinessOrders(
 
   // 1. Native Pacta fulfillment lines
   if (hasPactaAllocs && hasPactaLines && hasPactaBatches && targetFolioIds.length > 0) {
-    const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
+    const [dbCols, caCols] = await Promise.all([
+      safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
+      safeCoreTableColumns(pool, 'pacta', 'contract_allocations'),
+    ])
     const hasDbDeleted = dbCols.has('deleted_at')
+    const hasCaProductId = caCols.has('folio_contract_product_id')
 
     const allocRows = (
       await pool.query<QueryResultRow>(
         `SELECT ca.fulfillment_line_id, ca.contract_direction, ca.folio_contract_id,
+                ${hasCaProductId ? 'ca.folio_contract_product_id' : 'NULL::text AS folio_contract_product_id'},
                 ca.allocated_ordered_box_qty, ca.allocated_ordered_qty_ton,
                 ca.allocated_pickup_box_qty, ca.allocated_pickup_qty_ton,
                 ca.allocated_received_box_qty, ca.allocated_received_qty_ton,
@@ -2245,7 +2809,7 @@ export async function queryCustomerBusinessOrders(
       const saleContract = saleAlloc ? graph.contractsByFolioId.get(String(saleAlloc.folio_contract_id)) : undefined
       const purchaseContract = purchaseAlloc ? graph.contractsByFolioId.get(String(purchaseAlloc.folio_contract_id)) : undefined
 
-      // Choose valuation contract: when viewing a single contract use that contract; otherwise prefer sale side
+      // Strictly isolate sale vs purchase pricing direction
       const pricingContract =
         options.scopeKind === 'contract'
           ? anchor.targetContracts[0]
@@ -2266,7 +2830,10 @@ export async function queryCustomerBusinessOrders(
 
       const effectiveBox = receivedBox ?? pickupBox ?? orderedBox
       const effectiveTon = receivedTon ?? pickupTon ?? orderedTon
-      const pricing = findUnitPriceForContractProduct(pricingContract, productId)
+      const pricing = findUnitPriceForContractProduct(pricingContract, {
+        productId,
+        contractProductId: relevantAlloc.folio_contract_product_id ? String(relevantAlloc.folio_contract_product_id) : null,
+      })
       const amt = computeOrderContractAmountFen({
         quantity: effectiveBox,
         quantityUnit: first.package_unit ? String(first.package_unit) : '箱',
@@ -2275,6 +2842,7 @@ export async function queryCustomerBusinessOrders(
         contractAgreedUnit: pricing.agreedUnit,
         currency: pricing.currency,
       })
+      const orderMissingReason = amt.amountText === null ? (pricing.missingReason ?? amt.missingReason) : null
 
       const dealId = saleContract?.dealId ?? purchaseContract?.dealId ?? anchor.targetDealId
       const deal = dealId ? graph.dealsById.get(dealId) ?? null : null
@@ -2311,7 +2879,7 @@ export async function queryCustomerBusinessOrders(
         dealName: deal?.name ?? null,
         currency: amt.currency,
         orderContractAmount: amt.amountText,
-        orderAmountMissingReason: amt.missingReason,
+        orderAmountMissingReason: orderMissingReason,
         costCount: 0,
         fulfillmentStatus: String(first.fulfillment_status ?? 'ordered'),
         receiptStatus: String(first.receipt_status ?? 'pending_receipt'),
@@ -2353,6 +2921,8 @@ export async function queryCustomerBusinessOrders(
                   ${execCols.has('pacta_batch_code') ? 'pacta_batch_code' : 'NULL::text AS pacta_batch_code'},
                   ${execCols.has('pacta_vehicle_group_code') ? 'pacta_vehicle_group_code' : 'NULL::text AS pacta_vehicle_group_code'},
                   ${execCols.has('product_id') ? 'product_id' : 'NULL::text AS product_id'},
+                  ${execCols.has('sale_contract_line_id') ? 'sale_contract_line_id' : 'NULL::text AS sale_contract_line_id'},
+                  ${execCols.has('purchase_contract_line_id') ? 'purchase_contract_line_id' : 'NULL::text AS purchase_contract_line_id'},
                   ${execCols.has('ordered_quantity') ? 'ordered_quantity' : 'NULL::numeric AS ordered_quantity'},
                   ${execCols.has('pickup_quantity') ? 'pickup_quantity' : 'NULL::numeric AS pickup_quantity'},
                   ${execCols.has('received_quantity') ? 'received_quantity' : 'NULL::numeric AS received_quantity'},
@@ -2376,13 +2946,29 @@ export async function queryCustomerBusinessOrders(
         if (pactaLineId && lineIdToOrderIndex.has(pactaLineId)) {
           const existing = orders[lineIdToOrderIndex.get(pactaLineId)!]!
           existing.executionId = eid
-          // If contract lacked line unitPrice but execution has frozen unit price, compute order contract amount
+          // Strictly isolate sale vs purchase frozen price: NEVER substitute purchase price for a sale order!
           if (existing.orderContractAmount === null) {
             const saleC = existing.saleContractId ? graph.contractsByFolioId.get(existing.saleContractId) : undefined
             const purchaseC = existing.purchaseContractId ? graph.contractsByFolioId.get(existing.purchaseContractId) : undefined
-            const isPurchaseOnly = options.scopeKind === 'contract' && anchor.targetContracts[0]?.contractKind === 'purchase'
-            const frozenPrice = isPurchaseOnly ? r.frozen_purchase_unit_price : (r.frozen_sale_unit_price ?? r.frozen_purchase_unit_price)
-            const cur = isPurchaseOnly ? purchaseC?.currency : (saleC?.currency ?? purchaseC?.currency)
+            const pricingSide: 'sale' | 'purchase' | null =
+              options.scopeKind === 'contract'
+                ? anchor.targetContracts[0]?.contractKind === 'sale'
+                  ? 'sale'
+                  : anchor.targetContracts[0]?.contractKind === 'purchase'
+                    ? 'purchase'
+                    : null
+                : existing.saleContractId || r.sale_contract_id
+                  ? 'sale'
+                  : existing.purchaseContractId || r.purchase_contract_id
+                    ? 'purchase'
+                    : null
+            const frozenPrice =
+              pricingSide === 'sale'
+                ? r.frozen_sale_unit_price
+                : pricingSide === 'purchase'
+                  ? r.frozen_purchase_unit_price
+                  : null
+            const cur = pricingSide === 'sale' ? saleC?.currency : pricingSide === 'purchase' ? purchaseC?.currency : null
             if (frozenPrice != null && cur) {
               const unit = r.quantity_unit ? String(r.quantity_unit) : existing.packageUnit
               const amt = computeOrderContractAmountFen({
@@ -2406,6 +2992,10 @@ export async function queryCustomerBusinessOrders(
         // Pure legacy execution row
         const saleC = r.sale_contract_id ? graph.contractsByLegalId.get(String(r.sale_contract_id)) : undefined
         const purchaseC = r.purchase_contract_id ? graph.contractsByLegalId.get(String(r.purchase_contract_id)) : undefined
+        // Drop legacy execution whose contracts belong solely to unauthorized customers outside our target anchor
+        if (options.scopeKind === 'deal' && !saleC && !purchaseC && r.sale_contract_id && !targetLegalIds.includes(String(r.sale_contract_id))) {
+          continue
+        }
         const rawPid = r.product_id ? String(r.product_id) : null
         const folioPid = rawPid ? (graph.bindings.richerProductToFolioProduct.get(rawPid) ?? rawPid) : null
         const prod = folioPid ? graph.catalog.productsById.get(folioPid) : undefined
@@ -2414,13 +3004,40 @@ export async function queryCustomerBusinessOrders(
         const uw = toNumberOrNull(r.unit_weight_kg) ?? prod?.unitWeightKg ?? null
         const ton = qtyNum != null ? (isTonUnit(unit) ? round3(qtyNum) : uw && uw > 0 ? round3((qtyNum * uw) / 1000) : null) : null
 
+        const pricingSide: 'sale' | 'purchase' | null =
+          options.scopeKind === 'contract'
+            ? anchor.targetContracts[0]?.contractKind === 'sale'
+              ? 'sale'
+              : anchor.targetContracts[0]?.contractKind === 'purchase'
+                ? 'purchase'
+                : null
+            : saleC || r.sale_contract_id
+              ? 'sale'
+              : purchaseC || r.purchase_contract_id
+                ? 'purchase'
+                : null
         const pricingContract =
-          options.scopeKind === 'contract' ? anchor.targetContracts[0] : (saleC ?? purchaseC)
-        const pricing = findUnitPriceForContractProduct(pricingContract, folioPid)
+          pricingSide === 'sale'
+            ? (options.scopeKind === 'contract' ? anchor.targetContracts[0] : saleC)
+            : pricingSide === 'purchase'
+              ? (options.scopeKind === 'contract' ? anchor.targetContracts[0] : purchaseC)
+              : undefined
+        const pricingLineId =
+          pricingSide === 'sale'
+            ? (r.sale_contract_line_id ? String(r.sale_contract_line_id) : null)
+            : pricingSide === 'purchase'
+              ? (r.purchase_contract_line_id ? String(r.purchase_contract_line_id) : null)
+              : null
+        const pricing = findUnitPriceForContractProduct(pricingContract, {
+          productId: folioPid,
+          contractLineId: pricingLineId,
+        })
         const frozenPrice =
-          options.scopeKind === 'contract' && anchor.targetContracts[0]?.contractKind === 'purchase'
-            ? r.frozen_purchase_unit_price
-            : (r.frozen_sale_unit_price ?? r.frozen_purchase_unit_price)
+          pricingSide === 'sale'
+            ? r.frozen_sale_unit_price
+            : pricingSide === 'purchase'
+              ? r.frozen_purchase_unit_price
+              : null
         const amt = computeOrderContractAmountFen({
           quantity: qtyNum,
           quantityUnit: unit,
@@ -2463,7 +3080,7 @@ export async function queryCustomerBusinessOrders(
           dealName: deal?.name ?? null,
           currency: amt.currency,
           orderContractAmount: amt.amountText,
-          orderAmountMissingReason: amt.missingReason,
+          orderAmountMissingReason: amt.amountText === null ? (pricing.missingReason ?? amt.missingReason) : null,
           costCount: 0,
           fulfillmentStatus: 'received',
           receiptStatus: 'received',
@@ -2615,7 +3232,12 @@ export async function queryCustomerBusinessCosts(
   },
 ): Promise<CustomerBusinessCostsPayload | null> {
   if (isScopeEmpty(scope)) return null
-  const graph = await loadScopedGraph(pool, scope, 'all')
+  const graph = await loadScopedGraph(pool, scope, 'all', {
+    anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
+    anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
+    targetCustomerKey: options.customerKey ?? null,
+    skipFulfillmentAndCosts: true,
+  })
   const anchor = resolveAnchorContracts(graph, options.scopeKind, options.scopeId, options.customerKey)
   if (!anchor.found) return null
 
@@ -2638,26 +3260,63 @@ export async function queryCustomerBusinessCosts(
     anchor.targetContracts.map((c) => c.legalContractId).filter((id): id is string => Boolean(id)),
   )
 
+  const hasPactaAllocs = await safeCoreTableExists(pool, 'pacta', 'contract_allocations')
+  const hasPactaLines = await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')
+  const hasPactaBatches = await safeCoreTableExists(pool, 'pacta', 'dispatch_batches')
+  const hasExecutions = await safeCoreTableExists(pool, 'public', 'executions')
+
+  // Bounded direct lookup of target fulfillment lines & executions belonging to the anchor contracts/deal
   const targetLineIds = new Set<string>()
   const targetExecIds = new Set<string>()
-  for (const fid of targetFolioIds) {
-    const f = graph.fulfillmentByFolioContractId.get(fid)
-    if (f) {
-      for (const lid of f.lineIds) targetLineIds.add(lid)
-      for (const eid of f.execIds) targetExecIds.add(eid)
-    }
+  if (hasPactaAllocs && hasPactaLines && hasPactaBatches && targetFolioIds.size > 0) {
+    const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
+    const hasDbDeleted = dbCols.has('deleted_at')
+    const fArr = [...targetFolioIds]
+    const r = await pool.query<QueryResultRow & { fulfillment_line_id: string }>(
+      `SELECT DISTINCT ca.fulfillment_line_id
+       FROM pacta.contract_allocations ca
+       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+       WHERE ca.folio_contract_id IN (${placeholders(fArr.length)})
+         AND ca.allocation_status <> 'cancelled'
+         AND db.fulfillment_status <> 'cancelled'
+         ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+      fArr,
+    )
+    for (const row of r.rows) targetLineIds.add(String(row.fulfillment_line_id))
   }
 
-  // Also include legacy executions belonging directly to this deal
-  const hasExecutions = await safeCoreTableExists(pool, 'public', 'executions')
-  if (options.scopeKind === 'deal' && anchor.targetDealId && hasExecutions) {
+  if (hasExecutions && (targetLegalIds.size > 0 || (options.scopeKind === 'deal' && anchor.targetDealId) || targetLineIds.size > 0)) {
     const execCols = await safeCoreTableColumns(pool, 'public', 'executions')
-    const res = await pool.query<QueryResultRow & { id: string }>(
-      `SELECT id FROM public.executions
-       WHERE deal_id = $1 ${execCols.has('deleted_at') ? 'AND deleted_at IS NULL' : ''}`,
-      [anchor.targetDealId],
-    )
-    for (const r of res.rows) targetExecIds.add(String(r.id))
+    const hasExecDeleted = execCols.has('deleted_at')
+    const hasPactaLineCol = execCols.has('pacta_fulfillment_line_id')
+    const conds: string[] = []
+    const params: unknown[] = []
+    if (targetLegalIds.size > 0) {
+      const arr = [...targetLegalIds]
+      const start = params.length + 1
+      params.push(...arr)
+      const ph = placeholders(arr.length, start)
+      conds.push(`sale_contract_id IN (${ph}) OR purchase_contract_id IN (${ph})`)
+    }
+    if (options.scopeKind === 'deal' && anchor.targetDealId) {
+      params.push(anchor.targetDealId)
+      conds.push(`deal_id = $${params.length}`)
+    }
+    if (hasPactaLineCol && targetLineIds.size > 0) {
+      const arr = [...targetLineIds]
+      const start = params.length + 1
+      params.push(...arr)
+      conds.push(`pacta_fulfillment_line_id IN (${placeholders(arr.length, start)})`)
+    }
+    if (conds.length > 0) {
+      const res = await pool.query<QueryResultRow & { id: string }>(
+        `SELECT id FROM public.executions
+         WHERE (${conds.join(' OR ')}) ${hasExecDeleted ? 'AND deleted_at IS NULL' : ''}`,
+        params,
+      )
+      for (const r of res.rows) targetExecIds.add(String(r.id))
+    }
   }
 
   const ociCols = await safeCoreTableColumns(pool, 'public', 'other_cost_items')
@@ -2668,8 +3327,6 @@ export async function queryCustomerBusinessCosts(
   const hasParties = await safeCoreTableExists(pool, 'public', 'parties')
   const hasOwnEntities = await safeCoreTableExists(pool, 'public', 'own_entities')
   const hasPactaProjections = await safeCoreTableExists(pool, 'pacta', 'order_finance_status_projections')
-  const hasPactaLines = await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')
-  const hasPactaBatches = await safeCoreTableExists(pool, 'pacta', 'dispatch_batches')
 
   // Collect deduplicated candidate cost item IDs from all 4 sources
   const matchedCostIds = new Set<string>()
@@ -2754,10 +3411,29 @@ export async function queryCustomerBusinessCosts(
     }
   }
 
-  const dealBundleCostCount =
-    options.scopeKind === 'contract' && anchor.parentDeal
-      ? (graph.dealOnlyCostIdsByDealId.get(anchor.parentDeal.id)?.size ?? 0)
-      : 0
+  let dealBundleCostCount = 0
+  if (options.scopeKind === 'contract' && anchor.parentDeal) {
+    const hasAllocScopeCol = ociCols.has('allocation_scope')
+    const bundleRows = (
+      await pool.query<QueryResultRow & { id: string; allocation_scope: string }>(
+        `SELECT id, ${hasAllocScopeCol ? 'allocation_scope' : `'contract_only'::text AS allocation_scope`}
+         FROM public.other_cost_items
+         WHERE deal_id = $1 AND contract_id IS NULL ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
+        [anchor.parentDeal.id],
+      )
+    ).rows.filter((r) => String(r.allocation_scope ?? 'contract_only') !== 'order_allocated')
+    if (bundleRows.length > 0 && hasOtherCostContracts) {
+      const bIds = bundleRows.map((r) => String(r.id))
+      const boundRows = await pool.query<QueryResultRow & { cost_item_id: string }>(
+        `SELECT DISTINCT cost_item_id FROM public.other_cost_contracts WHERE cost_item_id IN (${placeholders(bIds.length)})`,
+        bIds,
+      )
+      const boundSet = new Set(boundRows.rows.map((r) => String(r.cost_item_id)))
+      dealBundleCostCount = bIds.filter((bid) => !boundSet.has(bid)).length
+    } else {
+      dealBundleCostCount = bundleRows.length
+    }
+  }
 
   if (matchedCostIds.size === 0) {
     return {
@@ -2775,7 +3451,7 @@ export async function queryCustomerBusinessCosts(
   const costIdList = [...matchedCostIds]
   const costPh = placeholders(costIdList.length)
 
-  const [itemRows, entryRows, allocRows, occRows, projRows] = await Promise.all([
+  const [itemRows, entryRows, allocRows, occRows] = await Promise.all([
     pool
       .query<QueryResultRow>(
         `SELECT oci.id,
@@ -2854,16 +3530,28 @@ export async function queryCustomerBusinessCosts(
           )
           .then((r) => r.rows)
       : Promise.resolve([]),
-    hasPactaProjections
-      ? pool
-          .query<QueryResultRow>(
+  ])
+
+  const projTargetIds = [
+    ...new Set([
+      ...costIdList,
+      ...itemRows
+        .map((r) => (r.legacy_vehicle_group_id ? String(r.legacy_vehicle_group_id) : null))
+        .filter((v): v is string => Boolean(v)),
+    ]),
+  ]
+  const projRows =
+    hasPactaProjections && projTargetIds.length > 0
+      ? (
+          await pool.query<QueryResultRow>(
             `SELECT target_kind, target_id, reconciliation_status, invoice_status, settlement_status, is_locked
              FROM pacta.order_finance_status_projections
-             WHERE target_kind IN ('other_cost_item', 'vehicle_group')`,
+             WHERE target_kind IN ('other_cost_item', 'vehicle_group')
+               AND target_id IN (${placeholders(projTargetIds.length)})`,
+            projTargetIds,
           )
-          .then((r) => r.rows)
-      : Promise.resolve([]),
-  ])
+        ).rows
+      : []
 
   const entriesByCost = new Map<string, QueryResultRow[]>()
   for (const e of entryRows) {
@@ -3007,15 +3695,44 @@ export async function queryCustomerBusinessCosts(
       if (!dedupedInScopeAllocs.has(key)) dedupedInScopeAllocs.set(key, a)
     }
 
+    const hasOrderAllocations = allocationScope === 'order_allocated' || allAllocs.length > 0
     let scopedAmountFen: bigint | null = null
-    if (allocationScope === 'order_allocated' || dedupedInScopeAllocs.size > 0) {
+    if (hasOrderAllocations) {
+      // Strictly sum ONLY allocations falling into THIS contract/deal scope (0 when none landed here; NEVER fall back to whole bill!)
       let sumFen = 0n
       for (const a of dedupedInScopeAllocs.values()) {
         sumFen += parseMoneyToFen(a.allocated_amount ?? 0)
       }
-      scopedAmountFen = dedupedInScopeAllocs.size > 0 ? sumFen : isScopeTruncated ? null : entrySummary.effectiveFen
+      scopedAmountFen = sumFen
     } else {
-      scopedAmountFen = isScopeTruncated ? null : entrySummary.effectiveFen
+      // No order allocations: avoid double-counting shared multi-contract costs in single-contract or partial-deal views
+      const linkedContractKeys = new Set<string>()
+      let hasExternalContractLink = false
+      for (const c of allOcc) {
+        const fid = c.folio_contract_id ? String(c.folio_contract_id) : null
+        const lid = c.legal_contract_id ? String(c.legal_contract_id) : null
+        const resolvedFid = fid ?? (lid ? (graph.contractsByLegalId.get(lid)?.folioContractId ?? null) : null)
+        const normKey = resolvedFid ? `f:${resolvedFid}` : lid ? `l:${lid}` : ''
+        if (normKey) linkedContractKeys.add(normKey)
+        const inTarget = (resolvedFid && targetFolioIds.has(resolvedFid)) || (lid && targetLegalIds.has(lid))
+        if (!inTarget) hasExternalContractLink = true
+      }
+      if (item.contract_id && linkedContractKeys.size === 0) {
+        const lid = String(item.contract_id)
+        linkedContractKeys.add(`l:${lid}`)
+        if (!targetLegalIds.has(lid)) hasExternalContractLink = true
+      }
+
+      if (isScopeTruncated) {
+        scopedAmountFen = null
+      } else if (options.scopeKind === 'contract' && linkedContractKeys.size > 1) {
+        // Multi-contract shared cost without per-contract split: show whole-bill effectiveAmount only; scopedAmount is null ('—')
+        scopedAmountFen = null
+      } else if (options.scopeKind === 'deal' && hasExternalContractLink) {
+        scopedAmountFen = null
+      } else {
+        scopedAmountFen = entrySummary.effectiveFen
+      }
     }
 
     // Source scope badge
