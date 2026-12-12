@@ -1339,4 +1339,385 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     })
     expect(forbiddenLineage).toBeNull()
   })
+
+  it('blocks cross-group customerKey IDOR when pairing a visible contract with an unauthorized customerKey', async () => {
+    const { pool, saleA } = await createFixturePool()
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const owner1Scope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
+
+    for (const badCustomerKey of ['group:fg-beta', 'fg-beta', 'entity:fe-beta-bj']) {
+      const lineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+        anchorKind: 'contract',
+        anchorId: saleA.id,
+        customerKey: badCustomerKey,
+      })
+      expect(lineage).toBeNull()
+
+      const orders = await queryCustomerBusinessOrders(pool, alphaScope, {
+        scopeKind: 'contract',
+        scopeId: saleA.id,
+        customerKey: badCustomerKey,
+      })
+      expect(orders).toBeNull()
+
+      const costs = await queryCustomerBusinessCosts(pool, alphaScope, {
+        scopeKind: 'contract',
+        scopeId: saleA.id,
+        customerKey: badCustomerKey,
+      })
+      expect(costs).toBeNull()
+
+      const ws = await queryCustomerBusinessWorkspace(pool, alphaScope, {
+        customerKey: badCustomerKey,
+      })
+      expect(ws).toBeNull()
+    }
+
+    // Owners mode also refuses unauthorized group:fg-beta even when anchor saleA is owned by user-1
+    const ownerLineage = await queryCustomerBusinessLineage(pool, owner1Scope, {
+      anchorKind: 'contract',
+      anchorId: saleA.id,
+      customerKey: 'group:fg-beta',
+    })
+    expect(ownerLineage).toBeNull()
+
+    const ownerOrders = await queryCustomerBusinessOrders(pool, owner1Scope, {
+      scopeKind: 'contract',
+      scopeId: saleA.id,
+      customerKey: 'group:fg-beta',
+    })
+    expect(ownerOrders).toBeNull()
+  })
+
+  it('never fabricates 1:1 supplied tonnage on multi-purchase x multi-sale lines (including hidden peer allocations)', async () => {
+    const { pool } = await createFixturePool()
+
+    // Visible purchase A (10t on line) + Hidden/Beta purchase B (20t on line)
+    const buyVis = await createFolioContract(pool, {
+      title: '可见采购A-10吨',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 10000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    const buyHidden = await createFolioContract(pool, {
+      title: '隐藏贝塔采购B-20吨',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      customerGroupId: 'fg-beta',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 10000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-2',
+    })
+    const saleX = await createFolioContract(pool, {
+      title: '可见销售X-20吨',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 14000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    const saleY = await createFolioContract(pool, {
+      title: '隐藏贝塔销售Y-10吨',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-beta',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-beta-bj'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 14000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-2',
+    })
+
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, currency, tax_basis, owner_auth_user_id) VALUES
+        ('lc-buy-vis', 'deal-alpha-1', 'purchase', $1, $2, $3, 'CNY', 'tax_inclusive', 'user-1'),
+        ('lc-buy-hid', 'deal-beta-1', 'purchase', $4, $5, $6, 'CNY', 'tax_inclusive', 'user-2'),
+        ('lc-sale-x', 'deal-alpha-1', 'sale', $7, $8, $9, 'CNY', 'tax_inclusive', 'user-1'),
+        ('lc-sale-y', 'deal-beta-1', 'sale', $10, $11, $12, 'CNY', 'tax_inclusive', 'user-2')`,
+      [buyVis.code, buyVis.title, buyVis.id, buyHidden.code, buyHidden.title, buyHidden.id, saleX.code, saleX.title, saleX.id, saleY.code, saleY.title, saleY.id],
+    )
+
+    // Ambiguous 2-purchase x 2-sale line without paired_allocation_id:
+    // Visible side only sees buyVis(10t) and saleX(20t), while DB has buyHidden(20t) and saleY(10t) on the same line!
+    await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-25',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 1500,
+          orderedQtyTon: 30,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyVis.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+            { contractDirection: 'purchase', folioContractId: buyHidden.id, allocatedOrderedBoxQty: 1000, allocatedOrderedQtyTon: 20 },
+            { contractDirection: 'sale', folioContractId: saleX.id, allocatedOrderedBoxQty: 1000, allocatedOrderedQtyTon: 20 },
+            { contractDirection: 'sale', folioContractId: saleY.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+          ],
+        },
+      ],
+    })
+
+    // Under restricted Alpha scope (sees only buyVis=10t and saleX=20t): MUST NOT fabricate 20t supplied by 10t buyVis!
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const wsAlpha = await queryCustomerBusinessWorkspace(pool, alphaScope, { customerKey: 'group:fg-alpha' })
+    const buyVisRow = wsAlpha!.purchaseContracts.find((c) => c.folioContractId === buyVis.id)!
+    const linkToSaleX = buyVisRow.linkedSaleContracts.find((l) => l.folioContractId === saleX.id)!
+    expect(linkToSaleX.evidenceKind).toBe('fulfilled')
+    expect(linkToSaleX.fulfilledTon).toBeNull()
+
+    const lineageAlpha = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'contract',
+      anchorId: saleX.id,
+      customerKey: 'group:fg-alpha',
+    })
+    const buyVisNode = lineageAlpha!.upstreamPurchases.find((u) => u.folioContractId === buyVis.id)!
+    expect(buyVisNode.evidenceKind).toBe('fulfilled')
+    expect(buyVisNode.linkedFulfilledTon).toBeNull()
+    expect(buyVisNode.otherDestinations.find((d) => d.folioContractId === saleX.id)?.fulfilledTon).toBeNull()
+
+    // Unambiguous N-purchase x 1-sale line: buySolo1(10t) + buyHidden(20t) -> saleSolo(30t) => buySolo1 supplied exactly 10t
+    const buySolo1 = await createFolioContract(pool, {
+      title: '多采一销采购1-10吨',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 10000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    const saleSolo = await createFolioContract(pool, {
+      title: '多采一销销售-30吨',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 14000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, currency, tax_basis, owner_auth_user_id) VALUES
+        ('lc-buy-solo1', 'deal-alpha-1', 'purchase', $1, $2, $3, 'CNY', 'tax_inclusive', 'user-1'),
+        ('lc-sale-solo', 'deal-alpha-1', 'sale', $4, $5, $6, 'CNY', 'tax_inclusive', 'user-1')`,
+      [buySolo1.code, buySolo1.title, buySolo1.id, saleSolo.code, saleSolo.title, saleSolo.id],
+    )
+    await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-26',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 1500,
+          orderedQtyTon: 30,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buySolo1.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+            { contractDirection: 'purchase', folioContractId: buyHidden.id, allocatedOrderedBoxQty: 1000, allocatedOrderedQtyTon: 20 },
+            { contractDirection: 'sale', folioContractId: saleSolo.id, allocatedOrderedBoxQty: 1500, allocatedOrderedQtyTon: 30 },
+          ],
+        },
+      ],
+    })
+    const wsSolo = await queryCustomerBusinessWorkspace(pool, alphaScope, { customerKey: 'group:fg-alpha' })
+    const buySoloRow = wsSolo!.purchaseContracts.find((c) => c.folioContractId === buySolo1.id)!
+    expect(buySoloRow.linkedSaleContracts.find((l) => l.folioContractId === saleSolo.id)?.fulfilledTon).toBe(10)
+  })
+
+  it('sums ALL matching in-scope allocations on a fulfillment line for deal-level order queries (and returns null on missing price or mixed currencies)', async () => {
+    const { pool, saleA, saleB, buyShared } = await createFixturePool()
+
+    // Second sale contract in deal-alpha-1: 14,000 CNY/ton (8t => 112,000.00 CNY)
+    const saleA2 = await createFolioContract(pool, {
+      title: '阿尔法销售二期合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 50, agreedUnit: '吨', unitPrice: 14000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    // Unpriced sale contract in deal-alpha-1
+    const saleAUnpriced = await createFolioContract(pool, {
+      title: '阿尔法待定价销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 20, agreedUnit: '吨', taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+    // USD sale contract in deal-alpha-1 (to test mixed currency guard)
+    const saleAUsd = await createFolioContract(pool, {
+      title: '阿尔法美元销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      customerGroupId: 'fg-alpha',
+      currency: 'USD',
+      taxBasis: 'tax_inclusive',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 20, agreedUnit: '吨', unitPrice: 2000, taxBasis: 'tax_inclusive' }],
+      actorAuthUserId: 'user-1',
+    })
+
+    for (const [lid, c] of [
+      ['lc-sale-a2-sum', saleA2],
+      ['lc-sale-a-unpriced', saleAUnpriced],
+      ['lc-sale-a-usd', saleAUsd],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, currency, tax_basis, owner_auth_user_id)
+         VALUES ($1, 'deal-alpha-1', 'sale', $2, $3, $4, $5, 'tax_inclusive', 'user-1')`,
+        [lid, c.code, c.title, c.id, c.currency ?? 'CNY'],
+      )
+    }
+
+    // Batch 1: saleA (600 boxes * 200 = 120,000 CNY, 12t) + saleA2 (400 boxes, 8t * 14,000 = 112,000 CNY) + out-of-deal saleB (10t)
+    const batchSum = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-27',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 1500,
+          orderedQtyTon: 30,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 1500, allocatedOrderedQtyTon: 30 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 600, allocatedOrderedQtyTon: 12 },
+            { contractDirection: 'sale', folioContractId: saleA2.id, allocatedOrderedBoxQty: 400, allocatedOrderedQtyTon: 8 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+          ],
+        },
+      ],
+    })
+
+    // Batch 2: saleA (120,000 CNY) + saleAUnpriced (missing price) => top-level amount MUST be null
+    const batchMissingPrice = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-28',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 800,
+          orderedQtyTon: 16,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 600, allocatedOrderedQtyTon: 12 },
+            { contractDirection: 'sale', folioContractId: saleAUnpriced.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+
+    // Batch 3: saleA (CNY) + saleAUsd (USD) => mixed currency, top-level amount & currency MUST be null
+    const batchMixedCurrency = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-29',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 800,
+          orderedQtyTon: 16,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 600, allocatedOrderedQtyTon: 12 },
+            { contractDirection: 'sale', folioContractId: saleAUsd.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const dealOrders = await queryCustomerBusinessOrders(pool, alphaScope, {
+      scopeKind: 'deal',
+      scopeId: 'deal-alpha-1',
+      customerKey: 'group:fg-alpha',
+    })
+    expect(dealOrders).not.toBeNull()
+
+    const rowSum = dealOrders!.orders.find((o) => o.dispatchBatchId === batchSum.dispatchBatchId)!
+    expect(rowSum.orderedBoxQty).toBe(1000)
+    expect(rowSum.orderedQtyTon).toBe(20)
+    expect(rowSum.currency).toBe('CNY')
+    expect(rowSum.orderContractAmount).toBe('232000.00')
+    expect(rowSum.saleAllocations).toHaveLength(2)
+    expect(rowSum.maskedSaleAllocationCount).toBe(1)
+
+    const rowMissing = dealOrders!.orders.find((o) => o.dispatchBatchId === batchMissingPrice.dispatchBatchId)!
+    expect(rowMissing.orderedBoxQty).toBe(800)
+    expect(rowMissing.orderedQtyTon).toBe(16)
+    expect(rowMissing.orderContractAmount).toBeNull()
+
+    const rowMixed = dealOrders!.orders.find((o) => o.dispatchBatchId === batchMixedCurrency.dispatchBatchId)!
+    expect(rowMixed.orderedBoxQty).toBe(800)
+    expect(rowMixed.orderedQtyTon).toBe(16)
+    expect(rowMixed.currency).toBeNull()
+    expect(rowMixed.orderContractAmount).toBeNull()
+  })
 })

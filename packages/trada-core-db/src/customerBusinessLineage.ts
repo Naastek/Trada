@@ -13,6 +13,7 @@ import {
 } from './customerBusinessMath.js'
 import {
   getCustomerDisplayInfo,
+  isCustomerKeyAllowedByScope,
   isScopeEmpty,
   loadScopedGraph,
   normalizeCustomerKey,
@@ -223,6 +224,7 @@ export async function queryCustomerBusinessLineage(
   },
 ): Promise<CustomerBusinessLineagePayload | null> {
   if (isScopeEmpty(scope)) return null
+  if (!isCustomerKeyAllowedByScope(options.customerKey, scope)) return null
   const anchorId = options.anchorId.trim()
   if (!anchorId) return null
 
@@ -294,6 +296,11 @@ export async function queryCustomerBusinessLineage(
   const customerGraph: LoadedCoreGraph = isConcreteCustomer
     ? await loadScopedGraph(pool, scope, 'all', { targetCustomerKey: effectiveCustomerKey })
     : anchorGraph
+
+  // Enforce strict scope check on explicitly requested customerKey (prevents cross-group / cross-owner name probing)
+  if (requestedCustKey && !isCustomerKeyAllowedByScope(requestedCustKey, scope, customerGraph)) {
+    return null
+  }
 
   // Merge lookup maps across anchorGraph & customerGraph (both strictly scope-filtered!)
   const mergedContractsByFolioId = new Map<string, EnrichedContract>(customerGraph.contractsByFolioId)
@@ -747,7 +754,12 @@ export async function queryCustomerBusinessLineage(
       totalTaxInclusiveAmount: c.totalTaxInclusiveAmount,
       amountMissingReason: c.amountMissingReason,
       evidenceKind,
-      linkedFulfilledTon: linkedFulfilledTonByPurchase.get(c.folioContractId) ?? null,
+      linkedFulfilledTon:
+        anchorContract?.contractKind === 'sale'
+          ? (anchorGraph.fulfilledPairsByPurchase.get(c.folioContractId)?.get(anchorContract.folioContractId)?.ton ??
+            customerGraph.fulfilledPairsByPurchase.get(c.folioContractId)?.get(anchorContract.folioContractId)?.ton ??
+            null)
+          : (linkedFulfilledTonByPurchase.get(c.folioContractId) ?? null),
       linkedPlannedQty,
       linkedPlannedUnit,
       relatedAddendums: buildRelatedAddendums(c, mergedContractsByFolioId.values(), eligibility),

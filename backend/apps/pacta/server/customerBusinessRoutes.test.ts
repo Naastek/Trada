@@ -476,6 +476,20 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
       .query({ anchorKind: 'contract', anchorId: saleB.id })
       .expect(404)
 
+    // Cross-group customerKey IDOR: visible saleA paired with unauthorized group:grp-b MUST 404
+    await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'contract', anchorId: saleA.id, customerKey: 'group:grp-b' })
+      .expect(404)
+    await request(grpAApp)
+      .get('/api/customer-business/orders')
+      .query({ anchorType: 'contract', anchorId: saleA.id, customerKey: 'group:grp-b' })
+      .expect(404)
+    await request(grpAApp)
+      .get('/api/customer-business/costs')
+      .query({ anchorType: 'contract', anchorId: saleA.id, customerKey: 'group:grp-b' })
+      .expect(404)
+
     const res = await request(adminApp)
       .get('/api/customer-business/lineage')
       .query({ anchorKind: 'contract', anchorId: saleA.id, customerKey: 'group:grp-a' })

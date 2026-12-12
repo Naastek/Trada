@@ -90,6 +90,55 @@ export function normalizeCustomerKey(raw: string | null | undefined): string {
   return `group:${trimmed}`
 }
 
+/**
+ * Validates whether an explicit `customerKey` parameter is permitted under `scope` (and optional loaded graph).
+ * Prevents cross-group IDOR where an actor supplies a visible contractId with an unauthorized `customerKey=group:other`.
+ */
+export function isCustomerKeyAllowedByScope(
+  rawCustomerKey: string | null | undefined,
+  scope: CustomerBusinessScope,
+  graph?: LoadedCoreGraph,
+): boolean {
+  if (isScopeEmpty(scope)) return false
+  const trimmed = rawCustomerKey?.trim() || ''
+  if (!trimmed) return true
+  const norm = normalizeCustomerKey(trimmed)
+  if (
+    norm === ALL_CUSTOMERS_KEY ||
+    norm === STOCKPILE_PURCHASE_BUCKET_KEY ||
+    norm === PENDING_ATTRIBUTION_BUCKET_KEY
+  ) {
+    return true
+  }
+  if (scope.mode === 'all') return true
+
+  if (scope.mode === 'customer_groups') {
+    const allowed = new Set(scope.allowedFolioGroupIds)
+    if (norm.startsWith('group:')) {
+      return allowed.has(norm.slice('group:'.length))
+    }
+    if (norm.startsWith('entity:')) {
+      if (!graph) return true
+      const eid = norm.slice('entity:'.length)
+      const ent = graph.catalog.entitiesById.get(eid)
+      if (ent && ent.groupIds.some((gid) => allowed.has(gid))) return true
+      return graph.contracts.some((c) => c.resolvedCustomerKey === norm)
+    }
+    return false
+  }
+
+  if (scope.mode === 'owners') {
+    if (!graph) return true
+    if (graph.contracts.some((c) => c.resolvedCustomerKey === norm)) return true
+    for (const keys of graph.dealCustomerKeys.values()) {
+      if (keys.has(norm)) return true
+    }
+    return false
+  }
+
+  return false
+}
+
 export interface BindingMaps {
   richerGroupToFolioGroup: Map<string, string>
   folioGroupToRicherGroup: Map<string, string>
@@ -421,6 +470,8 @@ export async function loadScopedGraph(
   }
 
   if (isScopeEmpty(scope)) return emptyGraph
+  // Reject unauthorized customerKey early before loading any catalog/folio metadata
+  if (!isCustomerKeyAllowedByScope(hints.targetCustomerKey, scope)) return emptyGraph
 
   const hasFolioContracts = await safeCoreTableExists(pool, 'folio', 'contracts')
   if (!hasFolioContracts) return emptyGraph
@@ -585,6 +636,20 @@ export async function loadScopedGraph(
         if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
       }
     }
+    if (hasPactaAllocations) {
+      const peerAllocRes = await pool.query<QueryResultRow & { folio_contract_id: string }>(
+        `SELECT DISTINCT ca2.folio_contract_id
+         FROM pacta.contract_allocations ca1
+         JOIN pacta.contract_allocations ca2 ON ca2.fulfillment_line_id = ca1.fulfillment_line_id
+         WHERE ca1.folio_contract_id = $1
+           AND ca1.allocation_status <> 'cancelled'
+           AND ca2.allocation_status <> 'cancelled'`,
+        [anchorFolioId],
+      )
+      for (const r of peerAllocRes.rows) {
+        if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
+      }
+    }
   } else if (hints.anchorDealId && hints.anchorDealId !== UNGROUPED_SUB_BUSINESS_ID) {
     restrictedDealIds = new Set<string>([hints.anchorDealId])
     restrictedFolioIds = new Set<string>()
@@ -626,6 +691,21 @@ export async function loadScopedGraph(
       for (const r of slRes.rows) {
         if (r.sales_contract_id) restrictedFolioIds.add(String(r.sales_contract_id))
         if (r.purchase_contract_id) restrictedFolioIds.add(String(r.purchase_contract_id))
+      }
+    }
+    if (hasPactaAllocations && restrictedFolioIds.size > 0) {
+      const fArr = [...restrictedFolioIds]
+      const peerAllocRes = await pool.query<QueryResultRow & { folio_contract_id: string }>(
+        `SELECT DISTINCT ca2.folio_contract_id
+         FROM pacta.contract_allocations ca1
+         JOIN pacta.contract_allocations ca2 ON ca2.fulfillment_line_id = ca1.fulfillment_line_id
+         WHERE ca1.folio_contract_id IN (${placeholders(fArr.length)})
+           AND ca1.allocation_status <> 'cancelled'
+           AND ca2.allocation_status <> 'cancelled'`,
+        fArr,
+      )
+      for (const r of peerAllocRes.rows) {
+        if (r.folio_contract_id) restrictedFolioIds.add(String(r.folio_contract_id))
       }
     }
   } else {
@@ -1773,10 +1853,16 @@ export async function loadScopedGraph(
   }
 
   if (hasPactaAllocations && hasPactaLines && hasPactaBatches && visibleFolioIdList.length > 0) {
-    const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
+    const [dbCols, caCols] = await Promise.all([
+      safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
+      safeCoreTableColumns(pool, 'pacta', 'contract_allocations'),
+    ])
     const hasDbDeleted = dbCols.has('deleted_at')
+    const hasPairedAllocCol = caCols.has('paired_allocation_id')
     const allocRes = await pool.query<QueryResultRow>(
-      `SELECT ca.folio_contract_id, ca.contract_direction, ca.fulfillment_line_id, ca.allocated_ordered_box_qty,
+      `SELECT ca.id AS allocation_id, ca.folio_contract_id, ca.contract_direction, ca.fulfillment_line_id,
+              ${hasPairedAllocCol ? 'ca.paired_allocation_id' : 'NULL::text AS paired_allocation_id'},
+              ca.allocated_ordered_box_qty,
               ca.allocated_ordered_qty_ton, ca.allocated_pickup_box_qty, ca.allocated_pickup_qty_ton,
               ca.allocated_received_box_qty, ca.allocated_received_qty_ton,
               fl.pickup_status, fl.receipt_status
@@ -1789,7 +1875,13 @@ export async function loadScopedGraph(
          ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
       visibleFolioIdList,
     )
-    const lineAllocSides = new Map<string, { purchases: Array<{ fid: string; ton: number | null }>; sales: Array<{ fid: string; ton: number | null }> }>()
+    interface LineAllocEntry {
+      allocationId: string
+      fid: string
+      pairedAllocationId: string | null
+      ton: number | null
+    }
+    const lineAllocSides = new Map<string, { purchases: LineAllocEntry[]; sales: LineAllocEntry[] }>()
     for (const r of allocRes.rows) {
       const fid = String(r.folio_contract_id)
       const lineId = String(r.fulfillment_line_id)
@@ -1825,25 +1917,114 @@ export async function loadScopedGraph(
         toNumberOrNull(r.allocated_pickup_qty_ton) ??
         toNumberOrNull(r.allocated_ordered_qty_ton)
       const sides = lineAllocSides.get(lineId) ?? { purchases: [], sales: [] }
-      if (r.contract_direction === 'purchase') sides.purchases.push({ fid, ton: effTon })
-      else if (r.contract_direction === 'sale') sides.sales.push({ fid, ton: effTon })
+      const item: LineAllocEntry = {
+        allocationId: String(r.allocation_id ?? `${lineId}:${fid}`),
+        fid,
+        pairedAllocationId: r.paired_allocation_id ? String(r.paired_allocation_id) : null,
+        ton: effTon,
+      }
+      if (r.contract_direction === 'purchase') sides.purchases.push(item)
+      else if (r.contract_direction === 'sale') sides.sales.push(item)
       lineAllocSides.set(lineId, sides)
     }
 
+    // Fetch TRUE total allocation counts per fulfillment_line (including out-of-scope allocations!)
+    // so hidden peer allocations on a multi-purchase/multi-sale line never cause fabricated 1:1 supply tons.
+    const trueLineSideCounts = new Map<string, { purchaseCount: number; saleCount: number }>()
+    if (allVisibleLineIds.size > 0) {
+      const lineIdListForCount = [...allVisibleLineIds]
+      const cntRes = await pool.query<QueryResultRow & { fulfillment_line_id: string; contract_direction: string; alloc_cnt: number | string }>(
+        `SELECT fulfillment_line_id, contract_direction, COUNT(*) AS alloc_cnt
+         FROM pacta.contract_allocations
+         WHERE fulfillment_line_id IN (${placeholders(lineIdListForCount.length)})
+           AND allocation_status <> 'cancelled'
+         GROUP BY fulfillment_line_id, contract_direction`,
+        lineIdListForCount,
+      )
+      for (const r of cntRes.rows) {
+        const lid = String(r.fulfillment_line_id)
+        const c = trueLineSideCounts.get(lid) ?? { purchaseCount: 0, saleCount: 0 }
+        const n = Number(r.alloc_cnt ?? 0)
+        if (r.contract_direction === 'purchase') c.purchaseCount = n
+        else if (r.contract_direction === 'sale') c.saleCount = n
+        trueLineSideCounts.set(lid, c)
+      }
+    }
+
     // Record verified fulfilled purchase-sale pairs per fulfillment_line
-    for (const sides of lineAllocSides.values()) {
+    for (const [lineId, sides] of lineAllocSides.entries()) {
       if (sides.purchases.length === 0 || sides.sales.length === 0) continue
-      const distinctP = [...new Set(sides.purchases.map((x) => x.fid))]
-      const distinctS = [...new Set(sides.sales.map((x) => x.fid))]
-      const unambiguous = distinctP.length === 1 && distinctS.length === 1
-      const pairTon = unambiguous
-        ? sides.sales.reduce<number | null>((acc, s) => (s.ton === null ? acc : (acc ?? 0) + s.ton), null)
-        : null
-      for (const pFid of distinctP) {
-        for (const sFid of distinctS) {
-          recordFulfilledPair(pFid, sFid, pairTon, unambiguous)
-          const pContract = contractsByFolioId.get(pFid)
-          if (pContract) pContract.linkedSaleFolioIds.add(sFid)
+
+      const pairedPIds = new Set<string>()
+      const pairedSIds = new Set<string>()
+      const saleById = new Map(sides.sales.map((s) => [s.allocationId, s]))
+
+      // 1) Explicit paired_allocation_id 1:1 pairs
+      for (const p of sides.purchases) {
+        const matchedSale =
+          (p.pairedAllocationId ? saleById.get(p.pairedAllocationId) : undefined) ??
+          sides.sales.find((s) => s.pairedAllocationId === p.allocationId)
+        if (!matchedSale) continue
+        pairedPIds.add(p.allocationId)
+        pairedSIds.add(matchedSale.allocationId)
+        const pairTon =
+          p.ton !== null && matchedSale.ton !== null
+            ? Math.min(p.ton, matchedSale.ton)
+            : (p.ton ?? matchedSale.ton)
+        recordFulfilledPair(p.fid, matchedSale.fid, pairTon, true)
+        const pContract = contractsByFolioId.get(p.fid)
+        if (pContract) pContract.linkedSaleFolioIds.add(matchedSale.fid)
+      }
+
+      // 2) Remaining unpaired allocations on this line
+      const remPurchases = sides.purchases.filter((p) => !pairedPIds.has(p.allocationId))
+      const remSales = sides.sales.filter((s) => !pairedSIds.has(s.allocationId))
+      if (remPurchases.length === 0 || remSales.length === 0) continue
+
+      const trueCounts = trueLineSideCounts.get(lineId) ?? {
+        purchaseCount: sides.purchases.length,
+        saleCount: sides.sales.length,
+      }
+      const trueRemP = Math.max(remPurchases.length, trueCounts.purchaseCount - pairedPIds.size)
+      const trueRemS = Math.max(remSales.length, trueCounts.saleCount - pairedSIds.size)
+
+      if (trueRemP === 1 && trueRemS === 1) {
+        // Strictly 1 purchase <-> 1 sale in DB: bounded by min(purchaseTon, saleTon)
+        const p = remPurchases[0]!
+        const s = remSales[0]!
+        const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : (p.ton ?? s.ton)
+        recordFulfilledPair(p.fid, s.fid, pairTon, true)
+        const pContract = contractsByFolioId.get(p.fid)
+        if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
+      } else if (trueRemP === 1 && trueRemS > 1) {
+        // Strictly 1 purchase in DB feeding multiple sales: each sale's supplied ton = min(p.ton, s.ton)
+        const p = remPurchases[0]!
+        for (const s of remSales) {
+          const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : s.ton
+          recordFulfilledPair(p.fid, s.fid, pairTon, true)
+          const pContract = contractsByFolioId.get(p.fid)
+          if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
+        }
+      } else if (trueRemP > 1 && trueRemS === 1) {
+        // Multiple purchases feeding strictly 1 sale in DB: each purchase's supplied ton = min(p.ton, s.ton)
+        const s = remSales[0]!
+        for (const p of remPurchases) {
+          const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : p.ton
+          recordFulfilledPair(p.fid, s.fid, pairTon, true)
+          const pContract = contractsByFolioId.get(p.fid)
+          if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
+        }
+      } else {
+        // Multi-purchase (>1) x Multi-sale (>1) in DB without paired_allocation_id:
+        // Mark co-fulfilled evidence, but NEVER fabricate 1:1 paired tonnage (must remain null).
+        const distinctP = [...new Set(remPurchases.map((x) => x.fid))]
+        const distinctS = [...new Set(remSales.map((x) => x.fid))]
+        for (const pFid of distinctP) {
+          for (const sFid of distinctS) {
+            recordFulfilledPair(pFid, sFid, null, false)
+            const pContract = contractsByFolioId.get(pFid)
+            if (pContract) pContract.linkedSaleFolioIds.add(sFid)
+          }
         }
       }
     }
@@ -2363,9 +2544,21 @@ export async function queryCustomerBusinessWorkspace(
   if (isScopeEmpty(scope) && customerKey !== ALL_CUSTOMERS_KEY) {
     return null
   }
+  if (!isScopeEmpty(scope) && !isCustomerKeyAllowedByScope(customerKey, scope)) {
+    return null
+  }
   const graph = await loadScopedGraph(pool, scope, statusFilter, {
     targetCustomerKey: customerKey,
   })
+  if (
+    !isScopeEmpty(scope) &&
+    customerKey !== ALL_CUSTOMERS_KEY &&
+    customerKey !== STOCKPILE_PURCHASE_BUCKET_KEY &&
+    customerKey !== PENDING_ATTRIBUTION_BUCKET_KEY &&
+    !isCustomerKeyAllowedByScope(customerKey, scope, graph)
+  ) {
+    return null
+  }
   const customerInfo = getCustomerDisplayInfo(customerKey, graph)
 
   // Determine which deals & contracts belong to this customer/bucket view
@@ -3028,12 +3221,14 @@ export async function queryCustomerBusinessOrders(
   },
 ): Promise<CustomerBusinessOrdersPayload | null> {
   if (isScopeEmpty(scope)) return null
+  if (!isCustomerKeyAllowedByScope(options.customerKey, scope)) return null
   const graph = await loadScopedGraph(pool, scope, 'all', {
     anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
     anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
     targetCustomerKey: options.customerKey ?? null,
     skipFulfillmentAndCosts: true,
   })
+  if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
   const anchor = resolveAnchorContracts(graph, options.scopeKind, options.scopeId, options.customerKey)
   if (!anchor.found) return null
 
@@ -3206,38 +3401,81 @@ export async function queryCustomerBusinessOrders(
       const saleContract = saleAlloc ? graph.contractsByFolioId.get(String(saleAlloc.folio_contract_id)) : undefined
       const purchaseContract = purchaseAlloc ? graph.contractsByFolioId.get(String(purchaseAlloc.folio_contract_id)) : undefined
 
-      // Strictly isolate sale vs purchase pricing direction
-      const pricingContract =
+      // Strictly isolate sale vs purchase direction and sum ALL in-scope matching allocations on this line
+      // (never truncate to allocations[0] when a deal or contract has multiple allocations on the same line!)
+      const targetSaleAllocs = saleAllocations.filter(
+        (a) => a.folioContractId !== null && targetFolioSet.has(a.folioContractId),
+      )
+      const targetPurchaseAllocs = purchaseAllocations.filter(
+        (a) => a.folioContractId !== null && targetFolioSet.has(a.folioContractId),
+      )
+      const summaryAllocs: PanoramaOrderContractAllocation[] =
         options.scopeKind === 'contract'
-          ? anchor.targetContracts[0]
-          : (saleContract ?? purchaseContract)
-      const relevantAlloc =
-        options.scopeKind === 'contract'
-          ? rows.find((r) => String(r.folio_contract_id) === anchor.targetContracts[0]?.folioContractId) ?? first
-          : (saleAlloc ?? purchaseAlloc ?? first)
+          ? (anchor.targetContracts[0]?.contractKind === 'purchase'
+              ? targetPurchaseAllocs
+              : targetSaleAllocs.length > 0
+                ? targetSaleAllocs
+                : targetPurchaseAllocs)
+          : (targetSaleAllocs.length > 0 ? targetSaleAllocs : targetPurchaseAllocs)
 
-      const orderedBox = toNumberOrNull(relevantAlloc.allocated_ordered_box_qty) ?? toNumberOrNull(first.ordered_box_qty)
-      const pickupBox = toNumberOrNull(relevantAlloc.allocated_pickup_box_qty) ?? toNumberOrNull(first.pickup_box_qty)
-      const receivedBox = toNumberOrNull(relevantAlloc.allocated_received_box_qty) ?? toNumberOrNull(first.received_box_qty)
-      const orderedTon = toNumberOrNull(relevantAlloc.allocated_ordered_qty_ton) ?? toNumberOrNull(first.ordered_qty_ton)
-      const pickupTon = toNumberOrNull(relevantAlloc.allocated_pickup_qty_ton) ?? toNumberOrNull(first.pickup_qty_ton)
-      const receivedTon = toNumberOrNull(relevantAlloc.allocated_received_qty_ton) ?? toNumberOrNull(first.received_qty_ton)
+      const sumOptField = (
+        items: PanoramaOrderContractAllocation[],
+        pick: (a: PanoramaOrderContractAllocation) => number | null,
+        fallback: number | null,
+        round = false,
+      ): number | null => {
+        if (items.length === 0) return fallback
+        if (items.length === 1) return pick(items[0]!) ?? fallback
+        let total = 0
+        for (const item of items) {
+          const v = pick(item)
+          if (v === null) return null
+          total += v
+        }
+        return round ? round3(total) : total
+      }
 
-      const effectiveBox = receivedBox ?? pickupBox ?? orderedBox
-      const effectiveTon = receivedTon ?? pickupTon ?? orderedTon
-      const pricing = findUnitPriceForContractProduct(pricingContract, {
-        productId,
-        contractProductId: relevantAlloc.folio_contract_product_id ? String(relevantAlloc.folio_contract_product_id) : null,
-      })
-      const amt = computeOrderContractAmountFen({
-        quantity: effectiveBox,
-        quantityUnit: pkgUnit,
-        qtyTon: effectiveTon,
-        contractUnitPrice: pricing.unitPrice,
-        contractAgreedUnit: pricing.agreedUnit,
-        currency: pricing.currency,
-      })
-      const orderMissingReason = amt.amountText === null ? (pricing.missingReason ?? amt.missingReason) : null
+      const orderedBox = sumOptField(summaryAllocs, (a) => a.orderedBoxQty, toNumberOrNull(first.ordered_box_qty))
+      const pickupBox = sumOptField(summaryAllocs, (a) => a.pickupBoxQty, toNumberOrNull(first.pickup_box_qty))
+      const receivedBox = sumOptField(summaryAllocs, (a) => a.receivedBoxQty, toNumberOrNull(first.received_box_qty))
+      const orderedTon = sumOptField(summaryAllocs, (a) => a.orderedQtyTon, toNumberOrNull(first.ordered_qty_ton), true)
+      const pickupTon = sumOptField(summaryAllocs, (a) => a.pickupQtyTon, toNumberOrNull(first.pickup_qty_ton), true)
+      const receivedTon = sumOptField(summaryAllocs, (a) => a.receivedQtyTon, toNumberOrNull(first.received_qty_ton), true)
+
+      let orderCurrency: string | null = null
+      let orderAmountText: string | null = null
+      let orderMissingReason: string | null = null
+
+      if (summaryAllocs.length === 0) {
+        orderMissingReason = '缺少对应方向合同'
+      } else {
+        const currencies = new Set<string>()
+        let totalFen = 0n
+        let firstMissingReason: string | null = null
+        let hasMissing = false
+        for (const item of summaryAllocs) {
+          if (item.amount === null || !item.currency) {
+            hasMissing = true
+            if (!firstMissingReason) firstMissingReason = item.amountMissingReason ?? '合同未约定落定单价'
+          } else {
+            currencies.add(item.currency)
+            totalFen += parseMoneyToFen(item.amount)
+          }
+        }
+        if (hasMissing) {
+          orderCurrency = currencies.size === 1 ? [...currencies][0]! : (summaryAllocs[0]?.currency ?? null)
+          orderAmountText = null
+          orderMissingReason = firstMissingReason
+        } else if (currencies.size > 1) {
+          orderCurrency = null
+          orderAmountText = null
+          orderMissingReason = '同行多份合同币种不同，请展开明细查看'
+        } else {
+          orderCurrency = [...currencies][0] ?? null
+          orderAmountText = orderCurrency ? formatFenToMoney(totalFen) : null
+          orderMissingReason = orderAmountText === null ? '合同缺少币种' : null
+        }
+      }
 
       const dealId = saleContract?.dealId ?? purchaseContract?.dealId ?? anchor.targetDealId
       const deal = dealId ? graph.dealsById.get(dealId) ?? null : null
@@ -3279,8 +3517,8 @@ export async function queryCustomerBusinessOrders(
         maskedSaleAllocationCount,
         dealId: deal?.id ?? null,
         dealName: deal?.name ?? null,
-        currency: amt.currency,
-        orderContractAmount: amt.amountText,
+        currency: orderCurrency,
+        orderContractAmount: orderAmountText,
         orderAmountMissingReason: orderMissingReason,
         costCount: 0,
         fulfillmentStatus: String(first.fulfillment_status ?? 'ordered'),
@@ -3348,8 +3586,19 @@ export async function queryCustomerBusinessOrders(
         if (pactaLineId && lineIdToOrderIndex.has(pactaLineId)) {
           const existing = orders[lineIdToOrderIndex.get(pactaLineId)!]!
           existing.executionId = eid
-          // Strictly isolate sale vs purchase frozen price: NEVER substitute purchase price for a sale order!
-          if (existing.orderContractAmount === null) {
+          // Strictly isolate sale vs purchase frozen price: NEVER substitute purchase price for a sale order,
+          // and NEVER overwrite a multi-contract split line (mixed currency or partial missing price) with a single execution frozen price!
+          const targetSaleCount = existing.saleAllocations.filter(
+            (a) => a.folioContractId !== null && targetFolioIds.includes(a.folioContractId),
+          ).length
+          const targetPurchaseCount = existing.purchaseAllocations.filter(
+            (a) => a.folioContractId !== null && targetFolioIds.includes(a.folioContractId),
+          ).length
+          const isSingleContractLine =
+            options.scopeKind === 'contract'
+              ? (anchor.targetContracts[0]?.contractKind === 'purchase' ? targetPurchaseCount <= 1 : targetSaleCount <= 1)
+              : (targetSaleCount > 0 ? targetSaleCount <= 1 : targetPurchaseCount <= 1)
+          if (existing.orderContractAmount === null && isSingleContractLine) {
             const saleC = existing.saleContractId ? graph.contractsByFolioId.get(existing.saleContractId) : undefined
             const purchaseC = existing.purchaseContractId ? graph.contractsByFolioId.get(existing.purchaseContractId) : undefined
             const pricingSide: 'sale' | 'purchase' | null =
@@ -3729,12 +3978,14 @@ export async function queryCustomerBusinessCosts(
   },
 ): Promise<CustomerBusinessCostsPayload | null> {
   if (isScopeEmpty(scope)) return null
+  if (!isCustomerKeyAllowedByScope(options.customerKey, scope)) return null
   const graph = await loadScopedGraph(pool, scope, 'all', {
     anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
     anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
     targetCustomerKey: options.customerKey ?? null,
     skipFulfillmentAndCosts: true,
   })
+  if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
   const anchor = resolveAnchorContracts(graph, options.scopeKind, options.scopeId, options.customerKey)
   if (!anchor.found) return null
 
