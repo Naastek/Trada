@@ -7,7 +7,7 @@ import type {
   CreateLegalContractInput,
   ExecutionBasisInput,
   RicherBusinessRepository,
-} from './businessRepository.js'
+} from './businessRepositoryTypes.js'
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
 import { CONTRACT_DOCUMENT_NATURES, TRADE_TERMS, tradeTermToPriceBasis, type FolioReferenceSnapshot, type RicherActor, type RicherDocument } from './domain.js'
 import type { DocumentStorage } from './documentStorage.js'

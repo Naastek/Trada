@@ -128,7 +128,7 @@ const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>(["contracts", "orders", "rec
 
 const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
 
-const FINANCE_SUBVIEWS = new Set<FinanceSubview>(["overview", "statements", "invoices", "payments"]);
+const FINANCE_SUBVIEWS = new Set<FinanceSubview>(["overview", "statements", "invoices", "payments", "reminders"]);
 
 function readManualTabFromLocation(): ManualDefaultTabKey {
   const value = new URLSearchParams(window.location.search).get("manualTab");
@@ -453,6 +453,7 @@ export default function App() {
     const onPopState = () => {
       const nextNav = readNavigationState();
       setManualTab(nextNav.manualTab);
+      setFinanceSubview(nextNav.subviews.finance);
       if (nextNav.requestedView === "manual") {
         setView("manual");
       } else if (nextNav.requestedView && accessibleViews.has(nextNav.requestedView)) {

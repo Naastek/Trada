@@ -199,7 +199,7 @@ export function ViewContent({
           <Page title="经营驾驶舱" action={pageActions}>
             {pageNotices}
             <Suspense fallback={fallback}>
-              <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+              <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
             </Suspense>
           </Page>
         </div>

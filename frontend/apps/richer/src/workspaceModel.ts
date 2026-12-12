@@ -47,7 +47,7 @@ export type BusinessLedgerView = "current" | "full_cycle";
 
 export type BusinessMapTab = "overview" | "next" | "outcome" | "contracts" | "orders" | "settlements" | "documents";
 
-export type FinanceSubview = "overview" | "statements" | "invoices" | "payments";
+export type FinanceSubview = "overview" | "statements" | "invoices" | "payments" | "reminders";
 
 export type GlobalLedgerTab = "contracts" | "orders" | "reconciliation";
 

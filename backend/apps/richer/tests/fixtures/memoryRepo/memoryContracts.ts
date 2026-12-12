@@ -14,7 +14,7 @@ ExecutionBasisInput,
 ReconcileOtherCostInput,
 ReviseLegalContractInput,
 UpdateDraftLegalContractInput
-} from './businessRepositoryTypes.js'
+} from '../../../server/businessRepositoryTypes.js'
 import {
 OTHER_COST_TYPES,
 TRADE_TERMS,
@@ -27,10 +27,10 @@ type ExecutionBasis,
 type LegalContract,
 type RicherActor,
 type RicherDocument
-} from './domain.js'
-import { HttpError } from './httpError.js'
+} from '../../../server/domain.js'
+import { HttpError } from '../../../server/httpError.js'
 import { cleanText,dateValue,decimal } from './memoryRepositoryHelpers.js'
-import { withOtherCostAmounts } from './otherCosts.js'
+import { withOtherCostAmounts } from '../../../server/otherCosts.js'
 
 function normalizeMemoryContractLines(
   contractId: string,

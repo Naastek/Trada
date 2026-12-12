@@ -68,7 +68,7 @@ describe('Richer 操作指南', () => {
     // 切换 界面图解 与 规则与红线 同步更新 ?manualTab=
     fireEvent.click(screen.getByRole('tab', { name: /界面图解/ }))
     await waitFor(() => expect(window.location.search).toContain('manualTab=anatomy'))
-    expect(screen.getByText('应收应付四页签与全链路查账工作台')).toBeInTheDocument()
+    expect(screen.getByText('应收应付五页签与全链路查账工作台')).toBeInTheDocument()
     expect(screen.getByText('经营毛利核心算式')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: /规则与红线/ }))

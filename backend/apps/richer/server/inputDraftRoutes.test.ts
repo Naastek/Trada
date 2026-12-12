@@ -3,7 +3,7 @@ import { afterEach as afterHttpTest } from 'vitest'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
 import type { ContractRecognitionResult, RecognizedField } from './contractRecognition.js'
 import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'

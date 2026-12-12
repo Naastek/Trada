@@ -29,6 +29,14 @@ type ReminderTab = "payable" | "receivable" | "missing"
 type WindowFilter = "all" | "overdue" | "7d" | "30d" | "later"
 type SettlementFilter = "pending" | "settled" | "all"
 
+export type ReminderArApActionSeed = {
+  direction: "payable" | "receivable"
+  ownEntityId: string
+  partyId: string
+  currency: Currency
+  sourceKey?: string
+}
+
 type ScheduledReminderItem = {
   id: string
   kind: "purchase_contract" | "sale_contract" | "other_cost" | "execution_payable" | "execution_receivable" | "freight_order" | "contract_amount"
@@ -38,6 +46,9 @@ type ScheduledReminderItem = {
   title: string
   subtitle: string
   counterparty: string
+  ownEntityId: string | null
+  partyId: string | null
+  arApSourceKey: string | null
   deal: TradeDeal | null
   contract: LegalContract | null
   otherCost: OtherCostItem | null
@@ -247,11 +258,15 @@ export function FinanceRemindersView({
   onNavigateToBusinessDeal,
   onOpen,
   onReload,
+  onStartStatementFromReminder,
+  onStartPaymentFromReminder,
 }: {
   boot: Bootstrap
-  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
-  onOpen: (selection: Selection) => void
+  onNavigateToBusinessDeal?: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onOpen?: (selection: Selection) => void
   onReload?: () => void
+  onStartStatementFromReminder?: (seed: ReminderArApActionSeed) => void
+  onStartPaymentFromReminder?: (seed: ReminderArApActionSeed) => void
 }) {
   const [tab, setTab] = useState<ReminderTab>("payable")
   const [windowFilter, setWindowFilter] = useState<WindowFilter>("all")
@@ -375,6 +390,9 @@ export function FinanceRemindersView({
             title: `${execution.pactaBatchCode ?? execution.reference} · ${purchaseContract.contractNumber}`,
             subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
             counterparty,
+            ownEntityId: purchaseContract.ownEntityId ?? null,
+            partyId: purchaseContract.partyId ?? null,
+            arApSourceKey: `execution_purchase:${execution.id}`,
             deal,
             contract: purchaseContract,
             otherCost: null,
@@ -440,6 +458,9 @@ export function FinanceRemindersView({
             title: `${execution.pactaBatchCode ?? execution.reference} · ${saleContract.contractNumber}`,
             subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
             counterparty,
+            ownEntityId: saleContract.ownEntityId ?? null,
+            partyId: saleContract.partyId ?? null,
+            arApSourceKey: `execution_sale:${execution.id}`,
             deal,
             contract: saleContract,
             otherCost: null,
@@ -486,6 +507,9 @@ export function FinanceRemindersView({
           title: `${contract.contractNumber} · ${item.reason}`,
           subtitle: "合同附加金额 / 途损特殊单",
           counterparty,
+          ownEntityId: contract.ownEntityId ?? null,
+          partyId: contract.partyId ?? null,
+          arApSourceKey: `contract_amount_item:${item.id}`,
           deal,
           contract,
           otherCost: null,
@@ -570,6 +594,9 @@ export function FinanceRemindersView({
               ? `${bucket.productNames.join("、")}（账期 ${bucket.paymentDays} 天） · ${dealSubtitle}`
               : dealSubtitle,
             counterparty,
+            ownEntityId: contract.ownEntityId ?? null,
+            partyId: contract.partyId ?? null,
+            arApSourceKey: null,
             deal,
             contract,
             otherCost: null,
@@ -636,6 +663,9 @@ export function FinanceRemindersView({
         title: contract.contractNumber,
         subtitle: dealSubtitle,
         counterparty,
+        ownEntityId: contract.ownEntityId ?? null,
+        partyId: contract.partyId ?? null,
+        arApSourceKey: null,
         deal,
         contract,
         otherCost: null,
@@ -706,7 +736,10 @@ export function FinanceRemindersView({
           : deal
             ? `${OTHER_COST_TYPE_LABELS[cost.costType]} · ${dealProjectName(deal)}`
             : OTHER_COST_TYPE_LABELS[cost.costType],
-        counterparty: contract ? labelOfParty(boot.parties, contract.partyId) : (deal?.customerGroupName ?? "—"),
+        counterparty: payeeName ?? (contract ? labelOfParty(boot.parties, contract.partyId) : (deal?.customerGroupName ?? "—")),
+        ownEntityId: cost.ownEntityId ?? contract?.ownEntityId ?? null,
+        partyId: cost.payeePartyId ?? contract?.partyId ?? null,
+        arApSourceKey: `other_cost_item:${cost.id}`,
         deal,
         contract,
         otherCost: cost,
@@ -750,6 +783,9 @@ export function FinanceRemindersView({
           ? `整车 ${formatAmount(freight.grossVehicleAmount, freight.currency)}（已扣表外共摊 ${formatAmount(freight.externalSharedAmount, freight.currency)}）`
           : "我方承担整车运费",
         counterparty: carrierName,
+        ownEntityId: null,
+        partyId: freight.carrierPartyId ?? null,
+        arApSourceKey: `freight_order:${freight.id}`,
         deal: null,
         contract: null,
         otherCost: null,
@@ -994,8 +1030,39 @@ export function FinanceRemindersView({
                 resizable: false,
                 render: (item) => {
                   const isSettled = settledByKey.has(item.id)
+                  const canTriggerArAp = Boolean(canToggleSettlement && !isSettled && item.ownEntityId && item.partyId && item.currency)
                   return (
                     <RowActions>
+                      {canTriggerArAp && onStartStatementFromReminder ? (
+                        <TextAction
+                          onClick={() =>
+                            onStartStatementFromReminder({
+                              direction: item.direction,
+                              ownEntityId: item.ownEntityId!,
+                              partyId: item.partyId!,
+                              currency: item.currency!,
+                              sourceKey: item.arApSourceKey ?? undefined,
+                            })
+                          }
+                        >
+                          去建对账单
+                        </TextAction>
+                      ) : null}
+                      {canTriggerArAp && onStartPaymentFromReminder ? (
+                        <TextAction
+                          onClick={() =>
+                            onStartPaymentFromReminder({
+                              direction: item.direction,
+                              ownEntityId: item.ownEntityId!,
+                              partyId: item.partyId!,
+                              currency: item.currency!,
+                              sourceKey: item.arApSourceKey ?? undefined,
+                            })
+                          }
+                        >
+                          登记收付款
+                        </TextAction>
+                      ) : null}
                       {canToggleSettlement ? (
                         <TextAction
                           disabled={busyKey === item.id}
@@ -1005,8 +1072,8 @@ export function FinanceRemindersView({
                           {isSettled ? "撤回未结清" : "标记已付"}
                         </TextAction>
                       ) : null}
-                      {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
-                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      {item.contract && onOpen ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                      {item.deal && onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                     </RowActions>
                   )
                 },
@@ -1089,8 +1156,39 @@ export function FinanceRemindersView({
                 resizable: false,
                 render: (item) => {
                   const isSettled = settledByKey.has(item.id)
+                  const canTriggerArAp = Boolean(canToggleSettlement && !isSettled && item.ownEntityId && item.partyId && item.currency)
                   return (
                     <RowActions>
+                      {canTriggerArAp && onStartStatementFromReminder ? (
+                        <TextAction
+                          onClick={() =>
+                            onStartStatementFromReminder({
+                              direction: item.direction,
+                              ownEntityId: item.ownEntityId!,
+                              partyId: item.partyId!,
+                              currency: item.currency!,
+                              sourceKey: item.arApSourceKey ?? undefined,
+                            })
+                          }
+                        >
+                          去建对账单
+                        </TextAction>
+                      ) : null}
+                      {canTriggerArAp && onStartPaymentFromReminder ? (
+                        <TextAction
+                          onClick={() =>
+                            onStartPaymentFromReminder({
+                              direction: item.direction,
+                              ownEntityId: item.ownEntityId!,
+                              partyId: item.partyId!,
+                              currency: item.currency!,
+                              sourceKey: item.arApSourceKey ?? undefined,
+                            })
+                          }
+                        >
+                          登记收付款
+                        </TextAction>
+                      ) : null}
                       {canToggleSettlement ? (
                         <TextAction
                           disabled={busyKey === item.id}
@@ -1100,8 +1198,8 @@ export function FinanceRemindersView({
                           {isSettled ? "撤回未结清" : "标记已收"}
                         </TextAction>
                       ) : null}
-                      {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
-                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      {item.contract && onOpen ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                      {item.deal && onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                     </RowActions>
                   )
                 },
@@ -1180,10 +1278,10 @@ export function FinanceRemindersView({
                       >
                         <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补全
                       </a>
-                      {item.contract ? (
+                      {item.contract && onOpen ? (
                         <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
                       ) : null}
-                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      {item.deal && onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                     </RowActions>
                   ),
                 },

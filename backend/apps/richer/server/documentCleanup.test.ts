@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 

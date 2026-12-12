@@ -34,7 +34,7 @@ import type {
   UpdateBusinessPortfolioInput,
   UpdatePartyInput,
   UpdateTradeDealInput,
-} from './businessRepository.js'
+} from './businessRepositoryTypes.js'
 import { CONTRACT_DOCUMENT_NATURES, OTHER_COST_TYPES, QUOTA_DEDUCTION_BASES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
 import type { CreateVerifiedProfitDeclarationInput, Currency, PartyRole, VerifiedProfitComponentDeclaration } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
@@ -634,7 +634,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
     const [businessPortfolios, reminderSettlements] = await Promise.all([
       repository.listBusinessPortfolios(actor, { readonlyPreview: request.readonlyPreview }),
-      repository.listReminderSettlements(),
+      repository.listReminderSettlements(actor),
     ])
     const manageContracts = hasRicherPermission(actor, 'contracts.manage')
     const createBusinessPortfolios = hasRicherPermission(actor, 'deals.manage')
@@ -1236,8 +1236,8 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'reporting.rebuild', '没有 Richer 经营报表重建权限'); response.json({ summary: await repository.rebuildReporting(actor) }) })
   router.get('/finance-reminders/settlements', async (request: RicherAuthenticatedRequest, response) => {
-    requireRicherActor(request)
-    sendConditionalJson(request, response, { settlements: await repository.listReminderSettlements() }, { readonlyPreview: request.readonlyPreview })
+    const actor = requireRicherActor(request)
+    sendConditionalJson(request, response, { settlements: await repository.listReminderSettlements(actor) }, { readonlyPreview: request.readonlyPreview })
   })
   router.post('/finance-reminders/settle', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)

@@ -330,7 +330,7 @@ export interface RicherBusinessRepository {
   listAudit(actor: RicherActor): Promise<AuditEvent[]>
   ensureExternalDataSynced?(options?: ExternalSyncOptions): Promise<void>
   getBootstrapWatermark?(): Promise<string>
-  listReminderSettlements(): Promise<import('./domain.js').PaymentReminderSettlement[]>
+  listReminderSettlements(actor: RicherActor): Promise<import('./domain.js').PaymentReminderSettlement[]>
   settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<import('./domain.js').PaymentReminderSettlement>
   unsettleReminder(reminderKey: string, actor: RicherActor): Promise<void>
 }

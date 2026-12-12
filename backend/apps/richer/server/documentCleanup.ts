@@ -1,4 +1,4 @@
-import type { RicherBusinessRepository } from './businessRepository.js'
+import type { RicherBusinessRepository } from './businessRepositoryTypes.js'
 import type { DocumentStorage } from './documentStorage.js'
 
 export async function runPendingDocumentCleanup(repository: RicherBusinessRepository, storage: DocumentStorage) {

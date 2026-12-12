@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
+import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
 import { Button, SegmentedControl, TextAction } from "@trada/ui/controls"
-import { Stack } from "@trada/ui/layout"
-import { Panel } from "@trada/ui/surfaces"
+import { Field } from "@trada/ui/form"
+import { RowActions, Stack } from "@trada/ui/layout"
+import { Modal, Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
 import { DataTable, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import {
@@ -17,9 +19,14 @@ import {
 } from "../api"
 import { analysisResultsAreCurrent } from "../analysisState"
 import { decimalToWorking, workingToCents } from "../amountMath"
+import { ContributionComparison } from "../ContributionComparison"
+import { contributionApi, type ContributionDimension, type ContributionMode, type ContributionReport, type ContributionRow } from "../contributionApi"
 import { contractAnalysisSummaryItems, nonReadyAnalysisSummaryItems } from "../summaryItems"
+import { notify } from "../toast"
+import { VerifiedProfitReview } from "../VerifiedProfitReview"
 import type { Selection } from "../workflowTypes"
 import {
+  dealDisplayName,
   errorMessage,
   formatAmount,
   formatBusinessDate,
@@ -60,8 +67,24 @@ const EMPTY_CONTRACT_ANALYSIS: ContractAnalysisSummary = {
   unscheduledContracts: [],
 }
 
+type CockpitMode = "gross_margin" | "verified_profit"
 type DimensionTab = "contracts" | "customers" | "tradeTypes" | "months"
 type ChartPoint = { label: string; value: number; valueLabel: string; emphasized?: boolean }
+
+function shanghaiMonthNow(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+  }).format(new Date())
+}
+
+function diffDecimalCents(left: string | null | undefined, right: string | null | undefined): bigint | null {
+  const leftWorking = decimalToWorking(left)
+  const rightWorking = decimalToWorking(right)
+  if (leftWorking === null || rightWorking === null) return null
+  return workingToCents(leftWorking) - workingToCents(rightWorking)
+}
 
 function LineChart({ title, points, tone = "brand" }: { title: string; points: ChartPoint[]; tone?: "brand" | "warning" }) {
   const width = 720
@@ -123,11 +146,14 @@ export function Reports({
   boot,
   onNavigateToBusinessDeal,
   onOpen,
+  onReload,
 }: {
   boot: Bootstrap
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onOpen?: (selection: Selection) => void
+  onReload?: () => void
 }) {
+  const [cockpitMode, setCockpitMode] = useState<CockpitMode>("gross_margin")
   const [filters, setFilters] = useState<{ customerGroupId: string; productId: string; tradeType: string; month: string; currency: Currency | "" }>({
     customerGroupId: "",
     productId: "",
@@ -141,6 +167,21 @@ export function Reports({
   const [appliedFilterKey, setAppliedFilterKey] = useState("")
   const [loadFailure, setLoadFailure] = useState<{ filterKey: string; message: string } | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
+
+  // Verified monthly profit comparison & declaration modal state
+  const [verifiedMonth, setVerifiedMonth] = useState<string>(() => shanghaiMonthNow())
+  const [verifiedDimension, setVerifiedDimension] = useState<ContributionDimension>("trade_deal")
+  const [verifiedDisplayMode, setVerifiedDisplayMode] = useState<ContributionMode>("verified")
+  const [verifiedCurrency, setVerifiedCurrency] = useState<Currency | "">("")
+  const [verifiedCustomerGroupId, setVerifiedCustomerGroupId] = useState("")
+  const [verifiedReport, setVerifiedReport] = useState<ContributionReport | null>(null)
+  const [estimatedReport, setEstimatedReport] = useState<ContributionReport | null>(null)
+  const [verifiedLoading, setVerifiedLoading] = useState(false)
+  const [verifiedError, setVerifiedError] = useState("")
+  const [verifiedReloadNonce, setVerifiedReloadNonce] = useState(0)
+  const [verifiedReviewTarget, setVerifiedReviewTarget] = useState<{ deal: TradeDeal; month: string; currency: Currency } | null>(null)
+  const [verifiedModalSaving, setVerifiedModalSaving] = useState(false)
+  const canDeclareVerifiedProfit = boot.capabilities.settle && !isReadOnlyPreviewActive()
 
   const filterKey = filters.customerGroupId || filters.productId || filters.tradeType || filters.month
     ? [filters.customerGroupId, filters.productId, filters.tradeType, filters.month].join("|")
@@ -171,6 +212,101 @@ export function Reports({
     })
     return () => { cancelled = true }
   }, [boot.reporting, filters.customerGroupId, filters.productId, filters.tradeType, filters.month, retryNonce])
+
+  useEffect(() => {
+    if (cockpitMode !== "verified_profit") return
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(verifiedMonth)) return
+    let cancelled = false
+    setVerifiedLoading(true)
+    setVerifiedError("")
+    const commonFilters = {
+      month: verifiedMonth,
+      dimension: verifiedDimension,
+      customerGroupId: verifiedCustomerGroupId || undefined,
+      currency: verifiedCurrency || undefined,
+    }
+    void Promise.all([
+      contributionApi.report({ ...commonFilters, mode: "verified" }),
+      contributionApi.report({ ...commonFilters, mode: "estimated" }),
+    ])
+      .then(([nextVerified, nextEstimated]) => {
+        if (cancelled) return
+        setVerifiedReport(nextVerified)
+        setEstimatedReport(nextEstimated)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setVerifiedError(errorMessage(cause, "加载月度核实利润对比失败"))
+      })
+      .finally(() => {
+        if (!cancelled) setVerifiedLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [cockpitMode, verifiedMonth, verifiedDimension, verifiedCustomerGroupId, verifiedCurrency, verifiedReloadNonce])
+
+  const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals])
+
+  const openVerifiedProfitModal = (dealId: string, currency?: Currency | null, month?: string) => {
+    const deal = dealsById.get(dealId)
+    if (!deal) return
+    const targetCurrency = currency ?? deal.currency ?? boot.currencies[0] ?? "CNY"
+    const targetMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : verifiedMonth
+    setVerifiedReviewTarget({ deal, month: targetMonth, currency: targetCurrency })
+  }
+
+  const verifiedComparisonBuckets = useMemo(() => {
+    const currencies = new Set<Currency>()
+    for (const bucket of estimatedReport?.buckets ?? []) currencies.add(bucket.currency)
+    for (const bucket of verifiedReport?.buckets ?? []) currencies.add(bucket.currency)
+    return [...currencies].sort().map((currency) => {
+      const estBucket = estimatedReport?.buckets.find((b) => b.currency === currency) ?? null
+      const verBucket = verifiedReport?.buckets.find((b) => b.currency === currency) ?? null
+      const estById = new Map((estBucket?.rows ?? []).map((row) => [row.id, row]))
+      const verById = new Map((verBucket?.rows ?? []).map((row) => [row.id, row]))
+      const allIds = new Set<string>([...estById.keys(), ...verById.keys()])
+      const rows = [...allIds].map((id) => {
+        const est = estById.get(id) ?? null
+        const ver = verById.get(id) ?? null
+        const primary: ContributionRow = (verifiedDisplayMode === "verified" ? ver : est) ?? est ?? ver!
+        const hasVerified = Boolean(ver && ver.includedDealCount > 0)
+        const hasEstimated = Boolean(est && est.includedDealCount > 0)
+        const varianceCents = hasVerified && hasEstimated ? diffDecimalCents(ver!.profitAmount, est!.profitAmount) : null
+        return {
+          id,
+          label: primary.label,
+          customerGroupId: primary.customerGroupId,
+          businessPortfolioId: primary.businessPortfolioId,
+          dealId: primary.dealId,
+          currency,
+          estimatedSalesAmount: hasEstimated ? est!.salesAmount : null,
+          estimatedProfitAmount: hasEstimated ? est!.profitAmount : null,
+          verifiedSalesAmount: hasVerified ? ver!.salesAmount : null,
+          verifiedProfitAmount: hasVerified ? ver!.profitAmount : null,
+          verifiedProfitRate: hasVerified ? ver!.profitRate : null,
+          hasVerified,
+          varianceCents,
+          includedExecutionCount: ver?.includedExecutionCount ?? 0,
+          selectedExecutionCount: ver?.selectedExecutionCount ?? est?.selectedExecutionCount ?? 0,
+          blockers: ver?.blockers ?? [],
+        }
+      })
+      const chartSourceRows = (verifiedDisplayMode === "verified" ? verBucket?.rows : estBucket?.rows) ?? []
+      const chartItems = chartSourceRows
+        .filter((row) => row.includedDealCount > 0)
+        .map((row) => ({
+          id: row.id,
+          label: row.label,
+          salesAmount: row.salesAmount,
+          profitAmount: row.profitAmount,
+        }))
+      return {
+        currency,
+        estBucket,
+        verBucket,
+        rows,
+        chartItems,
+      }
+    })
+  }, [estimatedReport, verifiedDisplayMode, verifiedReport])
 
   const analysis = reporting.contractAnalysis ?? EMPTY_CONTRACT_ANALYSIS
   const currencyOptions = useMemo(
@@ -295,6 +431,274 @@ export function Reports({
 
   return (
     <Stack>
+      <div className="richer-analysis-tools" role="region" aria-label="经营透视模式切换">
+        <SegmentedControl
+          ariaLabel="经营透视模式"
+          value={cockpitMode}
+          onChange={setCockpitMode}
+          options={[
+            { value: "gross_margin", label: "经营毛利分析" },
+            { value: "verified_profit", label: "月度核实利润" },
+          ]}
+        />
+      </div>
+
+      {cockpitMode === "verified_profit" ? (
+        <Stack>
+          <Panel
+            title="月度已核实利润申报与对比"
+            actions={
+              <div className="richer-analysis-tools">
+                <Field
+                  label="业务月份"
+                  type="month"
+                  value={verifiedMonth}
+                  onChange={setVerifiedMonth}
+                />
+                <SegmentedControl
+                  ariaLabel="利润对比口径"
+                  value={verifiedDisplayMode}
+                  onChange={setVerifiedDisplayMode}
+                  options={[
+                    { value: "verified", label: "月度已核实利润" },
+                    { value: "estimated", label: "预估经营毛利" },
+                  ]}
+                />
+                <SegmentedControl
+                  ariaLabel="核实利润聚合维度"
+                  value={verifiedDimension}
+                  onChange={setVerifiedDimension}
+                  options={[
+                    { value: "trade_deal", label: "按子业务" },
+                    { value: "customer_group", label: "按客户集团" },
+                    { value: "business_portfolio", label: "按业务组" },
+                  ]}
+                />
+                {customerOptions.length > 0 ? (
+                  <ChoiceSelectControl
+                    label="往来集团"
+                    allLabel="全部往来集团"
+                    options={customerOptions}
+                    selectedValues={verifiedCustomerGroupId ? [verifiedCustomerGroupId] : []}
+                    onSelectedValuesChange={(values) => setVerifiedCustomerGroupId(values[0] ?? "")}
+                    sortOptions={false}
+                  />
+                ) : null}
+                {boot.currencies.length > 1 ? (
+                  <ChoiceSelectControl
+                    label="币种"
+                    allLabel="全部币种"
+                    options={boot.currencies.map((c) => ({ value: c, label: c }))}
+                    selectedValues={verifiedCurrency ? [verifiedCurrency] : []}
+                    onSelectedValuesChange={(values) => setVerifiedCurrency((values[0] as Currency) ?? "")}
+                    sortOptions={false}
+                  />
+                ) : null}
+              </div>
+            }
+          >
+            {verifiedLoading ? (
+              <LoadingState motif="stack" message="正在加载预估经营毛利与月度已核实利润对比…" />
+            ) : verifiedError ? (
+              <ErrorState
+                title="月度核实利润加载失败"
+                message={verifiedError}
+                action={<Button onClick={() => setVerifiedReloadNonce((v) => v + 1)}>重试</Button>}
+              />
+            ) : verifiedComparisonBuckets.length > 0 ? (
+              <Stack>
+                {verifiedComparisonBuckets.map((bucket) => (
+                  <div className="richer-currency-overview" key={`verified-${bucket.currency}`}>
+                    <div className="richer-currency-overview__head">
+                      <strong>{bucket.currency} · {verifiedMonth} 预估经营毛利与月度已核实利润对比</strong>
+                      <span>
+                        已核实 {bucket.verBucket?.includedDealCount ?? 0} / {bucket.verBucket?.selectedDealCount ?? bucket.estBucket?.selectedDealCount ?? 0} 笔子业务
+                      </span>
+                    </div>
+                    <div className="richer-metrics">
+                      <Metric
+                        label="预估经营毛利"
+                        value={bucket.estBucket && bucket.estBucket.includedDealCount > 0 ? formatAmount(bucket.estBucket.totalProfitAmount, bucket.currency) : "—"}
+                        note={bucket.estBucket ? `预估销售额 ${formatAmount(bucket.estBucket.totalSalesAmount, bucket.currency)}` : "本月无预估执行"}
+                      />
+                      <Metric
+                        label="月度已核实利润"
+                        value={bucket.verBucket && bucket.verBucket.includedDealCount > 0 ? formatAmount(bucket.verBucket.totalProfitAmount, bucket.currency) : "待核实"}
+                        tone={bucket.verBucket && bucket.verBucket.includedDealCount > 0 ? (bucket.verBucket.totalProfitAmount.startsWith("-") ? "critical" : "positive") : "warning"}
+                        note={bucket.verBucket && bucket.verBucket.includedDealCount > 0 ? `已核实销售额 ${formatAmount(bucket.verBucket.totalSalesAmount, bucket.currency)}` : "逐笔完成五项成本核实后自动汇总"}
+                      />
+                      <Metric
+                        label="已核实执行覆盖"
+                        value={`${bucket.verBucket?.includedExecutionCount ?? 0} / ${bucket.verBucket?.selectedExecutionCount ?? bucket.estBucket?.selectedExecutionCount ?? 0}`}
+                        note="仅纳入完成五项核实留证的子业务，未核实不计作 0"
+                      />
+                    </div>
+
+                    {bucket.chartItems.length > 0 ? (
+                      <ContributionComparison
+                        currency={bucket.currency}
+                        items={bucket.chartItems}
+                        onSelect={(selectedId) => {
+                          const targetRow = bucket.rows.find((r) => r.id === selectedId)
+                          if (targetRow?.dealId) {
+                            openVerifiedProfitModal(targetRow.dealId, bucket.currency, verifiedMonth)
+                          } else if (verifiedDimension === "customer_group" && targetRow?.customerGroupId) {
+                            setVerifiedCustomerGroupId(targetRow.customerGroupId)
+                            setVerifiedDimension("trade_deal")
+                          }
+                        }}
+                      />
+                    ) : (
+                      <EmptyState
+                        title={verifiedDisplayMode === "verified" ? `${verifiedMonth}（${bucket.currency}）尚无已核实利润声明` : `${verifiedMonth}（${bucket.currency}）暂无可比较的预估经营毛利`}
+                        message={verifiedDisplayMode === "verified" ? "请在下表中点击子业务右侧的「核实利润」，完成运费、直接成本、其他费用、差异调整与特殊损失五项核实留证。" : "请切换其他月份或先确认该月执行记录。"}
+                      />
+                    )}
+
+                    <DataTable
+                      ariaLabel={`${bucket.currency} 预估经营毛利与月度已核实利润对比表`}
+                      tableId={`richer.reports.verified_comparison.${bucket.currency}`}
+                      viewMode="full"
+                      columns={[
+                        {
+                          key: "label",
+                          title: verifiedDimension === "trade_deal" ? "子业务" : verifiedDimension === "customer_group" ? "往来集团" : "业务组",
+                          width: "wide-content",
+                          getValue: (row) => row.label,
+                          render: (row) => <strong>{row.label}</strong>,
+                        },
+                        {
+                          key: "estSales",
+                          title: "预估销售额",
+                          width: "amount",
+                          numeric: true,
+                          render: (row) => row.estimatedSalesAmount !== null ? formatAmount(row.estimatedSalesAmount, row.currency) : "—",
+                        },
+                        {
+                          key: "estProfit",
+                          title: "预估经营毛利",
+                          width: "amount",
+                          numeric: true,
+                          render: (row) => row.estimatedProfitAmount !== null ? formatAmount(row.estimatedProfitAmount, row.currency) : "—",
+                        },
+                        {
+                          key: "verProfit",
+                          title: "月度已核实利润",
+                          width: "amount",
+                          numeric: true,
+                          render: (row) => row.hasVerified && row.verifiedProfitAmount !== null ? (
+                            <>
+                              <strong>{formatAmount(row.verifiedProfitAmount, row.currency)}</strong>
+                              <div className="richer-cell-muted">
+                                {row.verifiedProfitRate !== null ? `利润率 ${formatPercent(row.verifiedProfitRate)}` : "—"}
+                              </div>
+                            </>
+                          ) : (
+                            <Status tone="warning">待核实</Status>
+                          ),
+                        },
+                        {
+                          key: "variance",
+                          title: "核实差额（实绩 − 预估）",
+                          width: "amount",
+                          numeric: true,
+                          render: (row) => row.varianceCents !== null ? formatAmount(row.varianceCents, row.currency) : "—",
+                        },
+                        {
+                          key: "coverage",
+                          title: "核实进度与阻断",
+                          width: "content",
+                          minWidth: "10rem",
+                          render: (row) => row.hasVerified ? (
+                            <Status tone="positive">已核实（{row.includedExecutionCount}/{row.selectedExecutionCount}）</Status>
+                          ) : row.blockers.length > 0 ? (
+                            <TruncatedCell className="richer-cell-muted">{row.blockers[0]!.message}</TruncatedCell>
+                          ) : (
+                            <Status tone="neutral">未提交声明</Status>
+                          ),
+                        },
+                        {
+                          key: "actions",
+                          title: "操作",
+                          width: "actions",
+                          resizable: false,
+                          render: (row) => {
+                            const matchedDeal = row.dealId ? dealsById.get(row.dealId) : undefined
+                            return (
+                              <RowActions>
+                                {matchedDeal ? (
+                                  <TextAction onClick={() => openVerifiedProfitModal(matchedDeal.id, row.currency, verifiedMonth)}>
+                                    {canDeclareVerifiedProfit && matchedDeal.status === "active" ? "核实利润" : "查看核实结果"}
+                                  </TextAction>
+                                ) : row.customerGroupId ? (
+                                  <TextAction
+                                    onClick={() => {
+                                      setVerifiedCustomerGroupId(row.customerGroupId!)
+                                      setVerifiedDimension("trade_deal")
+                                    }}
+                                  >
+                                    按子业务核实
+                                  </TextAction>
+                                ) : null}
+                                {matchedDeal ? (
+                                  <TextAction onClick={() => openDeal(matchedDeal.id, "outcome")}>进入归组</TextAction>
+                                ) : null}
+                              </RowActions>
+                            )
+                          },
+                        },
+                      ] satisfies DataTableColumn<(typeof bucket.rows)[number]>[]}
+                      rowKey={(row) => `${bucket.currency}-${row.id}`}
+                      rows={bucket.rows}
+                      stickyFirstColumn
+                      tableClassName="richer-table"
+                      viewportClassName="richer-table-scroll"
+                    />
+                  </div>
+                ))}
+              </Stack>
+            ) : (
+              <Stack compact>
+                <EmptyState
+                  title={`${verifiedMonth} 暂无可对比的子业务执行记录`}
+                  message="您仍可直接选择下方进行中的子业务，核查其当月已对账数据并提交月度已核实利润声明。"
+                />
+                {boot.deals.length > 0 ? (
+                  <DataTable
+                    ariaLabel="可直接发起核实利润的子业务列表"
+                    tableId="richer.reports.verified_direct_deals"
+                    viewMode="compact"
+                    columns={[
+                      { key: "deal", title: "子业务", width: "wide-content", render: (deal) => <strong>{dealDisplayName(deal)}</strong> },
+                      { key: "code", title: "编码", width: "identity", render: (deal) => deal.code },
+                      { key: "currency", title: "默认币种", width: "status", render: (deal) => deal.currency ?? "—" },
+                      {
+                        key: "actions",
+                        title: "操作",
+                        width: "actions",
+                        resizable: false,
+                        render: (deal) => (
+                          <RowActions>
+                            <TextAction onClick={() => openVerifiedProfitModal(deal.id, deal.currency, verifiedMonth)}>
+                              {canDeclareVerifiedProfit && deal.status === "active" ? "核实利润" : "查看核实结果"}
+                            </TextAction>
+                            <TextAction onClick={() => openDeal(deal.id, "outcome")}>进入归组</TextAction>
+                          </RowActions>
+                        ),
+                      },
+                    ] satisfies DataTableColumn<TradeDeal>[]}
+                    rowKey={(deal) => deal.id}
+                    rows={boot.deals.filter((deal) => !verifiedCustomerGroupId || deal.customerGroupId === verifiedCustomerGroupId)}
+                    tableClassName="richer-table"
+                    viewportClassName="richer-table-scroll"
+                  />
+                ) : null}
+              </Stack>
+            )}
+          </Panel>
+        </Stack>
+      ) : (
+        <>
       <DynamicSummary
         preferenceKey="contract-analysis"
         title={reporting.scope === "owner" ? "我的经营透视摘要" : "经营透视摘要"}
@@ -366,13 +770,13 @@ export function Reports({
             {visibleCurrencies.map(bucket => (
               <div className="richer-currency-overview" key={bucket.currency}>
                 <div className="richer-currency-overview__head">
-                  <strong>{bucket.currency} 经营利润与资金总览</strong>
+                  <strong>{bucket.currency} 经营毛利与资金总览</strong>
                   <span>{bucket.contractCount} 份合同（采购 {bucket.purchaseContractCount} · 销售 {bucket.saleContractCount}）</span>
                   {cashCoverageBadge(bucket.cash.coverage)}
                 </div>
                 <div className="richer-metrics">
                   <Metric
-                    label="整体预计利润"
+                    label="整体预计经营毛利"
                     value={bucket.estimatedContributionMarginAmount !== null ? formatAmount(bucket.estimatedContributionMarginAmount, bucket.currency) : "待配齐采销"}
                     tone={bucket.estimatedContributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
                     note={bucket.estimatedContributionMarginRate ? `整体毛利率 ${formatPercent(bucket.estimatedContributionMarginRate)}` : "已扣减挂接的其他费用"}
@@ -424,7 +828,7 @@ export function Reports({
                     note={`其他与直接成本 ${formatAmount(reporting.estimatedDirectCostAmount, reporting.currency)}`}
                   />
                   <Metric
-                    label="履约边际毛利"
+                    label="履约经营毛利"
                     value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)}
                     tone={reporting.estimatedContributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
                     note={reporting.estimatedContributionMarginRate ? `毛利率 ${formatPercent(reporting.estimatedContributionMarginRate)}` : "—"}
@@ -466,7 +870,7 @@ export function Reports({
           {dimension === "contracts" ? (
             <Stack>
               <section aria-label="按合同归组汇总">
-                <h3 className="richer-section-heading">合同归组利润与所需资金</h3>
+                <h3 className="richer-section-heading">子业务经营毛利与所需资金</h3>
                 {visibleDeals.length ? (
                   <DataTable
                     ariaLabel="合同归组利润与资金占用表"
@@ -579,10 +983,22 @@ export function Reports({
                       {
                         key: "actions",
                         title: "操作",
-                        width: "status",
-                        minWidth: "6.5rem",
+                        width: "actions",
+                        minWidth: "9.5rem",
                         resizable: false,
-                        render: (row) => <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入归组</TextAction>,
+                        render: (row) => {
+                          const matchedDeal = dealsById.get(row.dealId)
+                          return (
+                            <RowActions>
+                              {matchedDeal ? (
+                                <TextAction onClick={() => openVerifiedProfitModal(row.dealId, row.currency, filters.month || verifiedMonth)}>
+                                  {canDeclareVerifiedProfit && matchedDeal.status === "active" ? "核实利润" : "查看核实结果"}
+                                </TextAction>
+                              ) : null}
+                              <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入归组</TextAction>
+                            </RowActions>
+                          )
+                        },
                       },
                     ] satisfies DataTableColumn<(typeof visibleDeals)[number]>[]}
                     rowKey={(row) => `${row.dealId}-${row.currency}`}
@@ -1038,6 +1454,33 @@ export function Reports({
           ) : null}
         </Panel>
       ) : null}
+        </>
+      )}
+
+      <Modal
+        mobilePresentation="sheet"
+        open={Boolean(verifiedReviewTarget)}
+        title={verifiedReviewTarget ? `月度已核实利润申报 · ${dealDisplayName(verifiedReviewTarget.deal)}` : "月度已核实利润申报"}
+        hideCloseButton={verifiedModalSaving}
+        closeOnEscape={!verifiedModalSaving}
+        onClose={() => !verifiedModalSaving && setVerifiedReviewTarget(null)}
+      >
+        {verifiedReviewTarget ? (
+          <VerifiedProfitReview
+            boot={boot}
+            deal={verifiedReviewTarget.deal}
+            initialMonth={verifiedReviewTarget.month}
+            initialCurrency={verifiedReviewTarget.currency}
+            onSavingChange={setVerifiedModalSaving}
+            onSaved={() => {
+              setVerifiedReviewTarget(null)
+              setVerifiedReloadNonce((v) => v + 1)
+              notify("已保存月度已核实利润声明", "success")
+              onReload?.()
+            }}
+          />
+        ) : null}
+      </Modal>
     </Stack>
   )
 }

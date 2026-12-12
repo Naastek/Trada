@@ -6,7 +6,7 @@ import {
   type PriceFreeAllocationMatrixSummary,
 } from '@trada/core-db/pacta-fulfillment'
 import { type Queryable } from '@trada/core-db/folio-read'
-import type { RicherBusinessRepository } from './businessRepository.js'
+import type { RicherBusinessRepository } from './businessRepositoryTypes.js'
 import { isGlobalReader, type ContractLine, type Currency, type LegalContract, type RicherActor } from './domain.js'
 import { effectiveContractUnitPrice } from './postgresRepositoryHelpers.js'
 import { getWarehousePoolMwacMap, type WarehousePoolMwacSnapshot } from './warehousePoolCostLedger.js'

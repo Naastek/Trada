@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
 import type {
   ContractAmountEffect,
   CreateVerifiedProfitDeclarationInput,

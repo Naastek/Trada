@@ -72,7 +72,7 @@ const FLOW_STEP_STRIP: readonly ManualStepItem[] = [
     id: 'step-settle',
     step: '03',
     title: '对账核销看毛利',
-    detail: '在「应收应付」完成四页签核销锁账，于「经营透视」和「配货与毛利看板」看原币毛利。',
+    detail: '在「应收应付」完成五页签提醒与核销锁账，于「经营透视」查经营毛利并完成月度核实利润申报。',
   },
 ]
 
@@ -80,9 +80,9 @@ const AR_AP_ANATOMY_ANNOTATIONS: readonly ManualAnatomyAnnotation[] = [
   {
     id: 'arap-tabs',
     zone: 1,
-    title: '四页签切换与币种期间筛选',
+    title: '五页签切换与到期提醒联动',
     badge: '单行筛选',
-    summary: '在总览、账期对账单、发票管理与收付款四页签间切换，单行工具栏按币种和期间精准过滤。',
+    summary: '在总览、账期对账单、发票管理、收付款核销与到期提醒五页签间切换，提醒行支持一键去建对账单或登记收付款。',
   },
   {
     id: 'arap-table',
@@ -282,8 +282,8 @@ export function RicherManualView({
             'finance',
             '04',
             '应收应付',
-            '四页签结算',
-            '总览 / 对账单 / 发票 / 收付款核销，零金额状态自动回写 Pacta。',
+            '五页签结算',
+            '总览 / 对账单 / 发票 / 收付款 / 到期提醒一体贯通，零金额状态自动回写 Pacta。',
             '锁账凭证',
             <CalendarClock size={14} />,
           ),
@@ -297,8 +297,8 @@ export function RicherManualView({
             'analysis',
             '05a',
             '经营透视',
-            '管理驾驶舱',
-            '查看多币种经营毛利、最大现金占用与月度已核实利润申报。',
+            '毛利与核实',
+            '支持「经营毛利分析」与「月度核实利润」双模式切换，完成预估对比与五项成本费用核实留证。',
             '经营报表',
             <Gauge size={14} />,
           ),
@@ -346,8 +346,8 @@ export function RicherManualView({
           <>
             <ManualUiAnatomy
               preset="table-drawer"
-              title="应收应付四页签与全链路查账工作台"
-              ariaLabel="Richer 应收应付四页签与全链路查账工作台界面结构解剖图"
+              title="应收应付五页签与全链路查账工作台"
+              ariaLabel="Richer 应收应付五页签与全链路查账工作台界面结构解剖图"
               annotations={AR_AP_ANATOMY_ANNOTATIONS}
             />
             <ManualFormulaBar

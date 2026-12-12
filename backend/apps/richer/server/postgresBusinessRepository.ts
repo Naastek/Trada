@@ -1,8 +1,8 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import { isMissingRelationOrSchemaError } from '@trada/core-db/folio-read'
-import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
+import { isMissingRelationOrSchemaError, safeCoreTableExists } from '@trada/core-db/folio-read'
+import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepositoryTypes.js'
 import type { ExternalSyncOptions, ReadSyncOptions } from './businessRepositoryTypes.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
@@ -443,6 +443,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async ensureReminderSettlementTable(): Promise<void> {
     if (this.reminderTableReady) return
+    if (await safeCoreTableExists(this.pool, 'public', 'payment_reminder_settlements')) {
+      this.reminderTableReady = true
+      return
+    }
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS payment_reminder_settlements (
         reminder_key text PRIMARY KEY NOT NULL,
@@ -1181,7 +1185,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     ].join('|')
   }
 
-  async listReminderSettlements(): Promise<PaymentReminderSettlement[]> {
+  async listReminderSettlements(actor: RicherActor): Promise<PaymentReminderSettlement[]> {
     const rows = (
       await this.pool
         .query<QueryResultRow & {
@@ -1206,13 +1210,170 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           throw error
         })
     ).rows
-    return rows.map((row) => ({
+    const mapped = rows.map((row) => ({
       reminderKey: row.reminder_key,
       direction: row.direction,
       settledAt: row.settled_at instanceof Date ? row.settled_at.toISOString() : String(row.settled_at),
       settledByAuthUserId: row.settled_by_auth_user_id,
       note: row.note ?? '',
     }))
+    if (!mapped.length || isGlobalReader(actor)) return mapped
+
+    const ownerIds = visibleOwnerAuthUserIds(actor)
+    if (!ownerIds.length) return []
+    const ownerIdSet = new Set(ownerIds)
+
+    type ParsedReminderKey =
+      | { kind: 'execution'; id: string }
+      | { kind: 'contract'; id: string }
+      | { kind: 'amount_item'; id: string }
+      | { kind: 'other_cost'; id: string }
+      | { kind: 'freight_order'; id: string }
+      | { kind: 'unknown'; id: string }
+
+    const parseReminderKey = (reminderKey: string): ParsedReminderKey => {
+      if (reminderKey.startsWith('exec-pay:')) return { kind: 'execution', id: reminderKey.slice('exec-pay:'.length) }
+      if (reminderKey.startsWith('exec-rec:')) return { kind: 'execution', id: reminderKey.slice('exec-rec:'.length) }
+      if (reminderKey.startsWith('contract:')) {
+        const rest = reminderKey.slice('contract:'.length)
+        const colonIdx = rest.indexOf(':')
+        return { kind: 'contract', id: colonIdx >= 0 ? rest.slice(0, colonIdx) : rest }
+      }
+      if (reminderKey.startsWith('amount-item:')) return { kind: 'amount_item', id: reminderKey.slice('amount-item:'.length) }
+      if (reminderKey.startsWith('cost:')) return { kind: 'other_cost', id: reminderKey.slice('cost:'.length) }
+      if (reminderKey.startsWith('freight:')) return { kind: 'freight_order', id: reminderKey.slice('freight:'.length) }
+      return { kind: 'unknown', id: reminderKey }
+    }
+
+    const parsed = mapped.map((item) => ({ item, ref: parseReminderKey(item.reminderKey) }))
+    const executionIds = [...new Set(parsed.filter((p) => p.ref.kind === 'execution' && p.ref.id).map((p) => p.ref.id))]
+    const contractIds = [...new Set(parsed.filter((p) => p.ref.kind === 'contract' && p.ref.id).map((p) => p.ref.id))]
+    const amountItemIds = [...new Set(parsed.filter((p) => p.ref.kind === 'amount_item' && p.ref.id).map((p) => p.ref.id))]
+    const otherCostIds = [...new Set(parsed.filter((p) => p.ref.kind === 'other_cost' && p.ref.id).map((p) => p.ref.id))]
+    const freightIds = [...new Set(parsed.filter((p) => p.ref.kind === 'freight_order' && p.ref.id).map((p) => p.ref.id))]
+
+    const placeholders = (count: number, startIndex: number) =>
+      Array.from({ length: count }, (_, idx) => `$${startIndex + idx}`).join(', ')
+
+    const queryVisibleIds = async (sql: string, params: unknown[]): Promise<Set<string>> => {
+      const result = await this.pool
+        .query<QueryResultRow & { id: string }>(sql, params)
+        .catch((error) => {
+          if (isMissingRelationOrSchemaError(error)) return { rows: [] as Array<QueryResultRow & { id: string }> }
+          throw error
+        })
+      return new Set(result.rows.map((r) => r.id))
+    }
+
+    const [visibleExecutions, visibleContracts, visibleAmountItems, visibleOtherCosts, visibleFreights] = await Promise.all([
+      executionIds.length
+        ? queryVisibleIds(
+            `select e.id
+             from executions e
+             left join trade_deals td on td.id = e.deal_id
+             left join legal_contracts plc on plc.id = e.purchase_contract_id
+             left join legal_contracts slc on slc.id = e.sale_contract_id
+             where e.id in (${placeholders(executionIds.length, 1)})
+               and coalesce(td.owner_auth_user_id, plc.owner_auth_user_id, slc.owner_auth_user_id, e.created_by_auth_user_id) in (${placeholders(ownerIds.length, executionIds.length + 1)})`,
+            [...executionIds, ...ownerIds],
+          )
+        : Promise.resolve(new Set<string>()),
+      contractIds.length
+        ? queryVisibleIds(
+            `select lc.id
+             from legal_contracts lc
+             left join trade_deals td on td.id = lc.deal_id
+             where lc.id in (${placeholders(contractIds.length, 1)})
+               and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id) in (${placeholders(ownerIds.length, contractIds.length + 1)})`,
+            [...contractIds, ...ownerIds],
+          )
+        : Promise.resolve(new Set<string>()),
+      amountItemIds.length
+        ? queryVisibleIds(
+            `select cai.id
+             from contract_amount_items cai
+             join legal_contracts lc on lc.id = cai.contract_id
+             left join trade_deals td on td.id = lc.deal_id
+             where cai.id in (${placeholders(amountItemIds.length, 1)})
+               and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id) in (${placeholders(ownerIds.length, amountItemIds.length + 1)})`,
+            [...amountItemIds, ...ownerIds],
+          )
+        : Promise.resolve(new Set<string>()),
+      otherCostIds.length
+        ? (async () => {
+            const [hasOrderAllocs, hasCostContracts] = await Promise.all([
+              safeCoreTableExists(this.pool, 'public', 'other_cost_order_allocations'),
+              safeCoreTableExists(this.pool, 'public', 'other_cost_contracts'),
+            ])
+            const costIn = placeholders(otherCostIds.length, 1)
+            const ownerIn = placeholders(ownerIds.length, otherCostIds.length + 1)
+            const params = [...otherCostIds, ...ownerIds]
+            const directVisible = await queryVisibleIds(
+              `select oci.id
+               from other_cost_items oci
+               left join legal_contracts lc_direct on lc_direct.id = oci.contract_id
+               left join trade_deals td_contract on td_contract.id = lc_direct.deal_id
+               left join contract_links cl on cl.id = oci.contract_link_id
+               left join trade_deals td_direct on td_direct.id = oci.deal_id
+               left join trade_deals td_link on td_link.id = cl.deal_id
+               where oci.id in (${costIn})
+                 and coalesce(td_contract.owner_auth_user_id, lc_direct.owner_auth_user_id, td_direct.owner_auth_user_id, td_link.owner_auth_user_id) in (${ownerIn})`,
+              params,
+            )
+            if (hasOrderAllocs) {
+              const allocVisible = await queryVisibleIds(
+                `select distinct oca.cost_item_id as id
+                 from other_cost_order_allocations oca
+                 left join executions ex_a on ex_a.id = oca.legacy_execution_id
+                 left join trade_deals td_a on td_a.id = ex_a.deal_id
+                 left join legal_contracts lc_as on lc_as.id = ex_a.sale_contract_id
+                 left join legal_contracts lc_ap on lc_ap.id = ex_a.purchase_contract_id
+                 where oca.cost_item_id in (${costIn})
+                   and coalesce(td_a.owner_auth_user_id, lc_as.owner_auth_user_id, lc_ap.owner_auth_user_id) in (${ownerIn})`,
+                params,
+              )
+              for (const id of allocVisible) directVisible.add(id)
+            }
+            if (hasCostContracts) {
+              const contractMapVisible = await queryVisibleIds(
+                `select distinct occ.cost_item_id as id
+                 from other_cost_contracts occ
+                 join legal_contracts lc_m on lc_m.id = occ.legal_contract_id
+                 left join trade_deals td_m on td_m.id = lc_m.deal_id
+                 where occ.cost_item_id in (${costIn})
+                   and coalesce(td_m.owner_auth_user_id, lc_m.owner_auth_user_id) in (${ownerIn})`,
+                params,
+              )
+              for (const id of contractMapVisible) directVisible.add(id)
+            }
+            return directVisible
+          })()
+        : Promise.resolve(new Set<string>()),
+      freightIds.length
+        ? queryVisibleIds(
+            `select distinct fa.freight_order_id as id
+             from freight_allocations fa
+             join executions e on e.id = fa.execution_id
+             left join trade_deals td on td.id = e.deal_id
+             left join legal_contracts plc on plc.id = e.purchase_contract_id
+             left join legal_contracts slc on slc.id = e.sale_contract_id
+             where fa.freight_order_id in (${placeholders(freightIds.length, 1)})
+               and coalesce(td.owner_auth_user_id, plc.owner_auth_user_id, slc.owner_auth_user_id, e.created_by_auth_user_id) in (${placeholders(ownerIds.length, freightIds.length + 1)})`,
+            [...freightIds, ...ownerIds],
+          )
+        : Promise.resolve(new Set<string>()),
+    ])
+
+    return parsed
+      .filter(({ item, ref }) => {
+        if (ref.kind === 'execution') return visibleExecutions.has(ref.id)
+        if (ref.kind === 'contract') return visibleContracts.has(ref.id)
+        if (ref.kind === 'amount_item') return visibleAmountItems.has(ref.id)
+        if (ref.kind === 'other_cost') return visibleOtherCosts.has(ref.id)
+        if (ref.kind === 'freight_order') return visibleFreights.has(ref.id)
+        return ownerIdSet.has(item.settledByAuthUserId)
+      })
+      .map(({ item }) => item)
   }
 
   async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<PaymentReminderSettlement> {

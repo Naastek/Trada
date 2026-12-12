@@ -27,11 +27,13 @@ import { ArApOverviewTab } from './ArApOverviewTab'
 import type { PaymentDrawerSeed } from './ArApPaymentDrawer'
 import { ArApPaymentsTab } from './ArApPaymentsTab'
 import { ArApStatementsTab, type StatementCreateSeed } from './ArApStatementsTab'
+import { FinanceRemindersView } from '../FinanceRemindersView'
 
 export function ArApWorkspaceView({
   boot,
   subview,
   onSubviewChange,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
   actions,
@@ -136,13 +138,14 @@ export function ArApWorkspaceView({
     submissions.filter((s) => s.status === 'pending_verification').length
 
   const tabs: WorkspaceTab<FinanceSubview>[] = [
-    { value: 'overview', label: '总览与到期提醒' },
+    { value: 'overview', label: '总览' },
     { value: 'statements', label: `账期对账单 (${statements.length})` },
     {
       value: 'invoices',
       label: pendingSubCount > 0 ? `发票管理 (${pendingSubCount} 待核)` : `发票管理 (${invoices.length})`,
     },
     { value: 'payments', label: `收付款核销 (${payments.length})` },
+    { value: 'reminders', label: '到期提醒' },
   ]
 
   const primaryAction = !canManage ? null : subview === 'statements' ? (
@@ -343,6 +346,38 @@ export function ArApWorkspaceView({
                   onCloseDrawer={() => setPaymentDrawerOpen(false)}
                   onReload={reloadAll}
                   onOpenLineage={onOpen ? handleOpenLineage : undefined}
+                />
+              ) : null}
+
+              {subview === 'reminders' ? (
+                <FinanceRemindersView
+                  boot={boot}
+                  onNavigateToBusinessDeal={onNavigateToBusinessDeal}
+                  onOpen={onOpen}
+                  onReload={reloadAll}
+                  onStartStatementFromReminder={(seed) => {
+                    setStatementCreateSeed({
+                      direction: seed.direction,
+                      ownEntityId: seed.ownEntityId,
+                      partyId: seed.partyId,
+                      currency: seed.currency,
+                      sourceKeys: seed.sourceKey ? [seed.sourceKey] : [],
+                    })
+                    onSubviewChange('statements')
+                    setStatementCreateOpen(true)
+                  }}
+                  onStartPaymentFromReminder={(seed) => {
+                    setPaymentDrawerSeed({
+                      mode: 'create',
+                      initialDirection: seed.direction,
+                      initialOwnEntityId: seed.ownEntityId,
+                      initialPartyId: seed.partyId,
+                      initialCurrency: seed.currency,
+                      initialSourceKey: seed.sourceKey,
+                    })
+                    onSubviewChange('payments')
+                    setPaymentDrawerOpen(true)
+                  }}
                 />
               ) : null}
             </>

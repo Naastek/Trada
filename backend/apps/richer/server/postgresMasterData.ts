@@ -1,7 +1,7 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type QueryResultRow } from 'pg'
-import type { BusinessPortfolioInput,CreatePartyInput,CreateProductInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,UpdateBusinessPortfolioInput,UpdatePartyInput,UpdateProductInput } from './businessRepository.js'
+import type { BusinessPortfolioInput,CreatePartyInput,CreateProductInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,UpdateBusinessPortfolioInput,UpdatePartyInput,UpdateProductInput } from './businessRepositoryTypes.js'
 import type { BusinessPortfolio,CustomerGroup,CustomerTitle,OwnEntity,Party,Product,RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'

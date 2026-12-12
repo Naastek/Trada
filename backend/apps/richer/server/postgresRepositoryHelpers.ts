@@ -9,7 +9,7 @@ import {
 } from '@trada/core-db/folio-read'
 
 
-import type { ExecutionBasisInput } from './businessRepository.js'
+import type { ExecutionBasisInput } from './businessRepositoryTypes.js'
 
 import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLine, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type QuotaDeductionBasis, type ReportingFilters, type RicherActor, type SettlementQtyStatus } from './domain.js'
 

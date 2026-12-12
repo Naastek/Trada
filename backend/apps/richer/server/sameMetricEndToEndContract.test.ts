@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
 import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'

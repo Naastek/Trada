@@ -39,7 +39,7 @@ import { effectiveRicherRole, isRicherRole, type RicherProfileStatus } from './p
 import type { ProfileRepository } from './profileRepository.js'
 import { attachRicherActor, requireRicherActor, type RicherAuthenticatedRequest, type RicherAuthOptions } from './auth.js'
 import { runWithPermissionDebug } from './permissionDebugContext.js'
-import type { RicherBusinessRepository } from './businessRepository.js'
+import type { RicherBusinessRepository } from './businessRepositoryTypes.js'
 import { createBusinessRouter } from './businessRoutes.js'
 import { buildRicherAllocationMatrix } from './allocationMatrix.js'
 import type { DocumentStorage } from './documentStorage.js'

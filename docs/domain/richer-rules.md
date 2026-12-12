@@ -5,8 +5,8 @@
 ## 核心定位、权限与读写边界
 
 - **与 Pacta 分工**：业务员日常履约（合同录入、订单调度、制单、业务费用 `BC-xxxxxx` 与交票投递）归 [Pacta](./pacta-rules.md)；Richer 不再作为业务员录单台。
-- **读写边界**：看板与下钻只读看数；获授权的 AR/AP 四页签对账与核销、收付款提醒结清、ERP 期初导入、月度已核实利润申报（`verified_profit_declarations`）、特殊单确认与受控条款修订可写。**5 类锁账红线**（已确认对账单/结算期间、已核销提醒、已提交利润申报、已财务确认特殊单、实绩对账费用）期间拒绝改写历史，共用 `@trada/core-db` `acquireLifecycleFinanceLocks` 双向互斥锁并在锁内复检存活态（软删/作废返 `409`）。
-- **权限与 IDOR**：全站无子软件固定角色；服务端校验细分 capability 权限并叠加 PassAuth 汇报树（`subordinateAccountIds`），遵守只读模拟拒写。
+- **读写边界**：看板与下钻只读看数；获授权的 AR/AP 五页签（总览 / 对账单 / 发票 / 收付款 / 到期提醒）对账核销与提醒结清、ERP 期初导入、月度已核实利润申报（`verified_profit_declarations`）、特殊单确认与受控条款修订可写。**5 类锁账红线**（已确认对账单/结算期间、已核销提醒、已提交利润申报、已财务确认特殊单、实绩对账费用）期间拒绝改写历史，共用 `@trada/core-db` `acquireLifecycleFinanceLocks` 双向互斥锁并在锁内复检存活态（软删/作废返 `409`）。
+- **权限与 IDOR**：全站无子软件固定角色；服务端校验细分 capability 权限并叠加 PassAuth 汇报树（`subordinateAccountIds`），含收付款提醒结清记录（`listReminderSettlements`）均按可见合同/执行/费用范围裁剪返回，遵守只读模拟拒写。
 - **全链路查账透视（`/api/lineage`）**：仅建在 `richer` 服务内，以起点单据（归组/合同/执行/业务费用/特殊单/对账单/发票/水单）做有界分层批量查询（上限 200 节点，同类超 5 条默认折叠汇总卡并经 `/api/lineage/group` 分页展开）；非全局视野跨越汇报树关联他组单据时，后端在 DTO 层对跨权节点及跨组拼车/合包容器执行局部遮罩，严禁暴露越权单号、整单总额或毛利。
 - **多币种与缺失值**：金额强带 ISO 币种，严禁跨币种相加、排序或默认人民币；精确计算全用纯 `BigInt`/十进制（`formatMicroUnitsToMoney`，禁经 JS `Number` 浮点转换）；缺失、未覆盖与人工核实为零严格区分，禁把 `null` 静默补 `0`。
 
@@ -21,4 +21,4 @@
 
 ## UI 适配
 
-- 「客户业务」（原「合同归组」，URL `view=business` 保持兼容）原位替换为与 Pacta 100% 单源统一的客户业务全景工作台（含左栏客户名录、12px 占比色带、销售/配套采购双区表与 `960px` 满宽单表订单/费用抽屉及内嵌四环「上下游链路」大弹窗 `GET /api/customer-business/lineage`，支持按真实单据证据标注采销配对、原地展开多合同拆分与费用分摊明细及逐级展开上下游归属链路，日常写操作经带上下文的「在 Pacta 办理 ↗」深链承接），同时保留 L2a `DocumentTabsBar` 并行开合多归组财务详情与「业财链路」全宽透视页签；「合同与业务」下紧随新增独立全幅子菜单「业务链路看板」（`?view=businessLineage`，共用 `<CustomerBusinessLineageBoard>` 与 `GET /api/customer-business/lineage-options`），支持按客户 / 子业务 / 合同 / 发货订单（`anchorKind=batch`）在汇报树可见范围内联动筛选查看零交叉连线的四栏联动点选业务链路；「履约核算」用 L2b `WorkspaceTabsPage`；应收应付四页签、凭证抽屉、合同详情与履约台账提供宽幅右滑全链路透视抽屉；多币种金额拆卡或并列展示（如 `1,234.00 CNY / 56.00 USD`），空值显示 `—`。
+- 「客户业务」（原「合同归组」，URL `view=business` 保持兼容）原位替换为与 Pacta 100% 单源统一的客户业务全景工作台（含左栏客户名录、12px 占比色带、销售/配套采购双区表与 `960px` 满宽单表订单/费用抽屉及内嵌四环「上下游链路」大弹窗 `GET /api/customer-business/lineage`，支持按真实单据证据标注采销配对、原地展开多合同拆分与费用分摊明细及逐级展开上下游归属链路，日常写操作经带上下文的「在 Pacta 办理 ↗」深链承接），同时保留 L2a `DocumentTabsBar` 并行开合多归组财务详情与「业财链路」全宽透视页签；「合同与业务」下紧随新增独立全幅子菜单「业务链路看板」（`?view=businessLineage`，共用 `<CustomerBusinessLineageBoard>` 与 `GET /api/customer-business/lineage-options`），支持按客户 / 子业务 / 合同 / 发货订单（`anchorKind=batch`）在汇报树可见范围内联动筛选查看零交叉连线的四栏联动点选业务链路；「履约核算」用 L2b `WorkspaceTabsPage`；「应收应付」（`?view=finance`）提供总览 / 对账单 / 发票 / 收付款 / 到期提醒（`subview=reminders`）五页签，到期提醒行支持直接跳转预填新建对账单或登记收付款，凭证抽屉、合同详情与履约台账提供宽幅右滑全链路透视抽屉；「经营透视」（`?view=analysis`）内置「经营毛利分析」与「月度核实利润」双模式切换，整合预估经营毛利 vs 月度已核实利润对比与五项成本费用核实留证弹窗；多币种金额拆卡或并列展示（如 `1,234.00 CNY / 56.00 USD`），空值显示 `—`。

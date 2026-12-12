@@ -309,9 +309,10 @@ function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logo
     return { draft, replayed: false }
   }
   const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input); const method = init?.method ?? 'GET'; const methodConfigured = overrides[`${method} ${url}`]
+    const url = String(input); const baseUrl = url.split('?')[0] ?? url; const method = init?.method ?? 'GET'; const methodConfigured = overrides[`${method} ${url}`] ?? overrides[`${method} ${baseUrl}`]
     const recognitionConfigured = url.includes('/contract-recognitions') ? Object.entries(overrides).find(([key]) => key.includes('/contract-recognitions'))?.[1] : undefined
-    const configured = methodConfigured ?? recognitionConfigured ?? { ...responses, ...overrides }[url]
+    const mergedOverrides = { ...responses, ...overrides }
+    const configured = methodConfigured ?? recognitionConfigured ?? mergedOverrides[url] ?? mergedOverrides[baseUrl]
     if (method === 'GET' && url.includes('/legal-contracts/by-sha256/')) return json(configured ?? { duplicate: { legalContract: null, folioContractId: null, folioCode: null, title: null } })
     if (method === 'GET' && url.includes('/folio-contracts')) return json(configured ?? { contracts: [] })
     if (method === 'GET' && url.includes('/customer-business/')) {

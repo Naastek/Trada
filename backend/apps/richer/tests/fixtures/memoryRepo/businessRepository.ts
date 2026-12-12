@@ -1,4 +1,4 @@
-import { isGlobalReader } from './domain.js'
+import { isGlobalReader } from '../../../server/domain.js'
 import { createHash,randomUUID } from 'node:crypto'
 import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_reconcileOtherCost,repo_requiredOtherCostLink,repo_reviseLegalContract,repo_saveExecutionBasis,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './memoryContracts.js'
 import { repo_archiveDeal,repo_createDeal,repo_createExecution,repo_createFreight,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_listFreight,repo_presentDeal,repo_refreshSnapshot,repo_updateDeal } from './memoryDealsExecution.js'
@@ -38,9 +38,9 @@ SyncPactaFulfillmentsResult,
 TradeDeal,
 VerifiedProfitDeclaration,
 VerifiedProfitReview
-} from './domain.js'
+} from '../../../server/domain.js'
 
-import { isOwnerVisibleToActor } from './domain.js'
+import { isOwnerVisibleToActor } from '../../../server/domain.js'
 
 import type {
 AllocateVehicleFreightInput,
@@ -80,26 +80,26 @@ UpdateDraftLegalContractInput,
 UpdatePartyInput,
 UpdateProductInput,
 UpdateTradeDealInput,
-} from './businessRepositoryTypes.js'
+} from '../../../server/businessRepositoryTypes.js'
 
 export type {
 AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,
 ContractCommercialInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,DuplicateContractLookupResult,ExecutionBasisInput,InsertDocumentInput,OtherCostWriteResult,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput
-} from './businessRepositoryTypes.js'
+} from '../../../server/businessRepositoryTypes.js'
 
-import { deriveContractLifecycle } from './contractLifecycle.js'
+import { deriveContractLifecycle } from '../../../server/contractLifecycle.js'
 
-import { DecimalValue,sumDecimals } from './decimal.js'
+import { DecimalValue,sumDecimals } from '../../../server/decimal.js'
 
-import { HttpError } from './httpError.js'
-
-
+import { HttpError } from '../../../server/httpError.js'
 
 
 
 
 
-import { type ContributionSourceData } from './verifiedProfit.js'
+
+
+import { type ContributionSourceData } from '../../../server/verifiedProfit.js'
 
 
 export class MemoryRicherBusinessRepository implements RicherBusinessRepository {
@@ -122,7 +122,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   readonly settlements = new Map<string, SettlementPeriod>()
   readonly verifiedProfitDeclarations = new Map<string, VerifiedProfitDeclaration>()
   readonly documents = new Map<string, RicherDocument>()
-  readonly reminderSettlements = new Map<string, import('./domain.js').PaymentReminderSettlement>()
+  readonly reminderSettlements = new Map<string, import('../../../server/domain.js').PaymentReminderSettlement>()
   readonly audit: AuditEvent[] = []
   readonly documentCleanupJobs = new Map<string, { attempts: number; lastError: string }>()
    readonly idempotency = new Map<string, { type: string; id: string; actorAuthUserId: string; fingerprint: string }>()
@@ -542,10 +542,34 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async rebuildReporting(actor: RicherActor) { return repo_rebuildReporting.call(this, actor) }
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { return repo_recordAudit.call(this, action, targetType, targetId, actor) }
   async listAudit() { return repo_listAudit.call(this) }
-  async listReminderSettlements() { return [...this.reminderSettlements.values()].sort((a, b) => b.settledAt.localeCompare(a.settledAt)) }
+  async listReminderSettlements(actor: RicherActor) {
+    const all = [...this.reminderSettlements.values()].sort((a, b) => b.settledAt.localeCompare(a.settledAt))
+    if (!all.length || isGlobalReader(actor)) return all
+    const visibleExecutions = new Set((await this.listExecutions(actor)).map((row) => row.id))
+    const visibleContracts = await this.listLegalContracts(actor)
+    const visibleContractIds = new Set(visibleContracts.map((row) => row.id))
+    const visibleAmountItemIds = new Set(visibleContracts.flatMap((row) => (row.amountItems ?? []).map((item) => item.id)))
+    const visibleOtherCostIds = new Set((await this.listOtherCosts(actor)).map((row) => row.id))
+    const visibleFreightIds = new Set((await this.listFreight(actor)).map((row) => row.id))
+    return all.filter((item) => {
+      const key = item.reminderKey
+      if (key.startsWith('exec-pay:')) return visibleExecutions.has(key.slice('exec-pay:'.length))
+      if (key.startsWith('exec-rec:')) return visibleExecutions.has(key.slice('exec-rec:'.length))
+      if (key.startsWith('contract:')) {
+        const rest = key.slice('contract:'.length)
+        const colonIdx = rest.indexOf(':')
+        const contractId = colonIdx >= 0 ? rest.slice(0, colonIdx) : rest
+        return visibleContractIds.has(contractId)
+      }
+      if (key.startsWith('amount-item:')) return visibleAmountItemIds.has(key.slice('amount-item:'.length))
+      if (key.startsWith('cost:')) return visibleOtherCostIds.has(key.slice('cost:'.length))
+      if (key.startsWith('freight:')) return visibleFreightIds.has(key.slice('freight:'.length))
+      return isOwnerVisibleToActor(item.settledByAuthUserId, actor)
+    })
+  }
   async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor) {
     const key = cleanText(input.reminderKey, 'reminderKey', 200)
-    const row: import('./domain.js').PaymentReminderSettlement = {
+    const row: import('../../../server/domain.js').PaymentReminderSettlement = {
       reminderKey: key,
       direction: input.direction,
       settledAt: new Date().toISOString(),

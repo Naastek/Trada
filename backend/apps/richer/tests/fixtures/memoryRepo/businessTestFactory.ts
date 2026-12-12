@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import { MemoryRicherBusinessRepository, type CreateTradeDealInput, type RicherBusinessRepository } from './businessRepository.js'
-import type { Currency, RicherActor, TradeDeal } from './domain.js'
-import { DecimalValue } from './decimal.js'
-import { HttpError } from './httpError.js'
-import { dateString, decimalString } from './validation.js'
+import type { Currency, RicherActor, TradeDeal } from '../../../server/domain.js'
+import { DecimalValue } from '../../../server/decimal.js'
+import { HttpError } from '../../../server/httpError.js'
+import { dateString, decimalString } from '../../../server/validation.js'
 
 export type LegacyDealTermsFixtureInput = {
   taxBasis: 'tax_inclusive' | 'tax_exclusive'

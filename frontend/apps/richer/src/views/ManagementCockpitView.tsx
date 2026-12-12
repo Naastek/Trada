@@ -7,10 +7,12 @@ export function ManagementCockpitView({
   boot,
   onNavigateToBusinessDeal,
   onOpen,
+  onReload,
 }: {
   boot: Bootstrap
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onOpen?: (selection: Selection) => void
+  onReload?: () => void
 }) {
-  return <Reports boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+  return <Reports boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
 }

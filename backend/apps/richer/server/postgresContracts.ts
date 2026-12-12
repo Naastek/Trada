@@ -12,7 +12,7 @@ import {
 } from '@trada/core-db/folio-master'
 import { resolveFolioRecordId } from '@trada/core-db/folio-read'
 import { upsertFolioContractFromRicher } from '@trada/core-db/richer-finance'
-import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
+import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepositoryTypes.js'
 import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'

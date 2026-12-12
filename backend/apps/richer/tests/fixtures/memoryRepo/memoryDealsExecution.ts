@@ -1,4 +1,4 @@
-import { hasRicherPermission } from './permissions.js'
+import { hasRicherPermission } from '../../../server/permissions.js'
 import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
@@ -6,19 +6,19 @@ CreateExecutionInput,
 CreateFreightInput,
 CreateTradeDealInput,
 UpdateTradeDealInput
-} from './businessRepositoryTypes.js'
-import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
-import { dealCodePrefix,nextDealCode } from './dealCode.js'
-import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
+} from '../../../server/businessRepositoryTypes.js'
+import { assertContractExecutableOn,priceIntervalAppliesOn } from '../../../server/contractLifecycle.js'
+import { dealCodePrefix,nextDealCode } from '../../../server/dealCode.js'
+import { allocateMoneyByWeights,DecimalValue,sumDecimals } from '../../../server/decimal.js'
 import type {
 Execution,
 FolioReferenceSnapshot,
 FreightOrder,
 RicherActor,
 TradeDeal
-} from './domain.js'
-import { isGlobalReader } from './domain.js'
-import { HttpError } from './httpError.js'
+} from '../../../server/domain.js'
+import { isGlobalReader } from '../../../server/domain.js'
+import { HttpError } from '../../../server/httpError.js'
 import { businessProfitSnapshot,cleanText,dateValue,decimal,directCostAllocations,effectiveContractUnitPrice,totalPriceAllocations } from './memoryRepositoryHelpers.js'
 
 export function repo_presentDeal(this: MemoryRicherBusinessRepository, deal: TradeDeal): TradeDeal {

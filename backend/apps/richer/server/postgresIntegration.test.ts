@@ -11,7 +11,7 @@ import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp.js'
-import { appendLegacyTestTerms, createTestDeal, type LegacyDealFixtureInput, type LegacyDealFixtureSeeder } from './businessTestFactory.js'
+import { appendLegacyTestTerms, createTestDeal, type LegacyDealFixtureInput, type LegacyDealFixtureSeeder } from '../tests/fixtures/memoryRepo/businessTestFactory.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'

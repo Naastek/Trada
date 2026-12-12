@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import { createApp } from './createApp.js'
 import { MemoryProfileRepository } from './profileRepository.js'
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 
 const servers = createTestServerRegistry()

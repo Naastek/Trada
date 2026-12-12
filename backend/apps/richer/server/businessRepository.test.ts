@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { MemoryRicherBusinessRepository } from './businessRepository.js'
-import { appendLegacyTestTerms, createTestDeal } from './businessTestFactory.js'
+import { MemoryRicherBusinessRepository } from '../tests/fixtures/memoryRepo/businessRepository.js'
+import { appendLegacyTestTerms, createTestDeal } from '../tests/fixtures/memoryRepo/businessTestFactory.js'
 import type { RicherActor } from './domain.js'
 
 const admin: RicherActor = { authUserId: 'admin', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }

@@ -1,10 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { API, createRicherFixtures, json, setViewport } from './appTestFixtures'
-import type { Bootstrap, ContractLink, LegalContract } from './api'
-import { ContractPairProfit } from './ContractPairProfitPanel'
-import { FinanceRemindersView } from './views/FinanceRemindersView'
 
 describe('Richer unified business cost views', () => {
   beforeEach(() => {
@@ -20,156 +17,198 @@ describe('Richer unified business cost views', () => {
     vi.restoreAllMocks()
   })
 
-  it('deduplicates migrated freightOrders, ignores supplier/customer costs, and surfaces missing date & payee gaps in FinanceRemindersView', () => {
-    const boot = {
-      actor: { authUserId: 'u-1', username: 'fin', displayName: '财务', role: 'finance', isPlatformAdmin: false },
-      capabilities: { settle: false },
-      currencies: ['CNY', 'USD'],
-      parties: [
-        { id: 'p-sf', name: '顺丰冷运有限公司', roles: ['carrier'] },
-      ],
-      deals: [
-        { id: 'd-1', code: 'DL-1', name: '正新薯条归组', customerGroupId: 'cg-1', status: 'active' },
-      ],
-      legalContracts: [],
-      contractLinks: [],
-      executions: [],
-      settlementPeriods: [],
-      reminderSettlements: [],
-      otherCosts: [
-        {
-          id: 'oc-migrated',
-          code: 'BC-000001',
-          costType: 'freight',
-          label: '已迁移冷链干线运费',
-          currency: 'CNY',
-          borneBy: 'company',
-          payeePartyId: 'p-sf',
-          expectedPaymentDate: '2026-12-20',
-          effectiveAmount: '3200.00',
-          legacyFreightOrderId: 'fo-migrated',
-          dealId: 'd-1',
-        },
-        {
-          id: 'oc-supplier',
-          code: 'BC-000002',
-          costType: 'warehousing',
-          label: '供应商自担仓储费',
-          currency: 'CNY',
-          borneBy: 'supplier',
-          payeePartyId: null,
-          expectedPaymentDate: '2026-12-18',
-          effectiveAmount: '888.00',
-          dealId: 'd-1',
-        },
-        {
-          id: 'oc-missing',
-          code: 'BC-000003',
-          costType: 'customs',
-          label: '报关代理费缺日期与服务商',
-          currency: 'CNY',
-          borneBy: 'company',
-          payeePartyId: null,
-          expectedPaymentDate: null,
-          effectiveAmount: '600.00',
-          dealId: 'd-1',
-        },
-      ],
-      freightOrders: [
-        {
-          id: 'fo-migrated',
-          carrierPartyId: 'p-sf',
-          reference: 'PV-MIGRATED-SHOULD-SKIP',
-          amount: '3200.00',
-          currency: 'CNY',
-          expectedPaymentDate: '2026-12-20',
-          borneBy: 'company',
-          executionIds: [],
-        },
-        {
-          id: 'fo-unmigrated',
-          carrierPartyId: 'p-sf',
-          reference: 'PV-LEGACY-ONLY',
-          amount: '1500.00',
-          currency: 'CNY',
-          expectedPaymentDate: '2026-12-22',
-          borneBy: 'company',
-          executionIds: [],
-        },
-      ],
-      documents: [],
-      audit: [],
-      reporting: { portfolio: [], fullCyclePortfolio: [] },
-    } as unknown as Bootstrap
+  it('fuses FinanceRemindersView into ArApWorkspaceView (?view=finance&subview=reminders) with deduplication, missing-gap inspection, and statement/payment prefill linkage', async () => {
+    const { mockApi } = createRicherFixtures()
+    window.history.replaceState({}, '', '/trada/richer/?view=finance&subview=reminders')
+    mockApi({
+      [`${API}/other-costs`]: {
+        otherCosts: [
+          {
+            id: 'oc-migrated',
+            code: 'BC-000001',
+            costType: 'freight',
+            label: '已迁移冷链干线运费',
+            currency: 'CNY',
+            borneBy: 'company',
+            ownEntityId: 'oe-1',
+            payeePartyId: 'p-s',
+            expectedPaymentDate: '2026-12-20',
+            effectiveAmount: '3200.00',
+            legacyFreightOrderId: 'fo-migrated',
+            dealId: 'd-1',
+            status: 'actual',
+          },
+          {
+            id: 'oc-supplier',
+            code: 'BC-000002',
+            costType: 'warehousing',
+            label: '供应商自担仓储费',
+            currency: 'CNY',
+            borneBy: 'supplier',
+            payeePartyId: null,
+            expectedPaymentDate: '2026-12-18',
+            effectiveAmount: '888.00',
+            dealId: 'd-1',
+            status: 'actual',
+          },
+          {
+            id: 'oc-missing',
+            code: 'BC-000003',
+            costType: 'customs',
+            label: '报关代理费缺日期与服务商',
+            currency: 'CNY',
+            borneBy: 'company',
+            payeePartyId: null,
+            expectedPaymentDate: null,
+            effectiveAmount: '600.00',
+            dealId: 'd-1',
+            status: 'estimate',
+          },
+        ],
+      },
+      [`${API}/freight-orders`]: {
+        freightOrders: [
+          {
+            id: 'fo-migrated',
+            carrierPartyId: 'p-s',
+            reference: 'PV-MIGRATED-SHOULD-SKIP',
+            amount: '3200.00',
+            currency: 'CNY',
+            expectedPaymentDate: '2026-12-20',
+            borneBy: 'company',
+            allocations: [],
+          },
+          {
+            id: 'fo-unmigrated',
+            carrierPartyId: 'p-s',
+            reference: 'PV-LEGACY-ONLY',
+            amount: '1500.00',
+            currency: 'CNY',
+            expectedPaymentDate: '2026-12-22',
+            borneBy: 'company',
+            allocations: [],
+          },
+        ],
+      },
+    })
 
-    render(
-      <FinanceRemindersView
-        boot={boot}
-        onNavigateToBusinessDeal={vi.fn()}
-        onOpen={vi.fn()}
-      />,
-    )
+    render(<App />)
 
-    // Payable schedule shows 已迁移冷链干线运费 and unmigrated PV-LEGACY-ONLY, but never duplicates fo-migrated or supplier-borne oc-supplier
-    expect(screen.getByText(/已迁移冷链干线运费/)).toBeInTheDocument()
+    // Verify AR/AP workspace exposes all 5 native tabs including 到期提醒
+    const remindersTab = await screen.findByRole('tab', { name: '到期提醒' })
+    expect(remindersTab).toHaveAttribute('aria-selected', 'true')
+
+    // Payable schedule shows 已迁移冷链干线运费 and unmigrated PV-LEGACY-ONLY, never duplicates fo-migrated or supplier-borne oc-supplier
+    expect(await screen.findByText(/已迁移冷链干线运费/)).toBeInTheDocument()
     expect(screen.getByText(/PV-LEGACY-ONLY/)).toBeInTheDocument()
     expect(screen.queryByText(/PV-MIGRATED-SHOULD-SKIP/)).not.toBeInTheDocument()
     expect(screen.queryByText(/供应商自担仓储费/)).not.toBeInTheDocument()
 
     // Switch to 待补账期/日期 tab -> shows missing date + missing payee gaps explicitly
     fireEvent.click(screen.getByRole('tab', { name: /待补账期\/日期/ }))
-    expect(screen.getByText(/BC-000003 · 报关代理费缺日期与服务商/)).toBeInTheDocument()
+    expect(await screen.findByText(/BC-000003 · 报关代理费缺日期与服务商/)).toBeInTheDocument()
     expect(screen.getByText(/缺少预计付款日期/)).toBeInTheDocument()
     expect(screen.getByText(/缺少收款服务商/)).toBeInTheDocument()
+
+    // Switch back to 应付打款提醒 and trigger bidirectional AR/AP linkage -> 登记收付款
+    fireEvent.click(screen.getByRole('tab', { name: /应付打款提醒/ }))
+    const payableTable = await screen.findByRole('table', { name: '应付打款提醒表' })
+    const paymentButtons = within(payableTable).getAllByRole('button', { name: '登记收付款' })
+    fireEvent.click(paymentButtons[0]!)
+
+    // Switches to payments subview and opens the pre-seeded payment drawer
+    await waitFor(() => expect(window.location.search).toContain('subview=payments'))
+    expect(await screen.findByRole('dialog', { name: '登记收付款与核销' })).toBeInTheDocument()
   })
 
-  it('displays foreign-currency business costs side-by-side inside ContractPairProfit without converting currencies', () => {
-    const link = { id: 'l1', dealId: 'd1', purchaseContractId: 'p1', saleContractId: 's1' } as ContractLink
-    const boot = {
-      legalContracts: [
-        { id: 'p1', direction: 'purchase', dealId: 'd1', currency: 'CNY', revisions: [{ id: 'p1-v1', currency: 'CNY' }], executionBases: [], amountItems: [] } as unknown as LegalContract,
-        { id: 's1', direction: 'sale', dealId: 'd1', currency: 'CNY', revisions: [{ id: 's1-v1', currency: 'CNY' }], executionBases: [], amountItems: [] } as unknown as LegalContract,
-      ],
-      contractLinks: [link],
-      executions: [
-        {
-          id: 'e1',
-          dealId: 'd1',
-          purchaseContractId: 'p1',
-          saleContractId: 's1',
-          purchaseContractRevisionId: 'p1-v1',
-          saleContractRevisionId: 's1-v1',
-          executionDate: '2026-09-06',
-          profitSnapshot: {
-            revenueAmount: '1000.00',
-            purchaseCostAmount: '700.00',
-            freightCostAmount: '50.00',
-            allocatedDirectCostAmount: '0.00',
-            contributionMarginAmount: '250.00',
-            taxBasis: 'tax_inclusive',
+  it('fuses ContributionComparison and VerifiedProfitReview into Reports (?view=analysis) 月度核实利润 mode', async () => {
+    const { mockApi } = createRicherFixtures()
+    window.history.replaceState({}, '', '/trada/richer/?view=analysis')
+    mockApi({
+      [`${API}/reporting/contributions`]: (url: string) => {
+        const isVerified = url.includes('mode=verified')
+        return json({
+          report: {
+            mode: isVerified ? 'verified' : 'estimated',
+            dimension: 'trade_deal',
+            month: '2026-12',
+            scope: 'global',
+            generatedAt: '2026-12-13T00:00:00Z',
+            buckets: [
+              {
+                currency: 'CNY',
+                totalSalesAmount: isVerified ? '0.00' : '1000.00',
+                totalProfitAmount: isVerified ? '0.00' : '300.00',
+                totalProfitRate: isVerified ? null : '30.00',
+                salesShareAvailable: true,
+                profitShareAvailable: true,
+                selectedDealCount: 1,
+                includedDealCount: isVerified ? 0 : 1,
+                selectedExecutionCount: 1,
+                includedExecutionCount: isVerified ? 0 : 1,
+                rows: [
+                  {
+                    id: 'd-1',
+                    label: '广州客户集团 · 1/4细薯',
+                    customerGroupId: 'cg-1',
+                    businessPortfolioId: 'bp-1',
+                    dealId: 'd-1',
+                    currency: 'CNY',
+                    salesAmount: isVerified ? '0.00' : '1000.00',
+                    profitAmount: isVerified ? '0.00' : '300.00',
+                    profitRate: isVerified ? null : '30.00',
+                    salesShareRate: isVerified ? null : '100.00',
+                    profitShareRate: isVerified ? null : '100.00',
+                    selectedDealCount: 1,
+                    includedDealCount: isVerified ? 0 : 1,
+                    selectedExecutionCount: 1,
+                    includedExecutionCount: isVerified ? 0 : 1,
+                    coverage: isVerified ? 'unavailable' : 'complete',
+                    blockers: isVerified ? [{ code: 'MISSING_DECLARATION', message: '尚未提交当月核实利润声明' }] : [],
+                  },
+                ],
+              },
+            ],
           },
+        })
+      },
+      [`${API}/trade-deals/d-1/verified-profit-review`]: {
+        review: {
+          dealId: 'd-1',
+          month: '2026-12',
+          currency: 'CNY',
+          baseRevision: 0,
+          canSubmit: true,
+          blockers: [],
+          settlement: { revenueAmount: '1000.00', purchaseAmount: '700.00', receivableLineIds: [], payableLineIds: [] },
+          components: {
+            freight: { candidates: [] },
+            directCost: { candidates: [] },
+            otherCost: { candidates: [] },
+            adjustments: { sourceIds: [], items: [] },
+            specialLoss: { allowedStates: ['verified_zero', 'not_applicable'] },
+          },
+          currentDeclaration: null,
         },
-      ],
-      otherCosts: [
-        {
-          id: 'oc-usd',
-          contractLinkId: 'l1',
-          dealId: 'd1',
-          purchaseContractId: 'p1',
-          saleContractId: 's1',
-          allocationScope: 'contract_only',
-          borneBy: 'company',
-          currency: 'USD',
-          effectiveAmount: '30.00',
-        },
-      ],
-      reporting: { portfolio: [], fullCyclePortfolio: [] },
-    } as unknown as Bootstrap
+      },
+    })
 
-    render(<ContractPairProfit boot={boot} link={link} />)
-    expect(screen.getByText(/预估经营毛利 250\.00 CNY/)).toBeInTheDocument()
-    expect(screen.getByText(/另含异币种费用/)).toBeInTheDocument()
-    expect(screen.getByText(/30\.00 USD/)).toBeInTheDocument()
+    render(<App />)
+
+    // Switch Reports cockpit to 月度核实利润 mode
+    const verifiedModeBtn = await screen.findByRole('tab', { name: '月度核实利润' })
+    fireEvent.click(verifiedModeBtn)
+
+    // Verify comparison table shows estimated gross margin and preserves 待核实 (not fake 0)
+    const comparisonTable = await screen.findByRole('table', { name: 'CNY 预估经营毛利与月度已核实利润对比表' })
+    expect(within(comparisonTable).getByText('广州客户集团 · 1/4细薯')).toBeInTheDocument()
+    expect(within(comparisonTable).getByText('300.00 CNY')).toBeInTheDocument()
+    expect(within(comparisonTable).getByText('待核实')).toBeInTheDocument()
+
+    // Click 核实利润 -> opens VerifiedProfitReview modal wired to real review endpoint
+    fireEvent.click(within(comparisonTable).getByRole('button', { name: '核实利润' }))
+    const dialog = await screen.findByRole('dialog', { name: /月度已核实利润申报/ })
+    expect(await within(dialog).findByText('已对账应收 1,000.00 CNY')).toBeInTheDocument()
   })
 
   it('supports other_cost_item sources, pending_party Pacta links, and 费用收票 submission preselection in ArApWorkspaceView', async () => {

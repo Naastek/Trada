@@ -1,4 +1,4 @@
-import { isGlobalReader } from './domain.js'
+import { isGlobalReader } from '../../../server/domain.js'
 import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
@@ -15,7 +15,7 @@ ProductBusinessSettingsInput,
 UpdateBusinessPortfolioInput,
 UpdatePartyInput,
 UpdateProductInput
-} from './businessRepositoryTypes.js'
+} from '../../../server/businessRepositoryTypes.js'
 import type {
 BusinessPortfolio,
 Category,
@@ -26,10 +26,10 @@ Party,
 PartyRole,
 Product,
 RicherActor
-} from './domain.js'
-import { HttpError } from './httpError.js'
+} from '../../../server/domain.js'
+import { HttpError } from '../../../server/httpError.js'
 import { cleanText } from './memoryRepositoryHelpers.js'
-import { nextProductCode } from './productCode.js'
+import { nextProductCode } from '../../../server/productCode.js'
 
 export async function repo_listParties(this: MemoryRicherBusinessRepository) { return [...this.parties.values()] }
 

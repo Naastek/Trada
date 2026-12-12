@@ -1,5 +1,6 @@
 import { errorMessage } from './errorMessage'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
@@ -59,7 +60,7 @@ export function VerifiedProfitReview({ boot, deal, onSaved, compact = false, ini
   const [dirty, setDirty] = useState(false)
   const { confirm, confirmDialog: confirmScopeDialog } = useConfirmDialog()
   const idempotency = useRef({ fingerprint: '', key: uuid() })
-  const canEdit = Boolean(boot.capabilities.settle && (boot.actor.role === 'finance' || boot.actor.role === 'admin') && deal.status === 'active')
+  const canEdit = Boolean(boot.capabilities.settle && !isReadOnlyPreviewActive() && deal.status === 'active')
   const relatedIds = new Set([deal.id, ...boot.executions.filter(execution => execution.dealId === deal.id).map(execution => execution.id), ...boot.legalContracts.filter(contract => contract.dealId === deal.id).map(contract => contract.id), ...boot.settlementPeriods.filter(period => period.dealId === deal.id).map(period => period.id)])
   const dealDocuments = boot.documents.filter(document => relatedIds.has(document.linkedId))
   useEffect(() => { let live = true; setLoading(true); setError(''); setReview(null); setDraft(null); setDirty(false); void verifiedProfitApi.review(deal.id, month, currency).then(value => { if (!live) return; setReview(value); setDraft(draftFor(value)); setReason(value.currentDeclaration?.reason ?? ''); setDirty(false) }).catch(cause => live && setError(errorMessage(cause, '核实资料加载失败'))).finally(() => live && setLoading(false)); return () => { live = false } }, [deal.id, month, currency])
