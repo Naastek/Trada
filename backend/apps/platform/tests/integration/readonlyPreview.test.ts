@@ -6,6 +6,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import { createApp } from '../../server/createApp'
+import { hashSessionToken } from '../../server/auth/session'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
 import { createTestServerRegistry } from '../fixtures/testServer'
 
@@ -79,8 +80,14 @@ describe('read-only preview HTTP lifecycle', () => {
     await request(server).post('/api/passauth/readonly-preview').set('Cookie', `passauth_session=${repository.createSession(target)}`).send({ targetAccountId: admin }).expect(403)
     const cookie = await launch()
     await request(server).get('/internal/passauth/module-access/seal').set('Cookie', cookie.replace(login, repository.createSession(admin))).expect(403)
-    const legacy = repository.createPermissionDebugSession({ actorAccountId: admin, targetAccountId: target, moduleKey: 'seal', expiresAt: '2099-01-01T00:00:00Z' })
-    await request(server).get('/internal/passauth/module-access/seal').set('Cookie', `passauth_session=${login}; passauth_debug_seal=${legacy.token}`).expect(403)
+    const legacyToken = 'legacy-debug-token-fixture'
+    const legacyDb = new DatabaseSync(join(directory, 'platform.sqlite'))
+    legacyDb.prepare(
+      `insert into permission_debug_sessions (id, actor_account_id, target_account_id, module_key, token_hash, created_at, expires_at, revoked_at)
+       values ('legacy-dbg-1', ?, ?, 'seal', ?, '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z', null)`,
+    ).run(admin, target, hashSessionToken(legacyToken))
+    legacyDb.close()
+    await request(server).get('/internal/passauth/module-access/seal').set('Cookie', `passauth_session=${login}; passauth_debug_seal=${legacyToken}`).expect(403)
   })
   it('denies platform mutations and credential endpoints, allows target-scoped PassAuth reads, then restores real identity', async () => {
     const cookie = await launch()

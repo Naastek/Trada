@@ -11,6 +11,8 @@ import {
 } from './contracts.js'
 import type { Queryable } from './sequences.js'
 import { listFolioContractSupplyLinks } from './supplyLinks.js'
+import { safeCoreTableColumns } from './businessCosts.js'
+import { isMissingRelationOrSchemaError, resolveFulfillmentLinePairing } from './allocationPairing.js'
 
 export type AllocationMatrixPerspective = 'purchase' | 'sales'
 export type StockMode = 'port_warehouse' | 'direct_ship'
@@ -53,10 +55,10 @@ export interface PriceFreeAllocationChildRow {
   unit: string
   /** Delivered / dispatched quantity (already picked up or received). */
   deliveredQty: number
-  /** Reserved pending quantity (after subtracting already delivered under the same link). */
-  reservedPendingQty: number
-  /** Combined matched quantity = deliveredQty + reservedPendingQty. */
-  matchedTotalQty: number
+  /** Reserved pending quantity (after subtracting already delivered under the same link); null when plannedQuantity is unknown. */
+  reservedPendingQty: number | null
+  /** Combined matched quantity = deliveredQty + reservedPendingQty; null when reservedPendingQty is unknown. */
+  matchedTotalQty: number | null
   /** Reference share of parent contract agreed qty (0..100) when parent has agreed qty. */
   sharePercent: number | null
   /** Explicit FX rate hint (rate only, never price/amount) when declared on supply link. */
@@ -93,10 +95,10 @@ export interface PriceFreeAllocationMatrixRow {
   purchaseUsedQty: number
   purchasePickedUpQty: number
   purchasePendingPickupQty: number
-  /** Metric 2: Sales allocated qty (delivered + net reserved pending). */
-  salesAllocatedQty: number
+  /** Metric 2: Sales allocated qty (delivered + net reserved pending); null if any supply link has unknown plannedQuantity. */
+  salesAllocatedQty: number | null
   salesDeliveredQty: number
-  salesReservedPendingQty: number
+  salesReservedPendingQty: number | null
   /** Metric 3: Unallocated remaining balance (null if open-ended; negative preserved for overflow alert). */
   unallocatedBalanceQty: number | null
   isOverAllocated: boolean
@@ -116,11 +118,11 @@ export interface PriceFreeAllocationMatrixRow {
 export interface PriceFreeAllocationMatrixSummary {
   perspective: AllocationMatrixPerspective
   contractProductRowCount: number
-  totalAgreedQty: number
+  totalAgreedQty: number | null
   openEndedRowCount: number
   totalPurchaseUsedQty: number
-  totalSalesAllocatedQty: number
-  totalUnallocatedBalanceQty: number
+  totalSalesAllocatedQty: number | null
+  totalUnallocatedBalanceQty: number | null
   overAllocatedRowCount: number
   /** Strictly deduplicated by (folioWarehouseId, folioProductId) to prevent multi-contract double-counting. */
   deduplicatedAvailableStockTon: number | null
@@ -265,7 +267,8 @@ export async function loadStokaLiveStockMap(
          AND inv.update_source IN ('web_matrix', 'feishu_sheets', 'web_matrix_absent', 'feishu_sheets_absent')`,
     )
     rows = queryRes.rows
-  } catch {
+  } catch (err) {
+    if (!isMissingRelationOrSchemaError(err)) throw err
     // Stoka schema absent (e.g. isolated unit test DB) -> return empty map; callers render '库存待确认' (null), never 0.
     return result
   }
@@ -380,7 +383,8 @@ export async function loadStokaLiveStockMap(
       if (!Number.isFinite(qtyTon)) continue
       fact.arrivalsAfterBalanceTon = round3((fact.arrivalsAfterBalanceTon ?? 0) + qtyTon)
     }
-  } catch {
+  } catch (err) {
+    if (!isMissingRelationOrSchemaError(err)) throw err
     // Table absent in minimal test DB; keep going
   }
 
@@ -453,7 +457,8 @@ export async function loadStokaLiveStockMap(
       }
       fact.arrivalsAfterBalanceTon = round3((fact.arrivalsAfterBalanceTon ?? 0) + ton)
     }
-  } catch {
+  } catch (err) {
+    if (!isMissingRelationOrSchemaError(err)) throw err
     // Pacta tables absent in isolated test DB
   }
 
@@ -525,7 +530,8 @@ export async function loadStokaLiveStockMap(
       }
       fact.netOutboundAfterBalanceTon = round3((fact.netOutboundAfterBalanceTon ?? 0) + ton)
     }
-  } catch {
+  } catch (err) {
+    if (!isMissingRelationOrSchemaError(err)) throw err
     // Pacta tables absent in isolated test DB
   }
 
@@ -566,7 +572,8 @@ export async function loadStokaLiveStockMap(
       if (!Number.isFinite(qtyTon)) continue
       fact.netOutboundAfterBalanceTon = round3((fact.netOutboundAfterBalanceTon ?? 0) + qtyTon)
     }
-  } catch {
+  } catch (err) {
+    if (!isMissingRelationOrSchemaError(err)) throw err
     // Table absent in isolated test DB
   }
 
@@ -630,7 +637,10 @@ export async function buildPriceFreeAllocationMatrix(
          WHERE party_side = 'counterparty'
          ORDER BY sort_order ASC`,
       )
-      .catch(() => ({ rows: [] as Array<{ contract_id: string; entity_id: string }> }))
+      .catch((err) => {
+        if (isMissingRelationOrSchemaError(err)) return { rows: [] as Array<{ contract_id: string; entity_id: string }> }
+        throw err
+      })
   ).rows
   const counterpartyIdsByContract = new Map<string, string[]>()
   for (const row of cpRows) {
@@ -645,7 +655,12 @@ export async function buildPriceFreeAllocationMatrix(
       `SELECT id, kind, fields FROM folio.records
        WHERE kind IN ('entities', 'products', 'locations')`,
     )
-    .catch(() => ({ rows: [] as Array<{ id: string; kind: string; fields: Record<string, unknown> | null }> }))
+    .catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) {
+        return { rows: [] as Array<{ id: string; kind: string; fields: Record<string, unknown> | null }> }
+      }
+      throw err
+    })
 
   const entityNameById = new Map<string, string>()
   const productInfoById = new Map<string, { name: string; spec: string; unit: string; unitWeightKg: number | null }>()
@@ -730,8 +745,11 @@ export async function buildPriceFreeAllocationMatrix(
     }
   }
 
-  // 3. Load supply links (pre-allocation plans)
-  const supplyLinks = await listFolioContractSupplyLinks(client, { status: 'active' }).catch(() => [])
+  // 3. Load supply links (pre-allocation plans); only tolerate missing table/schema (42P01/3F000), never swallow real DB errors
+  const supplyLinks = await listFolioContractSupplyLinks(client, { status: 'active' }).catch((err) => {
+    if (isMissingRelationOrSchemaError(err)) return []
+    throw err
+  })
 
   // 4. Load actual Pacta allocations joined with fulfillment_lines & dispatch_batches (ZERO prices!)
   interface AllocQueryRow {
@@ -740,6 +758,7 @@ export async function buildPriceFreeAllocationMatrix(
     contract_direction: 'purchase' | 'sale'
     folio_contract_id: string
     folio_contract_product_id: string | null
+    paired_allocation_id: string | null
     allocated_ordered_box_qty: string | number | null
     allocated_pickup_box_qty: string | number | null
     allocated_received_box_qty: string | number | null
@@ -753,6 +772,11 @@ export async function buildPriceFreeAllocationMatrix(
     business_type: string
     ship_from_warehouse_id: string | null
   }
+  const caCols = await safeCoreTableColumns(client, 'pacta', 'contract_allocations').catch((err) => {
+    if (isMissingRelationOrSchemaError(err)) return new Set<string>()
+    throw err
+  })
+  const hasPairedAllocCol = caCols.has('paired_allocation_id')
   const allocRows: AllocQueryRow[] = (
     await client
       .query<AllocQueryRow>(
@@ -762,6 +786,7 @@ export async function buildPriceFreeAllocationMatrix(
            ca.contract_direction,
            ca.folio_contract_id,
            ca.folio_contract_product_id,
+           ${hasPairedAllocCol ? 'ca.paired_allocation_id' : 'NULL::text AS paired_allocation_id'},
            ca.allocated_ordered_box_qty,
            ca.allocated_pickup_box_qty,
            ca.allocated_received_box_qty,
@@ -781,7 +806,10 @@ export async function buildPriceFreeAllocationMatrix(
            AND db.fulfillment_status <> 'cancelled'
            AND ca.allocation_status <> 'cancelled'`,
       )
-      .catch(() => ({ rows: [] as AllocQueryRow[] }))
+      .catch((err) => {
+        if (isMissingRelationOrSchemaError(err)) return { rows: [] as AllocQueryRow[] }
+        throw err
+      })
   ).rows
 
   // Group allocations by fulfillment_line_id to derive purchase<->sale delivered pairings
@@ -881,52 +909,69 @@ export async function buildPriceFreeAllocationMatrix(
       saleDeliveredStats.set(sKey, st)
     }
 
-    // Record pairings (purchase <-> sale, or MWAC warehouse <-> sale), strictly separating delivered vs pending_pickup
+    // Record pairings (purchase <-> sale, or MWAC warehouse <-> sale) using unified canonical pairing rules
+    // evaluated on the FULL un-pruned fulfillment line BEFORE any caller-level permission filtering.
+    // Ambiguous M>=2 x N>=2 lines without explicit paired_allocation_id NEVER fabricate 1:1 pairDelivered edges!
     if (sales.length > 0 && purchases.length > 0) {
-      const totalSaleDelivered = sales.reduce((acc, s) => acc + resolveActualDeliveredQty(s), 0)
-      const totalSalePending = sales.reduce((acc, s) => acc + resolvePendingOrderQty(s), 0)
-      for (const p of purchases) {
-        const pDelivered = resolveActualDeliveredQty(p)
-        const pPending = resolvePendingOrderQty(p)
-        for (const s of sales) {
-          const sDelivered = resolveActualDeliveredQty(s)
-          const sPending = resolvePendingOrderQty(s)
-          const pairedDelivered =
-            pDelivered > 0 && sDelivered > 0
-              ? totalSaleDelivered > 0
-                ? round3((pDelivered * sDelivered) / totalSaleDelivered)
-                : round3(Math.min(pDelivered, sDelivered))
-              : 0
-          const pairedPending =
-            pPending > 0 && sPending > 0
-              ? totalSalePending > 0
-                ? round3((pPending * sPending) / totalSalePending)
-                : round3(Math.min(pPending, sPending))
-              : 0
-          if (pairedDelivered <= 0 && pairedPending <= 0) continue
-          const whId = p.target_warehouse_folio_id || s.target_warehouse_folio_id || p.ship_from_warehouse_id || null
-          const supplyMode: 'direct_ship' | 'port_warehouse' =
-            p.fulfillment_role === 'inventory_cost_trace' || whId ? 'port_warehouse' : 'direct_ship'
-          const pairKey = `${p.folio_contract_id}::${s.folio_contract_id}::${s.product_id}`
-          const cur = pairDeliveredMap.get(pairKey)
-          if (cur) {
-            cur.deliveredQty = round3(cur.deliveredQty + pairedDelivered)
-            cur.pendingOrderQty = round3(cur.pendingOrderQty + pairedPending)
-          } else {
-            pairDeliveredMap.set(pairKey, {
-              purchaseContractId: p.folio_contract_id,
-              saleContractId: s.folio_contract_id,
-              purchaseQuotaId: p.folio_contract_product_id ?? null,
-              saleQuotaId: s.folio_contract_product_id ?? null,
-              productId: s.product_id,
-              costSourceMode: p.cost_source_mode === 'warehouse_pool_mwac' ? 'warehouse_pool_mwac' : 'contract_tier',
-              supplyMode,
-              warehouseFolioId: whId,
-              explicitFxRate: p.explicit_fx_rate != null ? Number(p.explicit_fx_rate) : null,
-              deliveredQty: pairedDelivered,
-              pendingOrderQty: pairedPending,
-            })
+      const pairing = resolveFulfillmentLinePairing({
+        purchases: purchases.map((p) => {
+          const delivered = resolveActualDeliveredQty(p)
+          const pending = resolvePendingOrderQty(p)
+          return {
+            allocationId: p.id,
+            pairedAllocationId: p.paired_allocation_id,
+            qty: round3(delivered + pending),
+            delivered,
+            pending,
+            row: p,
           }
+        }),
+        sales: sales.map((s) => {
+          const delivered = resolveActualDeliveredQty(s)
+          const pending = resolvePendingOrderQty(s)
+          return {
+            allocationId: s.id,
+            pairedAllocationId: s.paired_allocation_id,
+            qty: round3(delivered + pending),
+            delivered,
+            pending,
+            row: s,
+          }
+        }),
+      })
+      for (const pair of pairing.deterministicPairs) {
+        const p = pair.purchase.row
+        const s = pair.sale.row
+        const pairedDelivered =
+          pair.mode === 'unique_1xN'
+            ? round3(Math.min(pair.purchase.delivered, pair.sale.delivered))
+            : pair.mode === 'unique_Nx1'
+              ? round3(Math.min(pair.purchase.delivered, pair.sale.delivered))
+              : round3(Math.min(pair.purchase.delivered, pair.sale.delivered))
+        const pairedPending = round3(Math.min(pair.purchase.pending, pair.sale.pending))
+        if (pairedDelivered <= 0 && pairedPending <= 0) continue
+        const whId = p.target_warehouse_folio_id || s.target_warehouse_folio_id || p.ship_from_warehouse_id || null
+        const supplyMode: 'direct_ship' | 'port_warehouse' =
+          p.fulfillment_role === 'inventory_cost_trace' || whId ? 'port_warehouse' : 'direct_ship'
+        const pairKey = `${p.folio_contract_id}::${s.folio_contract_id}::${s.product_id}`
+        const cur = pairDeliveredMap.get(pairKey)
+        if (cur) {
+          cur.deliveredQty = round3(cur.deliveredQty + pairedDelivered)
+          cur.pendingOrderQty = round3(cur.pendingOrderQty + pairedPending)
+        } else {
+          pairDeliveredMap.set(pairKey, {
+            purchaseContractId: p.folio_contract_id,
+            saleContractId: s.folio_contract_id,
+            purchaseQuotaId: p.folio_contract_product_id ?? null,
+            saleQuotaId: s.folio_contract_product_id ?? null,
+            productId: s.product_id,
+            costSourceMode: p.cost_source_mode === 'warehouse_pool_mwac' ? 'warehouse_pool_mwac' : 'contract_tier',
+            supplyMode,
+            warehouseFolioId: whId,
+            explicitFxRate: p.explicit_fx_rate != null ? Number(p.explicit_fx_rate) : null,
+            deliveredQty: pairedDelivered,
+            pendingOrderQty: pairedPending,
+          })
         }
       }
     } else if (sales.length > 0 && purchases.length === 0) {
@@ -1017,31 +1062,90 @@ export async function buildPriceFreeAllocationMatrix(
     const matchedPairKeys = new Set<string>()
     let totalDelivered = 0
     let totalReservedPending = 0
+    let hasUnknownReservedPending = false
     let detectedWarehouseId: string | null = null
     let isPortWarehouseMode = false
 
-    // From supply links
+    // From supply links: strictly conserve deliveredQty & pendingOrderQty per pairKey across sibling links!
+    // Every ton of actual delivered/pending quantity is consumed at most once; any excess above finite
+    // supply-link quotas flows into a direct delivered edge so total delivered ALWAYS equals actual fulfillment.
     const relevantLinks = supplyLinks.filter((l) =>
       l.productId === productId &&
       (primaryKind === 'purchase' ? l.purchaseContractId === contractId : l.salesContractId === contractId),
     )
 
+    const pairKeyForLink = (link: (typeof relevantLinks)[number]) =>
+      link.costSourceMode === 'warehouse_pool_mwac'
+        ? `MWAC:${link.targetWarehouseFolioId ?? 'unknown'}::${link.salesContractId}::${link.productId}`
+        : `${link.purchaseContractId ?? ''}::${link.salesContractId}::${link.productId}`
+
+    const pairRemaining = new Map<string, { delivered: number; pendingOrder: number }>()
+    const getPairRemaining = (pairKey: string) => {
+      let rem = pairRemaining.get(pairKey)
+      if (!rem) {
+        const pairStat = pairDeliveredMap.get(pairKey)
+        rem = {
+          delivered: pairStat?.deliveredQty ?? 0,
+          pendingOrder: pairStat?.pendingOrderQty ?? 0,
+        }
+        pairRemaining.set(pairKey, rem)
+      }
+      return rem
+    }
+
+    // Consume finite-planned links first, then open-ended (null plannedQuantity) links,
+    // while preserving original link order in the rendered child list.
+    const linkAllocationById = new Map<
+      string,
+      { delivered: number; reservedPending: number | null; matchedTotal: number | null }
+    >()
+    const orderedForConsumption = [
+      ...relevantLinks.filter((l) => l.plannedQuantity !== null && Number.isFinite(l.plannedQuantity)),
+      ...relevantLinks.filter((l) => l.plannedQuantity === null || !Number.isFinite(l.plannedQuantity)),
+    ]
+    for (const link of orderedForConsumption) {
+      const pairKey = pairKeyForLink(link)
+      matchedPairKeys.add(pairKey)
+      const rem = getPairRemaining(pairKey)
+      if (link.plannedQuantity !== null && Number.isFinite(link.plannedQuantity)) {
+        const planned = round3(Math.max(0, link.plannedQuantity))
+        const delivered = round3(Math.min(rem.delivered, planned))
+        rem.delivered = round3(Math.max(0, rem.delivered - delivered))
+        const remQuota = round3(Math.max(0, planned - delivered))
+        const consumedPending = round3(Math.min(rem.pendingOrder, remQuota))
+        rem.pendingOrder = round3(Math.max(0, rem.pendingOrder - consumedPending))
+        const reservedPending = remQuota
+        const matchedTotal = round3(delivered + reservedPending)
+        linkAllocationById.set(link.id, { delivered, reservedPending, matchedTotal })
+      } else {
+        // Unknown plannedQuantity (null): NEVER fabricate 0 pending reservation!
+        const delivered = round3(rem.delivered)
+        rem.delivered = 0
+        linkAllocationById.set(link.id, {
+          delivered,
+          reservedPending: null,
+          matchedTotal: null,
+        })
+      }
+    }
+
     for (const link of relevantLinks) {
       const counterpartId = primaryKind === 'purchase' ? link.salesContractId : link.purchaseContractId
       const counterpart = counterpartId ? allContractsById.get(counterpartId) ?? null : null
-      const pairKey =
-        link.costSourceMode === 'warehouse_pool_mwac'
-          ? `MWAC:${link.targetWarehouseFolioId ?? 'unknown'}::${link.salesContractId}::${link.productId}`
-          : `${link.purchaseContractId ?? ''}::${link.salesContractId}::${link.productId}`
-      matchedPairKeys.add(pairKey)
-      const pairStat = pairDeliveredMap.get(pairKey)
-      const delivered = pairStat?.deliveredQty ?? 0
-      const pendingOrder = pairStat?.pendingOrderQty ?? 0
-      const planned = link.plannedQuantity ?? 0
-      const reservedPending = round3(Math.max(0, planned - delivered, pendingOrder))
-      const matchedTotal = round3(delivered + reservedPending)
+      const alloc = linkAllocationById.get(link.id)!
+      const { delivered, reservedPending, matchedTotal } = alloc
       totalDelivered = round3(totalDelivered + delivered)
-      totalReservedPending = round3(totalReservedPending + reservedPending)
+      if (reservedPending === null) {
+        hasUnknownReservedPending = true
+      } else {
+        totalReservedPending = round3(totalReservedPending + reservedPending)
+      }
+
+      // Compute full-data conservation totals above first, then prune out-of-scope counterpart details
+      // so scoped actors on a shared purchase contract never see other groups' contracts/customers/volumes.
+      const counterpartVisible =
+        !options.allowedContractIds || !counterpartId || options.allowedContractIds.has(counterpartId)
+      if (!counterpartVisible) continue
 
       if (link.deliveryMode === 'port_warehouse' || link.targetWarehouseFolioId) {
         isPortWarehouseMode = true
@@ -1074,7 +1178,10 @@ export async function buildPriceFreeAllocationMatrix(
         deliveredQty: delivered,
         reservedPendingQty: reservedPending,
         matchedTotalQty: matchedTotal,
-        sharePercent: agreedQty && agreedQty > 0 ? Number(((matchedTotal / agreedQty) * 100).toFixed(1)) : null,
+        sharePercent:
+          agreedQty && agreedQty > 0 && matchedTotal !== null
+            ? Number(((matchedTotal / agreedQty) * 100).toFixed(1))
+            : null,
         explicitFxRate: link.explicitFxRate,
         supplyLinkId: link.id,
         purchaseFolioContractId: link.purchaseContractId,
@@ -1084,19 +1191,29 @@ export async function buildPriceFreeAllocationMatrix(
       })
     }
 
-    // From actual delivered pairings not covered by an explicit supply_link
+    // From actual delivered/pending pairings not covered (or exceeding finite quotas) by explicit supply_links
     for (const [pairKey, pair] of pairDeliveredMap) {
-      if (matchedPairKeys.has(pairKey)) continue
       if (pair.productId !== productId) continue
       const belongs =
         primaryKind === 'purchase' ? pair.purchaseContractId === contractId : pair.saleContractId === contractId
       if (!belongs) continue
 
+      const rem = pairRemaining.get(pairKey) ?? {
+        delivered: pair.deliveredQty,
+        pendingOrder: pair.pendingOrderQty,
+      }
+      if (rem.delivered <= 1e-6 && rem.pendingOrder <= 1e-6) continue
+
       const counterpartId = primaryKind === 'purchase' ? pair.saleContractId : pair.purchaseContractId
       const counterpart = counterpartId ? allContractsById.get(counterpartId) ?? null : null
-      const pairMatchedTotal = round3(pair.deliveredQty + pair.pendingOrderQty)
-      totalDelivered = round3(totalDelivered + pair.deliveredQty)
-      totalReservedPending = round3(totalReservedPending + pair.pendingOrderQty)
+      const pairMatchedTotal = round3(rem.delivered + rem.pendingOrder)
+      totalDelivered = round3(totalDelivered + rem.delivered)
+      totalReservedPending = round3(totalReservedPending + rem.pendingOrder)
+
+      // Full-data conservation totals are already accounted above; hide out-of-scope counterpart rows.
+      const counterpartVisible =
+        !options.allowedContractIds || !counterpartId || options.allowedContractIds.has(counterpartId)
+      if (!counterpartVisible) continue
 
       if (pair.supplyMode === 'port_warehouse' || pair.warehouseFolioId) {
         isPortWarehouseMode = true
@@ -1104,7 +1221,7 @@ export async function buildPriceFreeAllocationMatrix(
       }
 
       children.push({
-        rowKey: `delivered:${pairKey}`,
+        rowKey: matchedPairKeys.has(pairKey) ? `delivered-excess:${pairKey}` : `delivered:${pairKey}`,
         rowType: pair.costSourceMode === 'warehouse_pool_mwac' ? 'warehouse_pool' : 'contract_link',
         counterpartContractId: counterpart?.id ?? null,
         counterpartContractCode: counterpart?.code ?? null,
@@ -1121,8 +1238,8 @@ export async function buildPriceFreeAllocationMatrix(
         productId,
         productName: pInfo.name,
         unit,
-        deliveredQty: pair.deliveredQty,
-        reservedPendingQty: pair.pendingOrderQty,
+        deliveredQty: rem.delivered,
+        reservedPendingQty: rem.pendingOrder,
         matchedTotalQty: pairMatchedTotal,
         sharePercent: agreedQty && agreedQty > 0 ? Number(((pairMatchedTotal / agreedQty) * 100).toFixed(1)) : null,
         explicitFxRate: pair.explicitFxRate,
@@ -1148,17 +1265,29 @@ export async function buildPriceFreeAllocationMatrix(
     const saleStat = saleDeliveredStats.get(key)
     const salesDeliveredQty =
       primaryKind === 'sale' ? round3(Math.max(saleStat?.delivered ?? 0, totalDelivered)) : totalDelivered
-    const salesReservedPendingQty =
-      primaryKind === 'sale' ? round3(Math.max(saleStat?.pendingOrder ?? 0, totalReservedPending)) : totalReservedPending
-    const salesAllocatedQty = round3(salesDeliveredQty + salesReservedPendingQty)
+    const salesReservedPendingQty: number | null = hasUnknownReservedPending
+      ? null
+      : primaryKind === 'sale'
+        ? round3(Math.max(saleStat?.pendingOrder ?? 0, totalReservedPending))
+        : totalReservedPending
+    const salesAllocatedQty: number | null =
+      salesReservedPendingQty === null ? null : round3(salesDeliveredQty + salesReservedPendingQty)
 
-    const committedForBalance =
-      primaryKind === 'purchase' ? Math.max(purchaseUsedQty, salesAllocatedQty) : salesAllocatedQty
-    const unallocatedBalanceQty = agreedQty !== null ? round3(agreedQty - committedForBalance) : null
-    const isOverAllocated = unallocatedBalanceQty !== null && unallocatedBalanceQty < -1e-6
+    const committedForBalance: number | null =
+      salesAllocatedQty === null
+        ? null
+        : primaryKind === 'purchase'
+          ? Math.max(purchaseUsedQty, salesAllocatedQty)
+          : salesAllocatedQty
+    const unallocatedBalanceQty =
+      agreedQty !== null && committedForBalance !== null ? round3(agreedQty - committedForBalance) : null
+    const isOverAllocated =
+      unallocatedBalanceQty !== null
+        ? unallocatedBalanceQty < -1e-6
+        : agreedQty !== null && Math.max(purchaseUsedQty, salesDeliveredQty) - agreedQty > 1e-6
 
     // Add exposure / gap helper child row when informative
-    if (primaryKind === 'purchase') {
+    if (primaryKind === 'purchase' && salesAllocatedQty !== null) {
       const stockpileExposure = round3(Math.max(0, (pStat?.stockpileInbound ?? 0) - salesAllocatedQty))
       if (stockpileExposure > 0) {
         children.push({
@@ -1188,7 +1317,7 @@ export async function buildPriceFreeAllocationMatrix(
           saleFolioContractProductId: null,
         })
       }
-    } else if (agreedQty !== null) {
+    } else if (primaryKind === 'sale' && agreedQty !== null && salesAllocatedQty !== null) {
       const unmatchedGap = round3(Math.max(0, agreedQty - salesAllocatedQty))
       if (unmatchedGap > 0) {
         children.push({
@@ -1256,10 +1385,11 @@ export async function buildPriceFreeAllocationMatrix(
       }
     }
 
-    const matchedQtyForCoverage =
-      primaryKind === 'purchase' ? salesAllocatedQty : salesAllocatedQty
+    const matchedQtyForCoverage = salesAllocatedQty
     const matchedCoverageRatio =
-      agreedQty !== null && agreedQty > 0 ? Number(Math.min(9.999, matchedQtyForCoverage / agreedQty).toFixed(4)) : null
+      agreedQty !== null && agreedQty > 0 && matchedQtyForCoverage !== null
+        ? Number(Math.min(9.999, matchedQtyForCoverage / agreedQty).toFixed(4))
+        : null
 
     rows.push({
       rowKey: key,
@@ -1315,14 +1445,19 @@ export async function buildPriceFreeAllocationMatrix(
     }
   }
 
+  const sumOrNull = (values: Array<number | null>): number | null => {
+    if (values.some((v) => v === null)) return null
+    return round3(values.reduce<number>((acc, v) => acc + v!, 0))
+  }
+
   const summary: PriceFreeAllocationMatrixSummary = {
     perspective,
     contractProductRowCount: rows.length,
-    totalAgreedQty: round3(rows.reduce((acc, r) => acc + (r.agreedQty ?? 0), 0)),
+    totalAgreedQty: sumOrNull(rows.map((r) => r.agreedQty)),
     openEndedRowCount: rows.filter((r) => r.agreedQty === null).length,
     totalPurchaseUsedQty: round3(rows.reduce((acc, r) => acc + r.purchaseUsedQty, 0)),
-    totalSalesAllocatedQty: round3(rows.reduce((acc, r) => acc + r.salesAllocatedQty, 0)),
-    totalUnallocatedBalanceQty: round3(rows.reduce((acc, r) => acc + (r.unallocatedBalanceQty ?? 0), 0)),
+    totalSalesAllocatedQty: sumOrNull(rows.map((r) => r.salesAllocatedQty)),
+    totalUnallocatedBalanceQty: sumOrNull(rows.map((r) => r.unallocatedBalanceQty)),
     overAllocatedRowCount: rows.filter((r) => r.isOverAllocated).length,
     deduplicatedAvailableStockTon: dedupValidPairs > 0 ? dedupStockSum : null,
     deduplicatedWarehouseProductPairs: seenWarehouseProducts.size,
@@ -1347,8 +1482,8 @@ export async function listStockpileFifoSources(
     contract_id: string
     code: string
     title: string
-    signed_date: string | null
-    effective_date: string | null
+    signed_date: string | Date | null
+    effective_date: string | Date | null
     product_id: string
     warehouse_folio_id: string | null
     fulfillment_role: string | null
@@ -1362,8 +1497,8 @@ export async function listStockpileFifoSources(
          c.id AS contract_id,
          c.code,
          c.title,
-         c.signed_date::text AS signed_date,
-         c.effective_date::text AS effective_date,
+         c.signed_date,
+         c.effective_date,
          fl.product_id,
          COALESCE(ca.target_warehouse_folio_id, db.ship_from_warehouse_id) AS warehouse_folio_id,
          ca.fulfillment_role,
@@ -1391,7 +1526,10 @@ export async function listStockpileFifoSources(
          AND (db.business_type = 'stockpile' OR ca.fulfillment_role = 'inventory_cost_trace')`,
       [params.productId],
     )
-    .catch(() => ({ rows: [] as StockpileRow[] }))
+    .catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) return { rows: [] as StockpileRow[] }
+      throw err
+    })
 
   interface EntityNameRow {
     id: string
@@ -1400,12 +1538,18 @@ export async function listStockpileFifoSources(
   const [entityRows, partyRows] = await Promise.all([
     client
       .query<EntityNameRow>(`SELECT id, fields FROM folio.records WHERE kind = 'entities'`)
-      .catch(() => ({ rows: [] as EntityNameRow[] })),
+      .catch((err) => {
+        if (isMissingRelationOrSchemaError(err)) return { rows: [] as EntityNameRow[] }
+        throw err
+      }),
     client
       .query<{ contract_id: string; entity_id: string }>(
         `SELECT contract_id, entity_id FROM folio.contract_parties WHERE party_side = 'counterparty' ORDER BY sort_order ASC`,
       )
-      .catch(() => ({ rows: [] as Array<{ contract_id: string; entity_id: string }> })),
+      .catch((err) => {
+        if (isMissingRelationOrSchemaError(err)) return { rows: [] as Array<{ contract_id: string; entity_id: string }> }
+        throw err
+      }),
   ])
   const entityNames = new Map(
     entityRows.rows.map((r: EntityNameRow) => [r.id, folioEntityShortName(r.fields ?? {}) || folioEntityName(r.fields ?? {}) || r.id]),
@@ -1430,8 +1574,8 @@ export async function listStockpileFifoSources(
         contractCode: r.code,
         contractTitle: r.title,
         counterpartyName: cpName,
-        signedDate: r.signed_date,
-        effectiveDate: r.effective_date,
+        signedDate: isoDateOnly(r.signed_date),
+        effectiveDate: isoDateOnly(r.effective_date),
         productId: r.product_id,
         warehouseFolioId: r.warehouse_folio_id,
         stockpileInboundQty: 0,

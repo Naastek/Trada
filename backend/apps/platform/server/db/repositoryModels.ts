@@ -207,18 +207,6 @@ export interface PlatformRepository {
   countActivePlatformAdmins(): number
   createAccount(input: CreateAccountInput): PlatformAccount
   createAccountWithAudit(input: CreateAccountInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformAccount
-  createPermissionDebugSession(input: {
-    actorAccountId: string
-    targetAccountId: string
-    moduleKey: ModuleKey
-    expiresAt: string
-  }): { session: PermissionDebugSession; token: string }
-  createPermissionDebugSessionWithAudit(input: {
-    actorAccountId: string
-    targetAccountId: string
-    moduleKey: ModuleKey
-    expiresAt: string
-  }, audit: AuditLogInput): { session: PermissionDebugSession; token: string }
   authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
   createSession(accountId: string, options?: { loginDevice?: string; trustedDeviceName?: string }): string
   createSessionWithAudit(

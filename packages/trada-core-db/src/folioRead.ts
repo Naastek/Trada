@@ -14,6 +14,9 @@ export {
   safeCoreTableExists,
 } from './businessCosts.js'
 export {
+  isMissingRelationOrSchemaError,
+} from './allocationPairing.js'
+export {
   ensureCoreSchema,
   type Queryable,
 } from './sequences.js'

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { env } from '../env.js'
 import { createPool } from './client.js'
-import type { Queryable } from '../shared/types.js'
+import type { Queryable, TransactionCapable } from '../shared/types.js'
 
 type MigrationJournal = {
   entries: Array<{ idx: number; tag: string }>
@@ -284,8 +284,8 @@ async function rebuildPgMemTable(pool: Queryable, tableName: string, createSql: 
   }
 }
 
-async function applyPgMemCompatibility(pool: Queryable): Promise<void> {
-  if (!isPgMemPool(pool)) return
+async function applyPgMemCompatibility(pool: Queryable, isPgMem = isPgMemPool(pool)): Promise<void> {
+  if (!isPgMem) return
   await rebuildPgMemTable(pool, 'warehouse_replenishment_requirements', `
     create table "warehouse_replenishment_requirements" (
       "id" text,
@@ -336,11 +336,16 @@ async function applyPgMemCompatibility(pool: Queryable): Promise<void> {
   `)
 }
 
+function isTransactionCapable(pool: Queryable): pool is TransactionCapable {
+  return 'connect' in pool && typeof (pool as Partial<TransactionCapable>).connect === 'function'
+}
+
 export async function applySchema(
   pool: Queryable = createPool(),
   options: SchemaMigrationOptions = {},
 ): Promise<void> {
-  if (!isPgMemPool(pool)) {
+  const isPgMem = isPgMemPool(pool)
+  if (!isPgMem) {
     const schema = env.STOKA_DB_SCHEMA
     if (schema && schema !== 'public') {
       await pool.query(`create schema if not exists "${schema}"`)
@@ -368,43 +373,61 @@ export async function applySchema(
     }
 
     const rawMigrationSql = await readFile(path.join(migrationsDir, migrationName), 'utf8')
-    const migrationSql = !isPgMemPool(pool)
+    const migrationSql = !isPgMem
       ? rewriteStokaMigrationSqlForSchema(rawMigrationSql, env.STOKA_DB_SCHEMA)
       : rawMigrationSql
-    await pool.query('begin')
+
+    const client = isTransactionCapable(pool) ? await pool.connect() : null
+    const tx: Queryable = client ?? pool
+    let releaseError: unknown = undefined
     try {
-      for (const statement of splitMigration(migrationSql)) {
-        if (isPgMemPool(pool) && statement.includes('@pg-mem-retired-inventory-model-archive')) {
-          await applyPgMemRetiredInventoryModelArchive(pool)
-          continue
-        }
-        if (isPgMemPool(pool) && statement.includes('@pg-mem-retired-plan-buffer-archive')) {
-          await applyPgMemRetiredPlanBufferArchive(pool)
-          continue
-        }
-        if (isPgMemSkippedMigrationStatement(pool, statement)) {
-          continue
-        }
-        try {
-          await pool.query(statement)
-        } catch (error) {
-          // pg-mem does not support the recursive CTE needed by the production
-          // effective_demand view. Integration routes expand the same logic in
-          // TypeScript, so test schema setup can continue without that view.
-          if (isPgMemEffectiveDemandViewLimit(statement, error)) {
-            continue
-          }
-          throw error
+      if (!isPgMem) {
+        const schema = env.STOKA_DB_SCHEMA
+        if (schema && schema !== 'public') {
+          await tx.query(`set search_path to "${schema}", public`)
         }
       }
-      await markMigrationApplied(pool, migrationName)
-      await pool.query('commit')
-    } catch (error) {
-      await pool.query('rollback')
-      throw error
+      await tx.query('begin')
+      try {
+        for (const statement of splitMigration(migrationSql)) {
+          if (isPgMem && statement.includes('@pg-mem-retired-inventory-model-archive')) {
+            await applyPgMemRetiredInventoryModelArchive(tx)
+            continue
+          }
+          if (isPgMem && statement.includes('@pg-mem-retired-plan-buffer-archive')) {
+            await applyPgMemRetiredPlanBufferArchive(tx)
+            continue
+          }
+          if (isPgMemSkippedMigrationStatement(pool, statement)) {
+            continue
+          }
+          try {
+            await tx.query(statement)
+          } catch (error) {
+            // pg-mem does not support the recursive CTE needed by the production
+            // effective_demand view. Integration routes expand the same logic in
+            // TypeScript, so test schema setup can continue without that view.
+            if (isPgMemEffectiveDemandViewLimit(statement, error)) {
+              continue
+            }
+            throw error
+          }
+        }
+        await markMigrationApplied(tx, migrationName)
+        await tx.query('commit')
+      } catch (error) {
+        try {
+          await tx.query('rollback')
+        } catch (rollbackError) {
+          releaseError = rollbackError
+        }
+        throw error
+      }
+    } finally {
+      client?.release(releaseError)
     }
   }
-  await applyPgMemCompatibility(pool)
+  await applyPgMemCompatibility(pool, isPgMem)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

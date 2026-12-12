@@ -80,7 +80,6 @@ export async function listFolioContractSupplyLinks(
     status?: SupplyLinkStatus
   } = {},
 ): Promise<FolioContractSupplyLink[]> {
-  await ensureContractHierarchyAndM2mSchema(client)
   const conditions: string[] = []
   const params: unknown[] = []
   if (filters.purchaseContractId) {

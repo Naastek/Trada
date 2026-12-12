@@ -11,7 +11,7 @@ import { ensurePactaCoreSchema } from '@trada/core-db/folio-master'
 import { type Queryable as CoreDbQueryable } from '@trada/core-db/folio-read'
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageOrders } from './actualPickupService.js'
-import { getCustomerOrdersOverview } from './pactaOrderReader.js'
+import { getCustomerOrdersOverview, isPactaOrderSourceActive, loadPactaOrdersForStoka } from './pactaOrderReader.js'
 import { loadCycleOrderedBoxes } from '../customerPlan/customerPlanService.js'
 import {
   filterOrdersAfterInventoryBalance,
@@ -497,5 +497,54 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
     expect(contractProg!.productProgress[0]!.receivedBoxQty).toBe(80)
     expect(contractProg!.productProgress[0]!.remainingAvailableQty).toBe(4920)
     expect([...cycleBoxes.values()][0]).toBe(80)
+  })
+
+  it('[V2 Wave 1B] isPactaOrderSourceActive handles 4 states strictly (has batch / empty table / permission denied / query timeout) and never silently falls back to legacy actual_pickups on DB error', async () => {
+    // 1. Has at least one dispatch batch -> true
+    const poolWithBatch: Queryable = {
+      query: async () => ({ rows: [{ exists_flag: 1 }], rowCount: 1 } as never),
+    }
+    expect(await isPactaOrderSourceActive(poolWithBatch)).toBe(true)
+
+    // 2. Empty table (0 rows) -> false
+    const poolEmptyTable: Queryable = {
+      query: async () => ({ rows: [], rowCount: 0 } as never),
+    }
+    expect(await isPactaOrderSourceActive(poolEmptyTable)).toBe(false)
+
+    // 2b. Missing table/schema (42P01 / 3F000 in isolated unit-test DB) -> false
+    const poolMissingTable: Queryable = {
+      query: async () => {
+        throw Object.assign(new Error('relation "pacta.dispatch_batches" does not exist'), { code: '42P01' })
+      },
+    }
+    expect(await isPactaOrderSourceActive(poolMissingTable)).toBe(false)
+
+    const poolMissingSchema: Queryable = {
+      query: async () => {
+        throw Object.assign(new Error('schema "pacta" does not exist'), { code: '3F000' })
+      },
+    }
+    expect(await isPactaOrderSourceActive(poolMissingSchema)).toBe(false)
+
+    // 3. Permission denied (42501) -> MUST throw (never return false or fall back to actual_pickups!)
+    const poolPermDenied: Queryable = {
+      query: async () => {
+        throw Object.assign(new Error('permission denied for schema pacta'), { code: '42501' })
+      },
+    }
+    await expect(isPactaOrderSourceActive(poolPermDenied)).rejects.toThrow(/permission denied/)
+    await expect(loadPactaOrdersForStoka(poolPermDenied)).rejects.toThrow(/permission denied/)
+    await expect(getCustomerOrdersOverview(poolPermDenied)).rejects.toThrow(/permission denied/)
+
+    // 4. Query timeout (57014) -> MUST throw (never return false or fall back to actual_pickups!)
+    const poolTimeout: Queryable = {
+      query: async () => {
+        throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' })
+      },
+    }
+    await expect(isPactaOrderSourceActive(poolTimeout)).rejects.toThrow(/statement timeout/)
+    await expect(loadPactaOrdersForStoka(poolTimeout)).rejects.toThrow(/statement timeout/)
+    await expect(getCustomerOrdersOverview(poolTimeout)).rejects.toThrow(/statement timeout/)
   })
 })

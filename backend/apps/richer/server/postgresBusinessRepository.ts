@@ -1,7 +1,9 @@
 import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
+import { isMissingRelationOrSchemaError } from '@trada/core-db/folio-read'
 import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
+import type { ExternalSyncOptions, ReadSyncOptions } from './businessRepositoryTypes.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
 import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,PaymentReminderSettlement,QuotaDeductionBasis,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
@@ -44,30 +46,393 @@ const SYSTEM_AUTO_SYNC_ACTOR: RicherActor = {
   isPlatformAdmin: true,
 }
 
+type ExternalWatermarks = {
+  master: string
+  contracts: string
+  pacta: string
+}
+
+function isUndefinedColumnError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { code?: unknown; message?: unknown }
+  if (e.code === '42703') return true
+  const msg = typeof e.message === 'string' ? e.message.toLowerCase() : ''
+  return msg.includes('column') && msg.includes('does not exist')
+}
+
+function formatWatermarkTimestamp(value: Date | string | null | undefined): string {
+  if (!value) return ''
+  if (value instanceof Date) return value.toISOString()
+  return String(value)
+}
+
+function formatOptionalDecimal(value: string | number | null | undefined, digits: number): string | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(num) ? num.toFixed(digits) : null
+}
+
+function parseTimestampMs(value: Date | string | null | undefined): number {
+  if (!value) return 0
+  if (value instanceof Date) return value.getTime()
+  const parsed = Date.parse(value)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   private syncInFlight: Promise<void> | null = null
   private reminderTableReady = false
   private pactaTablesConfirmed = false
+  private lastMasterWatermark: string | null = null
+  private lastContractWatermark: string | null = null
+  private lastPactaWatermark: string | null = null
 
   constructor(readonly pool: Pool | PoolClient) {}
 
-  async ensureExternalDataSynced(): Promise<void> {
+  private async probeExternalWatermarks(): Promise<ExternalWatermarks> {
+    const queryOrAbsent = async <T extends QueryResultRow>(sql: string): Promise<T | 'absent'> => {
+      try {
+        const res = await this.pool.query<T>(sql)
+        return (res.rows[0] ?? {}) as T
+      } catch (error) {
+        if (isMissingRelationOrSchemaError(error)) return 'absent'
+        throw error
+      }
+    }
+
+    const queryContractProducts = async (): Promise<string> => {
+      try {
+        const res = await this.pool.query<
+          QueryResultRow & {
+            cnt?: number | string
+            sum_qty?: number | string | null
+            sum_price?: number | string | null
+            sum_line_amt?: number | string | null
+          }
+        >(
+          'select count(*)::int as cnt, sum(agreed_quantity) as sum_qty, sum(unit_price) as sum_price, sum(line_total_amount) as sum_line_amt from folio.contract_products',
+        )
+        const r = res.rows[0]
+        return `${r?.cnt ?? 0}:${r?.sum_qty ?? 0}:${r?.sum_price ?? 0}:${r?.sum_line_amt ?? 0}`
+      } catch (error) {
+        if (isMissingRelationOrSchemaError(error)) return 'absent'
+        if (isUndefinedColumnError(error)) {
+          const fallback = await queryOrAbsent<QueryResultRow & { cnt?: number | string }>(
+            'select count(*)::int as cnt from folio.contract_products',
+          )
+          return fallback === 'absent' ? 'absent' : `${fallback.cnt ?? 0}`
+        }
+        throw error
+      }
+    }
+
+    const [recordsRow, contractsRow, contractProductsPart, batchesRow, linesRow, allocsRow] = await Promise.all([
+      queryOrAbsent<QueryResultRow & { cnt?: number | string; sum_ver?: number | string | null; max_updated?: Date | string | null }>(
+        'select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records',
+      ),
+      queryOrAbsent<
+        QueryResultRow & {
+          cnt?: number | string
+          sum_ver?: number | string | null
+          max_updated?: Date | string | null
+          sum_amt?: number | string | null
+        }
+      >(
+        'select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts',
+      ),
+      queryContractProducts(),
+      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.dispatch_batches',
+      ),
+      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.fulfillment_lines',
+      ),
+      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+        'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.contract_allocations',
+      ),
+    ])
+
+    const master =
+      recordsRow === 'absent'
+        ? 'absent'
+        : `${recordsRow.cnt ?? 0}:${recordsRow.sum_ver ?? 0}:${formatWatermarkTimestamp(recordsRow.max_updated)}`
+    const contracts =
+      contractsRow === 'absent'
+        ? 'absent'
+        : `${contractsRow.cnt ?? 0}:${contractsRow.sum_ver ?? 0}:${formatWatermarkTimestamp(contractsRow.max_updated)}:${contractsRow.sum_amt ?? 0}/${contractProductsPart}`
+    const pacta =
+      batchesRow === 'absent' || linesRow === 'absent' || allocsRow === 'absent'
+        ? 'absent'
+        : `${batchesRow.cnt ?? 0}:${formatWatermarkTimestamp(batchesRow.max_updated)}/${linesRow.cnt ?? 0}:${formatWatermarkTimestamp(linesRow.max_updated)}/${allocsRow.cnt ?? 0}:${formatWatermarkTimestamp(allocsRow.max_updated)}`
+
+    return { master, contracts, pacta }
+  }
+
+  private async overlayFolioContractPricesReadonly(contracts: LegalContract[]): Promise<LegalContract[]> {
+    const candidates = contracts.filter((c) => c.folioContractId && c.status !== 'terminated')
+    if (!candidates.length) return contracts
+    const folioIds = [...new Set(candidates.map((c) => c.folioContractId!))]
+    const localIds = candidates.map((c) => c.id)
+
+    const folioPh = folioIds.map((_, idx) => `$${idx + 1}`).join(', ')
+    const localPh = localIds.map((_, idx) => `$${idx + 1}`).join(', ')
+
+    let folioContractsRes: {
+      rows: Array<
+        QueryResultRow & {
+          id: string
+          title: string | null
+          currency: Currency | null
+          total_amount: string | number | null
+          tax_basis?: string | null
+          trade_term?: string | null
+          price_basis?: string | null
+          payment_days?: number | string | null
+          updated_at: Date | string | null
+        }
+      >
+    }
+    try {
+      folioContractsRes = await this.pool.query(
+        `select id, title, currency, total_amount, tax_basis, trade_term, price_basis, payment_days, updated_at from folio.contracts where id in (${folioPh}) and status <> 'deleted'`,
+        folioIds,
+      )
+    } catch (error) {
+      if (isMissingRelationOrSchemaError(error)) return contracts
+      if (isUndefinedColumnError(error)) {
+        folioContractsRes = await this.pool.query(
+          `select id, title, currency, total_amount, updated_at from folio.contracts where id in (${folioPh}) and status <> 'deleted'`,
+          folioIds,
+        )
+      } else {
+        throw error
+      }
+    }
+    if (!folioContractsRes.rows.length) return contracts
+    const fcById = new Map(folioContractsRes.rows.map((r) => [String(r.id), r]))
+
+    const confirmedContractIds = new Set<string>()
+    try {
+      const settledRes = await this.pool.query<QueryResultRow & { legal_contract_id: string | null }>(
+        `select distinct legal_contract_id from settlement_periods where legal_contract_id in (${localPh}) and status = 'confirmed'`,
+        localIds,
+      )
+      for (const r of settledRes.rows) {
+        if (r.legal_contract_id) confirmedContractIds.add(String(r.legal_contract_id))
+      }
+    } catch (error) {
+      if (!isMissingRelationOrSchemaError(error) && !isUndefinedColumnError(error)) throw error
+    }
+
+    const normalizeTaxBasis = (v: unknown): LegalContract['taxBasis'] =>
+      v === 'tax_inclusive' || v === 'tax_exclusive' ? v : null
+    const normalizePriceBasis = (v: unknown): LegalContract['priceBasis'] =>
+      v === 'delivered' || v === 'ex_works' ? v : null
+    const normalizePaymentDays = (v: unknown): number | null => {
+      if (v === null || v === undefined || v === '') return null
+      const num = typeof v === 'number' ? v : Number(v)
+      return Number.isInteger(num) ? num : null
+    }
+
+    const folioProductsByContract = new Map<
+      string,
+      Array<{
+        id: string | null
+        productId: string
+        quantity: string | null
+        quantityUnit: string | null
+        unitWeightKg: string | null
+        pricingMode: 'unit_price' | 'total_amount'
+        unitPrice: string | null
+        lineTotalAmount: string | null
+        taxRate: string | null
+        taxBasis: LegalContract['taxBasis']
+        tradeTerm: LegalContract['tradeTerm']
+        priceBasis: LegalContract['priceBasis']
+        paymentDays: number | null
+      }>
+    >()
+    try {
+      const fpRes = await this.pool.query<
+        QueryResultRow & {
+          id?: string | null
+          contract_id: string
+          product_id: string
+          agreed_quantity?: string | number | null
+          agreed_unit?: string | null
+          unit_weight_kg?: string | number | null
+          pricing_mode?: string | null
+          unit_price?: string | number | null
+          line_total_amount?: string | number | null
+          tax_rate?: string | number | null
+          tax_basis?: string | null
+          trade_term?: string | null
+          price_basis?: string | null
+          payment_days?: number | string | null
+          sort_order?: number | null
+        }
+      >(
+        `select id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order from folio.contract_products where contract_id in (${folioPh}) order by sort_order asc, product_id asc`,
+        folioIds,
+      )
+      for (const fp of fpRes.rows) {
+        const cid = String(fp.contract_id)
+        const list = folioProductsByContract.get(cid) ?? []
+        const mode: 'unit_price' | 'total_amount' = fp.pricing_mode === 'total_amount' ? 'total_amount' : 'unit_price'
+        list.push({
+          id: fp.id ? String(fp.id) : null,
+          productId: String(fp.product_id),
+          quantity: formatOptionalDecimal(fp.agreed_quantity, 3),
+          quantityUnit: typeof fp.agreed_unit === 'string' && fp.agreed_unit.trim() ? fp.agreed_unit.trim() : null,
+          unitWeightKg: formatOptionalDecimal(fp.unit_weight_kg, 4),
+          pricingMode: mode,
+          unitPrice: mode === 'unit_price' ? formatOptionalDecimal(fp.unit_price, 6) : null,
+          lineTotalAmount: mode === 'total_amount' ? formatOptionalDecimal(fp.line_total_amount, 2) : null,
+          taxRate: formatOptionalDecimal(fp.tax_rate, 2),
+          taxBasis: normalizeTaxBasis(fp.tax_basis),
+          tradeTerm: (fp.trade_term as LegalContract['tradeTerm']) ?? null,
+          priceBasis: normalizePriceBasis(fp.price_basis),
+          paymentDays: normalizePaymentDays(fp.payment_days),
+        })
+        folioProductsByContract.set(cid, list)
+      }
+    } catch (error) {
+      if (!isMissingRelationOrSchemaError(error) && !isUndefinedColumnError(error)) throw error
+    }
+
+    const localByFolioProductId = new Map<string, string>()
+    try {
+      const bindings = await this.pool.query<QueryResultRow & { source_id: string; folio_record_id: string }>(
+        "select source_id, folio_record_id from folio_source_bindings where source_table = 'products' and status = 'active'",
+      )
+      for (const b of bindings.rows) {
+        localByFolioProductId.set(String(b.folio_record_id), String(b.source_id))
+      }
+    } catch (error) {
+      if (!isMissingRelationOrSchemaError(error)) throw error
+    }
+
+    return contracts.map((contract) => {
+      if (!contract.folioContractId || contract.status === 'terminated' || confirmedContractIds.has(contract.id)) {
+        return contract
+      }
+      const fc = fcById.get(contract.folioContractId)
+      if (!fc || parseTimestampMs(fc.updated_at) <= parseTimestampMs(contract.updatedAt)) return contract
+
+      const nextTotalAmount = formatOptionalDecimal(fc.total_amount, 2) ?? contract.totalAmount
+      const nextCurrency = fc.currency ?? contract.currency
+      const nextTitle = fc.title ?? contract.title
+      const nextTaxBasis = normalizeTaxBasis(fc.tax_basis) ?? contract.taxBasis
+      const nextTradeTerm = (fc.trade_term as LegalContract['tradeTerm']) ?? contract.tradeTerm
+      const nextPriceBasis = normalizePriceBasis(fc.price_basis) ?? contract.priceBasis
+      const nextPaymentDays = normalizePaymentDays(fc.payment_days) ?? contract.paymentDays
+      const hasStageHistory = Boolean(contract.lines?.some((l) => l.validFrom || l.validTo))
+      const fps = folioProductsByContract.get(contract.folioContractId) ?? []
+      if (hasStageHistory || !fps.length) {
+        return {
+          ...contract,
+          title: nextTitle,
+          currency: nextCurrency,
+          totalAmount: nextTotalAmount,
+          taxBasis: nextTaxBasis,
+          tradeTerm: nextTradeTerm,
+          priceBasis: nextPriceBasis,
+          paymentDays: nextPaymentDays,
+        }
+      }
+
+      const nextLines = (contract.lines ?? []).map((line) => {
+        const matched =
+          (line.folioContractProductId ? fps.find((fp) => fp.id === line.folioContractProductId) : undefined) ??
+          fps.find((fp) => (localByFolioProductId.get(fp.productId) ?? fp.productId) === line.productId)
+        if (!matched) return line
+        return {
+          ...line,
+          quantity: matched.quantity,
+          quantityUnit: matched.quantityUnit,
+          unitWeightKg: matched.unitWeightKg,
+          pricingMode: matched.pricingMode,
+          unitPrice: matched.unitPrice,
+          totalAmount: matched.lineTotalAmount,
+          taxRate: matched.taxRate,
+          taxBasis: matched.taxBasis ?? nextTaxBasis ?? line.taxBasis,
+          tradeTerm: matched.tradeTerm ?? nextTradeTerm ?? line.tradeTerm,
+          priceBasis: matched.priceBasis ?? nextPriceBasis ?? line.priceBasis,
+          paymentDays: matched.paymentDays ?? nextPaymentDays ?? line.paymentDays,
+        }
+      })
+      const soleFp = fps.length === 1 ? fps[0]! : null
+      return {
+        ...contract,
+        title: nextTitle,
+        currency: nextCurrency,
+        totalAmount: nextTotalAmount,
+        taxBasis: nextTaxBasis,
+        tradeTerm: nextTradeTerm,
+        priceBasis: nextPriceBasis,
+        paymentDays: nextPaymentDays,
+        quantity: soleFp ? soleFp.quantity : contract.quantity,
+        quantityUnit: soleFp ? soleFp.quantityUnit : contract.quantityUnit,
+        pricingMode: soleFp ? soleFp.pricingMode : contract.pricingMode,
+        unitPrice: soleFp ? soleFp.unitPrice : contract.unitPrice,
+        taxRate: soleFp ? soleFp.taxRate : contract.taxRate,
+        lines: nextLines,
+      }
+    })
+  }
+
+  async ensureExternalDataSynced(options: ExternalSyncOptions = {}): Promise<void> {
     if (!('connect' in this.pool)) return
-    if (this.syncInFlight) return this.syncInFlight
+    const scope = options.scope ?? 'all'
+    const force = Boolean(options.force)
+
+    while (this.syncInFlight) {
+      await this.syncInFlight
+    }
+
+    const current = await this.probeExternalWatermarks()
+    const needMaster = current.master !== 'absent' && (force || current.master !== this.lastMasterWatermark)
+    const needContracts =
+      scope !== 'master' &&
+      current.contracts !== 'absent' &&
+      (force || needMaster || current.contracts !== this.lastContractWatermark)
+    const needPacta =
+      scope === 'all' &&
+      current.pacta !== 'absent' &&
+      (force || needContracts || current.pacta !== this.lastPactaWatermark)
+
+    if (!needMaster && !needContracts && !needPacta) return
+
     const pool = this.pool as Pool
     const run = (async () => {
       try {
-        await syncFolioMasterDataToRicher(pool).catch(() => undefined)
-        await syncFolioContractsToRicher(pool).catch(() => undefined)
-        const pactaPresent = this.pactaTablesConfirmed || await hasPactaTables(pool)
-        if (pactaPresent) {
-          this.pactaTablesConfirmed = true
-          await withTransaction(pool, (client) =>
-            syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true }),
-          ).catch(() => undefined)
+        if (needMaster) {
+          await syncFolioMasterDataToRicher(pool).catch((error) => {
+            if (isMissingRelationOrSchemaError(error)) return
+            throw error
+          })
+          this.lastMasterWatermark = current.master
         }
-      } catch {
-        // Non-fatal: isolated tests or read-only replicas proceed with existing rows.
+        if (needContracts) {
+          await syncFolioContractsToRicher(pool).catch((error) => {
+            if (isMissingRelationOrSchemaError(error)) return
+            throw error
+          })
+          this.lastContractWatermark = current.contracts
+        }
+        if (needPacta) {
+          const pactaPresent = this.pactaTablesConfirmed || (await hasPactaTables(pool))
+          if (pactaPresent) {
+            this.pactaTablesConfirmed = true
+            await withTransaction(pool, (client) =>
+              syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true }),
+            ).catch((error) => {
+              if (isMissingRelationOrSchemaError(error)) return
+              throw error
+            })
+          }
+          this.lastPactaWatermark = current.pacta
+        }
       } finally {
         this.syncInFlight = null
       }
@@ -76,7 +441,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return run
   }
 
-  private async ensureReminderSettlementTable(): Promise<void> {
+  async ensureReminderSettlementTable(): Promise<void> {
     if (this.reminderTableReady) return
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS payment_reminder_settlements (
@@ -85,15 +450,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         settled_at timestamptz NOT NULL DEFAULT now(),
         settled_by_auth_user_id text NOT NULL,
         note text NOT NULL DEFAULT ''
-      );
-      CREATE INDEX IF NOT EXISTS idx_payment_reminder_settlements_direction ON payment_reminder_settlements (direction);
+      )
     `)
+    await this.pool.query(
+      `CREATE INDEX IF NOT EXISTS idx_payment_reminder_settlements_direction ON payment_reminder_settlements (direction)`,
+    )
     this.reminderTableReady = true
-  }
-
-   async assertFolioSourceAvailable(_client: Queryable, _sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', _sourceId: string) {
-    // Master data lives directly in the unified Core PG database; no cross-DB intake/polling gate.
-    void _client; void _sourceTable; void _sourceId
   }
 
    async insertContractEvidence(client: PoolClient, contractId: string, revisionId: string, input: ContractEvidenceDocumentInput, actor: RicherActor) {
@@ -163,13 +525,22 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const refreshed = (await loadContracts(client, actor, contract.id))[0]!
     return refreshed.executionBases!.find(basis => basis.id === id)!
   }
-  async listParties() { return repo_listParties.call(this) }
-  async listCustomerGroups() { return repo_listCustomerGroups.call(this) }
+  async listParties(_actor?: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'master' })
+    return repo_listParties.call(this)
+  }
+  async listCustomerGroups(_actor?: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'master' })
+    return repo_listCustomerGroups.call(this)
+  }
   async createCustomerGroup(input: CustomerGroupInput, actor: RicherActor) { return repo_createCustomerGroup.call(this, input, actor) }
   async updateCustomerGroup(id: string, input: CustomerGroupInput & { status: CustomerGroup['status'] }, actor: RicherActor) { return repo_updateCustomerGroup.call(this, id, input, actor) }
   async updateCustomerGroupBusinessSettings(id: string, input: CustomerGroupBusinessSettingsInput, actor: RicherActor) { return repo_updateCustomerGroupBusinessSettings.call(this, id, input, actor) }
   async deleteCustomerGroup(id: string, actor: RicherActor) { return repo_deleteCustomerGroup.call(this, id, actor) }
-  async listBusinessPortfolios(actor: RicherActor) { return repo_listBusinessPortfolios.call(this, actor) }
+  async listBusinessPortfolios(actor: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'master' })
+    return repo_listBusinessPortfolios.call(this, actor)
+  }
   async createBusinessPortfolio(input: BusinessPortfolioInput, actor: RicherActor) { return repo_createBusinessPortfolio.call(this, input, actor) }
   async updateBusinessPortfolio(id: string, input: UpdateBusinessPortfolioInput, actor: RicherActor) { return repo_updateBusinessPortfolio.call(this, id, input, actor) }
   async deleteBusinessPortfolio(id: string, actor: RicherActor) { return repo_deleteBusinessPortfolio.call(this, id, actor) }
@@ -181,12 +552,18 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createCustomerTitle(input: CustomerTitleInput, actor: RicherActor) { return repo_createCustomerTitle.call(this, input, actor) }
   async updateCustomerTitle(id: string, input: CustomerTitleInput & { status: CustomerTitle['status'] }, actor: RicherActor) { return repo_updateCustomerTitle.call(this, id, input, actor) }
   async deleteCustomerTitle(id: string, actor: RicherActor) { return repo_deleteCustomerTitle.call(this, id, actor) }
-  async listOwnEntities() { return repo_listOwnEntities.call(this) }
+  async listOwnEntities(_actor?: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'master' })
+    return repo_listOwnEntities.call(this)
+  }
   async createOwnEntity(input: OwnEntityInput, actor: RicherActor) { return repo_createOwnEntity.call(this, input, actor) }
   async updateOwnEntity(id: string, input: OwnEntityInput & { status: OwnEntity['status'] }, actor: RicherActor) { return repo_updateOwnEntity.call(this, id, input, actor) }
   async updateOwnEntityBusinessSettings(id: string, input: OwnEntityBusinessSettingsInput, actor: RicherActor) { return repo_updateOwnEntityBusinessSettings.call(this, id, input, actor) }
   async deleteOwnEntity(id: string, actor: RicherActor) { return repo_deleteOwnEntity.call(this, id, actor) }
-  async listProducts() { return repo_listProducts.call(this) }
+  async listProducts(_actor?: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'master' })
+    return repo_listProducts.call(this)
+  }
   async createProduct(input: CreateProductInput, actor: RicherActor) { return repo_createProduct.call(this, input, actor) }
   async updateProduct(id: string, input: UpdateProductInput, actor: RicherActor) { return repo_updateProduct.call(this, id, input, actor) }
   async updateProductBusinessSettings(id: string, input: ProductBusinessSettingsInput, actor: RicherActor) { return repo_updateProductBusinessSettings.call(this, id, input, actor) }
@@ -202,8 +579,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) { return repo_updateDeal.call(this, id, input, actor) }
   async deleteDeal(id: string, actor: RicherActor) { return repo_deleteDeal.call(this, id, actor) }
   async archiveDeal(id: string, actor: RicherActor) { return repo_archiveDeal.call(this, id, actor) }
-  async listExecutions(actor: RicherActor, dealId?: string) {
-    await this.ensureExternalDataSynced()
+  async listExecutions(actor: RicherActor, dealId?: string, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
     return repo_listExecutions.call(this, actor, dealId)
   }
   async createExecution(input: CreateExecutionInput, actor: RicherActor) {
@@ -461,8 +838,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async updateContractQuotaDeductionBasis(contractId: string, basis: QuotaDeductionBasis, actor: RicherActor) {
     return updateContractQuotaDeductionBasis(this.pool, contractId, basis, actor)
   }
-  async getFulfillmentOverview(actor: RicherActor) {
-    await this.ensureExternalDataSynced()
+  async getFulfillmentOverview(actor: RicherActor, options?: ReadSyncOptions) {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
     return buildFulfillmentOverview(this.pool, actor, (q, a) => this.loadFreight(q, a))
   }
   async syncPactaFulfillments(input: SyncPactaFulfillmentsInput, actor: RicherActor) {
@@ -479,8 +856,18 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
    async loadFreight(queryable: Queryable, actor: RicherActor, id?: string) { return repo_loadFreight.call(this, queryable, actor, id) }
    async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) { return repo_refreshSnapshot.call(this, client, executionId, actor, overrides) }
 
-  async listLegalContracts(actor: RicherActor, dealId?: string) {
-    await this.ensureExternalDataSynced()
+  async listLegalContracts(actor: RicherActor, dealId?: string, options?: ReadSyncOptions) {
+    if (options?.readonlyPreview) {
+      const [contracts, wm] = await Promise.all([
+        repo_listLegalContracts.call(this, actor, dealId),
+        this.probeExternalWatermarks(),
+      ])
+      if (wm.contracts !== 'absent' && wm.contracts !== this.lastContractWatermark) {
+        return this.overlayFolioContractPricesReadonly(contracts)
+      }
+      return contracts
+    }
+    await this.ensureExternalDataSynced({ scope: 'contracts' })
     return repo_listLegalContracts.call(this, actor, dealId)
   }
 
@@ -614,10 +1001,13 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async verifiedProfitReview(dealId: string, filters: { month: string; currency: Currency }, actor: RicherActor): Promise<VerifiedProfitReview> { return repo_verifiedProfitReview.call(this, dealId, filters, actor) }
 
-  async contributionReport(actor: RicherActor, filters: ContributionFilters): Promise<ContributionReport> { return repo_contributionReport.call(this, actor, filters) }
+  async contributionReport(actor: RicherActor, filters: ContributionFilters, options?: ReadSyncOptions): Promise<ContributionReport> {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
+    return repo_contributionReport.call(this, actor, filters)
+  }
 
-  async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}): Promise<ReportingSummary> {
-    await this.ensureExternalDataSynced()
+  async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}, options?: ReadSyncOptions): Promise<ReportingSummary> {
+    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
     const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month } = normalizedReportingFilters(filters)
     const allContracts = await loadContracts(this.pool, actor)
     const dealsMatchingProduct = productId
@@ -633,7 +1023,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     )
     const dealIds = new Set(deals.map(deal => deal.id))
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
-    const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
+    const [parties, products] = await Promise.all([
+      this.listParties(actor, options),
+      this.listProducts(actor, options),
+    ])
     const partyById = new Map(parties.map(party => [party.id, party]))
     const contracts = allContracts
     const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
@@ -749,8 +1142,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async listAudit() { return repo_listAudit.call(this) }
 
   async getBootstrapWatermark(): Promise<string> {
-    await this.ensureReminderSettlementTable()
-    const [portfoliosRes, groupsRes, dealsRes, settlementsRes] = await Promise.all([
+    const [portfoliosRes, groupsRes, dealsRes, settlementsRes, externalWm] = await Promise.all([
       this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
         'select count(*)::int as cnt, max(updated_at) as max_updated from business_portfolios',
       ),
@@ -760,9 +1152,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       this.pool.query<QueryResultRow & { cnt: number | string; max_updated: Date | string | null }>(
         'select count(*)::int as cnt, max(updated_at) as max_updated from trade_deals',
       ),
-      this.pool.query<QueryResultRow & { cnt: number | string; max_settled: Date | string | null }>(
-        'select count(*)::int as cnt, max(settled_at) as max_settled from payment_reminder_settlements',
-      ),
+      this.pool
+        .query<QueryResultRow & { cnt: number | string; max_settled: Date | string | null }>(
+          'select count(*)::int as cnt, max(settled_at) as max_settled from payment_reminder_settlements',
+        )
+        .catch((error) => {
+          if (isMissingRelationOrSchemaError(error)) {
+            return { rows: [] as Array<QueryResultRow & { cnt: number | string; max_settled: Date | string | null }> }
+          }
+          throw error
+        }),
+      this.probeExternalWatermarks(),
     ])
     const fmt = (row?: { cnt?: number | string; max_updated?: Date | string | null; max_settled?: Date | string | null }) => {
       if (!row) return '0:'
@@ -775,18 +1175,37 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       fmt(groupsRes.rows[0]),
       fmt(dealsRes.rows[0]),
       fmt(settlementsRes.rows[0]),
+      externalWm.master,
+      externalWm.contracts,
+      externalWm.pacta,
     ].join('|')
   }
 
   async listReminderSettlements(): Promise<PaymentReminderSettlement[]> {
-    await this.ensureReminderSettlementTable()
-    const rows = (await this.pool.query<QueryResultRow & {
-      reminder_key: string
-      direction: 'payable' | 'receivable'
-      settled_at: Date | string
-      settled_by_auth_user_id: string
-      note: string
-    }>('select reminder_key,direction,settled_at,settled_by_auth_user_id,note from payment_reminder_settlements order by settled_at desc')).rows
+    const rows = (
+      await this.pool
+        .query<QueryResultRow & {
+          reminder_key: string
+          direction: 'payable' | 'receivable'
+          settled_at: Date | string
+          settled_by_auth_user_id: string
+          note: string
+        }>('select reminder_key,direction,settled_at,settled_by_auth_user_id,note from payment_reminder_settlements order by settled_at desc')
+        .catch((error) => {
+          if (isMissingRelationOrSchemaError(error)) {
+            return {
+              rows: [] as Array<QueryResultRow & {
+                reminder_key: string
+                direction: 'payable' | 'receivable'
+                settled_at: Date | string
+                settled_by_auth_user_id: string
+                note: string
+              }>,
+            }
+          }
+          throw error
+        })
+    ).rows
     return rows.map((row) => ({
       reminderKey: row.reminder_key,
       direction: row.direction,

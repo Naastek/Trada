@@ -234,32 +234,35 @@ export type CustomerGroupBusinessSettingsInput = Partial<Pick<CustomerGroup, 'st
 export type OwnEntityBusinessSettingsInput = Partial<Pick<OwnEntity, 'status'>>
 export type ProductBusinessSettingsInput = Partial<Pick<UpdateProductInput, 'categoryId' | 'status'>>
 
+export type ReadSyncOptions = { readonlyPreview?: unknown }
+export type ExternalSyncOptions = { scope?: 'all' | 'master' | 'contracts'; force?: boolean }
+
 export interface RicherBusinessRepository {
   listCategories(actor: RicherActor): Promise<Category[]>
   createCategory(name: string, actor: RicherActor): Promise<Category>
   updateCategory(id: string, name: string, status: Category['status'], actor: RicherActor): Promise<Category>
   deleteCategory(id: string, actor: RicherActor): Promise<void>
-  listOwnEntities(actor: RicherActor): Promise<OwnEntity[]>
+  listOwnEntities(actor: RicherActor, options?: ReadSyncOptions): Promise<OwnEntity[]>
   createOwnEntity(input: OwnEntityInput, actor: RicherActor): Promise<OwnEntity>
   updateOwnEntity(id: string, input: OwnEntityInput & { status: OwnEntity['status'] }, actor: RicherActor): Promise<OwnEntity>
   updateOwnEntityBusinessSettings(id: string, input: OwnEntityBusinessSettingsInput, actor: RicherActor): Promise<OwnEntity>
   deleteOwnEntity(id: string, actor: RicherActor): Promise<void>
-  listProducts(actor: RicherActor): Promise<Product[]>
+  listProducts(actor: RicherActor, options?: ReadSyncOptions): Promise<Product[]>
   createProduct(input: CreateProductInput, actor: RicherActor): Promise<Product>
   updateProduct(id: string, input: UpdateProductInput, actor: RicherActor): Promise<Product>
   updateProductBusinessSettings(id: string, input: ProductBusinessSettingsInput, actor: RicherActor): Promise<Product>
   deleteProduct(id: string, actor: RicherActor): Promise<void>
-  listParties(actor: RicherActor): Promise<Party[]>
+  listParties(actor: RicherActor, options?: ReadSyncOptions): Promise<Party[]>
   createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
   updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
   updatePartyBusinessSettings(id: string, input: PartyBusinessSettingsInput, actor: RicherActor): Promise<Party>
   deleteParty(id: string, actor: RicherActor): Promise<void>
-  listCustomerGroups(actor: RicherActor): Promise<CustomerGroup[]>
+  listCustomerGroups(actor: RicherActor, options?: ReadSyncOptions): Promise<CustomerGroup[]>
   createCustomerGroup(input: CustomerGroupInput, actor: RicherActor): Promise<CustomerGroup>
   updateCustomerGroup(id: string, input: CustomerGroupInput & { status: CustomerGroup['status'] }, actor: RicherActor): Promise<CustomerGroup>
   updateCustomerGroupBusinessSettings(id: string, input: CustomerGroupBusinessSettingsInput, actor: RicherActor): Promise<CustomerGroup>
   deleteCustomerGroup(id: string, actor: RicherActor): Promise<void>
-  listBusinessPortfolios(actor: RicherActor): Promise<BusinessPortfolio[]>
+  listBusinessPortfolios(actor: RicherActor, options?: ReadSyncOptions): Promise<BusinessPortfolio[]>
   createBusinessPortfolio(input: BusinessPortfolioInput, actor: RicherActor): Promise<BusinessPortfolio>
   updateBusinessPortfolio(id: string, input: UpdateBusinessPortfolioInput, actor: RicherActor): Promise<BusinessPortfolio>
   deleteBusinessPortfolio(id: string, actor: RicherActor): Promise<void>
@@ -273,16 +276,16 @@ export interface RicherBusinessRepository {
   updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
   archiveDeal(id: string, actor: RicherActor): Promise<TradeDeal>
   deleteDeal(id: string, actor: RicherActor): Promise<void>
-  listExecutions(actor: RicherActor, dealId?: string): Promise<Execution[]>
+  listExecutions(actor: RicherActor, dealId?: string, options?: ReadSyncOptions): Promise<Execution[]>
   createExecution(input: CreateExecutionInput, actor: RicherActor): Promise<Execution>
   listFreight(actor: RicherActor): Promise<FreightOrder[]>
   createFreight(input: CreateFreightInput, actor: RicherActor): Promise<FreightOrder>
   updateContractQuotaDeductionBasis(contractId: string, basis: QuotaDeductionBasis, actor: RicherActor): Promise<LegalContract>
-  getFulfillmentOverview(actor: RicherActor): Promise<RicherFulfillmentOverview>
+  getFulfillmentOverview(actor: RicherActor, options?: ReadSyncOptions): Promise<RicherFulfillmentOverview>
   syncPactaFulfillments(input: SyncPactaFulfillmentsInput, actor: RicherActor): Promise<SyncPactaFulfillmentsResult>
   allocateVehicleGroupFreight(input: AllocateVehicleFreightInput, actor: RicherActor): Promise<FreightOrder>
   resolveExecutionVariance(executionId: string, input: ResolveVarianceSpecialLossInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<{ amountItem: ContractAmountItem; execution: Execution }>
-  listLegalContracts(actor: RicherActor, dealId?: string): Promise<LegalContract[]>
+  listLegalContracts(actor: RicherActor, dealId?: string, options?: ReadSyncOptions): Promise<LegalContract[]>
   listContractLinks(actor: RicherActor, dealId?: string): Promise<ContractLink[]>
   createContractLink(input: CreateContractLinkInput, actor: RicherActor): Promise<ContractLink>
   deleteContractLink(id: string, actor: RicherActor): Promise<void>
@@ -317,15 +320,15 @@ export interface RicherBusinessRepository {
   insertDocument(input: InsertDocumentInput, actor: RicherActor): Promise<RicherDocument>
   listDocuments(actor: RicherActor): Promise<RicherDocument[]>
   getDocument(id: string, actor: RicherActor): Promise<RicherDocument | null>
-  reportingSummary(actor: RicherActor, filters?: ReportingFilters): Promise<ReportingSummary>
-  contributionReport(actor: RicherActor, filters: ContributionFilters): Promise<ContributionReport>
+  reportingSummary(actor: RicherActor, filters?: ReportingFilters, options?: ReadSyncOptions): Promise<ReportingSummary>
+  contributionReport(actor: RicherActor, filters: ContributionFilters, options?: ReadSyncOptions): Promise<ContributionReport>
   listVerifiedProfitDeclarations(actor: RicherActor, filters?: { dealId?: string; month?: string; currency?: Currency }): Promise<VerifiedProfitDeclaration[]>
   createVerifiedProfitDeclaration(dealId: string, input: CreateVerifiedProfitDeclarationInput, actor: RicherActor): Promise<VerifiedProfitDeclaration>
   verifiedProfitReview(dealId: string, filters: { month: string; currency: Currency }, actor: RicherActor): Promise<VerifiedProfitReview>
   rebuildReporting(actor: RicherActor): Promise<ReportingSummary>
   recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor): Promise<void>
   listAudit(actor: RicherActor): Promise<AuditEvent[]>
-  ensureExternalDataSynced?(): Promise<void>
+  ensureExternalDataSynced?(options?: ExternalSyncOptions): Promise<void>
   getBootstrapWatermark?(): Promise<string>
   listReminderSettlements(): Promise<import('./domain.js').PaymentReminderSettlement[]>
   settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<import('./domain.js').PaymentReminderSettlement>

@@ -10,6 +10,7 @@ import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
 
 import { hashPassword } from '../../server/auth/password'
+import { hashSessionToken } from '../../server/auth/session'
 import { createApp, type CreateAppOptions } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
 import type { ModuleAdminClient } from '../../server/moduleAdminClient'
@@ -688,12 +689,13 @@ describe('PassAuth module grants', () => {
       repository.setModuleGrant(account.id, moduleKey, true)
     }
     repository.setModuleGrant(debugTarget.id, 'stoka', true)
-    const existingDebug = repository.createPermissionDebugSession({
-      actorAccountId: account.id,
-      targetAccountId: debugTarget.id,
-      moduleKey: 'stoka',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    })
+    const legacyDebugToken = 'legacy-debug-stoka-fixture'
+    const legacyDb = new DatabaseSync(sqlitePath)
+    legacyDb.prepare(
+      `insert into permission_debug_sessions (id, actor_account_id, target_account_id, module_key, token_hash, created_at, expires_at, revoked_at)
+       values ('legacy-dbg-stoka', ?, ?, 'stoka', ?, ?, ?, null)`,
+    ).run(account.id, debugTarget.id, hashSessionToken(legacyDebugToken), new Date().toISOString(), new Date(Date.now() + 60_000).toISOString())
+    legacyDb.close()
     const app = await createTestServer()
     const temporarySession = request.agent(app)
 
@@ -716,7 +718,7 @@ describe('PassAuth module grants', () => {
 
     await temporarySession
       .get('/internal/passauth/module-access/stoka')
-      .set('Cookie', `passauth_debug_stoka=${existingDebug.token}`)
+      .set('Cookie', `passauth_debug_stoka=${legacyDebugToken}`)
       .expect(401, { message: '请先在 PassAuth 修改临时密码' })
   })
 

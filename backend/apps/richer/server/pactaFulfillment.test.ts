@@ -4,17 +4,18 @@ import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { applyOverrideAddendumToParent, createFolioContract } from '@trada/core-db/folio-master'
+import { applyOverrideAddendumToParent, createFolioContract, updateFolioContract } from '@trada/core-db/folio-master'
 import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
   recordPactaReceipt,
 } from '@trada/core-db/pacta-fulfillment'
 import { ensureCoreSchema } from '@trada/core-db/folio-read'
-import { listActiveOverrideRetroactiveGrants } from '@trada/core-db/richer-finance'
+import { listActiveOverrideRetroactiveGrants, type RicherFulfillmentFeedItem } from '@trada/core-db/richer-finance'
 import { createApp } from './createApp.js'
 import type { Execution, LegalContract } from './domain.js'
 import { FileDocumentStorage } from './documentStorage.js'
+import { pairFeedItemAllocations } from './pactaFulfillment.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { PostgresProfileRepository } from './profileRepository.js'
 
@@ -1154,6 +1155,350 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       // Grant for exec1 is now consumed
       const remainingGrants = await listActiveOverrideRetroactiveGrants(pool, [exec1.id, exec2.id])
       expect(remainingGrants).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[V2 Wave 1B] aligns Richer pairFeedItemAllocations with canonical MxN truth: never fabricates 1:1 FIFO pairs for ambiguous 60/40 x 50/50 lines, and honors explicit paired_allocation_id', () => {
+    const baseItem: RicherFulfillmentFeedItem = {
+      fulfillmentLineId: 'fl-mxn-1',
+      dispatchBatchId: 'db-mxn-1',
+      batchCode: 'DB-MXN-1',
+      businessType: 'normal_trade',
+      fulfillmentStatus: 'in_transit',
+      pickupStatus: 'picked_up',
+      receiptStatus: 'pending_receipt',
+      productId: 'f-prod-1',
+      packageUnit: '箱',
+      unitWeightKg: 16,
+      orderedBoxQty: 100,
+      orderedQtyTon: 1.6,
+      pickupBoxQty: 100,
+      pickupQtyTon: 1.6,
+      receivedBoxQty: null,
+      receivedQtyTon: null,
+      varianceBoxQty: null,
+      varianceReason: null,
+      returnDisposition: null,
+      orderDate: '2026-06-01',
+      pickupDate: '2026-06-02',
+      shippingDate: '2026-06-02',
+      arrivalDate: '2026-06-05',
+      actualReceivedDate: null,
+      vehicleGroup: null,
+      purchaseAllocations: [
+        { allocationId: 'pa-1', folioContractId: 'fc-p1', pairedAllocationId: null, allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'pa-2', folioContractId: 'fc-p2', pairedAllocationId: null, allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+      saleAllocations: [
+        { allocationId: 'sa-1', folioContractId: 'fc-s1', pairedAllocationId: null, allocatedOrderedBoxQty: 50, allocatedPickupBoxQty: 50, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'sa-2', folioContractId: 'fc-s2', pairedAllocationId: null, allocatedOrderedBoxQty: 50, allocatedPickupBoxQty: 50, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+    }
+
+    // Ambiguous 2x2 without paired_allocation_id -> ZERO 1:1 paired units (NO 50/10/40 FIFO fabrication!)
+    const ambiguousUnits = pairFeedItemAllocations(baseItem)
+    expect(ambiguousUnits.filter((u) => u.purchaseAllocationId && u.saleAllocationId)).toHaveLength(0)
+    expect(ambiguousUnits.filter((u) => u.purchaseAllocationId && !u.saleAllocationId).map((u) => [u.purchaseAllocationId, u.orderedQty])).toEqual([
+      ['pa-1', 60],
+      ['pa-2', 40],
+    ])
+    expect(ambiguousUnits.filter((u) => !u.purchaseAllocationId && u.saleAllocationId).map((u) => [u.saleAllocationId, u.orderedQty])).toEqual([
+      ['sa-1', 50],
+      ['sa-2', 50],
+    ])
+
+    // Explicit conserved paired_allocation_id (60<->60, 40<->40) -> strictly 2 deterministic paired units!
+    const explicitItem: RicherFulfillmentFeedItem = {
+      ...baseItem,
+      purchaseAllocations: [
+        { allocationId: 'pa-1', folioContractId: 'fc-p1', pairedAllocationId: 'sa-1', allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'pa-2', folioContractId: 'fc-p2', pairedAllocationId: 'sa-2', allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+      saleAllocations: [
+        { allocationId: 'sa-1', folioContractId: 'fc-s1', pairedAllocationId: 'pa-1', allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'sa-2', folioContractId: 'fc-s2', pairedAllocationId: 'pa-2', allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+    }
+    const explicitUnits = pairFeedItemAllocations(explicitItem)
+    expect(explicitUnits).toHaveLength(2)
+    expect(explicitUnits.map((u) => [u.purchaseAllocationId, u.saleAllocationId, u.orderedQty])).toEqual([
+      ['pa-1', 'sa-1', 60],
+      ['pa-2', 'sa-2', 40],
+    ])
+  })
+
+  it('[V2 Wave 1B] GET /api/bootstrap executes ZERO write/sync SQL on 200 and on If-None-Match 304', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-bootstrap-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+      // Simulate server startup sync (index.ts) before serving read traffic
+      await repo.ensureExternalDataSynced()
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+
+      const executedSql: string[] = []
+      const origQuery = pool.query.bind(pool)
+      pool.query = ((sql: unknown, ...rest: unknown[]) => {
+        if (typeof sql === 'string') executedSql.push(sql)
+        return origQuery(sql as never, ...(rest as []))
+      }) as typeof pool.query
+
+      const first = await request(app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+      const etag = first.headers.etag
+      expect(etag).toBeTruthy()
+      const writeSqlOn200 = executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s))
+      expect(writeSqlOn200).toHaveLength(0)
+
+      executedSql.length = 0
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag).expect(304)
+      const writeSqlOn304 = executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s))
+      expect(writeSqlOn304).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[V2 Redline Blocker 1] reflects unlocked Folio price edit (120 -> 220, 120,000 -> 220,000) immediately via watermark probe while keeping unchanged reads, 304, and readonlyPreview at ZERO write SQL', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-folio-price-wm-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+
+      const folioPurchase = await createFolioContract(pool, {
+        title: '爱味客未锁账采购合同 WM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 120000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 120,
+            lineTotalAmount: 120000,
+            taxRate: 13,
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+
+      // Startup sync primes Richer & watermarks
+      await repo.ensureExternalDataSynced()
+
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+
+      const executedSql: string[] = []
+      const spyQuery = <T extends { query: (...args: unknown[]) => unknown }>(q: T): T => {
+        const orig = q.query.bind(q)
+        q.query = ((sql: unknown, ...rest: unknown[]) => {
+          if (typeof sql === 'string') executedSql.push(sql)
+          return orig(sql, ...rest)
+        }) as T['query']
+        return q
+      }
+      spyQuery(pool)
+      const origConnect = pool.connect.bind(pool)
+      pool.connect = (async () => spyQuery(await origConnect())) as typeof pool.connect
+      const writeSqlCount = () =>
+        executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s)).length
+
+      // 1. Initial reads see 120 / 120,000 with ZERO write SQL
+      executedSql.length = 0
+      const boot1 = await request(app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+      const etag1 = boot1.headers.etag
+      expect(etag1).toBeTruthy()
+      const list1 = await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      const c1 = (list1.body.legalContracts as LegalContract[]).find((c) => c.folioContractId === folioPurchase.id)!
+      expect(Number(c1.unitPrice)).toBe(120)
+      expect(Number(c1.lines?.[0]?.unitPrice)).toBe(120)
+      expect(Number(c1.totalAmount)).toBe(120000)
+      expect(writeSqlCount()).toBe(0)
+
+      // Unchanged If-None-Match hits 304 with ZERO write SQL
+      executedSql.length = 0
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag1).expect(304)
+      expect(writeSqlCount()).toBe(0)
+
+      // 2. Folio updates unlocked contract price 120 -> 220 (total 120,000 -> 220,000)
+      await updateFolioContract(pool, folioPurchase.id, {
+        expectedVersion: folioPurchase.version,
+        title: '爱味客未锁账采购合同 WM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 220000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 220,
+            lineTotalAmount: 220000,
+            taxRate: 13,
+          },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+
+      // 3. Old ETag MUST NOT return stale 304; immediately busts to 200 and refreshes!
+      const boot2 = await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag1).expect(200)
+      const etag2 = boot2.headers.etag
+      expect(etag2).toBeTruthy()
+      expect(etag2).not.toBe(etag1)
+
+      // 4. GET /api/legal-contracts immediately reflects 220 / 220,000
+      const list2 = await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      const c2 = (list2.body.legalContracts as LegalContract[]).find((c) => c.folioContractId === folioPurchase.id)!
+      expect(Number(c2.unitPrice)).toBe(220)
+      expect(Number(c2.lines?.[0]?.unitPrice)).toBe(220)
+      expect(Number(c2.totalAmount)).toBe(220000)
+
+      // 5. Subsequent unchanged reads & 304 return strictly to ZERO write SQL
+      executedSql.length = 0
+      await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag2).expect(304)
+      expect(writeSqlCount()).toBe(0)
+
+      // 6. Exact Verifier counterexample: unlocked contract at 1000 boxes @ 120 = 120,000 is updated in Folio
+      // simultaneously to 800 boxes @ 220 = 176,000; first HTTP readonlyPreview read via /api/bootstrap and
+      // /api/legal-contracts MUST return 800 / 220 / 176,000 consistently on both header & line with ZERO write SQL!
+      const folioPreviewContract = await createFolioContract(pool, {
+        title: '只读预览双改采购合同 WM-PV-02',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 120000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 120,
+            lineTotalAmount: 120000,
+            taxRate: 13,
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+      await repo.ensureExternalDataSynced()
+
+      await updateFolioContract(pool, folioPreviewContract.id, {
+        expectedVersion: folioPreviewContract.version,
+        title: '只读预览双改采购合同 WM-PV-02',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-sup-1'],
+        currency: 'CNY',
+        totalAmount: 176000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 45,
+        productQuotas: [
+          {
+            productId: 'f-prod-1',
+            agreedQuantity: 800,
+            agreedUnit: '箱',
+            unitWeightKg: 16,
+            pricingMode: 'unit_price',
+            unitPrice: 220,
+            lineTotalAmount: 176000,
+            taxRate: 13,
+          },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+
+      const previewApp = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: {
+          platformAuthMode: 'required',
+          verifyPlatformAccess: async () => ({
+            moduleKey: 'richer',
+            accountId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            isPlatformAdmin: true,
+            readonlyPreview: {
+              id: 'pv-richer-1',
+              actor: { accountId: 'root-admin', username: 'root', displayName: '总管', isPlatformAdmin: true },
+              target: { accountId: admin.authUserId, username: 'admin', displayName: admin.displayName },
+              readOnly: true,
+              expiresAt: '2099-01-01T00:00:00.000Z',
+            },
+          }),
+        },
+      })
+
+      const previewHeaders = {
+        Cookie: 'passauth_session=ok; passauth_readonly_preview=ok',
+        'x-trada-preview-id': 'pv-richer-1',
+      }
+      executedSql.length = 0
+      const previewBoot = await request(previewApp).get('/api/bootstrap').set(previewHeaders).expect(200)
+      expect(previewBoot.headers['cache-control']).toBe('no-store')
+
+      const previewContractsRes = await request(previewApp).get('/api/legal-contracts').set(previewHeaders).expect(200)
+      expect(previewContractsRes.headers['cache-control']).toBe('no-store')
+      const cPreview = (previewContractsRes.body.legalContracts as LegalContract[]).find(
+        (c) => c.folioContractId === folioPreviewContract.id,
+      )!
+      expect(Number(cPreview.quantity)).toBe(800)
+      expect(cPreview.quantityUnit).toBe('箱')
+      expect(Number(cPreview.unitPrice)).toBe(220)
+      expect(Number(cPreview.totalAmount)).toBe(176000)
+      expect(cPreview.paymentDays).toBe(45)
+      expect(Number(cPreview.lines?.[0]?.quantity)).toBe(800)
+      expect(cPreview.lines?.[0]?.quantityUnit).toBe('箱')
+      expect(Number(cPreview.lines?.[0]?.unitPrice)).toBe(220)
+      expect(writeSqlCount()).toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

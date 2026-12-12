@@ -747,4 +747,31 @@ describe('GET /api/fulfillment-lineage security, isolation, and bounded folding'
     })
     expect(page2.body.lineage.batchCollapsedSummary).toBeNull()
   })
+
+  it('[V2 Redline Blocker 3B] strictly denies non-admin actors with empty customerGroupIds: [] across contracts, shared purchases, batches, and expenses', async () => {
+    const { store, adminApp, saleA, saleB, purchaseFormal, batchA } = await createLineageFixture()
+    await request(adminApp)
+      .put('/api/admin/users/empty-scope-lineage')
+      .send({
+        username: 'empty_lineage',
+        displayName: '零集团受限人员',
+        role: 'dispatcher',
+        customerGroupIds: [],
+      })
+      .expect(200)
+    const emptyApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'empty-scope-lineage',
+        username: 'empty_lineage',
+        displayName: '零集团受限人员',
+        isPlatformAdmin: false,
+      },
+    })
+
+    await request(emptyApp).get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleA.id}`).expect(403)
+    await request(emptyApp).get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${saleB.id}`).expect(403)
+    await request(emptyApp).get(`/api/fulfillment-lineage?rootKind=folio_contract&rootId=${purchaseFormal.id}`).expect(403)
+    await request(emptyApp).get(`/api/fulfillment-lineage?rootKind=dispatch_batch&rootId=${batchA.dispatchBatchId}`).expect(403)
+    await request(emptyApp).get('/api/fulfillment-lineage?rootKind=other_cost_item&rootId=cost-pool-1').expect(403)
+  })
 })

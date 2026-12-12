@@ -669,6 +669,7 @@ export function createApp(options: CreateAppOptions = {}) {
             query,
             productId,
             warehouseId,
+            readonlyPreview: (request as RicherAuthenticatedRequest).readonlyPreview,
           })
           response.json(result)
         } catch (error) {

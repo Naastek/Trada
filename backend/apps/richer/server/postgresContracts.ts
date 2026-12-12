@@ -16,7 +16,6 @@ import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocume
 import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
-import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { attachContractFulfillmentProgress, hasPactaTables, syncPactaFulfillmentsWithClient } from './pactaFulfillment.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContractLinkValidationRows,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { nowIso } from './postgresDealRows.js'
@@ -96,7 +95,6 @@ async function buildFolioProductQuotasFromRicher(
 }
 
 export async function repo_listLegalContracts(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
-    await syncFolioContractsToRicher(this.pool)
     const contracts = await loadContracts(this.pool, actor, undefined, dealId)
     return attachContractFulfillmentProgress(this.pool, contracts)
   }

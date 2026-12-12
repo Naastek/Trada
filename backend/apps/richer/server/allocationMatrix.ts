@@ -185,11 +185,12 @@ export async function buildRicherAllocationMatrix(
     query?: string | null
     productId?: string | null
     warehouseId?: string | null
+    readonlyPreview?: unknown
   },
 ): Promise<RicherAllocationMatrixResult> {
   const [contracts, executions, otherCosts, mwacMap] = await Promise.all([
-    repository.listLegalContracts(actor),
-    repository.listExecutions(actor),
+    repository.listLegalContracts(actor, undefined, { readonlyPreview: params.readonlyPreview }),
+    repository.listExecutions(actor, undefined, { readonlyPreview: params.readonlyPreview }),
     repository.listOtherCosts(actor),
     getWarehousePoolMwacMap(pool),
   ])
@@ -314,7 +315,8 @@ export async function buildRicherAllocationMatrix(
 
   for (const row of baseMatrix.rows) {
     for (const child of row.children) {
-      if ((child.rowType !== 'contract_link' && child.rowType !== 'warehouse_pool') || child.matchedTotalQty <= 0) {
+      const effectiveMatchedQty = child.matchedTotalQty ?? child.deliveredQty
+      if ((child.rowType !== 'contract_link' && child.rowType !== 'warehouse_pool') || effectiveMatchedQty <= 0) {
         continue
       }
       const pairKey = childPairKeyOf(child)
@@ -375,7 +377,7 @@ export async function buildRicherAllocationMatrix(
         addSlice(targets[0]!.uid, ex, 1)
       } else {
         const totalDeliveredWeight = targets.reduce((acc, r) => acc + Math.max(0, r.child.deliveredQty), 0)
-        const totalMatchedWeight = targets.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty), 0)
+        const totalMatchedWeight = targets.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty ?? r.child.deliveredQty), 0)
         let remainingRev = ex.revenue
         let remainingCost = ex.purchaseCost
         let remainingFreight = ex.freightAndDirect
@@ -401,7 +403,7 @@ export async function buildRicherAllocationMatrix(
             totalDeliveredWeight > 0
               ? Math.max(0, ref.child.deliveredQty) / totalDeliveredWeight
               : totalMatchedWeight > 0
-                ? Math.max(0, ref.child.matchedTotalQty) / totalMatchedWeight
+                ? Math.max(0, ref.child.matchedTotalQty ?? ref.child.deliveredQty) / totalMatchedWeight
                 : 1 / targets.length
           const revPart = round2(ex.revenue * share)
           const costPart = round2(ex.purchaseCost * share)
@@ -432,14 +434,14 @@ export async function buildRicherAllocationMatrix(
   for (const [pairKey, pairRefs] of linkChildrenByPair) {
     const costMap = otherCostByPair.get(pairKey)
     if (!costMap || costMap.size === 0) continue
-    const totalWeight = pairRefs.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty), 0)
+    const totalWeight = pairRefs.reduce((acc, r) => acc + Math.max(0, r.child.matchedTotalQty ?? r.child.deliveredQty), 0)
     for (const [ocCurrency, totalAmt] of costMap) {
       let remaining = totalAmt
       pairRefs.forEach((ref, idx) => {
         const isLast = idx === pairRefs.length - 1
         const part = isLast
           ? round2(remaining)
-          : round2(totalAmt * (totalWeight > 0 ? Math.max(0, ref.child.matchedTotalQty) / totalWeight : 1 / pairRefs.length))
+          : round2(totalAmt * (totalWeight > 0 ? Math.max(0, ref.child.matchedTotalQty ?? ref.child.deliveredQty) / totalWeight : 1 / pairRefs.length))
         remaining = round2(remaining - part)
         const childMap = allocatedOtherCostByChildUid.get(ref.uid) ?? new Map<Currency, number>()
         childMap.set(ocCurrency, round2((childMap.get(ocCurrency) ?? 0) + part))
@@ -465,7 +467,7 @@ export async function buildRicherAllocationMatrix(
               ? '指定备库源合同'
               : '直发源采购合同'
 
-    if (child.rowType === 'stockpile_exposure' || child.rowType === 'unmatched_gap' || child.matchedTotalQty <= 0) {
+    if (child.rowType === 'stockpile_exposure' || child.rowType === 'unmatched_gap' || (child.matchedTotalQty !== null && child.matchedTotalQty <= 0)) {
       return {
         ...child,
         saleCurrency: null,
@@ -478,6 +480,24 @@ export async function buildRicherAllocationMatrix(
         estimatedMarginRate: null,
         marginStatus: 'no_matched_qty',
         marginStatusNote: child.rowType === 'unmatched_gap' ? '未配货缺口不计入毛利' : '待售敞口不计入毛利',
+        costSourceLabel,
+      }
+    }
+
+    // Unknown planned reservation (reservedPendingQty === null): NEVER treat null as 0 in margin estimates!
+    if (child.reservedPendingQty === null || child.matchedTotalQty === null) {
+      return {
+        ...child,
+        saleCurrency: null,
+        purchaseCurrency: null,
+        currency: null,
+        estimatedRevenueAmount: null,
+        estimatedPurchaseCostAmount: null,
+        estimatedOtherCostAmount: 0,
+        estimatedMarginAmount: null,
+        estimatedMarginRate: null,
+        marginStatus: 'pending_price_or_tax',
+        marginStatusNote: '预占数量未知，待补齐计划预占量后再估算毛利',
         costSourceLabel,
       }
     }
