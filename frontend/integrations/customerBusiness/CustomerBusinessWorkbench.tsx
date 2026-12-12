@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   Archive,
+  ArchiveRestore,
   ChevronDown,
   ExternalLink,
   FilePlus2,
@@ -927,7 +928,7 @@ export function CustomerBusinessWorkbench({
             {host === 'pacta' && hostActions?.onOpenRecycleBin ? (
               <Button
                 variant="secondary"
-                icon={<Trash2 size={14} />}
+                icon={<ArchiveRestore size={14} />}
                 onClick={hostActions.onOpenRecycleBin}
               >
                 回收站

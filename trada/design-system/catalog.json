@@ -2466,7 +2466,7 @@
         },
         {
           "app": "richer",
-          "source": "frontend/apps/richer/src/views/DealsView.tsx",
+          "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "import": "@trada/ui/form",
           "member": "SearchField"
         }

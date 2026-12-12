@@ -308,8 +308,8 @@ test('all runtimeEnabled frontend TypeScript configs retain effective strict bro
   }
 
   const stokaConfig = JSON.parse(await readFile(resolve(repositoryRoot, 'frontend/apps/stoka/tsconfig.app.json'), 'utf8'))
-  assert.equal(stokaConfig.compilerOptions.noUnusedLocals, false)
-  assert.equal(stokaConfig.compilerOptions.noUnusedParameters, false)
+  assert.equal(stokaConfig.compilerOptions.noUnusedLocals, true)
+  assert.equal(stokaConfig.compilerOptions.noUnusedParameters, true)
 })
 
 test('all runtimeEnabled backend TypeScript configs retain effective strict Node emit semantics', async () => {

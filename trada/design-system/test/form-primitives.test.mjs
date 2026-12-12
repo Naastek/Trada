@@ -564,10 +564,12 @@ test('Stoka inventory and matrix toolbars use label-less ChoiceSelectControl and
   assert.ok(jsx(inventoryMatrix, 'SearchField').some(node => attrText(node, 'ariaLabel') === '筛选可选仓库'))
 })
 
-test('Platform account filters use TableToolbar + header column filters and Richer order/statement filters use label-less ChoiceSelectControl', () => {
+test('Platform account filters use TableToolbar + header column filters and Richer/CustomerBusiness filters use label-less ChoiceSelectControl', () => {
   const idManager = readFileSync(new URL('../../../frontend/apps/platform/src/routes/IdManager.tsx', import.meta.url), 'utf8')
   const accountTable = readFileSync(new URL('../../../frontend/apps/platform/src/components/AccountTable.tsx', import.meta.url), 'utf8')
-  const richerApp = appSource('richer')
+  const richerContracts = readFileSync(new URL('../../../frontend/apps/richer/src/views/ContractsView.tsx', import.meta.url), 'utf8')
+  const richerStatements = readFileSync(new URL('../../../frontend/apps/richer/src/views/arAp/ArApStatementsTab.tsx', import.meta.url), 'utf8')
+  const customerBusiness = readFileSync(new URL('../../../frontend/integrations/customerBusiness/CustomerBusinessWorkbench.tsx', import.meta.url), 'utf8')
   function filterRow(text, tag, predicate) {
     return nodes(text, node => ts.isJsxElement(node) && node.openingElement.tagName.getText() === tag && predicate(node.openingElement)).find(Boolean)
   }
@@ -575,10 +577,20 @@ test('Platform account filters use TableToolbar + header column filters and Rich
   assert.ok(platform); assert.equal(jsx(platform.getText(), 'SelectField').length, 0); assert.ok(jsx(platform.getText(), 'SearchField').length >= 1)
   assert.ok(jsx(accountTable, 'DataTable').length >= 1)
   assert.ok(jsx(accountTable, 'TableFilterOptions').length >= 2)
-  for (const label of ['搜索订单', '搜索对账']) {
-    const row = filterRow(richerApp, 'div', node => attrText(node, 'className') === 'richer-filters' && node.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'SearchField' && attrText(child, 'ariaLabel') === label))
-    assert.ok(row, label); assert.equal(jsx(row.getText(), 'SelectField').length, 0); assert.ok(jsx(row.getText(), 'ChoiceSelectControl').length)
+  for (const [name, source, toolbarLabel, searchLabel] of [
+    ['Richer contracts filter', richerContracts, '筛选合同', '搜索合同'],
+    ['Richer statements filter', richerStatements, '筛选账期对账单', '搜索对账单'],
+  ]) {
+    const toolbar = filterRow(source, 'TableToolbar', node => attrText(node, 'label') === toolbarLabel)
+    assert.ok(toolbar, name)
+    const toolbarSource = toolbar.getText()
+    assert.equal(jsx(toolbarSource, 'SelectField').length, 0, name)
+    assert.ok(jsx(toolbarSource, 'SearchField').some(node => attrText(node, 'ariaLabel') === searchLabel), name)
+    assert.ok(jsx(toolbarSource, 'ChoiceSelectControl').length >= 1, name)
   }
+  assert.equal(jsx(customerBusiness, 'SelectField').length, 0)
+  assert.ok(jsx(customerBusiness, 'SearchField').some(node => attrText(node, 'ariaLabel') === '搜索客户'))
+  assert.ok(jsx(customerBusiness, 'ChoiceSelectControl').length >= 1)
 })
 
 test('FileInput copy and filename styles do not use truncation ellipses', () => {
