@@ -1,8 +1,13 @@
 import { installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from '../fixtures/feishuSource'
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import request from 'supertest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { createApp } from '../../server/createApp'
+import { stokaBusinessDate } from '../../server/shared/dates'
 import { getConsumptionRate, getConsumptionRates } from '../../server/modules/inventory/inventoryService'
+import { createListeningTestServer } from '../fixtures/testApp'
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createTestPool } from '../fixtures/testDb'
 
 describe('inventory consumption rates', () => {
@@ -110,5 +115,76 @@ describe('inventory consumption rates', () => {
          (select sum(qty_ton)::text from actual_pickups) as pickups,
          (select sum(allocated_qty_ton)::text from allocations) as allocations`,
     )).toEqual(sourceDataBefore)
+  })
+
+  it('batches consumption-rate lookup in GET /api/inventories in one query while preserving row ordering and decimal formatting', async () => {
+    const pool = await createTestPool(true)
+    const today = stokaBusinessDate()
+    await pool.query("update shipment_schedule_snapshots set is_current = false where is_current = true")
+    await pool.query(
+      `insert into shipment_schedule_snapshots
+        (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, source_document, is_current)
+       values ('SNAP-INV-BATCH', $1, 2026, 'web-matrix', 'web-matrix', '{}'::jsonb, 'sha-inv-batch', '{"kind":"web_matrix"}'::jsonb, true)`,
+      [today],
+    )
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into inventories
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status, source_snapshot_id)
+       values
+        ('INV-BATCH-1', 'WH-001', 'SKU-001', '45.000', $1, 'web_matrix', 'normal', 'SNAP-INV-BATCH'),
+        ('INV-BATCH-2', 'WH-002', 'SKU-001', '18.500', $1, 'web_matrix', 'normal', 'SNAP-INV-BATCH')`,
+      [today],
+    )
+    await pool.query('delete from actual_pickups')
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
+       values ('PICK-INV-BATCH-1', 'CUST-001', 'WH-001', 'SKU-001', $1, '30.000', 30, 'posted', 'manual')`,
+      [today],
+    )
+
+    const app = await createListeningTestServer(createApp({
+      pool,
+      useMemorySession: true,
+      runtimeEnvironment: 'test',
+    }))
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+
+    const executedSql: string[] = []
+    const origQuery = pool.query.bind(pool)
+    const querySpy = vi.spyOn(pool, 'query').mockImplementation(((text: unknown, ...args: unknown[]) => {
+      if (typeof text === 'string') executedSql.push(text)
+      return (origQuery as (...params: unknown[]) => unknown)(text, ...args)
+    }) as typeof pool.query)
+
+    try {
+      const response = await admin.get('/api/inventories').expect(200)
+      const rows = response.body.rows as Array<{
+        warehouse_id: string
+        product_id: string
+        on_hand_qty_ton: string | number
+        daily_consumption_ton: string
+        runway_days: string | null
+      }>
+      expect(rows).toHaveLength(2)
+      const consumptionQueries = executedSql.filter((sql) => sql.includes('with requested as'))
+      expect(consumptionQueries).toHaveLength(1)
+
+      querySpy.mockRestore()
+      for (const row of rows) {
+        const expectedRate = await getConsumptionRate(pool, row.warehouse_id, row.product_id, 30)
+        expect(row.daily_consumption_ton).toBe(expectedRate.toFixed(3))
+        const expectedRunway = expectedRate > 0 ? (Number(row.on_hand_qty_ton ?? 0) / expectedRate).toFixed(1) : null
+        expect(row.runway_days).toBe(expectedRunway)
+      }
+      expect(rows[0]!.daily_consumption_ton).toBe('1.000')
+      expect(rows[0]!.runway_days).toBe('45.0')
+      expect(rows[1]!.daily_consumption_ton).toBe('0.000')
+      expect(rows[1]!.runway_days).toBeNull()
+    } finally {
+      querySpy.mockRestore()
+    }
   })
 })

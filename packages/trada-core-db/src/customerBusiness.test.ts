@@ -1720,4 +1720,175 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(rowMixed.currency).toBeNull()
     expect(rowMixed.orderContractAmount).toBeNull()
   })
+
+  it('preserves multi-customer slicing, deduplicated 3-way purchase union, ungrouped sales, null fidelity, and 100% denominator with in-request indexes', async () => {
+    const { pool, saleA, buyShared } = await createFixturePool()
+
+    // Second product for product filter test (must not change customer 100% sales denominator)
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fp-butter', 'products', 'FP-000002', '{"产品名称":"黄油","规格名称":"25kg/箱","包装单位":"箱","每包装净重":25,"净重单位":"kg"}'::jsonb);
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-shared-ab', 'DL-SH-001', '跨客户共享子业务', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+
+    // Multi-customer deal: contains both Alpha sale (CNY, 10t) and Beta sale (USD, 5t)
+    const saleSharedA = await createFolioContract(pool, {
+      title: '跨客户共享-阿尔法销售',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 100000,
+      productIds: ['fp-butter'],
+      productQuotas: [
+        { productId: 'fp-butter', agreedQuantity: 400, agreedUnit: '箱', unitWeightKg: 25, unitPrice: 250, taxBasis: 'tax_inclusive' },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    const saleSharedB = await createFolioContract(pool, {
+      title: '跨客户共享-贝塔销售',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-beta-bj'],
+      customerGroupId: 'fg-beta',
+      currency: 'USD',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 8000,
+      productIds: ['fp-butter'],
+      productQuotas: [
+        { productId: 'fp-butter', agreedQuantity: 200, agreedUnit: '箱', unitWeightKg: 25, unitPrice: 40, taxBasis: 'tax_inclusive' },
+      ],
+      actorAuthUserId: 'user-2',
+    })
+    // Ungrouped sale for Alpha with USD + missing tonnage (null must never become 0)
+    const saleUngroupedUsd = await createFolioContract(pool, {
+      title: '阿尔法未归组美金散单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'USD',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 12000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+    // Purchase matching Alpha via ALL THREE paths simultaneously (direct customer + same deal + linked sale) -> must be counted ONCE
+    const purchaseMultiPath = await createFolioContract(pool, {
+      title: '三路同命配套采购',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 60000,
+      productIds: ['fp-butter'],
+      actorAuthUserId: 'user-1',
+    })
+    // Purchase linked ONLY via supply link (different deal = stockpile) -> must still appear in Alpha's companion purchases
+    const purchaseLinkedOnly = await createFolioContract(pool, {
+      title: '仅预占关联配套采购',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 30000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, status) VALUES
+        ('lc-sh-a', 'deal-shared-ab', 'sale', 'SO-SH-A', '跨客户共享-阿尔法销售', $1, 'user-1', 'effective'),
+        ('lc-sh-b', 'deal-shared-ab', 'sale', 'SO-SH-B', '跨客户共享-贝塔销售', $2, 'user-2', 'effective'),
+        ('lc-p-multi', 'deal-shared-ab', 'purchase', 'PO-MULTI', '三路同命配套采购', $3, 'user-1', 'effective'),
+        ('lc-p-link', 'deal-stock', 'purchase', 'PO-LINK', '仅预占关联配套采购', $4, 'user-1', 'effective')`,
+      [saleSharedA.id, saleSharedB.id, purchaseMultiPath.id, purchaseLinkedOnly.id],
+    )
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: purchaseMultiPath.id,
+      salesContractId: saleSharedA.id,
+      productId: 'fp-butter',
+      actorAuthUserId: 'user-1',
+    })
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: purchaseLinkedOnly.id,
+      salesContractId: saleA.id,
+      productId: 'fp-oil',
+      actorAuthUserId: 'user-1',
+    })
+
+    // 1. Directory for Alpha-scoped user: Beta is pruned; multi-path purchase deduplicated; USD + CNY kept separate
+    const alphaDir = await queryCustomerBusinessCustomers(pool, {
+      mode: 'customer_groups',
+      allowedFolioGroupIds: ['fg-alpha'],
+    })
+    expect(alphaDir.customers.map((c) => c.key)).toEqual(['group:fg-alpha'])
+    const alphaEntry = alphaDir.customers[0]!
+    expect(alphaEntry.saleContractCount).toBe(3) // saleA (20t, CNY 200k) + saleSharedA (10t, CNY 100k) + saleUngroupedUsd (null t, USD 12k)
+    expect(alphaEntry.purchaseContractCount).toBe(3) // buyShared + purchaseMultiPath (counted once!) + purchaseLinkedOnly
+    expect(alphaEntry.saleTotalTon).toBe(30)
+    expect(alphaEntry.saleMissingTonCount).toBe(1)
+    expect(alphaEntry.saleAmountsByCurrency).toEqual([
+      { currency: 'CNY', amount: '300000.00' },
+      { currency: 'USD', amount: '12000.00' },
+    ])
+
+    // 2. Workspace with product filter (fp-butter only): 100% sales denominator MUST remain full customer (30t, CNY 300k + USD 12k)
+    const filteredWs = await queryCustomerBusinessWorkspace(
+      pool,
+      { mode: 'all' },
+      { customerKey: 'group:fg-alpha', productId: 'fp-butter' },
+    )
+    expect(filteredWs).not.toBeNull()
+    expect(filteredWs!.shareSummary.tonnage.totalTon).toBe(30)
+    expect(filteredWs!.shareSummary.tonnage.missingCount).toBe(1)
+    expect(filteredWs!.shareSummary.currencies.map((c) => [c.currency, c.totalAmount])).toEqual([
+      ['CNY', '300000.00'],
+      ['USD', '12000.00'],
+    ])
+    // Multi-customer deal is flagged as sliced across customers
+    const sharedSb = filteredWs!.subBusinesses.find((sb) => sb.id === 'deal-shared-ab')!
+    expect(sharedSb.isSlicedAcrossCustomers).toBe(true)
+    expect(sharedSb.saleContractCount).toBe(1)
+    expect(sharedSb.purchaseContractCount).toBe(1)
+    // Ungrouped virtual sub-business preserves null tonnage (never 0)
+    const ungroupedSb = filteredWs!.subBusinesses.find((sb) => sb.id === UNGROUPED_SUB_BUSINESS_ID)!
+    expect(ungroupedSb.isVirtual).toBe(true)
+    expect(ungroupedSb.saleTon).toBeNull()
+    expect(ungroupedSb.saleTonMissingCount).toBe(1)
+    // Filtered contract list only contains fp-butter contracts, and purchaseMultiPath appears once
+    expect(filteredWs!.salesContracts.map((c) => c.folioContractId)).toEqual([saleSharedA.id])
+    expect(filteredWs!.purchaseContracts.map((c) => c.folioContractId)).toEqual([purchaseMultiPath.id])
+
+    // Unfiltered Alpha workspace contains all 3 companion purchases with zero duplicates
+    const fullAlphaWs = await queryCustomerBusinessWorkspace(
+      pool,
+      { mode: 'customer_groups', allowedFolioGroupIds: ['fg-alpha'] },
+      { customerKey: 'group:fg-alpha' },
+    )
+    expect(fullAlphaWs).not.toBeNull()
+    const purchaseIds = fullAlphaWs!.purchaseContracts.map((c) => c.folioContractId)
+    expect(new Set(purchaseIds).size).toBe(purchaseIds.length)
+    expect(purchaseIds).toEqual(expect.arrayContaining([buyShared.id, purchaseMultiPath.id, purchaseLinkedOnly.id]))
+    expect(purchaseIds).toHaveLength(3)
+
+    // 3. Empty scope still strictly rejects
+    const emptyWs = await queryCustomerBusinessWorkspace(
+      pool,
+      { mode: 'customer_groups', allowedFolioGroupIds: [] },
+      { customerKey: 'group:fg-alpha' },
+    )
+    expect(emptyWs).toBeNull()
+  })
 })

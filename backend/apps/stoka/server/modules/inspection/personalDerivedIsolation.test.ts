@@ -34,6 +34,7 @@ vi.mock('../actualPickup/actualPickupService.js', async (importOriginal) => ({
 vi.mock('../inventory/inventoryService.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../inventory/inventoryService.js')>(),
   getConsumptionRate: vi.fn(async () => 0),
+  getConsumptionRates: vi.fn(async () => new Map()),
   getConsumptionRateDetails: vi.fn(async () => new Map()),
 }))
 

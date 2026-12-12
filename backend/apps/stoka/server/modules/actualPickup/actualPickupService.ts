@@ -171,20 +171,6 @@ async function lockPickupBucket(pool: Queryable, resolved: PickupBucket) {
   }
 }
 
-export async function lockPickupBuckets(pool: Queryable, buckets: PickupBucket[]) {
-  const uniqueBuckets = new Map<string, PickupBucket>()
-  for (const bucket of buckets) {
-    uniqueBuckets.set(`${bucket.warehouseId}\u0000${bucket.productId}`, bucket)
-  }
-  const orderedBuckets = [...uniqueBuckets.values()].sort((left, right) => (
-    left.warehouseId.localeCompare(right.warehouseId)
-      || left.productId.localeCompare(right.productId)
-  ))
-  for (const bucket of orderedBuckets) {
-    await lockPickupBucket(pool, bucket)
-  }
-}
-
 export async function createCustomerOrder(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   return withTransaction(pool, async (client) => {
     const resolved = await resolvePickupInput(client, input)
@@ -586,67 +572,4 @@ export async function updateCustomerOrder(
     })
     return dto
   })
-}
-
-export async function deleteCustomerOrder(pool: Queryable, userId: string | undefined, id: string) {
-  return withTransaction(pool, async (client) => {
-    const currentResult = await client.query<ActualPickupRow>(
-      `select ${pickupColumns()} from actual_pickups ap where id = $1 and status <> 'deleted' for update`,
-      [id],
-    )
-    const current = currentResult.rows[0]
-    if (!current) notFound('客户订单不存在')
-    const row = await client.query<ActualPickupRow>(
-      `update actual_pickups
-       set status = 'deleted',
-           cancelled_by = $2,
-           cancelled_at = now()
-       where id = $1
-       returning ${pickupColumns()}`,
-      [id, userId ?? null],
-    )
-    const deleted = row.rows[0]
-    await logOperation(client, {
-      userId,
-      actionType: 'delete',
-      objectType: 'customer_order',
-      objectId: id,
-      oldValue: pickupDto(current),
-      newValue: { ...pickupDto(deleted), deleted: true },
-    })
-    return { id, deleted: true }
-  })
-}
-
-export async function deleteCustomerOrders(pool: Queryable, userId: string | undefined, ids: string[]) {
-  return withTransaction(pool, async (client) => {
-    const rows = []
-    for (const id of ids) {
-      rows.push(await deleteCustomerOrder(client, userId, id))
-    }
-    return { deletedCount: rows.length, rows }
-  })
-}
-
-export async function cancelActualPickup(pool: Queryable, userId: string | undefined, id: string) {
-  const row = await pool.query<ActualPickupRow>(`select ${pickupColumns()} from actual_pickups ap where id = $1`, [id])
-  const current = row.rows[0]
-  if (!current) notFound('客户订单不存在')
-  await pool.query(
-    `update actual_pickups
-     set status = 'cancelled',
-         cancelled_by = $2,
-         cancelled_at = now()
-     where id = $1`,
-    [id, userId ?? null],
-  )
-  await logOperation(pool, {
-    userId,
-    actionType: 'cancel',
-    objectType: 'customer_order',
-    objectId: id,
-    oldValue: current,
-    newValue: { id, status: 'cancelled' },
-  })
-  return { id, cancelled: true }
 }

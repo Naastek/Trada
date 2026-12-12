@@ -54,11 +54,16 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
       const templateById = new Map(
         repository.listRoleTemplates().map((template) => [template.id, template] as const),
       )
+      const visibleAccounts = repository
+        .listAccounts()
+        .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
+      const grantsByAccountId = repository.listModuleGrantsByAccountIds(
+        visibleAccounts.map((account) => account.id),
+      )
       return Promise.all(
-        repository
-          .listAccounts()
-          .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
-          .map((account) => toAccountSummary(summaryDeps, account, { onlineAccountIds, templateById })),
+        visibleAccounts.map((account) =>
+          toAccountSummary(summaryDeps, account, { onlineAccountIds, templateById, grantsByAccountId }),
+        ),
       )
     })
 

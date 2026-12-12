@@ -628,10 +628,16 @@ export function normalizeContractEditorPayload(
   }
 }
 
-export function toCreateFolioContractInput(
+type FolioContractMutationActor = {
+  actorAuthUserId: string
+  actorDisplayName?: string | null
+  originApp: string
+}
+
+function buildFolioContractMutationFields(
   normalized: NormalizedContractEditorPayload,
-  actor: { actorAuthUserId: string; actorDisplayName?: string | null; originApp: string },
-): CreateFolioContractInput {
+  actor: FolioContractMutationActor,
+): Omit<UpdateFolioContractInput, 'expectedVersion'> {
   return {
     title: normalized.title,
     contractKind: normalized.contractKind,
@@ -671,47 +677,20 @@ export function toCreateFolioContractInput(
   }
 }
 
+export function toCreateFolioContractInput(
+  normalized: NormalizedContractEditorPayload,
+  actor: FolioContractMutationActor,
+): CreateFolioContractInput {
+  return buildFolioContractMutationFields(normalized, actor)
+}
+
 export function toUpdateFolioContractInput(
   normalized: NormalizedContractEditorPayload,
-  actor: { actorAuthUserId: string; actorDisplayName?: string | null; originApp: string },
+  actor: FolioContractMutationActor,
 ): UpdateFolioContractInput {
   return {
     expectedVersion: normalized.expectedVersion!,
-    title: normalized.title,
-    contractKind: normalized.contractKind,
-    documentNature: normalized.documentNature,
-    ownEntityIds: normalized.ownEntityIds,
-    counterpartyEntityIds: normalized.counterpartyEntityIds,
-    partyRolesSummary: normalized.partyRolesSummary,
-    customerGroupId: normalized.customerGroupId,
-    parentContractId: normalized.parentContractId,
-    addendumMode: normalized.addendumMode,
-    effectiveBoundaryDate: normalized.effectiveBoundaryDate,
-    parentTermsResolution: normalized.parentTermsResolution,
-    amountDiscrepancyConfirmed: normalized.amountDiscrepancyConfirmed,
-    amountDiscrepancyNote: normalized.amountDiscrepancyNote,
-    settlementCycle: normalized.settlementCycle,
-    reconciliationDay: normalized.reconciliationDay,
-    reconciliationDaySecondary: normalized.reconciliationDaySecondary,
-    paymentAnchor: normalized.paymentAnchor,
-    productIds: normalized.productIds,
-    productQuotas: normalized.productQuotas,
-    signedDate: normalized.signedDate,
-    effectiveDate: normalized.effectiveDate,
-    expiryDate: normalized.expiryDate,
-    currency: normalized.currency,
-    totalAmount: normalized.totalAmount,
-    commercialTermsScope: normalized.commercialTermsScope,
-    taxBasis: normalized.taxBasis,
-    tradeTerm: normalized.tradeTerm,
-    priceBasis: normalized.priceBasis,
-    paymentDays: normalized.paymentDays,
-    status: normalized.status,
-    notes: normalized.notes,
-    fileIds: normalized.fileIds,
-    actorAuthUserId: actor.actorAuthUserId,
-    actorDisplayName: actor.actorDisplayName ?? null,
-    originApp: actor.originApp,
+    ...buildFolioContractMutationFields(normalized, actor),
   }
 }
 

@@ -122,18 +122,15 @@ export function isCustomerKeyAllowedByScope(
       const eid = norm.slice('entity:'.length)
       const ent = graph.catalog.entitiesById.get(eid)
       if (ent && ent.groupIds.some((gid) => allowed.has(gid))) return true
-      return graph.contracts.some((c) => c.resolvedCustomerKey === norm)
+      return (graph.contractsByCustomerKey.get(norm)?.length ?? 0) > 0
     }
     return false
   }
 
   if (scope.mode === 'owners') {
     if (!graph) return true
-    if (graph.contracts.some((c) => c.resolvedCustomerKey === norm)) return true
-    for (const keys of graph.dealCustomerKeys.values()) {
-      if (keys.has(norm)) return true
-    }
-    return false
+    if ((graph.contractsByCustomerKey.get(norm)?.length ?? 0) > 0) return true
+    return (graph.dealIdsByCustomerKey.get(norm)?.size ?? 0) > 0
   }
 
   return false
@@ -253,6 +250,16 @@ export interface LoadedCoreGraph {
   contracts: EnrichedContract[]
   contractsByFolioId: Map<string, EnrichedContract>
   contractsByLegalId: Map<string, EnrichedContract>
+  /** In-request indexes over scope-filtered visible contracts (O(D+C) lookup) */
+  contractIndexByFolioId: Map<string, number>
+  contractsByDealId: Map<string, EnrichedContract[]>
+  ungroupedContracts: EnrichedContract[]
+  contractsByCustomerKey: Map<string, EnrichedContract[]>
+  salesByCustomerKey: Map<string, EnrichedContract[]>
+  purchasesByCustomerKey: Map<string, EnrichedContract[]>
+  purchasesByDealId: Map<string, EnrichedContract[]>
+  purchasesByLinkedSaleId: Map<string, EnrichedContract[]>
+  dealIdsByCustomerKey: Map<string, Set<string>>
   contractProductMetaById: Map<string, ContractProductMeta>
   /** Customer keys derived per deal (a deal may touch >1 customer if mixed sales contracts) */
   dealCustomerKeys: Map<string, Set<string>>
@@ -430,6 +437,101 @@ export interface LoadScopedGraphHints {
   skipFulfillmentAndCosts?: boolean
 }
 
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>()
+
+function pushToMapList<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key)
+  if (list) {
+    list.push(value)
+  } else {
+    map.set(key, [value])
+  }
+}
+
+function buildCustomerBusinessIndexes(
+  visibleContracts: readonly EnrichedContract[],
+  contractsByDealId: Map<string, EnrichedContract[]>,
+  ungroupedContracts: EnrichedContract[],
+  dealCustomerKeys: ReadonlyMap<string, ReadonlySet<string>>,
+) {
+  const contractIndexByFolioId = new Map<string, number>()
+  const contractsByCustomerKey = new Map<string, EnrichedContract[]>()
+  const salesByCustomerKey = new Map<string, EnrichedContract[]>()
+  const purchasesByCustomerKey = new Map<string, EnrichedContract[]>()
+  const purchasesByDealId = new Map<string, EnrichedContract[]>()
+  const purchasesByLinkedSaleId = new Map<string, EnrichedContract[]>()
+
+  for (let index = 0; index < visibleContracts.length; index++) {
+    const c = visibleContracts[index]!
+    contractIndexByFolioId.set(c.folioContractId, index)
+    pushToMapList(contractsByCustomerKey, c.resolvedCustomerKey, c)
+    if (c.contractKind === 'sale') {
+      pushToMapList(salesByCustomerKey, c.resolvedCustomerKey, c)
+    } else if (c.contractKind === 'purchase') {
+      pushToMapList(purchasesByCustomerKey, c.resolvedCustomerKey, c)
+      if (c.dealId !== null) {
+        pushToMapList(purchasesByDealId, c.dealId, c)
+      }
+      for (const sid of c.linkedSaleFolioIds) {
+        pushToMapList(purchasesByLinkedSaleId, sid, c)
+      }
+    }
+  }
+
+  const dealIdsByCustomerKey = new Map<string, Set<string>>()
+  for (const [did, keys] of dealCustomerKeys.entries()) {
+    for (const k of keys) {
+      let set = dealIdsByCustomerKey.get(k)
+      if (!set) {
+        set = new Set<string>()
+        dealIdsByCustomerKey.set(k, set)
+      }
+      set.add(did)
+    }
+  }
+
+  return {
+    contractIndexByFolioId,
+    contractsByDealId,
+    ungroupedContracts,
+    contractsByCustomerKey,
+    salesByCustomerKey,
+    purchasesByCustomerKey,
+    purchasesByDealId,
+    purchasesByLinkedSaleId,
+    dealIdsByCustomerKey,
+  }
+}
+
+function collectCustomerPurchases(
+  graph: LoadedCoreGraph,
+  customerKey: string,
+  customerDealIds: ReadonlySet<string>,
+  sales: readonly EnrichedContract[],
+): EnrichedContract[] {
+  const matchedByFolioId = new Map<string, EnrichedContract>()
+  for (const p of graph.purchasesByCustomerKey.get(customerKey) ?? []) {
+    matchedByFolioId.set(p.folioContractId, p)
+  }
+  for (const did of customerDealIds) {
+    for (const p of graph.purchasesByDealId.get(did) ?? []) {
+      matchedByFolioId.set(p.folioContractId, p)
+    }
+  }
+  for (const s of sales) {
+    for (const p of graph.purchasesByLinkedSaleId.get(s.folioContractId) ?? []) {
+      matchedByFolioId.set(p.folioContractId, p)
+    }
+  }
+  const matched = [...matchedByFolioId.values()]
+  matched.sort(
+    (a, b) =>
+      (graph.contractIndexByFolioId.get(a.folioContractId) ?? 0) -
+      (graph.contractIndexByFolioId.get(b.folioContractId) ?? 0),
+  )
+  return matched
+}
+
 export async function loadScopedGraph(
   pool: Queryable,
   scope: CustomerBusinessScope,
@@ -453,6 +555,15 @@ export async function loadScopedGraph(
     contracts: [],
     contractsByFolioId: new Map(),
     contractsByLegalId: new Map(),
+    contractIndexByFolioId: new Map(),
+    contractsByDealId: new Map(),
+    ungroupedContracts: [],
+    contractsByCustomerKey: new Map(),
+    salesByCustomerKey: new Map(),
+    purchasesByCustomerKey: new Map(),
+    purchasesByDealId: new Map(),
+    purchasesByLinkedSaleId: new Map(),
+    dealIdsByCustomerKey: new Map(),
     contractProductMetaById: new Map(),
     dealCustomerKeys: new Map(),
     dealPrimaryBucket: new Map(),
@@ -1665,6 +1776,8 @@ export async function loadScopedGraph(
   const visibleContracts = allContracts.filter((c) => visibleFolioIds.has(c.folioContractId))
   const contractsByFolioId = new Map<string, EnrichedContract>()
   const contractsByLegalId = new Map<string, EnrichedContract>()
+  const contractsByDealId = new Map<string, EnrichedContract[]>()
+  const ungroupedContracts: EnrichedContract[] = []
 
   for (const c of visibleContracts) {
     // Prune linkedSaleFolioIds to visible sales contracts only (prevent cross-group IDOR!)
@@ -1675,6 +1788,11 @@ export async function loadScopedGraph(
     c.linkedSaleFolioIds = prunedLinks
     contractsByFolioId.set(c.folioContractId, c)
     if (c.legalContractId) contractsByLegalId.set(c.legalContractId, c)
+    if (c.dealId) {
+      pushToMapList(contractsByDealId, c.dealId, c)
+    } else {
+      ungroupedContracts.push(c)
+    }
   }
 
   // Filter deals to visible set
@@ -1693,7 +1811,7 @@ export async function loadScopedGraph(
   const dealPrimaryBucket = new Map<string, string>()
 
   for (const [did, deal] of visibleDealsById.entries()) {
-    const dealContracts = visibleContracts.filter((c) => c.dealId === did)
+    const dealContracts = contractsByDealId.get(did) ?? []
     const saleKeys = new Set<string>()
     for (const c of dealContracts) {
       if (c.contractKind === 'sale' && c.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY) {
@@ -1759,6 +1877,12 @@ export async function loadScopedGraph(
   }
 
   if (hints.skipFulfillmentAndCosts) {
+    const indexes = buildCustomerBusinessIndexes(
+      visibleContracts,
+      contractsByDealId,
+      ungroupedContracts,
+      dealCustomerKeys,
+    )
     return {
       bindings,
       catalog,
@@ -1766,6 +1890,7 @@ export async function loadScopedGraph(
       contracts: visibleContracts,
       contractsByFolioId,
       contractsByLegalId,
+      ...indexes,
       contractProductMetaById,
       dealCustomerKeys,
       dealPrimaryBucket,
@@ -2299,6 +2424,13 @@ export async function loadScopedGraph(
     }
   }
 
+  const indexes = buildCustomerBusinessIndexes(
+    visibleContracts,
+    contractsByDealId,
+    ungroupedContracts,
+    dealCustomerKeys,
+  )
+
   return {
     bindings,
     catalog,
@@ -2306,6 +2438,7 @@ export async function loadScopedGraph(
     contracts: visibleContracts,
     contractsByFolioId,
     contractsByLegalId,
+    ...indexes,
     contractProductMetaById,
     dealCustomerKeys,
     dealPrimaryBucket,
@@ -2423,19 +2556,9 @@ export async function queryCustomerBusinessCustomers(
   const customers: CustomerDirectoryItem[] = []
   for (const key of customerKeys) {
     const info = getCustomerDisplayInfo(key, graph)
-    const sales = graph.contracts.filter((c) => c.contractKind === 'sale' && c.resolvedCustomerKey === key)
-    const saleIdSet = new Set(sales.map((s) => s.folioContractId))
-    const customerDealIds = new Set<string>()
-    for (const [did, keys] of graph.dealCustomerKeys.entries()) {
-      if (keys.has(key)) customerDealIds.add(did)
-    }
-    const purchases = graph.contracts.filter(
-      (c) =>
-        c.contractKind === 'purchase' &&
-        (c.resolvedCustomerKey === key ||
-          (c.dealId !== null && customerDealIds.has(c.dealId)) ||
-          [...c.linkedSaleFolioIds].some((sid) => saleIdSet.has(sid))),
-    )
+    const sales = graph.salesByCustomerKey.get(key) ?? []
+    const customerDealIds = graph.dealIdsByCustomerKey.get(key) ?? EMPTY_STRING_SET
+    const purchases = collectCustomerPurchases(graph, key, customerDealIds, sales)
 
     const denomCandidates: DenominatorContractCandidate[] = sales.map((s) => ({
       folioContractId: s.folioContractId,
@@ -2491,10 +2614,10 @@ export async function queryCustomerBusinessCustomers(
 
   // Special buckets
   const stockpileDeals = [...graph.dealPrimaryBucket.entries()].filter(([, b]) => b === STOCKPILE_PURCHASE_BUCKET_KEY)
-  const stockpileContracts = graph.contracts.filter((c) => c.resolvedCustomerKey === STOCKPILE_PURCHASE_BUCKET_KEY)
+  const stockpileContracts = graph.contractsByCustomerKey.get(STOCKPILE_PURCHASE_BUCKET_KEY) ?? []
 
   const pendingDeals = [...graph.dealPrimaryBucket.entries()].filter(([, b]) => b === PENDING_ATTRIBUTION_BUCKET_KEY)
-  const pendingContracts = graph.contracts.filter((c) => c.resolvedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY)
+  const pendingContracts = graph.contractsByCustomerKey.get(PENDING_ATTRIBUTION_BUCKET_KEY) ?? []
 
   return {
     customers: filteredCustomers,
@@ -2599,20 +2722,11 @@ export async function queryCustomerBusinessWorkspace(
         return null
       }
     }
-    for (const [did, keys] of graph.dealCustomerKeys.entries()) {
-      if (keys.has(customerKey)) scopedDealIds.add(did)
+    for (const did of graph.dealIdsByCustomerKey.get(customerKey) ?? []) {
+      scopedDealIds.add(did)
     }
-    salesContractsRaw = graph.contracts.filter(
-      (c) => c.contractKind === 'sale' && c.resolvedCustomerKey === customerKey,
-    )
-    const saleIdSet = new Set(salesContractsRaw.map((s) => s.folioContractId))
-    purchaseContractsRaw = graph.contracts.filter(
-      (c) =>
-        c.contractKind === 'purchase' &&
-        (c.resolvedCustomerKey === customerKey ||
-          (c.dealId !== null && scopedDealIds.has(c.dealId)) ||
-          [...c.linkedSaleFolioIds].some((sid) => saleIdSet.has(sid))),
-    )
+    salesContractsRaw = graph.salesByCustomerKey.get(customerKey) ?? []
+    purchaseContractsRaw = collectCustomerPurchases(graph, customerKey, scopedDealIds, salesContractsRaw)
     if (
       scope.mode !== 'all' &&
       scopedDealIds.size === 0 &&
@@ -2665,16 +2779,24 @@ export async function queryCustomerBusinessWorkspace(
     subBusinessMeta,
   )
 
+  // Group scoped contracts by sub-business once (O(D+C)) before assembling SubBusinessShareItem[]
+  const salesBySubBusinessId = new Map<string, EnrichedContract[]>()
+  for (const c of salesContractsRaw) {
+    const sbId = c.dealId && scopedDealIds.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID
+    pushToMapList(salesBySubBusinessId, sbId, c)
+  }
+  const purchasesBySubBusinessId = new Map<string, EnrichedContract[]>()
+  for (const c of purchaseContractsRaw) {
+    const sbId = c.dealId && scopedDealIds.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID
+    pushToMapList(purchasesBySubBusinessId, sbId, c)
+  }
+
   // Assemble SubBusinessShareItem[]
   const subBusinesses: SubBusinessShareItem[] = []
   for (const sb of subBusinessMeta) {
     const shareBucket = bySubBusiness.get(sb.id)
-    const sbSales = salesContractsRaw.filter(
-      (c) => (c.dealId && scopedDealIds.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID) === sb.id,
-    )
-    const sbPurchases = purchaseContractsRaw.filter(
-      (c) => (c.dealId && scopedDealIds.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID) === sb.id,
-    )
+    const sbSales = salesBySubBusinessId.get(sb.id) ?? []
+    const sbPurchases = purchasesBySubBusinessId.get(sb.id) ?? []
     const sbContracts = [...sbSales, ...sbPurchases]
 
     const orderIds = new Set<string>()
@@ -2699,7 +2821,7 @@ export async function queryCustomerBusinessWorkspace(
     )
     const dealOnlyCount = sb.isVirtual ? 0 : (graph.dealOnlyCostIdsByDealId.get(sb.id)?.size ?? 0)
     const totalContractsInDeal = deal
-      ? graph.contracts.filter((c) => c.dealId === deal.id).length
+      ? (graph.contractsByDealId.get(deal.id)?.length ?? 0)
       : sbContracts.length
     const canDelete = Boolean(
       deal &&
@@ -3025,12 +3147,11 @@ export function resolveAnchorContracts(
 
   if (scopeKind === 'deal') {
     if (scopeId === UNGROUPED_SUB_BUSINESS_ID) {
-      const ungrouped = graph.contracts.filter(
+      const ungrouped = graph.ungroupedContracts.filter(
         (c) =>
-          !c.dealId &&
-          (!normalizedCustomer ||
-            normalizedCustomer === ALL_CUSTOMERS_KEY ||
-            c.resolvedCustomerKey === normalizedCustomer),
+          !normalizedCustomer ||
+          normalizedCustomer === ALL_CUSTOMERS_KEY ||
+          c.resolvedCustomerKey === normalizedCustomer,
       )
       const custInfo = normalizedCustomer ? getCustomerDisplayInfo(normalizedCustomer, graph) : null
       return {
@@ -3055,7 +3176,7 @@ export function resolveAnchorContracts(
       }
     }
 
-    let dealContracts = graph.contracts.filter((c) => c.dealId === deal.id)
+    let dealContracts = graph.contractsByDealId.get(deal.id) ?? []
     if (
       normalizedCustomer &&
       normalizedCustomer !== ALL_CUSTOMERS_KEY &&

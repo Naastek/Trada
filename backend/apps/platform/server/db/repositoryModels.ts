@@ -242,6 +242,7 @@ export interface PlatformRepository {
   listLoginRecords(options?: ListLoginRecordsOptions): PlatformLoginRecord[]
   countLoginRecords(options?: Omit<ListLoginRecordsOptions, 'limit' | 'offset'>): number
   listModuleGrants(accountId: string): ModuleGrant[]
+  listModuleGrantsByAccountIds(accountIds: readonly string[]): Map<string, ModuleGrant[]>
   recordAuditLog(input: AuditLogInput): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void

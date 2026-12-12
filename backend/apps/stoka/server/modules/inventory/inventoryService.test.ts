@@ -82,4 +82,28 @@ describe('getConsumptionRateDetails', () => {
     expect(await getConsumptionRate(pool, 'WH-1', 'PROD-ACTUAL', 1)).toBe(12)
     expect(await getConsumptionRate(pool, 'WH-1', 'PROD-ACTUAL', 1, '2026-06-15')).toBe(0)
   })
+
+  it('returns an empty map without querying when keys are empty and chunks oversized key lists identically to single queries', async () => {
+    const pool = await createTestPool()
+    const querySpy = vi.spyOn(pool, 'query')
+
+    const emptyRates = await getConsumptionRates(pool, [], 3, '2026-06-15')
+    expect(emptyRates.size).toBe(0)
+    expect(querySpy).not.toHaveBeenCalled()
+
+    const oversizedKeys = [
+      { warehouseId: 'WH-1', productId: 'PROD-ACTUAL' },
+      { warehouseId: 'WH-1', productId: 'PROD-ACTUAL' },
+      ...Array.from({ length: 505 }, (_, index) => ({
+        warehouseId: 'WH-1',
+        productId: `PROD-SYNTH-${index}`,
+      })),
+      { warehouseId: 'WH-1', productId: 'PROD-NONE' },
+    ]
+    const chunkedRates = await getConsumptionRates(pool, oversizedKeys, 3, '2026-06-15')
+    expect(chunkedRates.size).toBe(507)
+    expect(chunkedRates.get('WH-1::PROD-ACTUAL')).toBe(await getConsumptionRate(pool, 'WH-1', 'PROD-ACTUAL', 3, '2026-06-15'))
+    expect(chunkedRates.get('WH-1::PROD-NONE')).toBe(await getConsumptionRate(pool, 'WH-1', 'PROD-NONE', 3, '2026-06-15'))
+    expect(chunkedRates.get('WH-1::PROD-SYNTH-504')).toBe(0)
+  })
 })
