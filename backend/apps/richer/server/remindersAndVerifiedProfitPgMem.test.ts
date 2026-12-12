@@ -382,6 +382,70 @@ describe('PostgresRicherBusinessRepository pg-mem real SQL regressions (Wave 2A)
     ])
   })
 
+  it('blocks non-global actors with settlements.manage from settling or unsettling reminders outside their visible scope while allowing their own', async () => {
+    const { pool, repository } = await createPgMemRicherFixture()
+
+    await pool.query(`
+      INSERT INTO legal_contracts (id, deal_id, direction, own_entity_id, party_id, contract_number, currency, status, owner_auth_user_id) VALUES
+        ('lc-a-buy', 'deal-a', 'purchase', 'oe-1', 'party-sup', 'PO-A-001', 'CNY', 'effective', 'sales-a'),
+        ('lc-b-buy', 'deal-b', 'purchase', 'oe-1', 'party-sup', 'PO-B-001', 'CNY', 'effective', 'sales-b');
+
+      INSERT INTO other_cost_items (id, deal_id, contract_id, cost_type, label, currency, expected_payment_date, created_by_auth_user_id) VALUES
+        ('cost-a', 'deal-a', 'lc-a-buy', 'warehousing', '甲仓储费', 'CNY', '2026-09-28', 'sales-a'),
+        ('cost-b', 'deal-b', 'lc-b-buy', 'warehousing', '乙仓储费', 'CNY', '2026-09-28', 'sales-b');
+    `)
+
+    const scopedSettlerA: RicherActor = {
+      ...salesA,
+      permissionOverrides: { allow: ['settlements.manage'], deny: [] },
+    }
+
+    // Seed an existing settlement for sales-b's contract by finance
+    await repository.settleReminder({ reminderKey: 'contract:lc-b-buy', direction: 'payable', note: '财务已结乙合同' }, financeActor)
+
+    // 1. Scoped actor A CANNOT settle sales-b's invisible contract, cost, or non-existent target
+    await expect(
+      repository.settleReminder({ reminderKey: 'contract:lc-b-buy', direction: 'payable', note: '越权篡改' }, scopedSettlerA),
+    ).rejects.toMatchObject({ status: 404, message: '提醒对应的单据不存在或无权操作' })
+    await expect(
+      repository.settleReminder({ reminderKey: 'cost:cost-b', direction: 'payable', note: '越权结清' }, scopedSettlerA),
+    ).rejects.toMatchObject({ status: 404, message: '提醒对应的单据不存在或无权操作' })
+    await expect(
+      repository.settleReminder({ reminderKey: 'contract:non-existent', direction: 'payable', note: '不存在单据' }, scopedSettlerA),
+    ).rejects.toMatchObject({ status: 404, message: '提醒对应的单据不存在或无权操作' })
+
+    // 2. Scoped actor A CANNOT unsettle sales-b's settled contract reminder, and DB row stays intact
+    await expect(repository.unsettleReminder('contract:lc-b-buy', scopedSettlerA)).rejects.toMatchObject({
+      status: 404,
+      message: '提醒对应的单据不存在或无权操作',
+    })
+    const bRowsAfterBlocked = await repository.listReminderSettlements(adminActor)
+    expect(bRowsAfterBlocked).toEqual([
+      expect.objectContaining({ reminderKey: 'contract:lc-b-buy', note: '财务已结乙合同' }),
+    ])
+
+    // 3. Scoped actor A CAN settle and unsettle their own visible contract & cost reminders
+    const settledOwnContract = await repository.settleReminder(
+      { reminderKey: 'contract:lc-a-buy', direction: 'payable', note: '本人结清甲合同' },
+      scopedSettlerA,
+    )
+    expect(settledOwnContract).toMatchObject({ reminderKey: 'contract:lc-a-buy', note: '本人结清甲合同' })
+
+    const settledOwnCost = await repository.settleReminder(
+      { reminderKey: 'cost:cost-a', direction: 'payable', note: '本人结清甲费用' },
+      scopedSettlerA,
+    )
+    expect(settledOwnCost).toMatchObject({ reminderKey: 'cost:cost-a', note: '本人结清甲费用' })
+
+    await repository.unsettleReminder('contract:lc-a-buy', scopedSettlerA)
+    await repository.unsettleReminder('cost:cost-a', scopedSettlerA)
+    expect(await repository.listReminderSettlements(scopedSettlerA)).toHaveLength(0)
+
+    // 4. Global admin can still settle and unsettle sales-b's reminder cleanly
+    await repository.unsettleReminder('contract:lc-b-buy', adminActor)
+    expect(await repository.listReminderSettlements(adminActor)).toHaveLength(0)
+  })
+
   it('persists verified profit declarations with revision increments and strict cross-currency isolation via real SQL', async () => {
     const { pool, repository } = await createPgMemRicherFixture()
 

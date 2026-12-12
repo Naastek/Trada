@@ -542,33 +542,50 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async rebuildReporting(actor: RicherActor) { return repo_rebuildReporting.call(this, actor) }
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { return repo_recordAudit.call(this, action, targetType, targetId, actor) }
   async listAudit() { return repo_listAudit.call(this) }
-  async listReminderSettlements(actor: RicherActor) {
-    const all = [...this.reminderSettlements.values()].sort((a, b) => b.settledAt.localeCompare(a.settledAt))
-    if (!all.length || isGlobalReader(actor)) return all
+  private async filterVisibleReminderKeys(
+    items: Array<{ reminderKey: string; settledByAuthUserId?: string }>,
+    actor: RicherActor,
+  ): Promise<Set<string>> {
+    if (!items.length) return new Set()
+    if (isGlobalReader(actor)) return new Set(items.map((item) => item.reminderKey))
     const visibleExecutions = new Set((await this.listExecutions(actor)).map((row) => row.id))
     const visibleContracts = await this.listLegalContracts(actor)
     const visibleContractIds = new Set(visibleContracts.map((row) => row.id))
     const visibleAmountItemIds = new Set(visibleContracts.flatMap((row) => (row.amountItems ?? []).map((item) => item.id)))
     const visibleOtherCostIds = new Set((await this.listOtherCosts(actor)).map((row) => row.id))
     const visibleFreightIds = new Set((await this.listFreight(actor)).map((row) => row.id))
-    return all.filter((item) => {
+    const visibleKeys = new Set<string>()
+    for (const item of items) {
       const key = item.reminderKey
-      if (key.startsWith('exec-pay:')) return visibleExecutions.has(key.slice('exec-pay:'.length))
-      if (key.startsWith('exec-rec:')) return visibleExecutions.has(key.slice('exec-rec:'.length))
-      if (key.startsWith('contract:')) {
+      let ok = false
+      if (key.startsWith('exec-pay:')) ok = visibleExecutions.has(key.slice('exec-pay:'.length))
+      else if (key.startsWith('exec-rec:')) ok = visibleExecutions.has(key.slice('exec-rec:'.length))
+      else if (key.startsWith('contract:')) {
         const rest = key.slice('contract:'.length)
         const colonIdx = rest.indexOf(':')
         const contractId = colonIdx >= 0 ? rest.slice(0, colonIdx) : rest
-        return visibleContractIds.has(contractId)
-      }
-      if (key.startsWith('amount-item:')) return visibleAmountItemIds.has(key.slice('amount-item:'.length))
-      if (key.startsWith('cost:')) return visibleOtherCostIds.has(key.slice('cost:'.length))
-      if (key.startsWith('freight:')) return visibleFreightIds.has(key.slice('freight:'.length))
-      return isOwnerVisibleToActor(item.settledByAuthUserId, actor)
-    })
+        ok = visibleContractIds.has(contractId)
+      } else if (key.startsWith('amount-item:')) ok = visibleAmountItemIds.has(key.slice('amount-item:'.length))
+      else if (key.startsWith('cost:')) ok = visibleOtherCostIds.has(key.slice('cost:'.length))
+      else if (key.startsWith('freight:')) ok = visibleFreightIds.has(key.slice('freight:'.length))
+      else ok = Boolean(item.settledByAuthUserId && isOwnerVisibleToActor(item.settledByAuthUserId, actor))
+      if (ok) visibleKeys.add(key)
+    }
+    return visibleKeys
+  }
+
+  async listReminderSettlements(actor: RicherActor) {
+    const all = [...this.reminderSettlements.values()].sort((a, b) => b.settledAt.localeCompare(a.settledAt))
+    if (!all.length || isGlobalReader(actor)) return all
+    const visibleKeys = await this.filterVisibleReminderKeys(all, actor)
+    return all.filter((item) => visibleKeys.has(item.reminderKey))
   }
   async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor) {
     const key = cleanText(input.reminderKey, 'reminderKey', 200)
+    if (!isGlobalReader(actor)) {
+      const visibleKeys = await this.filterVisibleReminderKeys([{ reminderKey: key }], actor)
+      if (!visibleKeys.has(key)) throw new HttpError(404, '提醒对应的单据不存在或无权操作')
+    }
     const row: import('../../../server/domain.js').PaymentReminderSettlement = {
       reminderKey: key,
       direction: input.direction,
@@ -582,6 +599,14 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
   async unsettleReminder(reminderKey: string, actor: RicherActor) {
     const key = cleanText(reminderKey, 'reminderKey', 200)
+    if (!isGlobalReader(actor)) {
+      const existing = this.reminderSettlements.get(key)
+      const visibleKeys = await this.filterVisibleReminderKeys(
+        [{ reminderKey: key, settledByAuthUserId: existing?.settledByAuthUserId }],
+        actor,
+      )
+      if (!visibleKeys.has(key)) throw new HttpError(404, '提醒对应的单据不存在或无权操作')
+    }
     this.reminderSettlements.delete(key)
     this.auditEvent('finance_reminder.unsettled', 'finance_reminder', key, actor)
   }

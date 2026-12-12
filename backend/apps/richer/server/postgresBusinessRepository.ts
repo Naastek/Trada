@@ -1185,42 +1185,16 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     ].join('|')
   }
 
-  async listReminderSettlements(actor: RicherActor): Promise<PaymentReminderSettlement[]> {
-    const rows = (
-      await this.pool
-        .query<QueryResultRow & {
-          reminder_key: string
-          direction: 'payable' | 'receivable'
-          settled_at: Date | string
-          settled_by_auth_user_id: string
-          note: string
-        }>('select reminder_key,direction,settled_at,settled_by_auth_user_id,note from payment_reminder_settlements order by settled_at desc')
-        .catch((error) => {
-          if (isMissingRelationOrSchemaError(error)) {
-            return {
-              rows: [] as Array<QueryResultRow & {
-                reminder_key: string
-                direction: 'payable' | 'receivable'
-                settled_at: Date | string
-                settled_by_auth_user_id: string
-                note: string
-              }>,
-            }
-          }
-          throw error
-        })
-    ).rows
-    const mapped = rows.map((row) => ({
-      reminderKey: row.reminder_key,
-      direction: row.direction,
-      settledAt: row.settled_at instanceof Date ? row.settled_at.toISOString() : String(row.settled_at),
-      settledByAuthUserId: row.settled_by_auth_user_id,
-      note: row.note ?? '',
-    }))
-    if (!mapped.length || isGlobalReader(actor)) return mapped
+  private async filterVisibleReminderKeys(
+    queryable: Queryable,
+    items: Array<{ reminderKey: string; settledByAuthUserId?: string }>,
+    actor: RicherActor,
+  ): Promise<Set<string>> {
+    if (!items.length) return new Set()
+    if (isGlobalReader(actor)) return new Set(items.map((item) => item.reminderKey))
 
     const ownerIds = visibleOwnerAuthUserIds(actor)
-    if (!ownerIds.length) return []
+    if (!ownerIds.length) return new Set()
     const ownerIdSet = new Set(ownerIds)
 
     type ParsedReminderKey =
@@ -1245,7 +1219,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { kind: 'unknown', id: reminderKey }
     }
 
-    const parsed = mapped.map((item) => ({ item, ref: parseReminderKey(item.reminderKey) }))
+    const parsed = items.map((item) => ({ item, ref: parseReminderKey(item.reminderKey) }))
     const executionIds = [...new Set(parsed.filter((p) => p.ref.kind === 'execution' && p.ref.id).map((p) => p.ref.id))]
     const contractIds = [...new Set(parsed.filter((p) => p.ref.kind === 'contract' && p.ref.id).map((p) => p.ref.id))]
     const amountItemIds = [...new Set(parsed.filter((p) => p.ref.kind === 'amount_item' && p.ref.id).map((p) => p.ref.id))]
@@ -1256,7 +1230,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       Array.from({ length: count }, (_, idx) => `$${startIndex + idx}`).join(', ')
 
     const queryVisibleIds = async (sql: string, params: unknown[]): Promise<Set<string>> => {
-      const result = await this.pool
+      const result = await queryable
         .query<QueryResultRow & { id: string }>(sql, params)
         .catch((error) => {
           if (isMissingRelationOrSchemaError(error)) return { rows: [] as Array<QueryResultRow & { id: string }> }
@@ -1302,8 +1276,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       otherCostIds.length
         ? (async () => {
             const [hasOrderAllocs, hasCostContracts] = await Promise.all([
-              safeCoreTableExists(this.pool, 'public', 'other_cost_order_allocations'),
-              safeCoreTableExists(this.pool, 'public', 'other_cost_contracts'),
+              safeCoreTableExists(queryable, 'public', 'other_cost_order_allocations'),
+              safeCoreTableExists(queryable, 'public', 'other_cost_contracts'),
             ])
             const costIn = placeholders(otherCostIds.length, 1)
             const ownerIn = placeholders(ownerIds.length, otherCostIds.length + 1)
@@ -1364,16 +1338,60 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         : Promise.resolve(new Set<string>()),
     ])
 
-    return parsed
-      .filter(({ item, ref }) => {
-        if (ref.kind === 'execution') return visibleExecutions.has(ref.id)
-        if (ref.kind === 'contract') return visibleContracts.has(ref.id)
-        if (ref.kind === 'amount_item') return visibleAmountItems.has(ref.id)
-        if (ref.kind === 'other_cost') return visibleOtherCosts.has(ref.id)
-        if (ref.kind === 'freight_order') return visibleFreights.has(ref.id)
-        return ownerIdSet.has(item.settledByAuthUserId)
-      })
-      .map(({ item }) => item)
+    const visibleKeys = new Set<string>()
+    for (const { item, ref } of parsed) {
+      const ok =
+        ref.kind === 'execution'
+          ? visibleExecutions.has(ref.id)
+          : ref.kind === 'contract'
+            ? visibleContracts.has(ref.id)
+            : ref.kind === 'amount_item'
+              ? visibleAmountItems.has(ref.id)
+              : ref.kind === 'other_cost'
+                ? visibleOtherCosts.has(ref.id)
+                : ref.kind === 'freight_order'
+                  ? visibleFreights.has(ref.id)
+                  : Boolean(item.settledByAuthUserId && ownerIdSet.has(item.settledByAuthUserId))
+      if (ok) visibleKeys.add(item.reminderKey)
+    }
+    return visibleKeys
+  }
+
+  async listReminderSettlements(actor: RicherActor): Promise<PaymentReminderSettlement[]> {
+    const rows = (
+      await this.pool
+        .query<QueryResultRow & {
+          reminder_key: string
+          direction: 'payable' | 'receivable'
+          settled_at: Date | string
+          settled_by_auth_user_id: string
+          note: string
+        }>('select reminder_key,direction,settled_at,settled_by_auth_user_id,note from payment_reminder_settlements order by settled_at desc')
+        .catch((error) => {
+          if (isMissingRelationOrSchemaError(error)) {
+            return {
+              rows: [] as Array<QueryResultRow & {
+                reminder_key: string
+                direction: 'payable' | 'receivable'
+                settled_at: Date | string
+                settled_by_auth_user_id: string
+                note: string
+              }>,
+            }
+          }
+          throw error
+        })
+    ).rows
+    const mapped = rows.map((row) => ({
+      reminderKey: row.reminder_key,
+      direction: row.direction,
+      settledAt: row.settled_at instanceof Date ? row.settled_at.toISOString() : String(row.settled_at),
+      settledByAuthUserId: row.settled_by_auth_user_id,
+      note: row.note ?? '',
+    }))
+    if (!mapped.length || isGlobalReader(actor)) return mapped
+    const visibleKeys = await this.filterVisibleReminderKeys(this.pool, mapped, actor)
+    return mapped.filter((item) => visibleKeys.has(item.reminderKey))
   }
 
   async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<PaymentReminderSettlement> {
@@ -1384,6 +1402,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     }
     const note = (input.note ?? '').trim().slice(0, 500)
     return withTransaction(this.pool, async (client) => {
+      if (!isGlobalReader(actor)) {
+        const visibleKeys = await this.filterVisibleReminderKeys(client, [{ reminderKey: key }], actor)
+        if (!visibleKeys.has(key)) {
+          throw new HttpError(404, '提醒对应的单据不存在或无权操作')
+        }
+      }
       const row = (await client.query<QueryResultRow & {
         reminder_key: string
         direction: 'payable' | 'receivable'
@@ -1412,6 +1436,22 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     await this.ensureReminderSettlementTable()
     const key = required(reminderKey, 'reminderKey', 200)
     await withTransaction(this.pool, async (client) => {
+      if (!isGlobalReader(actor)) {
+        const existing = (
+          await client.query<QueryResultRow & { settled_by_auth_user_id: string }>(
+            'select settled_by_auth_user_id from payment_reminder_settlements where reminder_key = $1',
+            [key],
+          )
+        ).rows[0]
+        const visibleKeys = await this.filterVisibleReminderKeys(
+          client,
+          [{ reminderKey: key, settledByAuthUserId: existing?.settled_by_auth_user_id }],
+          actor,
+        )
+        if (!visibleKeys.has(key)) {
+          throw new HttpError(404, '提醒对应的单据不存在或无权操作')
+        }
+      }
       await client.query('delete from payment_reminder_settlements where reminder_key = $1', [key])
       await audit(client, actor, 'finance_reminder.unsettled', 'finance_reminder', key)
     })
