@@ -1538,6 +1538,7 @@ export async function queryCustomerBusinessLineageOptions(
     const matchedBatchIds = matchedBatchRes.rows.map((r) => String(r.dispatch_batch_id))
 
     if (matchedBatchIds.length > 0) {
+      const batchSeedFolioSet = new Set(batchSeedFolioIds)
       // Step 5b: Load batch metadata + allocations for matched batches, strictly pruning contracts via graph.contractsByFolioId
       const rows = (
         await pool.query<QueryResultRow>(
@@ -1550,12 +1551,12 @@ export async function queryCustomerBusinessLineageOptions(
                   ${hasDbCreatedAt ? 'db.created_at' : 'NULL::timestamptz AS created_at'},
                   fl.id AS fulfillment_line_id,
                   fl.product_id,
-                  fl.ordered_qty_ton,
-                  fl.pickup_qty_ton,
-                  fl.received_qty_ton,
                   ${hasVehicles ? 'vg.vehicle_number' : 'NULL::text AS vehicle_number'},
                   ca.contract_direction,
-                  ca.folio_contract_id
+                  ca.folio_contract_id,
+                  ca.allocated_ordered_qty_ton,
+                  ca.allocated_pickup_qty_ton,
+                  ca.allocated_received_qty_ton
            FROM pacta.dispatch_batches db
            JOIN pacta.fulfillment_lines fl ON fl.dispatch_batch_id = db.id
            JOIN pacta.contract_allocations ca ON ca.fulfillment_line_id = fl.id
@@ -1568,6 +1569,10 @@ export async function queryCustomerBusinessLineageOptions(
         )
       ).rows
 
+      interface LineAllocTons {
+        saleTons: Array<number | null>
+        purchaseTons: Array<number | null>
+      }
       interface BatchAgg {
         batchId: string
         batchCode: string
@@ -1578,7 +1583,7 @@ export async function queryCustomerBusinessLineageOptions(
         vehicles: Set<string>
         saleContractNumbers: Set<string>
         purchaseContractNumbers: Set<string>
-        lineTonByLineId: Map<string, number | null>
+        lineAllocsByLineId: Map<string, LineAllocTons>
       }
       const byBatch = new Map<string, BatchAgg>()
 
@@ -1608,7 +1613,7 @@ export async function queryCustomerBusinessLineageOptions(
             vehicles: new Set<string>(),
             saleContractNumbers: new Set<string>(),
             purchaseContractNumbers: new Set<string>(),
-            lineTonByLineId: new Map<string, number | null>(),
+            lineAllocsByLineId: new Map<string, LineAllocTons>(),
           }
           byBatch.set(bid, agg)
         }
@@ -1628,13 +1633,22 @@ export async function queryCustomerBusinessLineageOptions(
           agg.saleContractNumbers.add(contractLabel)
         }
 
-        const lineId = String(r.fulfillment_line_id)
-        if (!agg.lineTonByLineId.has(lineId)) {
-          const ton =
-            toNumberOrNull(r.received_qty_ton) ??
-            toNumberOrNull(r.pickup_qty_ton) ??
-            toNumberOrNull(r.ordered_qty_ton)
-          agg.lineTonByLineId.set(lineId, ton)
+        if (batchSeedFolioSet.has(fid)) {
+          const lineId = String(r.fulfillment_line_id)
+          let lineAllocs = agg.lineAllocsByLineId.get(lineId)
+          if (!lineAllocs) {
+            lineAllocs = { saleTons: [], purchaseTons: [] }
+            agg.lineAllocsByLineId.set(lineId, lineAllocs)
+          }
+          const allocTon =
+            toNumberOrNull(r.allocated_received_qty_ton) ??
+            toNumberOrNull(r.allocated_pickup_qty_ton) ??
+            toNumberOrNull(r.allocated_ordered_qty_ton)
+          if (r.contract_direction === 'purchase') {
+            lineAllocs.purchaseTons.push(allocTon)
+          } else {
+            lineAllocs.saleTons.push(allocTon)
+          }
         }
       }
 
@@ -1645,12 +1659,20 @@ export async function queryCustomerBusinessLineageOptions(
         const summaryLabel = [prodSummary, vehicleSummary].filter(Boolean).join(' · ') || '发运批次'
 
         let tonSum = 0
-        let hasAnyTon = false
-        for (const t of agg.lineTonByLineId.values()) {
-          if (t !== null && Number.isFinite(t)) {
+        let hasMatchedLine = false
+        let hasMissingTon = false
+        for (const lineAllocs of agg.lineAllocsByLineId.values()) {
+          const chosen = lineAllocs.saleTons.length > 0 ? lineAllocs.saleTons : lineAllocs.purchaseTons
+          if (chosen.length === 0) continue
+          hasMatchedLine = true
+          for (const t of chosen) {
+            if (t === null || !Number.isFinite(t)) {
+              hasMissingTon = true
+              break
+            }
             tonSum += t
-            hasAnyTon = true
           }
+          if (hasMissingTon) break
         }
         const saleNumbers = [...agg.saleContractNumbers]
         const purchaseNumbers = [...agg.purchaseContractNumbers]
@@ -1672,7 +1694,7 @@ export async function queryCustomerBusinessLineageOptions(
           summaryLabel,
           saleContractNumbers: saleNumbers,
           purchaseContractNumbers: purchaseNumbers,
-          quantityTon: hasAnyTon ? round3(tonSum) : null,
+          quantityTon: hasMatchedLine && !hasMissingTon ? round3(tonSum) : null,
         })
         if (batches.length >= MAX_LINEAGE_OPTION_BATCHES) break
       }

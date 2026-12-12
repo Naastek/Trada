@@ -2016,9 +2016,48 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(alphaScopedOptions.deals.map((d) => d.id)).toEqual(['deal-alpha-1'])
     expect(alphaScopedOptions.contracts.some((c) => c.folioContractId === saleB.id)).toBe(false)
     expect(alphaScopedOptions.batches.some((b) => b.batchId === batchB.dispatchBatchId)).toBe(false)
-    // On mixedBatch, saleB contract number must NOT leak into batch option's saleContractNumbers
+    // On mixedBatch (Alpha 6t visible, Beta 4t hidden), saleB contract number must NOT leak AND quantityTon must match visible 6t (never 10t whole-truck!)
     const mixedOpt = alphaScopedOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
     expect(mixedOpt.saleContractNumbers).not.toContain(saleB.code)
+    expect(mixedOpt.quantityTon).toBe(6)
+    expect(alphaMixed!.fulfillmentHub.batches[0]?.orderedQtyTon).toBe(6)
+
+    // When admin views the same mixedBatch without customer filter, both 6t + 4t = 10t are visible;
+    // when admin filters by customerKey=group:fg-alpha, it narrows to 6t!
+    const adminMixedOpt = adminAllOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
+    expect(adminMixedOpt.quantityTon).toBe(10)
+    const adminAlphaMixedOpt = alphaFilterOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
+    expect(adminAlphaMixedOpt.quantityTon).toBe(6)
+
+    // Missing tonnage on a visible allocation MUST remain null (never coerced to 0)
+    const unweighedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-26',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `UPDATE pacta.contract_allocations
+       SET allocated_ordered_qty_ton = NULL, allocated_pickup_qty_ton = NULL, allocated_received_qty_ton = NULL
+       WHERE fulfillment_line_id = $1`,
+      [unweighedBatch.lineIds[0]],
+    )
+    const unweighedOptions = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    const unweighedOpt = unweighedOptions.batches.find((b) => b.batchId === unweighedBatch.dispatchBatchId)!
+    expect(unweighedOpt.quantityTon).toBeNull()
 
     // Alpha-scoped user requesting unauthorized customerKey=group:fg-beta -> returns empty deals/contracts/batches
     const alphaProbeBeta = await queryCustomerBusinessLineageOptions(pool, alphaScope, {
