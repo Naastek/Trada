@@ -2,7 +2,7 @@ import { stokaBusinessDate } from '../../shared/dates.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
-import { getConsumptionRate } from './inventoryService.js'
+import { consumptionRateMapKey, getConsumptionRates } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { activeInventoriesSql } from './inventorySourceSql.js'
 
@@ -35,22 +35,25 @@ export function createInventoryRoutes() {
          order by w.warehouse_code, p.product_code`,
       )
       const lookbackDays = await getParameterNumber(request.pool, 'demand_consumption_lookback_days', 30)
-      const rows = []
-      for (const row of result.rows) {
-        const dailyConsumptionTon = await getConsumptionRate(
-          request.pool,
-          String(row.warehouse_id),
-          String(row.product_id),
-          lookbackDays,
-          asOfDate,
-        )
+      const consumptionRates = await getConsumptionRates(
+        request.pool,
+        result.rows.map((row) => ({
+          warehouseId: String(row.warehouse_id),
+          productId: String(row.product_id),
+        })),
+        lookbackDays,
+        asOfDate,
+      )
+      const rows = result.rows.map((row) => {
+        const dailyConsumptionTon =
+          consumptionRates.get(consumptionRateMapKey(String(row.warehouse_id), String(row.product_id))) ?? 0
         const onHand = Number(row.on_hand_qty_ton ?? 0)
-        rows.push({
+        return {
           ...row,
           daily_consumption_ton: dailyConsumptionTon.toFixed(3),
           runway_days: dailyConsumptionTon > 0 ? (onHand / dailyConsumptionTon).toFixed(1) : null,
-        })
-      }
+        }
+      })
       sendConditionalJson(request, response, { rows }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)

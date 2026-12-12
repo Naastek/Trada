@@ -18,7 +18,8 @@ import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { attachContractFulfillmentProgress, hasPactaTables, syncPactaFulfillmentsWithClient } from './pactaFulfillment.js'
-import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContractLinkValidationRows,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { nowIso } from './postgresDealRows.js'
 
 function parsePositiveQuantity(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null
@@ -106,26 +107,60 @@ export async function repo_listContractLinks(this: PostgresRicherBusinessReposit
 
 export async function repo_createContractLink(this: PostgresRicherBusinessRepository, input: CreateContractLinkInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const contracts = await loadContracts(client, actor)
-      const purchase = contracts.find((row) => row.id === input.purchaseContractId)
-      const sale = contracts.find((row) => row.id === input.saleContractId)
+      const contractsById = await loadContractLinkValidationRows(client, actor, [input.purchaseContractId, input.saleContractId])
+      const purchase = contractsById.get(input.purchaseContractId)
+      const sale = contractsById.get(input.saleContractId)
       if (!purchase || !sale) throw new HttpError(404, '合同不存在或无权访问')
       if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
       if (!purchase.dealId || !sale.dealId || purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
-      const dealParams = !isGlobalReader(actor) ? [purchase.dealId, visibleOwnerAuthUserIds(actor)] : [purchase.dealId]
-      const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      let dealSql = 'select td.status from trade_deals td where td.id=$1'
+      const dealParams: unknown[] = [purchase.dealId]
+      if (!isGlobalReader(actor)) {
+        const ownerIds = visibleOwnerAuthUserIds(actor)
+        if (ownerIds.length === 0) throw new HttpError(404, '合同不存在或无权访问')
+        const ownerPlaceholders = ownerIds.map((_, index) => `$${index + 2}`).join(', ')
+        dealSql += ` and td.owner_auth_user_id in (${ownerPlaceholders})`
+        dealParams.push(...ownerIds)
+      }
+      const deal = (await client.query<{ status: string }>(`${dealSql} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '合同不存在或无权访问')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
-      await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[purchase.id, sale.id]])
+      const orderedLockIds = [purchase.id, sale.id].sort()
+      await client.query('select id from legal_contracts where id in ($1, $2) order by id for update', orderedLockIds)
       const id = randomUUID()
+      let inserted: (QueryResultRow & {
+        id: string
+        deal_id: string
+        purchase_contract_id: string
+        sale_contract_id: string
+        created_by_auth_user_id: string
+        created_at: Date
+      }) | undefined
       try {
-        await client.query('insert into contract_links(id,deal_id,purchase_contract_id,sale_contract_id,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [id, purchase.dealId, purchase.id, sale.id, actor.authUserId])
+        inserted = (await client.query<QueryResultRow & {
+          id: string
+          deal_id: string
+          purchase_contract_id: string
+          sale_contract_id: string
+          created_by_auth_user_id: string
+          created_at: Date
+        }>(
+          'insert into contract_links(id,deal_id,purchase_contract_id,sale_contract_id,created_by_auth_user_id) values($1,$2,$3,$4,$5) returning id,deal_id,purchase_contract_id,sale_contract_id,created_by_auth_user_id,created_at',
+          [id, purchase.dealId, purchase.id, sale.id, actor.authUserId],
+        )).rows[0]
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该背靠背关系已经存在')
         throw error
       }
       await audit(client, actor, 'contract_link.created', 'contract_link', id)
-      return (await loadContractLinks(client, actor, purchase.dealId)).find((row) => row.id === id)!
+      return {
+        id: inserted!.id,
+        dealId: inserted!.deal_id,
+        purchaseContractId: inserted!.purchase_contract_id,
+        saleContractId: inserted!.sale_contract_id,
+        createdByAuthUserId: inserted!.created_by_auth_user_id,
+        createdAt: nowIso(inserted!.created_at),
+      }
     })
   }
 

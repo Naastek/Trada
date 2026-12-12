@@ -795,4 +795,78 @@ describe('PassAuth module grants', () => {
 
     expect(response.body.message).toBe('目标账号模块访问未启用')
   })
+
+  it('batches module grant reads across accounts, defaults missing rows to disabled, and ignores retired legacy module keys', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const alice = await createAccount('alice')
+    const bob = await createAccount('bob')
+    const template = repository.createRoleTemplateWithAudit(
+      {
+        name: '计划专员模板',
+        moduleKeys: ['stoka', 'folio'],
+        moduleRoles: {},
+      },
+      { actorAccountId: adminAccount.id, action: 'create_role_template' },
+    )
+    repository.setAccountRoleTemplateWithAudit(alice.id, template.id, {
+      actorAccountId: adminAccount.id,
+      targetAccountId: alice.id,
+      action: 'set_account_role_template',
+    })
+    repository.setModuleGrant(alice.id, 'stoka', true, '计划员')
+    repository.setModuleGrant(alice.id, 'formdesk', true, '制单')
+
+    // Inject retired legacy module rows directly into SQLite to simulate production history
+    const rawDb = new DatabaseSync(sqlitePath)
+    rawDb
+      .prepare(
+        `insert into module_grants (account_id, module_key, enabled, display_label, created_at, updated_at)
+         values (?, ?, 1, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      )
+      .run(alice.id, 'buttercheck', '已退役检验')
+    rawDb
+      .prepare(
+        `insert into module_grants (account_id, module_key, enabled, display_label, created_at, updated_at)
+         values (?, ?, 1, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      )
+      .run(bob.id, 'calculator', '已退役计算器')
+    rawDb.close()
+
+    expect(repository.listModuleGrantsByAccountIds([]).size).toBe(0)
+
+    const batched = repository.listModuleGrantsByAccountIds([alice.id, bob.id, alice.id])
+    expect(batched.size).toBe(2)
+
+    for (const accountId of [alice.id, bob.id]) {
+      const single = repository.listModuleGrants(accountId)
+      const fromBatch = batched.get(accountId)!
+      expect(fromBatch).toEqual(single)
+      expect(fromBatch.map((grant) => grant.moduleKey)).toEqual([...MODULE_KEYS])
+      expect(fromBatch.some((grant) => String(grant.moduleKey) === 'buttercheck' || String(grant.moduleKey) === 'calculator')).toBe(false)
+    }
+
+    // Bob has only a retired grant row -> all active modules must default to disabled
+    expect(batched.get(bob.id)!.every((grant) => grant.enabled === false)).toBe(true)
+
+    const app = await createTestServer()
+    const adminAgent = request.agent(app)
+    await login(adminAgent, 'admin')
+    const listResponse = await adminAgent.get('/api/passauth/accounts').expect(200)
+    const accounts = listResponse.body.accounts as Array<{
+      id: string
+      grants: Array<{ moduleKey: string; enabled: boolean; roleLabel?: string }>
+      templateGrantOverrides: { extraModules: string[]; missingModules: string[] }
+    }>
+
+    const aliceSummary = accounts.find((item) => item.id === alice.id)!
+    const bobSummary = accounts.find((item) => item.id === bob.id)!
+    expect(aliceSummary.grants.map((grant) => grant.moduleKey)).toEqual([...MODULE_KEYS])
+    expect(aliceSummary.grants.find((grant) => grant.moduleKey === 'stoka')).toMatchObject({ enabled: true, roleLabel: '计划员' })
+    expect(aliceSummary.templateGrantOverrides).toEqual({
+      extraModules: ['formdesk'],
+      missingModules: ['folio'],
+    })
+    expect(bobSummary.grants.map((grant) => grant.moduleKey)).toEqual([...MODULE_KEYS])
+    expect(bobSummary.grants.every((grant) => grant.enabled === false)).toBe(true)
+  })
 })

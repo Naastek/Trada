@@ -12,7 +12,7 @@ import {
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { effectiveWarehouseNetOutboundQty, loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
-import { getConsumptionRate } from '../inventory/inventoryService.js'
+import { consumptionRateMapKey, getConsumptionRates } from '../inventory/inventoryService.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
 import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -569,14 +569,18 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
   const warehouseProductKeys = new Map<string, { warehouseId: string; productId: string }>()
   for (const row of rows.values()) {
-    warehouseProductKeys.set(`${row.warehouseId}::${row.productId}`, { warehouseId: row.warehouseId, productId: row.productId })
+    warehouseProductKeys.set(consumptionRateMapKey(row.warehouseId, row.productId), {
+      warehouseId: row.warehouseId,
+      productId: row.productId,
+    })
   }
   const consumptionLookbackDays = await getParameterNumber(pool, 'demand_consumption_lookback_days', 30)
-  const dailyConsumptionByWarehouseProduct = new Map<string, number>()
-  await Promise.all([...warehouseProductKeys.values()].map(async ({ warehouseId, productId }) => {
-    const value = await getConsumptionRate(pool, warehouseId, productId, consumptionLookbackDays, from)
-    dailyConsumptionByWarehouseProduct.set(`${warehouseId}::${productId}`, value)
-  }))
+  const dailyConsumptionByWarehouseProduct = await getConsumptionRates(
+    pool,
+    [...warehouseProductKeys.values()],
+    consumptionLookbackDays,
+    from,
+  )
 
   for (const row of rows.values()) {
     row.dailyConsumptionQty = dailyConsumptionByWarehouseProduct.get(`${row.warehouseId}::${row.productId}`) ?? 0

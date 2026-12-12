@@ -208,7 +208,9 @@ export type ConsumptionRateDetail = {
   source: ConsumptionRateSource
 }
 
-function consumptionRateMapKey(warehouseId: string, productId: string) {
+const MAX_CONSUMPTION_RATE_SQL_PAIRS_PER_CHUNK = 500
+
+export function consumptionRateMapKey(warehouseId: string, productId: string) {
   return `${warehouseId}::${productId}`
 }
 
@@ -231,13 +233,6 @@ export async function getConsumptionRateDetails(
   if (uniqueKeys.size === 0) return new Map()
 
   const pairs = [...uniqueKeys.values()]
-  const pairValuesSql = pairs
-    .map((_, index) => `($${index * 2 + 1}::text, $${index * 2 + 2}::text)`)
-    .join(', ')
-  const pairParams = pairs.flatMap((key) => [key.warehouseId, key.productId])
-  const lookbackParam = pairParams.length + 1
-  const startDateParam = pairParams.length + 2
-  const asOfDateParam = pairParams.length + 3
   const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
   const pactaOrders = await loadPactaOrdersForStoka(pool)
   let actualRates: Map<string, number>
@@ -252,24 +247,35 @@ export async function getConsumptionRateDetails(
     }
     actualRates = new Map([...totals.entries()].map(([k, sum]) => [k, sum / lookbackDays]))
   } else {
-    const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
+    actualRates = new Map<string, number>()
+    for (let offset = 0; offset < pairs.length; offset += MAX_CONSUMPTION_RATE_SQL_PAIRS_PER_CHUNK) {
+      const chunk = pairs.slice(offset, offset + MAX_CONSUMPTION_RATE_SQL_PAIRS_PER_CHUNK)
+      const pairValuesSql = chunk
+        .map((_, index) => `($${index * 2 + 1}::text, $${index * 2 + 2}::text)`)
+        .join(', ')
+      const pairParams = chunk.flatMap((key) => [key.warehouseId, key.productId])
+      const lookbackParam = pairParams.length + 1
+      const startDateParam = pairParams.length + 2
+      const asOfDateParam = pairParams.length + 3
+      const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
 
-    const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
-      `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
-       select r.warehouse_id, r.product_id, coalesce(sum(p.qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
-       from requested r
-       left join actual_pickups p
-         on p.status = 'posted'
-        and p.warehouse_id = r.warehouse_id
-        and p.product_id = r.product_id
-        and p.arrival_date >= $${startDateParam}
-        and p.arrival_date <= $${asOfDateParam}
-       group by r.warehouse_id, r.product_id`,
-      queryParams,
-    )
-    actualRates = new Map(
-      actual.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
-    )
+      const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
+        `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
+         select r.warehouse_id, r.product_id, coalesce(sum(p.qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
+         from requested r
+         left join actual_pickups p
+           on p.status = 'posted'
+          and p.warehouse_id = r.warehouse_id
+          and p.product_id = r.product_id
+          and p.arrival_date >= $${startDateParam}
+          and p.arrival_date <= $${asOfDateParam}
+         group by r.warehouse_id, r.product_id`,
+        queryParams,
+      )
+      for (const row of actual.rows) {
+        actualRates.set(consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0))
+      }
+    }
   }
   const rates = new Map<string, ConsumptionRateDetail>()
   for (const key of uniqueKeys.keys()) {

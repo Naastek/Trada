@@ -484,6 +484,69 @@ export function previousDate(value: string) {
 }
 
 
+export type ContractLinkValidationRow = {
+  id: string
+  direction: 'purchase' | 'sale' | 'other'
+  dealId: string | null
+  status: LegalContract['status']
+}
+
+export async function loadContractLinkValidationRows(
+  queryable: Queryable,
+  actor: RicherActor,
+  contractIds: readonly [string, string],
+): Promise<Map<string, ContractLinkValidationRow>> {
+  const uniqueIds = [...new Set(contractIds.filter(Boolean))]
+  if (uniqueIds.length === 0) return new Map()
+  const params: unknown[] = [...uniqueIds]
+  const idPlaceholders = uniqueIds.map((_, index) => `$${index + 1}`).join(', ')
+  const clauses: string[] = [`lc.id in (${idPlaceholders})`]
+
+  if (!isGlobalReader(actor)) {
+    const ownerIds = visibleOwnerAuthUserIds(actor)
+    if (ownerIds.length === 0) return new Map()
+    const ownerStart = params.length + 1
+    params.push(...ownerIds)
+    const ownerPlaceholders = ownerIds.map((_, index) => `$${ownerStart + index}`).join(', ')
+    clauses.push(`coalesce(td.owner_auth_user_id, lc.owner_auth_user_id) in (${ownerPlaceholders})`)
+  }
+
+  const hasFolioContracts = await safeCoreTableExists(queryable, 'folio', 'contracts')
+  const folioJoin = hasFolioContracts ? ' left join folio.contracts fc on fc.id=lc.folio_contract_id' : ''
+  if (hasFolioContracts) {
+    clauses.push(`(fc.id is null or fc.status <> 'deleted')`)
+  }
+
+  const rows = (
+    await queryable.query<
+      QueryResultRow & {
+        id: string
+        direction: 'purchase' | 'sale' | 'other'
+        deal_id: string | null
+        status: LegalContract['status']
+      }
+    >(
+      `select lc.id, lc.direction, lc.deal_id, lc.status
+       from legal_contracts lc
+       left join trade_deals td on td.id=lc.deal_id${folioJoin}
+       where ${clauses.join(' and ')}`,
+      params,
+    )
+  ).rows
+
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        direction: row.direction,
+        dealId: row.deal_id,
+        status: row.status,
+      },
+    ]),
+  )
+}
+
 export async function loadContracts(queryable: Queryable, actor: RicherActor, id?: string, dealId?: string) {
   const params: unknown[] = []
   let where = 'where true'

@@ -12,7 +12,7 @@ import { migratePlatformDatabase } from './migrate.js'
 import { createReadOnlyPreviewStore } from './readOnlyPreview.js'
 import { createThemePreferenceStore } from './themePreference.js'
 import { createTableViewPreferenceStore } from './tableViewPreference.js'
-import { MODULE_KEYS } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant } from '@trada/shared/moduleAccess'
 import {
   PlatformCommitOutcomeUnknownError,
   runPlatformTransactionProtocol,
@@ -162,6 +162,17 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         : [],
     )
     return { account, snapshot: profileSyncSnapshot(account, enabledGrants) }
+  }
+
+  function buildModuleGrantsForAccount(accountId: string, rows: ReadonlyArray<ModuleGrantRow>): ModuleGrant[] {
+    const rowByModuleKey = new Map<string, ModuleGrantRow>()
+    for (const row of rows) {
+      rowByModuleKey.set(row.module_key, row)
+    }
+    return MODULE_KEYS.map((moduleKey) => {
+      const row = rowByModuleKey.get(moduleKey)
+      return toModuleGrant(accountId, moduleKey, row?.enabled === 1, row?.display_label ?? '')
+    })
   }
 
   function assertRepositoryAvailable() {
@@ -908,7 +919,44 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     },
 
     listModuleGrants(accountId) {
-      return MODULE_KEYS.map((moduleKey) => this.getModuleGrant(accountId, moduleKey))
+      const rows = db
+        .prepare('select account_id, module_key, enabled, display_label from module_grants where account_id = ?')
+        .all(accountId) as unknown as ModuleGrantRow[]
+
+      return buildModuleGrantsForAccount(accountId, rows)
+    },
+
+    listModuleGrantsByAccountIds(accountIds) {
+      const uniqueIds = [...new Set(accountIds)]
+      const result = new Map<string, ModuleGrant[]>()
+      if (uniqueIds.length === 0) return result
+
+      const rowsByAccountId = new Map<string, ModuleGrantRow[]>()
+      const CHUNK_SIZE = 500
+      for (let offset = 0; offset < uniqueIds.length; offset += CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(offset, offset + CHUNK_SIZE)
+        const placeholders = chunk.map(() => '?').join(', ')
+        const rows = db
+          .prepare(
+            `select account_id, module_key, enabled, display_label
+             from module_grants
+             where account_id in (${placeholders})`,
+          )
+          .all(...chunk) as unknown as ModuleGrantRow[]
+        for (const row of rows) {
+          const list = rowsByAccountId.get(row.account_id)
+          if (list) {
+            list.push(row)
+          } else {
+            rowsByAccountId.set(row.account_id, [row])
+          }
+        }
+      }
+
+      for (const accountId of uniqueIds) {
+        result.set(accountId, buildModuleGrantsForAccount(accountId, rowsByAccountId.get(accountId) ?? []))
+      }
+      return result
     },
 
     revokeSessionsForAccount(accountId) {

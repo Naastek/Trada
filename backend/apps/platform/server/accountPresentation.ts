@@ -65,6 +65,7 @@ export interface AccountSummaryDeps {
 export interface AccountSummaryPrecomputed {
   onlineAccountIds?: ReadonlySet<string>
   templateById?: ReadonlyMap<string, Pick<PlatformRoleTemplate, 'name' | 'moduleKeys'>>
+  grantsByAccountId?: ReadonlyMap<string, ModuleGrant[]>
 }
 
 export async function toAccountSummary(
@@ -80,7 +81,7 @@ export async function toAccountSummary(
   const templateById = precomputed?.templateById ?? new Map(
     deps.repository.listRoleTemplates().map((template) => [template.id, template] as const),
   )
-  const grants = deps.repository.listModuleGrants(account.id)
+  const grants = precomputed?.grantsByAccountId?.get(account.id) ?? deps.repository.listModuleGrants(account.id)
   const template = account.roleTemplateId ? templateById.get(account.roleTemplateId) ?? null : null
   const feishuBound = deps.feishuIdentity
     ? deps.feishuIdentity.list(account.id).some((item) => item.status === 'active')
