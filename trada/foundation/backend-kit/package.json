@@ -42,6 +42,10 @@
       "types": "./dist/passauthRequest.d.ts",
       "default": "./dist/passauthRequest.js"
     },
+    "./readonlyPreviewPolicy": {
+      "types": "./dist/readonlyPreviewPolicy.d.ts",
+      "default": "./dist/readonlyPreviewPolicy.js"
+    },
     "./sqlite": {
       "types": "./dist/sqlite.d.ts",
       "default": "./dist/sqlite.js"

@@ -3,6 +3,7 @@ import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
+import { isPactaOrderSourceActive } from '../actualPickup/pactaOrderReader.js'
 import {
   listPlanSupplyInputs,
   parsePlanModel,
@@ -180,8 +181,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     warehouseIds: warehouseId ? [warehouseId] : undefined,
     productIds: productId ? [productId] : scopedProductIds ?? undefined,
   })
-  const hasPactaEligibleOrders = eligibleOrders.some((order) => order.source === 'pacta')
-  const orderRows = eligibleOrders.length && !hasPactaEligibleOrders
+  const pactaActive = await isPactaOrderSourceActive(pool)
+  const orderRows = eligibleOrders.length && !pactaActive
     ? await pool.query<SkuTrendOrderContributorRow>(
         `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name,
                 to_char(ap.arrival_date, 'YYYY-MM-DD') as date, ap.qty_ton,
@@ -193,7 +194,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
         eligibleOrders.map((order) => order.id),
       )
     : {
-        rows: hasPactaEligibleOrders
+        rows: pactaActive
           ? eligibleOrders.map((order): SkuTrendOrderContributorRow => ({
               id: order.id,
               customer_id: order.customerId,

@@ -1,10 +1,10 @@
-export class HttpError extends Error {
-  status: number
+import { HttpError as BaseHttpError } from '@trada/backend-kit/httpError'
+
+export class HttpError extends BaseHttpError {
   details: Record<string, unknown> | undefined
 
   constructor(status: number, message: string, details?: Record<string, unknown>) {
-    super(message)
-    this.status = status
+    super(status, message)
     this.details = details
   }
 }

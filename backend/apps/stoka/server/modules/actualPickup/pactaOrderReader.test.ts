@@ -12,6 +12,7 @@ import { type Queryable as CoreDbQueryable } from '@trada/core-db/folio-read'
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageOrders } from './actualPickupService.js'
 import { getCustomerOrdersOverview, isPactaOrderSourceActive, loadPactaOrdersForStoka } from './pactaOrderReader.js'
+import { listInvalidCustomerOrders } from '../calculation/readOnlyCalculation.js'
 import { loadCycleOrderedBoxes } from '../customerPlan/customerPlanService.js'
 import {
   filterOrdersAfterInventoryBalance,
@@ -546,5 +547,27 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
     await expect(isPactaOrderSourceActive(poolTimeout)).rejects.toThrow(/statement timeout/)
     await expect(loadPactaOrdersForStoka(poolTimeout)).rejects.toThrow(/statement timeout/)
     await expect(getCustomerOrdersOverview(poolTimeout)).rejects.toThrow(/statement timeout/)
+  })
+
+  it('[V2 Wave 2B] readOnlyCalculation does not fall back to retired actual_pickups when Pacta is active and propagates DB errors', async () => {
+    const queries: string[] = []
+    const activePactaPool: Queryable = {
+      query: async (sql: string) => {
+        queries.push(sql)
+        if (sql.includes('pacta.dispatch_batches')) {
+          return { rows: [{ exists_flag: 1 }], rowCount: 1 } as never
+        }
+        throw new Error(`Unexpected fallback query: ${sql}`)
+      },
+    }
+    expect(await listInvalidCustomerOrders(activePactaPool, '2026-11-10')).toEqual([])
+    expect(queries.some((sql) => sql.includes('actual_pickups'))).toBe(false)
+
+    const errorPool: Queryable = {
+      query: async () => {
+        throw Object.assign(new Error('permission denied for schema pacta'), { code: '42501' })
+      },
+    }
+    await expect(listInvalidCustomerOrders(errorPool, '2026-11-10')).rejects.toThrow(/permission denied/)
   })
 })

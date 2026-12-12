@@ -71,7 +71,7 @@ describe('retired customer plan split template namespace', () => {
       }
       const response = await call.expect(410)
       expect(response.body).toEqual({
-        message: '客户计划分摊模板及 Excel 导入已退役；请在飞书多维表格中维护每条计划的港口大仓',
+        message: '客户计划分摊模板及 Excel 导入已退役；请在网页端自然月矩阵中维护每条计划的港口大仓',
       })
     }
 

@@ -1,3 +1,4 @@
+import { isReadonlyPreviewBlockedMethod } from '@trada/backend-kit/readonlyPreviewPolicy'
 import { SharedIdentityError } from '@trada/feishu-identity'
 import express from 'express'
 
@@ -126,7 +127,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       } catch (error) { next(error) }
       return
     }
-    if (request.method === 'GET' || request.method === 'HEAD') {
+    if (!isReadonlyPreviewBlockedMethod(request.method)) {
       if (BLOCKED_PASSAUTH_PREVIEW_READ_PATH.test(request.path)) {
         next(new HttpError(403, '此内容不在只读模拟的可查看范围内'))
         return
