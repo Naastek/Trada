@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react'
-import { MoreHorizontal, ReceiptText, Truck } from 'lucide-react'
+import { GitBranch, MoreHorizontal, ReceiptText, Truck } from 'lucide-react'
 import { IconButton, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { MISSING_VALUE, formatMoney, formatPercent, formatQuantity } from '@trada/ui/format'
@@ -26,6 +26,7 @@ export interface ShareBandSectionProps {
   onToggleSubBusiness: (subBusinessId: string) => void
   onOpenOrders: (sub: SubBusinessShareItem) => void
   onOpenCosts: (sub: SubBusinessShareItem) => void
+  onOpenLineage?: (sub: SubBusinessShareItem) => void
   onOpenSubMenu?: (sub: SubBusinessShareItem, anchorEl: HTMLButtonElement) => void
   canDragDropAssign?: boolean
   onDropContractToSubBusiness?: (contractId: string, targetSubBusinessId: string) => void
@@ -39,6 +40,7 @@ export function ShareBandSection({
   onToggleSubBusiness,
   onOpenOrders,
   onOpenCosts,
+  onOpenLineage,
   onOpenSubMenu,
   canDragDropAssign = false,
   onDropContractToSubBusiness,
@@ -366,6 +368,18 @@ export function ShareBandSection({
                           <ReceiptText size={13} aria-hidden="true" />
                           <span>全部费用 {sub.costCount}</span>
                         </button>
+                        {onOpenLineage ? (
+                          <button
+                            type="button"
+                            className="cbp-pill-btn"
+                            data-testid={`cbp-sub-lineage-${sub.id}`}
+                            onClick={() => onOpenLineage(sub)}
+                            title="展开该子业务的上下游采销拆分与客户归属链路"
+                          >
+                            <GitBranch size={13} aria-hidden="true" />
+                            <span>上下游链路</span>
+                          </button>
+                        ) : null}
                         {onOpenSubMenu ? (
                           <IconButton
                             icon={<MoreHorizontal size={15} />}

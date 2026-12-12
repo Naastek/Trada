@@ -10,6 +10,7 @@ import {
   UNGROUPED_SUB_BUSINESS_ID,
   type CustomerBusinessApiClient,
   type CustomerBusinessCostsPayload,
+  type CustomerBusinessLineagePayload,
   type CustomerBusinessOrdersPayload,
   type CustomerBusinessWorkspacePayload,
   type CustomerDirectoryPayload,
@@ -322,7 +323,20 @@ function buildMockApi() {
         orderCount: 2,
         costCount: 0,
         financeStatus: null,
-        linkedSaleContracts: [{ folioContractId: 'fc-s1', legalContractId: 'lc-s1', code: 'SA-2026-01', title: '华东黄油销售合同' }],
+        linkedSaleContracts: [
+          {
+            folioContractId: 'fc-s1',
+            legalContractId: 'lc-s1',
+            code: 'SA-2026-01',
+            title: '华东黄油销售合同',
+            evidenceKind: 'fulfilled',
+            evidenceKinds: ['fulfilled', 'supply_link'],
+            fulfilledTon: 20,
+            plannedQuantity: 60,
+            plannedUnit: '吨',
+            tierLabel: '标准档',
+          },
+        ],
         isSharedAcrossCustomers: true,
         signedDate: '2026-03-20',
         effectiveDate: '2026-03-20',
@@ -367,6 +381,81 @@ function buildMockApi() {
         saleContractCode: 'SA-2026-01',
         purchaseContractId: 'fc-p1',
         purchaseContractCode: 'PO-2026-01',
+        purchaseAllocations: [
+          {
+            allocationId: 'alloc-p1',
+            direction: 'purchase',
+            isMaskedOutOfScope: false,
+            folioContractId: 'fc-p1',
+            legalContractId: 'lc-p1',
+            contractCode: 'PO-2026-01',
+            contractTitle: '华东黄油采购主合同',
+            counterpartyName: '恒天然供应商',
+            tierLabel: '标准档',
+            orderedBoxQty: 500,
+            pickupBoxQty: 500,
+            receivedBoxQty: 500,
+            orderedQtyTon: 12.5,
+            pickupQtyTon: 12.5,
+            receivedQtyTon: 12.5,
+            currency: 'CNY',
+            unitPrice: '10000',
+            amount: '125000.00',
+            amountMissingReason: null,
+            costSourceMode: 'contract_tier',
+            targetWarehouseName: null,
+          },
+          {
+            allocationId: 'alloc-p2',
+            direction: 'purchase',
+            isMaskedOutOfScope: false,
+            folioContractId: 'fc-p2',
+            legalContractId: 'lc-p2',
+            contractCode: 'PO-2026-02',
+            contractTitle: '备货采购合同二',
+            counterpartyName: '新莱特供应商',
+            tierLabel: null,
+            orderedBoxQty: 300,
+            pickupBoxQty: 300,
+            receivedBoxQty: 300,
+            orderedQtyTon: 7.5,
+            pickupQtyTon: 7.5,
+            receivedQtyTon: 7.5,
+            currency: 'CNY',
+            unitPrice: '9800',
+            amount: '73500.00',
+            amountMissingReason: null,
+            costSourceMode: 'contract_tier',
+            targetWarehouseName: null,
+          },
+        ],
+        saleAllocations: [
+          {
+            allocationId: 'alloc-s1',
+            direction: 'sale',
+            isMaskedOutOfScope: false,
+            folioContractId: 'fc-s1',
+            legalContractId: 'lc-s1',
+            contractCode: 'SA-2026-01',
+            contractTitle: '华东黄油销售合同',
+            counterpartyName: '华东烘焙中心有限公司',
+            tierLabel: null,
+            orderedBoxQty: 800,
+            pickupBoxQty: 800,
+            receivedBoxQty: 800,
+            orderedQtyTon: 20,
+            pickupQtyTon: 20,
+            receivedQtyTon: 20,
+            currency: 'CNY',
+            unitPrice: '13333.33',
+            amount: '133333.33',
+            amountMissingReason: null,
+            costSourceMode: null,
+            targetWarehouseName: null,
+          },
+        ],
+        maskedPurchaseAllocationCount: 0,
+        maskedSaleAllocationCount: 1,
         dealId: 'deal-1',
         dealName: '华东冷链主业务',
         currency: 'CNY',
@@ -452,6 +541,21 @@ function buildMockApi() {
         dealId: null,
         dealName: null,
         contractRefs: [],
+        allocationLines: [
+          {
+            id: 'oca-1',
+            targetKind: 'fulfillment_line',
+            dispatchBatchId: 'batch-1',
+            batchCode: 'PD-000101',
+            fulfillmentLineId: 'line-1',
+            executionId: null,
+            contractCodes: ['SA-2026-01'],
+            productName: '安佳黄油',
+            allocatedAmount: '4500.00',
+            inCurrentScope: true,
+          },
+        ],
+        maskedAllocationCount: 1,
         matchedAllocationCount: 1,
         periodStart: null,
         periodEnd: null,
@@ -478,6 +582,202 @@ function buildMockApi() {
     ],
   }
 
+  const buildLineagePayload = (anchorKind: 'deal' | 'contract', anchorId: string): CustomerBusinessLineagePayload => ({
+    anchor: {
+      anchorKind,
+      anchorId,
+      folioContractId: anchorKind === 'contract' ? anchorId : null,
+      contractKind: anchorKind === 'contract' ? (anchorId === 'fc-p1' ? 'purchase' : 'sale') : null,
+      dealId: 'deal-1',
+      code: anchorId === 'fc-p1' ? 'PO-2026-01' : anchorId === 'deal-1' ? '20260401-HDHB-001' : 'SA-2026-01',
+      title: anchorId === 'fc-p1' ? 'PO-2026-01 · 华东黄油采购主合同' : 'SA-2026-01 · 华东黄油销售合同',
+      customerKey: 'group:grp-hd',
+      customerName: '华东烘焙集团',
+    },
+    upstreamPurchases: [
+      {
+        nodeId: 'purchase:fc-p1',
+        kind: 'purchase_contract',
+        isAnchor: anchorKind === 'contract' && anchorId === 'fc-p1',
+        folioContractId: 'fc-p1',
+        legalContractId: 'lc-p1',
+        code: 'PO-2026-01',
+        title: '华东黄油采购主合同',
+        documentNature: 'formal',
+        addendumMode: null,
+        parentContractId: null,
+        parentContractCode: null,
+        supplierNames: ['恒天然供应商'],
+        ownEntityNames: ['广荟食品'],
+        productNames: ['安佳黄油'],
+        agreedTon: 100,
+        agreedQuantity: 4000,
+        agreedUnit: '箱',
+        currency: 'CNY',
+        totalTaxInclusiveAmount: '500000.00',
+        amountMissingReason: null,
+        evidenceKind: 'fulfilled',
+        linkedFulfilledTon: 20,
+        linkedPlannedQty: 60,
+        linkedPlannedUnit: '吨',
+        relatedAddendums: [],
+        otherDestinations: [
+          {
+            folioContractId: 'fc-s1',
+            code: 'SA-2026-01',
+            title: '华东黄油销售合同',
+            customerName: '华东烘焙集团',
+            evidenceKind: 'fulfilled',
+            fulfilledTon: 20,
+            plannedQuantity: 60,
+            plannedUnit: '吨',
+            inCurrentCustomer: true,
+          },
+        ],
+        outOfScopeDestinationCount: 1,
+      },
+    ],
+    fulfillmentHub: {
+      batches: [
+        {
+          nodeId: 'batch:line-1',
+          sourceKind: 'pacta_line',
+          dispatchBatchId: 'batch-1',
+          fulfillmentLineId: 'line-1',
+          executionId: null,
+          batchCode: 'PD-000101',
+          vehicleGroupCode: 'PV-000011',
+          vehicleNumber: '沪A·88990',
+          dispatchDate: '2026-04-10',
+          actualReceivedDate: '2026-04-11',
+          productName: '安佳黄油',
+          packageUnit: '箱',
+          orderedBoxQty: 800,
+          orderedQtyTon: 20,
+          pickupQtyTon: 20,
+          receivedQtyTon: 20,
+          fulfillmentStatus: 'received',
+          shipFromWarehouseName: null,
+          purchaseAllocations: dealOrders.orders[0]!.purchaseAllocations!,
+          maskedPurchaseAllocationCount: 0,
+          saleAllocations: dealOrders.orders[0]!.saleAllocations!,
+          maskedSaleAllocationCount: 1,
+          costCount: 1,
+          costsByCurrency: [{ currency: 'CNY', amount: '4500.00' }],
+          costItems: [],
+        },
+      ],
+      totalBatchCount: 1,
+      hasMoreBatches: false,
+      batchLimit: 5,
+      supplyPlans: [
+        {
+          nodeId: 'plan:sl-1',
+          supplyLinkId: 'sl-1',
+          purchaseNodeId: 'purchase:fc-p1',
+          purchaseContractId: 'fc-p1',
+          purchaseContractCode: 'PO-2026-01',
+          salesContractId: 'fc-s1',
+          salesContractCode: 'SA-2026-01',
+          productName: '安佳黄油',
+          tierLabel: '标准档',
+          deliveryMode: 'port_warehouse',
+          costSourceMode: 'contract_tier',
+          targetWarehouseName: '洋山港口冷库',
+          plannedQuantity: 60,
+          plannedUnit: '吨',
+          note: null,
+        },
+      ],
+      contractLinkBridges: [],
+      costSummaryByBorneAndCurrency: [{ borneBy: 'company', currency: 'CNY', totalScopedAmount: '4500.00', itemCount: 1 }],
+      costs: [],
+      dealBundleCostCount: 1,
+    },
+    downstreamSales: [
+      {
+        nodeId: 'sale:fc-s1',
+        isAnchor: anchorKind === 'contract' && anchorId === 'fc-s1',
+        folioContractId: 'fc-s1',
+        legalContractId: 'lc-s1',
+        code: 'SA-2026-01',
+        title: '华东黄油销售合同',
+        documentNature: 'formal',
+        addendumMode: null,
+        parentContractId: null,
+        parentContractCode: null,
+        customerEntityNames: ['华东烘焙中心有限公司'],
+        ownEntityNames: ['广荟食品'],
+        productNames: ['安佳黄油'],
+        dealId: 'deal-1',
+        dealName: '华东冷链主业务',
+        subBusinessId: 'deal-1',
+        agreedTon: 90,
+        agreedQuantity: 3600,
+        agreedUnit: '箱',
+        isFrameworkUnlimited: false,
+        currency: 'CNY',
+        totalTaxInclusiveAmount: '600000.00',
+        amountMissingReason: null,
+        isExcludedFromDenominator: false,
+        denominatorExclusionReason: null,
+        pendingPickupTon: 10,
+        inTransitTon: 10,
+        receivedTon: 30,
+        orderCount: 1,
+        relatedAddendums: [
+          {
+            folioContractId: 'fc-s1-ov',
+            code: 'SA-2026-01-OV',
+            title: '调价覆盖协议',
+            documentNature: 'addendum',
+            addendumMode: 'override',
+            agreedTon: 90,
+            currency: 'CNY',
+            totalTaxInclusiveAmount: '620000.00',
+            isIncludedInDenominator: false,
+            exclusionReason: '覆盖型补充协议不与原合同重复累加',
+          },
+        ],
+        evidenceKind: 'fulfilled',
+      },
+    ],
+    attribution: {
+      nodeId: 'customer:group:grp-hd',
+      customerKey: 'group:grp-hd',
+      kind: 'group',
+      code: 'FG-000001',
+      name: '华东烘焙集团',
+      entityNames: ['华东烘焙中心有限公司'],
+      shareSummary: workspace.shareSummary,
+      subBusinesses: [
+        {
+          nodeId: 'sub:deal-1',
+          subBusinessId: 'deal-1',
+          isVirtual: false,
+          isAnchor: anchorKind === 'deal' && anchorId === 'deal-1',
+          code: '20260401-HDHB-001',
+          name: '华东冷链主业务',
+          tradeType: '内贸',
+          status: 'active',
+          ownerDisplayName: '张业务',
+          saleContractCount: 2,
+          purchaseContractCount: 1,
+          saleTon: 90,
+          saleTonSharePercent: 75,
+          saleAmountsByCurrency: [{ currency: 'CNY', amount: '600000.00', sharePercent: 100 }],
+          costSummaryByBorneAndCurrency: [{ borneBy: 'company', currency: 'CNY', totalScopedAmount: '16500.00', itemCount: 2 }],
+          saleNodeIds: ['sale:fc-s1'],
+        },
+      ],
+    },
+    edges: [
+      { id: 'e:p1->b1', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-1', kind: 'fulfilled', label: '12.5吨' },
+      { id: 'e:b1->s1', fromNodeId: 'batch:line-1', toNodeId: 'sale:fc-s1', kind: 'fulfilled', label: '20吨' },
+      { id: 'e:s1->sub1', fromNodeId: 'sale:fc-s1', toNodeId: 'sub:deal-1', kind: 'attribution', label: '90吨' },
+    ],
+  })
+
   const api: CustomerBusinessApiClient = {
     fetchCustomers: vi.fn(async () => directory),
     fetchWorkspace: vi.fn(async (params) => {
@@ -488,6 +788,7 @@ function buildMockApi() {
     }),
     fetchOrders: vi.fn(async () => dealOrders),
     fetchCosts: vi.fn(async (params) => (params.scopeKind === 'contract' ? contractCosts : dealCosts)),
+    fetchLineage: vi.fn(async (params) => buildLineagePayload(params.anchorKind, params.anchorId)),
   }
 
   return api
@@ -556,8 +857,84 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
         '/trada/richer/api/customer-business/workspace?customerKey=group%3Agrp-hd&status=active',
         expect.objectContaining({ credentials: 'include' }),
       )
+
+      await richerApi.fetchLineage?.({
+        anchorKind: 'contract',
+        anchorId: 'fc-s1',
+        customerKey: 'group:grp-hd',
+        batchLimit: 5,
+      })
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        '/trada/richer/api/customer-business/lineage?anchorKind=contract&anchorId=fc-s1&customerKey=group%3Agrp-hd&batchLimit=5',
+        expect.objectContaining({ credentials: 'include' }),
+      )
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  it('[Item #15] renders verified evidence tags without fake supply labels, expands multi-contract order & cost splits in drawer, and supports 4-ring lineage step-by-step expansion & re-anchoring', async () => {
+    const user = userEvent.setup()
+    const api = buildMockApi()
+
+    render(<CustomerBusinessWorkbench host="pacta" api={api} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cbp-workspace-title')).toHaveTextContent('华东烘焙集团')
+    })
+
+    // 1. Purchase table displays verified evidence tag ("已履约 SA-2026-01") instead of misleading "供："
+    const purchaseTable = screen.getByRole('table', { name: '配套采购合同列表' })
+    expect(within(purchaseTable).getByText(/已履约 SA-2026-01/)).toBeInTheDocument()
+    expect(within(purchaseTable).queryByText(/^供：/)).toBeNull()
+
+    // 2. Orders & Costs Drawer expands full multi-contract splits (2 purchases + 1 sale + 1 masked) and cost allocation lines
+    await user.click(screen.getByTestId('cbp-sub-orders-deal-1'))
+    const drawer = await screen.findByTestId('cbp-orders-costs-drawer')
+    const splitToggle = await within(drawer).findByTestId('cbp-order-split-toggle-line-1')
+    await user.click(splitToggle)
+    const splitDetail = await within(drawer).findByTestId('cbp-order-split-detail-line-1')
+    expect(splitDetail).toHaveTextContent('PO-2026-01')
+    expect(splitDetail).toHaveTextContent('PO-2026-02')
+    expect(splitDetail).toHaveTextContent('SA-2026-01')
+    expect(splitDetail).toHaveTextContent('另含 1 份范围外销售分配（已脱敏）')
+
+    // Switch drawer to costs tab and expand allocation breakdown lines
+    await user.click(within(drawer).getByRole('tab', { name: /关联费用/ }))
+    const costToggle = await within(drawer).findByTestId('cbp-cost-alloc-toggle-cost-pooled')
+    await user.click(costToggle)
+    const costDetail = await within(drawer).findByTestId('cbp-cost-alloc-detail-cost-pooled')
+    expect(costDetail).toHaveTextContent('PD-000101')
+    expect(costDetail).toHaveTextContent('4,500.00 CNY')
+    expect(costDetail).toHaveTextContent('范围外拼车分摊（已脱敏')
+
+    // 3. Open 4-ring Lineage Modal from contract row button -> starts in focus mode (hub + downstream), step-expand upstream & attribution
+    await user.click(screen.getByTestId('cbp-contract-lineage-fc-s1'))
+    const modalBody = await screen.findByTestId('cbp-lineage-modal-body')
+    expect(within(modalBody).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(modalBody).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
+    // Upstream & attribution rings start collapsed in focus mode
+    expect(within(modalBody).queryByTestId('cbp-lineage-node-purchase:fc-p1')).toBeNull()
+    expect(within(modalBody).queryByTestId('cbp-ln-customer-ledger')).toBeNull()
+
+    // Click button to step-expand upstream purchase ring
+    await user.click(within(modalBody).getByTestId('cbp-ln-expand-ring-upstream'))
+    expect(await within(modalBody).findByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
+    // Expand purchase destinations and verify out-of-scope masking note
+    await user.click(within(modalBody).getByTestId('cbp-ln-dest-toggle-purchase:fc-p1'))
+    expect(within(modalBody).getByTestId('cbp-ln-dest-masked-purchase:fc-p1')).toHaveTextContent('1 项范围外关联去向（已脱敏')
+
+    // Click button to step-expand attribution ring & inspect 100% customer ledger + sub-business share
+    await user.click(within(modalBody).getByTestId('cbp-ln-expand-ring-attribution'))
+    expect(await within(modalBody).findByTestId('cbp-ln-customer-ledger')).toHaveTextContent('120 吨')
+    expect(within(modalBody).getByTestId('cbp-lineage-node-sub:deal-1')).toHaveTextContent('75.0%')
+
+    // Re-anchor on upstream purchase contract PO-2026-01
+    await user.click(within(modalBody).getByTestId('cbp-ln-reanchor-purchase:fc-p1'))
+    await waitFor(() => {
+      expect(api.fetchLineage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'contract', anchorId: 'fc-p1' }),
+      )
+    })
   })
 })

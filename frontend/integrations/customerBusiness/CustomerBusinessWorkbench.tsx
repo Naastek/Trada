@@ -23,6 +23,10 @@ import { SearchField } from '@trada/ui/form'
 import { MISSING_VALUE, formatMoney, formatQuantity } from '@trada/ui/format'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn, type DataTableRowClickMeta } from '@trada/ui/table'
+import {
+  CustomerBusinessLineageModal,
+  type CustomerBusinessLineageAnchor,
+} from './CustomerBusinessLineageModal'
 import { OrdersCostsDrawer, type OrdersCostsDrawerAnchor } from './OrdersCostsDrawer'
 import { ShareBandSection } from './ShareBandSection'
 import {
@@ -115,6 +119,7 @@ export function CustomerBusinessWorkbench({
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [drawerAnchor, setDrawerAnchor] = useState<OrdersCostsDrawerAnchor | null>(null)
+  const [lineageAnchor, setLineageAnchor] = useState<CustomerBusinessLineageAnchor | null>(null)
 
   const createMenuRef = useRef<HTMLSpanElement | null>(null)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
@@ -334,6 +339,16 @@ export function CustomerBusinessWorkbench({
     [workspace, selectedCustomerKey],
   )
 
+  const openLineageModal = useCallback(
+    (next: CustomerBusinessLineageAnchor) => {
+      setLineageAnchor({
+        ...next,
+        customerKey: next.customerKey ?? workspace?.customer.key ?? selectedCustomerKey,
+      })
+    },
+    [workspace, selectedCustomerKey],
+  )
+
   const handleDropContractToSubBusiness = useCallback(
     async (contractId: string, targetSubId: string) => {
       if (!hostActions?.onAssignContractToSubBusiness || !workspace) return
@@ -394,9 +409,47 @@ export function CustomerBusinessWorkbench({
                 : MISSING_VALUE}
             </span>
             {section === 'purchase' && row.linkedSaleContracts.length > 0 ? (
-              <span className="cbp-contract-cell__sub">
-                供：{row.linkedSaleContracts.map((s) => s.code).join('、')}
-              </span>
+              <div className="cbp-evidence-chips">
+                {row.linkedSaleContracts.map((s) => {
+                  const kind = s.evidenceKind ?? 'contract_link'
+                  const badgeLabel =
+                    kind === 'fulfilled' ? '已履约' : kind === 'supply_link' ? '预占' : '关联'
+                  const toneClass =
+                    kind === 'fulfilled'
+                      ? 'cbp-micro-tag--ok'
+                      : kind === 'supply_link'
+                        ? 'cbp-micro-tag--warning'
+                        : 'cbp-micro-tag--brand'
+                  const detailParts: string[] = []
+                  if (kind === 'fulfilled' && s.fulfilledTon != null) {
+                    detailParts.push(
+                      formatQuantity(s.fulfilledTon, { scale: 3, trimZeros: true, unit: '吨' }),
+                    )
+                  }
+                  if (s.plannedQuantity != null) {
+                    detailParts.push(
+                      formatQuantity(s.plannedQuantity, {
+                        scale: 2,
+                        trimZeros: true,
+                        unit: s.plannedUnit ?? '',
+                      }),
+                    )
+                  }
+                  if (s.tierLabel) detailParts.push(s.tierLabel)
+                  if (s.targetWarehouseName) detailParts.push(s.targetWarehouseName)
+                  const detailText = detailParts.length > 0 ? ` (${detailParts.join(' · ')})` : ''
+                  return (
+                    <span
+                      key={s.folioContractId}
+                      className={`cbp-micro-tag ${toneClass}`}
+                      title={`${badgeLabel} ${s.code} · ${s.title}${detailText}`}
+                    >
+                      {badgeLabel} {s.code}
+                      {detailText}
+                    </span>
+                  )
+                })}
+              </div>
             ) : row.ownEntityNames.length > 0 ? (
               <span className="cbp-contract-cell__sub">我方：{row.ownEntityNames.join('、')}</span>
             ) : null}
@@ -471,9 +524,9 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'ordersAndCosts',
-        title: '订单 / 费用',
+        title: '订单 / 费用 / 链路',
         numeric: true,
-        minWidth: 108,
+        minWidth: 162,
         render: (row) => (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <button
@@ -495,6 +548,23 @@ export function CustomerBusinessWorkbench({
               }}
             >
               费 {row.costCount}
+            </button>
+            <button
+              type="button"
+              className="cbp-pill-btn"
+              data-testid={`cbp-contract-lineage-${row.folioContractId}`}
+              title="查看该合同的上下游拆分与归属链路"
+              onClick={(e) => {
+                e.stopPropagation()
+                openLineageModal({
+                  anchorKind: 'contract',
+                  anchorId: row.folioContractId,
+                  label: row.contractNumber || row.code,
+                })
+              }}
+            >
+              <GitBranch size={12} aria-hidden="true" />
+              <span>链路</span>
             </button>
           </div>
         ),
@@ -563,7 +633,7 @@ export function CustomerBusinessWorkbench({
         },
       },
     ],
-    [contractMenu, openContractDrawer],
+    [contractMenu, openContractDrawer, openLineageModal],
   )
 
   const salesColumns = useMemo(() => buildContractColumns('sale'), [buildContractColumns])
@@ -981,6 +1051,13 @@ export function CustomerBusinessWorkbench({
                 onToggleSubBusiness={handleToggleSubBusiness}
                 onOpenOrders={(sub) => openSubBusinessDrawer(sub, 'orders')}
                 onOpenCosts={(sub) => openSubBusinessDrawer(sub, 'costs')}
+                onOpenLineage={(sub) =>
+                  openLineageModal({
+                    anchorKind: 'deal',
+                    anchorId: sub.id,
+                    label: sub.name,
+                  })
+                }
                 onOpenSubMenu={(sub, anchorEl) =>
                   subMenu.openWith(sub, { trigger: anchorEl, triggerId: sub.id })
                 }
@@ -1121,6 +1198,23 @@ export function CustomerBusinessWorkbench({
             >
               <ReceiptText size={14} aria-hidden="true" />
               <span>查看全部费用（含统包）</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const sub = activeSubMenuPayload
+                subMenu.close()
+                openLineageModal({
+                  anchorKind: 'deal',
+                  anchorId: sub.id,
+                  label: sub.name,
+                })
+              }}
+            >
+              <GitBranch size={14} aria-hidden="true" />
+              <span>上下游链路</span>
             </button>
 
             {host === 'richer' && hostActions?.onOpenSubBusinessFinance ? (
@@ -1305,6 +1399,24 @@ export function CustomerBusinessWorkbench({
               </button>
             ) : null}
 
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const row = activeContractMenuPayload
+                contractMenu.close()
+                openLineageModal({
+                  anchorKind: 'contract',
+                  anchorId: row.folioContractId,
+                  label: row.contractNumber || row.code,
+                })
+              }}
+            >
+              <GitBranch size={14} aria-hidden="true" />
+              <span>上下游链路</span>
+            </button>
+
             {hostActions?.onOpenLineage ? (
               <button
                 type="button"
@@ -1481,9 +1593,18 @@ export function CustomerBusinessWorkbench({
         anchor={drawerAnchor}
         onClose={() => setDrawerAnchor(null)}
         onSwitchAnchor={(next) => setDrawerAnchor(next)}
+        onOpenLineageModal={openLineageModal}
         hostActions={hostActions}
         canAccessPacta={canAccessPacta}
         canWrite={canWrite}
+      />
+
+      {/* Wide Centered 4-Ring Customer Business Lineage Modal */}
+      <CustomerBusinessLineageModal
+        api={api}
+        anchor={lineageAnchor}
+        onClose={() => setLineageAnchor(null)}
+        onSwitchAnchor={openLineageModal}
       />
     </div>
   )

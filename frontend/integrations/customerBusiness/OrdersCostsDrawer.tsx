@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronRight, ExternalLink, Lock, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, GitBranch, Lock, Plus } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { MISSING_VALUE, formatDate, formatMoney, formatQuantity } from '@trada/ui/format'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Drawer } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
+import type { CustomerBusinessLineageAnchor } from './CustomerBusinessLineageModal'
 import type {
   CustomerBusinessApiClient,
   CustomerBusinessCostsPayload,
@@ -33,6 +34,7 @@ export interface OrdersCostsDrawerProps {
   anchor: OrdersCostsDrawerAnchor | null
   onClose: () => void
   onSwitchAnchor: (next: OrdersCostsDrawerAnchor) => void
+  onOpenLineageModal?: (next: CustomerBusinessLineageAnchor) => void
   hostActions?: CustomerBusinessHostActions
   canAccessPacta?: boolean
   canWrite?: boolean
@@ -80,6 +82,7 @@ export function OrdersCostsDrawer({
   anchor,
   onClose,
   onSwitchAnchor,
+  onOpenLineageModal,
   hostActions,
   canAccessPacta = false,
   canWrite = false,
@@ -89,10 +92,14 @@ export function OrdersCostsDrawer({
   const [costsData, setCostsData] = useState<CustomerBusinessCostsPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({})
+  const [expandedCostIds, setExpandedCostIds] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (!anchor) return
     setActiveTab(anchor.initialTab)
+    setExpandedOrderIds({})
+    setExpandedCostIds({})
   }, [anchor])
 
   useEffect(() => {
@@ -182,6 +189,107 @@ export function OrdersCostsDrawer({
         render: (row) => row.productName || MISSING_VALUE,
       },
       {
+        key: 'contractSplits',
+        title: '合同拆分（采 / 销）',
+        minWidth: 184,
+        render: (row) => {
+          const pAllocs = row.purchaseAllocations ?? []
+          const sAllocs = row.saleAllocations ?? []
+          const pMasked = row.maskedPurchaseAllocationCount ?? 0
+          const sMasked = row.maskedSaleAllocationCount ?? 0
+          const totalCount = pAllocs.length + sAllocs.length + pMasked + sMasked
+          const isMulti = totalCount > 1 || pMasked > 0 || sMasked > 0
+          const expanded = Boolean(expandedOrderIds[row.id])
+
+          if (totalCount === 0) {
+            const fallback = [row.purchaseContractCode, row.saleContractCode].filter(Boolean).join(' ➔ ')
+            return fallback ? <span className="cbp-num">{fallback}</span> : <span className="cbp-muted">{MISSING_VALUE}</span>
+          }
+
+          return (
+            <div className="cbp-split-cell">
+              <div className="cbp-split-cell__head">
+                <span className="cbp-num">
+                  {totalCount === 1
+                    ? (pAllocs[0]?.contractCode ?? sAllocs[0]?.contractCode ?? MISSING_VALUE)
+                    : `采 ${pAllocs.length + pMasked} 份 / 销 ${sAllocs.length + sMasked} 份`}
+                </span>
+                {isMulti ? (
+                  <button
+                    type="button"
+                    className="cbp-inline-expand-btn"
+                    data-testid={`cbp-order-split-toggle-${row.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setExpandedOrderIds((prev) => ({ ...prev, [row.id]: !prev[row.id] }))
+                    }}
+                  >
+                    {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    <span>{expanded ? '收起' : `展开 ${totalCount} 份`}</span>
+                  </button>
+                ) : null}
+              </div>
+              {expanded ? (
+                <div className="cbp-inline-detail" data-testid={`cbp-order-split-detail-${row.id}`}>
+                  {pAllocs.map((pa) => (
+                    <div key={pa.allocationId} className="cbp-inline-detail__row">
+                      <span className="cbp-micro-tag">采</span>
+                      <strong>{pa.contractCode ?? MISSING_VALUE}</strong>
+                      {pa.tierLabel ? <span className="cbp-muted">[{pa.tierLabel}]</span> : null}
+                      <span className="cbp-num">
+                        {pa.receivedQtyTon ?? pa.pickupQtyTon ?? pa.orderedQtyTon !== null
+                          ? formatQuantity(pa.receivedQtyTon ?? pa.pickupQtyTon ?? pa.orderedQtyTon!, {
+                              scale: 3,
+                              trimZeros: true,
+                              unit: '吨',
+                            })
+                          : MISSING_VALUE}
+                      </span>
+                      {pa.amount && pa.currency ? (
+                        <span className="cbp-num">
+                          {formatMoney(pa.amount, { currency: pa.currency, scale: 2 })}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                  {pMasked > 0 ? (
+                    <div className="cbp-inline-detail__masked">
+                      另含 {pMasked} 份范围外采购分配（已脱敏）
+                    </div>
+                  ) : null}
+                  {sAllocs.map((sa) => (
+                    <div key={sa.allocationId} className="cbp-inline-detail__row">
+                      <span className="cbp-micro-tag cbp-micro-tag--brand">销</span>
+                      <strong>{sa.contractCode ?? MISSING_VALUE}</strong>
+                      {sa.tierLabel ? <span className="cbp-muted">[{sa.tierLabel}]</span> : null}
+                      <span className="cbp-num">
+                        {sa.receivedQtyTon ?? sa.pickupQtyTon ?? sa.orderedQtyTon !== null
+                          ? formatQuantity(sa.receivedQtyTon ?? sa.pickupQtyTon ?? sa.orderedQtyTon!, {
+                              scale: 3,
+                              trimZeros: true,
+                              unit: '吨',
+                            })
+                          : MISSING_VALUE}
+                      </span>
+                      {sa.amount && sa.currency ? (
+                        <span className="cbp-num">
+                          {formatMoney(sa.amount, { currency: sa.currency, scale: 2 })}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                  {sMasked > 0 ? (
+                    <div className="cbp-inline-detail__masked">
+                      另含 {sMasked} 份范围外销售分配（已脱敏）
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          )
+        },
+      },
+      {
         key: 'tonnage',
         title: '约定 / 提货 / 实收（吨）',
         numeric: true,
@@ -254,7 +362,7 @@ export function OrdersCostsDrawer({
         },
       },
     ],
-    [],
+    [expandedOrderIds],
   )
 
   const costColumns = useMemo<DataTableColumn<PanoramaCostRow>[]>(
@@ -284,18 +392,86 @@ export function OrdersCostsDrawer({
       },
       {
         key: 'label',
-        title: '费用类别与摘要',
-        minWidth: 196,
-        render: (row) => (
-          <div className="cbp-contract-cell">
-            <span className="cbp-contract-cell__code">
-              {COST_TYPE_LABELS[row.costType] ?? row.costType} · {row.label}
-            </span>
-            <span className="cbp-contract-cell__sub">
-              {row.payeePartyName ? `收款方：${row.payeePartyName}` : row.notes || MISSING_VALUE}
-            </span>
-          </div>
-        ),
+        title: '费用类别与分摊明细',
+        minWidth: 220,
+        render: (row) => {
+          const allocLines = row.allocationLines ?? []
+          const maskedCount = row.maskedAllocationCount ?? 0
+          const hasExpandable =
+            allocLines.length > 0 || row.contractRefs.length > 1 || maskedCount > 0 || row.sourceScope === 'deal_bundle'
+          const expanded = Boolean(expandedCostIds[row.id])
+
+          return (
+            <div className="cbp-split-cell">
+              <div className="cbp-contract-cell">
+                <span className="cbp-contract-cell__code">
+                  {COST_TYPE_LABELS[row.costType] ?? row.costType} · {row.label}
+                </span>
+                <span className="cbp-contract-cell__sub">
+                  {row.payeePartyName ? `收款方：${row.payeePartyName}` : row.notes || MISSING_VALUE}
+                </span>
+              </div>
+              {hasExpandable ? (
+                <div className="cbp-split-cell__head" style={{ marginTop: 3 }}>
+                  <button
+                    type="button"
+                    className="cbp-inline-expand-btn"
+                    data-testid={`cbp-cost-alloc-toggle-${row.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setExpandedCostIds((prev) => ({ ...prev, [row.id]: !prev[row.id] }))
+                    }}
+                  >
+                    {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    <span>
+                      {expanded
+                        ? '收起分摊'
+                        : row.sourceScope === 'deal_bundle'
+                          ? '子业务统包说明'
+                          : allocLines.length > 0
+                            ? `分摊明细 (${allocLines.length}${maskedCount > 0 ? `+${maskedCount}脱敏` : ''})`
+                            : `关联合同 (${row.contractRefs.length})`}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
+              {expanded ? (
+                <div className="cbp-inline-detail" data-testid={`cbp-cost-alloc-detail-${row.id}`}>
+                  {row.sourceScope === 'deal_bundle' ? (
+                    <div className="cbp-inline-detail__row">
+                      <span>子业务统包费用（直挂子业务「{row.dealName || MISSING_VALUE}」，不强拆到单份合同）</span>
+                    </div>
+                  ) : null}
+                  {allocLines.map((al) => (
+                    <div key={al.id} className="cbp-inline-detail__row">
+                      <strong>{al.batchCode || MISSING_VALUE}</strong>
+                      {al.contractCodes.length > 0 ? (
+                        <span className="cbp-muted">{al.contractCodes.join('、')}</span>
+                      ) : null}
+                      {al.productName ? <span className="cbp-muted">{al.productName}</span> : null}
+                      <span className="cbp-num">
+                        {al.allocatedAmount !== null
+                          ? formatMoney(al.allocatedAmount, { currency: row.currency, scale: 2 })
+                          : MISSING_VALUE}
+                      </span>
+                      {!al.inCurrentScope ? <span className="cbp-micro-tag">同授权他单</span> : null}
+                    </div>
+                  ))}
+                  {allocLines.length === 0 && row.contractRefs.length > 0 ? (
+                    <div className="cbp-inline-detail__row">
+                      <span>关联合同：{row.contractRefs.map((c) => c.code).join('、')}</span>
+                    </div>
+                  ) : null}
+                  {maskedCount > 0 ? (
+                    <div className="cbp-inline-detail__masked">
+                      另含 {maskedCount} 笔范围外拼车分摊（已脱敏，不展示外单与整票原额）
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          )
+        },
       },
       {
         key: 'borneBy',
@@ -362,7 +538,7 @@ export function OrdersCostsDrawer({
         ),
       },
     ],
-    [],
+    [expandedCostIds],
   )
 
   const drawerTitle = anchor
@@ -427,6 +603,23 @@ export function OrdersCostsDrawer({
             />
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {onOpenLineageModal ? (
+                <Button
+                  variant="secondary"
+                  icon={<GitBranch size={14} />}
+                  data-testid="cbp-drawer-open-lineage"
+                  onClick={() =>
+                    onOpenLineageModal({
+                      anchorKind: anchor.scopeKind,
+                      anchorId: anchor.scopeId,
+                      label: anchor.scopeLabel,
+                      customerKey: anchor.customerKey,
+                    })
+                  }
+                >
+                  上下游链路
+                </Button>
+              ) : null}
               {host === 'pacta' && canWrite && activeTab === 'costs' && hostActions?.onRecordCost ? (
                 <Button
                   variant="secondary"

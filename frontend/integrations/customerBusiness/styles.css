@@ -887,3 +887,672 @@
     width: 100vw;
   }
 }
+
+/* ---------- Verified Evidence Chips & Drawer Inline Split Details ---------- */
+.cbp-evidence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.cbp-split-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cbp-split-cell__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cbp-inline-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-brand);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cbp-inline-expand-btn:hover {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+}
+
+.cbp-inline-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cbp-inline-detail__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--color-divider-row);
+}
+
+.cbp-inline-detail__row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.cbp-inline-detail__masked {
+  color: var(--color-warning);
+  font-size: 11px;
+}
+
+/* ---------- Wide Centered 4-Ring Customer Business Lineage Modal ---------- */
+.modal-panel.cbp-lineage-modal {
+  width: min(1400px, calc(100vw - 32px));
+  max-width: 1400px;
+  max-height: calc(100vh - 32px);
+}
+
+.cbp-ln-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 460px;
+}
+
+.cbp-ln-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-ln-toolbar__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cbp-ln-anchor-pill {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+}
+
+.cbp-ln-anchor-pill strong {
+  color: var(--color-heading);
+}
+
+.cbp-ln-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.cbp-ln-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cbp-ln-legend__line {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  border-top-width: 2px;
+  border-top-style: solid;
+}
+
+.cbp-ln-legend__line--fulfilled {
+  border-top-color: var(--color-brand);
+}
+
+.cbp-ln-legend__line--plan {
+  border-top-color: var(--color-warning);
+  border-top-style: dashed;
+}
+
+.cbp-ln-legend__line--link {
+  border-top-color: var(--color-text-muted);
+  border-top-style: dotted;
+}
+
+.cbp-ln-legend__line--attr {
+  border-top-color: var(--color-ok);
+}
+
+.cbp-ln-canvas-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - 210px);
+  padding: 2px 2px 12px;
+}
+
+.cbp-ln-canvas {
+  position: relative;
+  min-width: 1180px;
+  padding: 6px 4px 18px;
+}
+
+/* Layer z-index: 1 — SVG Connectors */
+.cbp-ln-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.cbp-ln-edge {
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.cbp-ln-edge--fulfilled {
+  stroke: var(--color-brand);
+}
+
+.cbp-ln-edge--supply_plan {
+  stroke: var(--color-warning);
+  stroke-dasharray: 6 4;
+}
+
+.cbp-ln-edge--contract_link {
+  stroke: var(--color-text-muted);
+  stroke-dasharray: 3 3;
+}
+
+.cbp-ln-edge--attribution {
+  stroke: var(--color-ok);
+}
+
+/* Layer z-index: 3 — Anti-collision Quantity Pills */
+.cbp-ln-edge-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cbp-ln-edge-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-resting);
+}
+
+.cbp-ln-edge-pill--fulfilled {
+  color: var(--color-brand);
+  border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border));
+}
+
+.cbp-ln-edge-pill--supply_plan {
+  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+}
+
+.cbp-ln-edge-pill--attribution {
+  color: var(--color-ok);
+  border-color: color-mix(in srgb, var(--color-ok) 40%, var(--color-border));
+}
+
+/* Layer z-index: 0 (Swimlanes) & z-index: 2 (Cards) */
+.cbp-ln-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(248px, 1fr));
+  column-gap: 58px;
+  align-items: start;
+}
+
+.cbp-ln-lane {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+  min-width: 0;
+}
+
+.cbp-ln-lane__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-ln-lane__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-heading);
+  min-width: 0;
+}
+
+.cbp-ln-lane__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--color-brand);
+  flex: 0 0 auto;
+}
+
+.cbp-ln-lane__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cbp-ln-lane__empty {
+  padding: 14px 10px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.cbp-ln-collapsed-lane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 12px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.cbp-ln-card {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-hairline);
+  box-shadow: var(--shadow-resting);
+  min-width: 0;
+}
+
+.cbp-ln-card--anchor {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brand) 36%, transparent), var(--shadow-resting);
+}
+
+.cbp-ln-card--plan {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--color-warning) 50%, var(--color-border));
+}
+
+.cbp-ln-card--warehouse {
+  background: var(--color-surface-alt);
+}
+
+.cbp-ln-card--bridge {
+  border-style: dotted;
+}
+
+.cbp-ln-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cbp-ln-card__title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cbp-ln-card__icon {
+  flex: 0 0 auto;
+  color: var(--color-brand);
+}
+
+.cbp-ln-card__code {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-ln-card__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+.cbp-ln-card__title {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-ln-card__meta {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  line-height: 1.4;
+}
+
+.cbp-ln-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-divider-row);
+}
+
+.cbp-ln-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cbp-ln-kv > span {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+}
+
+.cbp-ln-kv > strong {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  word-break: break-word;
+}
+
+.cbp-ln-card__subline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-card__note {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.cbp-ln-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-divider-row);
+}
+
+.cbp-ln-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 23px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.cbp-ln-mini-btn:hover {
+  background: var(--color-surface-active);
+  color: var(--color-heading);
+}
+
+.cbp-ln-mini-btn--accent {
+  background: var(--color-brand-soft);
+  border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border));
+  color: var(--color-brand);
+}
+
+.cbp-ln-mini-btn--accent:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand-strong);
+}
+
+.cbp-ln-link-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-brand);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cbp-ln-subtable {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  font-size: 11px;
+}
+
+.cbp-ln-subtable__head {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  padding-bottom: 2px;
+}
+
+.cbp-ln-subtable__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  border-top: 1px solid var(--color-divider-row);
+}
+
+.cbp-ln-subtable__row > .cbp-num {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.cbp-ln-subtable__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cbp-ln-subtable__empty {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.cbp-ln-masked-note {
+  font-size: 11px;
+  color: var(--color-warning);
+  padding-top: 2px;
+}
+
+.cbp-ln-load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.cbp-ln-cost-panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border-top: 2px solid var(--color-border-hairline);
+}
+
+.cbp-ln-cost-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-ln-cost-panel__totals {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-cost-alloc-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-border-hairline);
+}
+
+.cbp-ln-cost-alloc-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-customer-ledger {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-soft);
+  color: var(--color-heading);
+}
+
+.cbp-ln-customer-ledger__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.cbp-ln-customer-ledger__totals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cbp-ln-customer-ledger__totals > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.cbp-ln-customer-ledger__totals > div > span {
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 920px) {
+  .modal-panel.cbp-lineage-modal {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92vh;
+  }
+
+  .cbp-ln-canvas {
+    min-width: 0;
+  }
+
+  .cbp-ln-grid {
+    grid-template-columns: 1fr;
+    row-gap: 14px;
+    column-gap: 0;
+  }
+
+  .cbp-ln-svg,
+  .cbp-ln-edge-labels {
+    display: none;
+  }
+}

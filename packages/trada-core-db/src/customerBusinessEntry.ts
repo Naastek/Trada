@@ -1,3 +1,9 @@
 export * from './customerBusinessTypes.js'
 export * from './customerBusinessMath.js'
-export * from './customerBusiness.js'
+export {
+  queryCustomerBusinessCustomers,
+  queryCustomerBusinessWorkspace,
+  queryCustomerBusinessOrders,
+  queryCustomerBusinessCosts,
+} from './customerBusiness.js'
+export { queryCustomerBusinessLineage } from './customerBusinessLineage.js'

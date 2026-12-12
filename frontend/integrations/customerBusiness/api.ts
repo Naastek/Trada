@@ -2,6 +2,7 @@ import { createBrowserTransport } from '@trada/shared/browserTransport'
 import type {
   CustomerBusinessApiClient,
   CustomerBusinessCostsPayload,
+  CustomerBusinessLineagePayload,
   CustomerBusinessOrdersPayload,
   CustomerBusinessStatusFilter,
   CustomerBusinessWorkspacePayload,
@@ -81,6 +82,21 @@ export function createCustomerBusinessApi(
         customerKey: params.customerKey,
       })
       return transport.requestJson<CustomerBusinessCostsPayload>(`/customer-business/costs${qs}`)
+    },
+
+    fetchLineage(params: {
+      anchorKind: 'deal' | 'contract'
+      anchorId: string
+      customerKey?: string
+      batchLimit?: number
+    }) {
+      const qs = buildQuery({
+        anchorKind: params.anchorKind,
+        anchorId: params.anchorId,
+        customerKey: params.customerKey,
+        batchLimit: params.batchLimit !== undefined ? String(params.batchLimit) : undefined,
+      })
+      return transport.requestJson<CustomerBusinessLineagePayload>(`/customer-business/lineage${qs}`)
     },
   }
 }

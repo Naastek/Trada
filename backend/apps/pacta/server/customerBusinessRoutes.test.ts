@@ -462,4 +462,30 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
       .query({ anchorType: 'contract', anchorId: saleB.id })
       .expect(404)
   })
+
+  it('serves GET /api/customer-business/lineage with strict scope isolation and zero finance margin exposure', async () => {
+    const { adminApp, grpAApp, emptyApp, saleA, saleB } = await createPanoramaFixture()
+
+    await request(emptyApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'contract', anchorId: saleA.id })
+      .expect(404)
+
+    await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'contract', anchorId: saleB.id })
+      .expect(404)
+
+    const res = await request(adminApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'contract', anchorId: saleA.id, customerKey: 'group:grp-a' })
+      .expect(200)
+
+    expect(res.body.anchor.folioContractId).toBe(saleA.id)
+    expect(res.body.downstreamSales.some((s: { folioContractId: string }) => s.folioContractId === saleA.id)).toBe(true)
+    expect(res.body.attribution.customerKey).toBe('group:grp-a')
+    // Pacta boundary: never expose net profit / gross margin / cash flow keys
+    const bodyText = JSON.stringify(res.body)
+    expect(bodyText).not.toMatch(/grossProfit|netMargin|maxCashOccupied|verifiedProfit/i)
+  })
 })

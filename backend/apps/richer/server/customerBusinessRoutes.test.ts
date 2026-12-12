@@ -383,4 +383,24 @@ describe('Richer customer-business panorama routes', () => {
     expect(legacyRow).toBeTruthy()
     expect(legacyRow.orderContractAmount).toBeNull()
   })
+
+  it('serves GET /api/customer-business/lineage on Richer with identical structure and owners scope isolation', async () => {
+    const { finApp, mgrApp, saleA, saleB } = await createRicherPanoramaFixture()
+
+    const finRes = await request(finApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'deal', anchorId: 'deal-a1', customerKey: 'group:grp-a' })
+      .expect(200)
+
+    expect(finRes.body.anchor.anchorKind).toBe('deal')
+    expect(finRes.body.anchor.dealId).toBe('deal-a1')
+    expect(finRes.body.downstreamSales.some((s: { folioContractId: string }) => s.folioContractId === saleA.id)).toBe(true)
+    expect(finRes.body.attribution.subBusinesses.some((sb: { subBusinessId: string }) => sb.subBusinessId === 'deal-a1')).toBe(true)
+
+    // Manager of salesA cannot access Group B's sale contract lineage
+    await request(mgrApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'contract', anchorId: saleB.id })
+      .expect(404)
+  })
 })

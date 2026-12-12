@@ -19,6 +19,7 @@ import { type ContractRecognitionClient } from '@trada/core-db/folio-master'
 import {
   queryCustomerBusinessCosts,
   queryCustomerBusinessCustomers,
+  queryCustomerBusinessLineage,
   queryCustomerBusinessOrders,
   queryCustomerBusinessWorkspace,
   type CustomerBusinessScope,
@@ -989,6 +990,35 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         customerKey,
       })
       if (!payload) throw new HttpError(404, '关联费用不存在或无权查看')
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/customer-business/lineage', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const anchorKind = parsePanoramaScopeKind(
+        request.query.anchorKind ?? request.query.scopeKind ?? request.query.anchorType,
+      )
+      const anchorId = String(request.query.anchorId ?? request.query.scopeId ?? '').trim()
+      if (!anchorId) throw new HttpError(400, '缺少 anchorId/scopeId')
+      const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+      const rawLimit = request.query.batchLimit
+      const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : undefined
+      const batchLimit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined
+      const payload = await queryCustomerBusinessLineage(store.pool, resolvePactaPanoramaScope(actor), {
+        anchorKind,
+        anchorId,
+        customerKey,
+        batchLimit,
+      })
+      if (!payload) throw new HttpError(404, '上下游链路不存在或无权查看')
       sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)

@@ -126,11 +126,22 @@ export interface CustomerShareSummary {
   amountMissingCount: number
 }
 
+export type SupplyEvidenceKind = 'fulfilled' | 'supply_link' | 'contract_link'
+
 export interface LinkedSaleContractRef {
   folioContractId: string
   legalContractId: string | null
   code: string
   title: string
+  evidenceKind?: SupplyEvidenceKind
+  evidenceKinds?: SupplyEvidenceKind[]
+  fulfilledTon?: number | null
+  plannedQuantity?: number | null
+  plannedUnit?: string | null
+  productName?: string | null
+  tierLabel?: string | null
+  deliveryMode?: 'port_warehouse' | 'direct_ship' | null
+  targetWarehouseName?: string | null
 }
 
 export interface PanoramaContractFinanceMicroStatus {
@@ -209,6 +220,30 @@ export interface CustomerBusinessWorkspacePayload {
   productOptions: Array<{ id: string; name: string }>
 }
 
+export interface PanoramaOrderContractAllocation {
+  allocationId: string
+  direction: 'purchase' | 'sale'
+  isMaskedOutOfScope: boolean
+  folioContractId: string | null
+  legalContractId: string | null
+  contractCode: string | null
+  contractTitle: string | null
+  counterpartyName: string | null
+  tierLabel: string | null
+  orderedBoxQty: number | null
+  pickupBoxQty: number | null
+  receivedBoxQty: number | null
+  orderedQtyTon: number | null
+  pickupQtyTon: number | null
+  receivedQtyTon: number | null
+  currency: string | null
+  unitPrice: string | null
+  amount: string | null
+  amountMissingReason: string | null
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac' | null
+  targetWarehouseName: string | null
+}
+
 export interface PanoramaOrderRow {
   id: string
   sourceKind: 'pacta_line' | 'legacy_execution'
@@ -235,6 +270,10 @@ export interface PanoramaOrderRow {
   saleContractCode: string | null
   purchaseContractId: string | null
   purchaseContractCode: string | null
+  purchaseAllocations?: PanoramaOrderContractAllocation[]
+  saleAllocations?: PanoramaOrderContractAllocation[]
+  maskedPurchaseAllocationCount?: number
+  maskedSaleAllocationCount?: number
   dealId: string | null
   dealName: string | null
   currency: string | null
@@ -263,6 +302,19 @@ export interface CustomerBusinessOrdersPayload {
 }
 
 export type PanoramaCostSourceScope = 'deal_bundle' | 'contract_direct' | 'order_allocated'
+
+export interface PanoramaCostAllocationLine {
+  id: string
+  targetKind: 'fulfillment_line' | 'legacy_execution'
+  dispatchBatchId: string | null
+  batchCode: string | null
+  fulfillmentLineId: string | null
+  executionId: string | null
+  contractCodes: string[]
+  productName: string | null
+  allocatedAmount: string | null
+  inCurrentScope: boolean
+}
 
 export interface PanoramaCostRow {
   id: string
@@ -294,6 +346,8 @@ export interface PanoramaCostRow {
     code: string
     title: string | null
   }>
+  allocationLines?: PanoramaCostAllocationLine[]
+  maskedAllocationCount?: number
   matchedAllocationCount: number
   periodStart: string | null
   periodEnd: string | null
@@ -320,6 +374,237 @@ export interface CustomerBusinessCostsPayload {
   summaryByBorneAndCurrency: PanoramaCostSummaryItem[]
 }
 
+export type LineageEvidenceKind = 'fulfilled' | 'supply_link' | 'contract_link' | 'same_deal'
+
+export interface LineageAnchorInfo {
+  anchorKind: 'deal' | 'contract'
+  anchorId: string
+  folioContractId: string | null
+  contractKind: 'sale' | 'purchase' | 'transport' | 'tripartite' | 'other' | null
+  dealId: string | null
+  code: string | null
+  title: string
+  customerKey: string
+  customerName: string
+}
+
+export interface LineageContractAddendumRef {
+  folioContractId: string
+  code: string
+  title: string
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+  addendumMode: 'incremental' | 'override' | null
+  agreedTon: number | null
+  currency: string | null
+  totalTaxInclusiveAmount: string | null
+  isIncludedInDenominator: boolean
+  exclusionReason: string | null
+}
+
+export interface LineagePurchaseDestinationRef {
+  folioContractId: string
+  code: string
+  title: string
+  customerName: string | null
+  evidenceKind: SupplyEvidenceKind
+  fulfilledTon: number | null
+  plannedQuantity: number | null
+  plannedUnit: string | null
+  inCurrentCustomer: boolean
+}
+
+export interface LineageUpstreamPurchaseNode {
+  nodeId: string
+  kind: 'purchase_contract' | 'warehouse_pool'
+  isAnchor: boolean
+  folioContractId: string | null
+  legalContractId: string | null
+  code: string
+  title: string
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other' | null
+  addendumMode: 'incremental' | 'override' | null
+  parentContractId: string | null
+  parentContractCode: string | null
+  supplierNames: string[]
+  ownEntityNames: string[]
+  productNames: string[]
+  agreedTon: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  currency: string | null
+  totalTaxInclusiveAmount: string | null
+  amountMissingReason: string | null
+  evidenceKind: LineageEvidenceKind
+  linkedFulfilledTon: number | null
+  linkedPlannedQty: number | null
+  linkedPlannedUnit: string | null
+  relatedAddendums: LineageContractAddendumRef[]
+  otherDestinations: LineagePurchaseDestinationRef[]
+  outOfScopeDestinationCount: number
+}
+
+export interface LineageCostBrief {
+  id: string
+  code: string | null
+  costType: string
+  label: string
+  sourceScope: PanoramaCostSourceScope
+  borneBy: 'company' | 'supplier' | 'customer'
+  currency: string
+  effectiveAmount: string | null
+  scopedAmount: string | null
+  isScopeTruncated: boolean
+  allocationLines: PanoramaCostAllocationLine[]
+  maskedAllocationCount: number
+}
+
+export interface LineageFulfillmentBatchNode {
+  nodeId: string
+  sourceKind: 'pacta_line' | 'legacy_execution'
+  dispatchBatchId: string | null
+  fulfillmentLineId: string | null
+  executionId: string | null
+  batchCode: string
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  dispatchDate: string | null
+  actualReceivedDate: string | null
+  productName: string
+  packageUnit: string
+  orderedBoxQty: number | null
+  orderedQtyTon: number | null
+  pickupQtyTon: number | null
+  receivedQtyTon: number | null
+  fulfillmentStatus: string
+  shipFromWarehouseName: string | null
+  purchaseAllocations: PanoramaOrderContractAllocation[]
+  maskedPurchaseAllocationCount: number
+  saleAllocations: PanoramaOrderContractAllocation[]
+  maskedSaleAllocationCount: number
+  costCount: number
+  costsByCurrency: CurrencyAmountItem[]
+  costItems: LineageCostBrief[]
+}
+
+export interface LineageSupplyPlanNode {
+  nodeId: string
+  supplyLinkId: string
+  purchaseNodeId: string | null
+  purchaseContractId: string | null
+  purchaseContractCode: string | null
+  salesContractId: string
+  salesContractCode: string
+  productName: string
+  tierLabel: string | null
+  deliveryMode: 'port_warehouse' | 'direct_ship'
+  costSourceMode: 'contract_tier' | 'warehouse_pool_mwac'
+  targetWarehouseName: string | null
+  plannedQuantity: number | null
+  plannedUnit: string | null
+  note: string | null
+}
+
+export interface LineageContractLinkBridgeNode {
+  nodeId: string
+  purchaseNodeId: string
+  purchaseContractCode: string
+  salesContractId: string
+  salesContractCode: string
+}
+
+export interface LineageFulfillmentHub {
+  batches: LineageFulfillmentBatchNode[]
+  totalBatchCount: number
+  hasMoreBatches: boolean
+  batchLimit: number
+  supplyPlans: LineageSupplyPlanNode[]
+  contractLinkBridges: LineageContractLinkBridgeNode[]
+  costSummaryByBorneAndCurrency: PanoramaCostSummaryItem[]
+  costs: LineageCostBrief[]
+  dealBundleCostCount: number
+}
+
+export interface LineageDownstreamSaleNode {
+  nodeId: string
+  isAnchor: boolean
+  folioContractId: string
+  legalContractId: string | null
+  code: string
+  title: string
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+  addendumMode: 'incremental' | 'override' | null
+  parentContractId: string | null
+  parentContractCode: string | null
+  customerEntityNames: string[]
+  ownEntityNames: string[]
+  productNames: string[]
+  dealId: string | null
+  dealName: string | null
+  subBusinessId: string
+  agreedTon: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  isFrameworkUnlimited: boolean
+  currency: string | null
+  totalTaxInclusiveAmount: string | null
+  amountMissingReason: string | null
+  isExcludedFromDenominator: boolean
+  denominatorExclusionReason: string | null
+  pendingPickupTon: number
+  inTransitTon: number
+  receivedTon: number
+  orderCount: number
+  relatedAddendums: LineageContractAddendumRef[]
+  evidenceKind: LineageEvidenceKind
+}
+
+export interface LineageSubBusinessNode {
+  nodeId: string
+  subBusinessId: string
+  isVirtual: boolean
+  isAnchor: boolean
+  code: string | null
+  name: string
+  tradeType: string | null
+  status: 'draft' | 'active' | 'closed'
+  ownerDisplayName: string | null
+  saleContractCount: number
+  purchaseContractCount: number
+  saleTon: number | null
+  saleTonSharePercent: number | null
+  saleAmountsByCurrency: SubBusinessCurrencyShare[]
+  costSummaryByBorneAndCurrency: PanoramaCostSummaryItem[]
+  saleNodeIds: string[]
+}
+
+export interface LineageCustomerAttribution {
+  nodeId: string
+  customerKey: string
+  kind: CustomerKeyKind
+  code: string | null
+  name: string
+  entityNames: string[]
+  shareSummary: CustomerShareSummary
+  subBusinesses: LineageSubBusinessNode[]
+}
+
+export interface LineageEdge {
+  id: string
+  fromNodeId: string
+  toNodeId: string
+  kind: 'fulfilled' | 'supply_plan' | 'contract_link' | 'attribution'
+  label: string | null
+}
+
+export interface CustomerBusinessLineagePayload {
+  anchor: LineageAnchorInfo
+  upstreamPurchases: LineageUpstreamPurchaseNode[]
+  fulfillmentHub: LineageFulfillmentHub
+  downstreamSales: LineageDownstreamSaleNode[]
+  attribution: LineageCustomerAttribution
+  edges: LineageEdge[]
+}
+
 export interface CustomerBusinessApiClient {
   fetchCustomers: (params?: { q?: string; status?: CustomerBusinessStatusFilter }) => Promise<CustomerDirectoryPayload>
   fetchWorkspace: (params: {
@@ -338,6 +623,12 @@ export interface CustomerBusinessApiClient {
     scopeId: string
     customerKey?: string
   }) => Promise<CustomerBusinessCostsPayload>
+  fetchLineage?: (params: {
+    anchorKind: 'deal' | 'contract'
+    anchorId: string
+    customerKey?: string
+    batchLimit?: number
+  }) => Promise<CustomerBusinessLineagePayload>
 }
 
 export interface CustomerBusinessHostContext {

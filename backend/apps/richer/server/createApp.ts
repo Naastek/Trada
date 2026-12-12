@@ -12,6 +12,7 @@ import { listFolioContracts, type FolioContractKind } from '@trada/core-db/folio
 import {
   queryCustomerBusinessCosts,
   queryCustomerBusinessCustomers,
+  queryCustomerBusinessLineage,
   queryCustomerBusinessOrders,
   queryCustomerBusinessWorkspace,
   type CustomerBusinessScope,
@@ -304,6 +305,33 @@ export function createApp(options: CreateAppOptions = {}) {
           customerKey,
         })
         if (!payload) throw new HttpError(404, '关联费用不存在或无权查看')
+        response.json(payload)
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    app.get('/api/customer-business/lineage', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
+        const anchorKind = parseRicherPanoramaScopeKind(
+          request.query.anchorKind ?? request.query.scopeKind ?? request.query.anchorType,
+        )
+        const anchorId = String(request.query.anchorId ?? request.query.scopeId ?? '').trim()
+        if (!anchorId) throw new HttpError(400, '缺少 anchorId/scopeId')
+        const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+        const rawLimit = request.query.batchLimit
+        const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : undefined
+        const batchLimit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined
+        const payload = await queryCustomerBusinessLineage(corePool, resolveRicherPanoramaScope(actor), {
+          anchorKind,
+          anchorId,
+          customerKey,
+          batchLimit,
+        })
+        if (!payload) throw new HttpError(404, '上下游链路不存在或无权查看')
         response.json(payload)
       } catch (error) {
         next(error)
