@@ -10,7 +10,7 @@ import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseV
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { render, openPermissionManagement, openAccountDetail } from './App.testHelpers'
-import { appStyles, sharedShellStyles, sharedComponentStyles, sharedFloatingStyles, appSource, loginSource, changeOwnPasswordPanelSource, idManagerSource, businessPermissionSource, accountTableSource, permissionDebugSource, cssBlock, cssDeclaration, relativeLuminance, contrastRatio } from '../tests/fixtures/App.testSources'
+import { appStyles, sharedShellStyles, sharedComponentStyles, sharedFloatingStyles, appSource, loginSource, changeOwnPasswordPanelSource, idManagerSource, businessPermissionSource, accountTableSource, cssBlock, cssDeclaration, relativeLuminance, contrastRatio } from '../tests/fixtures/App.testSources'
 import { createPassAuthFixture } from './App.testFixture'
 
 const { mockFetchForAdmin } = createPassAuthFixture()
@@ -177,7 +177,6 @@ describe('PassAuth UI', () => {
       ['routes/IdManager.tsx', idManagerSource],
       ['routes/BusinessPermissionPanel.tsx', businessPermissionSource],
       ['components/AccountTable.tsx', accountTableSource],
-      ['routes/PermissionDebug.tsx', permissionDebugSource],
     ]
     const violations = platformControlSources.flatMap(([file, source]) =>
       Array.from(source.matchAll(/className=["'](?:primary|secondary|danger|icon)-button/g)).map(
@@ -193,7 +192,6 @@ describe('PassAuth UI', () => {
       ['App.tsx', appSource],
       ['routes/IdManager.tsx', idManagerSource],
       ['routes/BusinessPermissionPanel.tsx', businessPermissionSource],
-      ['routes/PermissionDebug.tsx', permissionDebugSource],
     ] as const
 
     for (const [file, source] of platformStateSources) {

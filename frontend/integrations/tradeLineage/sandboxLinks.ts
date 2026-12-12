@@ -12,8 +12,6 @@ import type {
 
 export const WORKFLOW_DATAFLOW_DISPLAY_NAME = '工作流'
 export const WORKFLOW_DATAFLOW_ENGLISH_NAME = 'Flow'
-/** 兼容内部引用别名，统一指向正式名称「工作流（Flow）」 */
-export const SANDBOX_DISPLAY_NAME = WORKFLOW_DATAFLOW_DISPLAY_NAME
 
 export const VALID_WORKFLOW_IDS: readonly WorkflowId[] = [
   'global',

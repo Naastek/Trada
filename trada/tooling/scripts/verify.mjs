@@ -169,6 +169,9 @@ function buildPlan({ root = DEFAULT_ROOT, args = process.argv.slice(2) } = {}) {
       const groupCommands = []
       if (dir === 'frontend/integrations/themePreference') groupCommands.push(npm('run', 'test:theme-integration'))
       if (dir === 'frontend/integrations/tableViewPreference') groupCommands.push(npm('run', 'test:table-view-integration'))
+      if (dir === 'frontend/integrations/tradeLineage') {
+        groupCommands.push(['./node_modules/.bin/vitest', 'run', '--config', 'frontend/integrations/tradeLineage/vitest.config.ts'])
+      }
       if (dir.startsWith('frontend/integrations/')) groupCommands.push(npm('run', 'lint:integrations'))
       // Prerequisites are already built in prereqCommands; prefer *:prepared scripts
       // when declared so parallel workspaces never rewrite shared package dist/ concurrently.

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createBlankSigningPreviewDraft } from '../features/settings/signingPresetPreviewModel'
+import { createBlankSigningPreviewDraft } from '../../tests/fixtures/blankSigningPreviewDraft'
 import {
   cornerLabel, createEmptyResolvedLineItem, deliveryPreviewContext, displayDate, documentSideLabel,
   isPreviewDateValue, isPreviewMissing, missingLabelForPreviewField, slash,
-} from './documentPreviewModel'
+} from '../../../../integrations/logisticsDocumentPreview/documentPreviewModel'
 
 describe('document preview presentation model', () => {
   it('retains placeholders and embedded CRLF without normalizing nonempty text', () => {

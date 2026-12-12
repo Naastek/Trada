@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
@@ -723,9 +721,6 @@ describe('Seal workspace', () => {
       expect(appSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
     }
     expect(appSource).toContain('<LoadingState message="正在加载 Seal…" />')
-    const stampAssetListSource = readFileSync(resolve(__dirname, 'components/StampAssetList.tsx'), 'utf8')
-    expect(stampAssetListSource).toContain("import { EmptyState } from '@trada/ui/states'")
-    expect(stampAssetListSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
     expect(pdfWorkspaceSource).toContain("import { EmptyState, ErrorState } from '@trada/ui/states'")
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })

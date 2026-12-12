@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BLANK_PREVIEW_FIELD_VALUES, createBlankSigningPreviewDraft } from '../features/settings/signingPresetPreviewModel'
+import { BLANK_PREVIEW_FIELD_VALUES, createBlankSigningPreviewDraft } from '../../tests/fixtures/blankSigningPreviewDraft'
 import { DocumentPreview } from './DocumentPreview'
 
 describe('signing preview viewport', () => {

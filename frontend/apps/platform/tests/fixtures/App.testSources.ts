@@ -22,8 +22,6 @@ export const businessPermissionSource = readFileSync(resolve(__dirname, '../../s
 
 export const accountTableSource = readFileSync(resolve(__dirname, '../../src/components/AccountTable.tsx'), 'utf8')
 
-export const permissionDebugSource = readFileSync(resolve(__dirname, '../../src/routes/PermissionDebug.tsx'), 'utf8')
-
 export function cssBlock(source: string, selector: string) {
   const start = source.indexOf(`${selector} {`)
   if (start < 0) throw new Error(`Missing CSS selector: ${selector}`)

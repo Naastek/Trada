@@ -50,8 +50,6 @@ export interface WorkflowDataflowPageProps {
   onReturn?: () => void
 }
 
-export type TradeLineageSandboxProps = WorkflowDataflowPageProps
-
 const ROLE_LENS_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string }> = [
   { value: 'all', label: '全部岗位' },
   { value: 'sales', label: '业务员' },
@@ -420,5 +418,3 @@ export function WorkflowDataflowPage({
     </div>
   )
 }
-
-export const TradeLineageSandbox = WorkflowDataflowPage

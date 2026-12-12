@@ -40,8 +40,7 @@
 .supply-status__metrics button,
 .customer-summary-strip span,
 .customer-config-facts span,
-.setting-row,
-.stoka-guide-entry {
+.setting-row {
   border-color: var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);

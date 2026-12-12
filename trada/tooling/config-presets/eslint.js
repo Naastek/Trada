@@ -54,7 +54,6 @@ const formattingRuleLegacyExemptions = [
   '**/InventoryTimelinePage.tsx',
   '**/LabelWorkspaceContent.tsx',
   '**/MiniTimeline.tsx',
-  '**/OrderEntrySection.tsx',
   '**/OrgChartCanvas.tsx',
   '**/PlanAnalysisPage.tsx',
   '**/PlanDock.tsx',

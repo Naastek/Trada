@@ -783,30 +783,6 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  listSupplyLinks: (params: { purchaseContractId?: string; salesContractId?: string; productId?: string } = {}) => {
-    const qs = new URLSearchParams()
-    if (params.purchaseContractId) qs.set('purchaseContractId', params.purchaseContractId)
-    if (params.salesContractId) qs.set('salesContractId', params.salesContractId)
-    if (params.productId) qs.set('productId', params.productId)
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return requestJson<{ links: import('./types').PactaSupplyLink[] }>(`/supply-links${suffix}`)
-  },
-
-  createSupplyLink: (input: Record<string, unknown>) =>
-    requestJson<{ link: import('./types').PactaSupplyLink }>('/supply-links', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
-
-  updateSupplyLink: (id: string, patch: Record<string, unknown>) =>
-    requestJson<{ link: import('./types').PactaSupplyLink }>(`/supply-links/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }),
-
-  deleteSupplyLink: (id: string) =>
-    requestJson<void>(`/supply-links/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-
   previewRatioSplit: (input: {
     totalQuantity: number
     step?: number

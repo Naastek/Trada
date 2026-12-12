@@ -25,7 +25,6 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 
 export const appStyles = readCssWithImports(resolve(__dirname, '../../src/App.css'))
 export const appSource = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8')
-export const operationGuideSource = readFileSync(resolve(__dirname, '../../src/pages/system/StokaOperationGuide.tsx'), 'utf8')
 
 export function render(
   ui: Parameters<typeof renderWithTestingLibrary>[0],

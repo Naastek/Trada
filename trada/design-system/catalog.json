@@ -463,8 +463,13 @@
       "adapters": [
         {
           "app": "pacta",
-          "source": "frontend/apps/pacta/src/components/DealDirectoryTree.tsx",
-          "import": "@trada/ui/contextMenu"
+          "source": "frontend/apps/pacta/src/components/OrdersPage.tsx",
+          "import": "@trada/ui/table"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/integrations/folioCatalog/FolioCatalogTable.tsx",
+          "import": "@trada/ui/table"
         }
       ],
       "evidence": [

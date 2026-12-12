@@ -45,6 +45,8 @@ test('incremental plans classify changes and include untracked files', async t =
   assert.ok(!shared.workspaces.includes('backend/apps/stoka'))
   const integration = plan('frontend/integrations/themePreference/index.tsx')
   assert.ok(integration.commands.some(command => command.includes('test:theme-integration')))
+  const tradeLineage = plan('frontend/integrations/tradeLineage/sandboxEngine.ts')
+  assert.ok(tradeLineage.commands.some(command => command.includes('frontend/integrations/tradeLineage/vitest.config.ts')))
 })
 
 test('valid root dependency and metadata changes retain known checks and report gaps', async t => {

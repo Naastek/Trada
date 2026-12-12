@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { render, installAppTestEnvironment, createAdminUser, createPlannerUser, createDashboardViewerUser, createInitialUsers, appStyles, appSource, operationGuideSource, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from '../tests/fixtures/appTestFixtures'
+import { render, installAppTestEnvironment, createAdminUser, createPlannerUser, createDashboardViewerUser, createInitialUsers, appStyles, appSource, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from '../tests/fixtures/appTestFixtures'
 
 describe('App account management', () => {
   let adminUser: ReturnType<typeof createAdminUser>
@@ -451,14 +451,6 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '使用帮助' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '计划配置' })).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it('renders the operation-guide filtered empty result through shared EmptyState', () => {
-    expect(operationGuideSource).toContain("import { EmptyState } from '@trada/ui/states'")
-    expect(operationGuideSource).toContain(
-      '<EmptyState className="stoka-guide-empty" title="没有匹配内容" message="换一个关键词，例如“库存”“船期”“抽屉”“备选产品”。" />',
-    )
-    expect(operationGuideSource).not.toContain('<div className="empty-state stoka-guide-empty">')
   })
 
   it('lets upstream execution users enter system settings for personal preferences only', async () => {

@@ -216,7 +216,7 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   const sealApp = appSource('seal')
   const customerCenter = sourceFor('stoka/src/pages/config/CustomerCenterPage.tsx')
   const inventoryMatrix = sourceFor('stoka/src/pages/entry/InventoryMatrixWorkspace.tsx')
-  const transitPanel = sourceFor('stoka/src/pages/entry/TransitSchedulePanel.tsx')
+  const customerOrders = sourceFor('stoka/src/pages/entry/CustomerOrdersPage.tsx')
   const fullMatrix = sourceFor('stoka/src/pages/workbench/FullMatrixPage.tsx')
   const formdeskApp = appSource('formdesk')
   const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
@@ -224,7 +224,7 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
 
   for (const [name, text] of [
     ['PassAuth account search', platformIdentityManager], ['Seal draft/archive search', sealApp],
-    ['Stoka inventory search', inventoryMatrix], ['Stoka transit search', transitPanel], ['Folio catalog search', folioCatalogTable],
+    ['Stoka inventory search', inventoryMatrix], ['Stoka order search', customerOrders], ['Folio catalog search', folioCatalogTable],
   ]) assert.ok(jsx(text, 'SearchField').length, `${name} must use the shared search seam`)
   const customerSearch = jsx(customerCenter, 'input').some(node => attrText(node, 'type') === 'search' || ['aria-label', 'placeholder'].some(key => attrText(node, key)?.includes('搜索')))
   if (customerSearch) assert.ok(jsx(customerCenter, 'SearchField').length)
@@ -548,17 +548,19 @@ test('.page-actions anchors to the single-row rail center alignment and no app C
   }
 })
 
-test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays free of import implementation jargon', () => {
-  const transit = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/TransitSchedulePanel.tsx', import.meta.url), 'utf8')
+test('Stoka inventory and matrix toolbars use label-less ChoiceSelectControl and stay free of import implementation jargon', () => {
   const inventory = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/InventoryPage.tsx', import.meta.url), 'utf8')
   const inventoryMatrix = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/InventoryMatrixWorkspace.tsx', import.meta.url), 'utf8')
-  for (const text of [transit, inventory, inventoryMatrix]) {
+  const customerOrders = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/CustomerOrdersPage.tsx', import.meta.url), 'utf8')
+  const fullMatrix = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx', import.meta.url), 'utf8')
+  for (const text of [inventory, inventoryMatrix, customerOrders, fullMatrix]) {
     assert.equal(jsx(text, 'SelectField').length, 0)
     const visibleText = nodes(text, node => ts.isJsxText(node) || ts.isStringLiteral(node)).map(node => node.text).join(' ')
     assert.doesNotMatch(visibleText, /Sheet\s*名|[A-Z]\s*列(?:为|同步|起)|ISO\s*周度|每周二更新/)
   }
-  assert.ok(jsx(transit, 'ChoiceSelectControl').length)
-  assert.ok(jsx(transit, 'Panel').some(node => attrText(node, 'titleHint') === '默认于到港周周日可入仓发货，保存延迟后按调整日期计算。'))
+  assert.ok(jsx(inventoryMatrix, 'ChoiceSelectControl').length)
+  assert.ok(jsx(customerOrders, 'ChoiceSelectControl').length)
+  assert.ok(jsx(fullMatrix, 'ChoiceSelectControl').length)
   assert.ok(jsx(inventoryMatrix, 'SearchField').some(node => attrText(node, 'ariaLabel') === '筛选可选仓库'))
 })
 
