@@ -37,6 +37,10 @@
       "types": "./dist/pactaFulfillment.d.ts",
       "default": "./dist/pactaFulfillment.js"
     },
+    "./customer-business": {
+      "types": "./dist/customerBusinessEntry.d.ts",
+      "default": "./dist/customerBusinessEntry.js"
+    },
     "./richer-finance": {
       "types": "./dist/richerFinance.d.ts",
       "default": "./dist/richerFinance.js"

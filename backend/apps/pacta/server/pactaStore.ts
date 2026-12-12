@@ -526,6 +526,7 @@ export class PactaStore {
 
   canActorAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
     if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')) return true
+    if (actor.customerGroupIds.length === 0) return false
     if (!customerGroupId) return true
     return actor.customerGroupIds.includes(customerGroupId)
   }
@@ -696,10 +697,7 @@ export class PactaStore {
   }
 
   private canAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
-    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')) return true
-    if (actor.customerGroupIds.length === 0) return true
-    if (!customerGroupId) return true
-    return actor.customerGroupIds.includes(customerGroupId)
+    return this.canActorAccessCustomerGroup(actor, customerGroupId)
   }
 
   async getRulesConfig(): Promise<PactaRulesConfig> {

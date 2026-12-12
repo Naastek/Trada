@@ -1,0 +1,637 @@
+import { newDb } from 'pg-mem'
+import { describe, expect, it } from 'vitest'
+import type { Pool } from 'pg'
+import { ensureCoreSchema, ensurePactaCoreSchema } from './sequences.js'
+import { createFolioContract } from './contracts.js'
+import { createFolioContractSupplyLink } from './supplyLinks.js'
+import { createPactaOrderBatch } from './pacta.js'
+import {
+  computeContractAgreedTon,
+  computeContractTaxInclusiveAmountFen,
+  computeCustomerShareSummary,
+  summarizePanoramaCosts,
+} from './customerBusinessMath.js'
+import {
+  queryCustomerBusinessCosts,
+  queryCustomerBusinessCustomers,
+  queryCustomerBusinessOrders,
+  queryCustomerBusinessWorkspace,
+} from './customerBusiness.js'
+import {
+  PENDING_ATTRIBUTION_BUCKET_KEY,
+  STOCKPILE_PURCHASE_BUCKET_KEY,
+  UNGROUPED_SUB_BUSINESS_ID,
+} from './customerBusinessTypes.js'
+
+describe('Customer Business Panorama math (Redline #1)', () => {
+  it('excludes purchase contracts, pure frameworks, and override addendums while adding incremental addendums and ungrouped sales', () => {
+    const result = computeCustomerShareSummary(
+      [
+        // Main sale contract in Deal A: 100 tons, 1000.00 CNY
+        {
+          folioContractId: 'sale-main',
+          subBusinessId: 'deal-a',
+          subBusinessName: '薯条业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: 100,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 100_000n,
+        },
+        // Override addendum on sale-main: must NOT double-count onto parent
+        {
+          folioContractId: 'sale-override',
+          subBusinessId: 'deal-a',
+          subBusinessName: '薯条业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'addendum',
+          addendumMode: 'override',
+          parentContractId: 'sale-main',
+          agreedTon: 100,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 100_000n,
+        },
+        // Incremental addendum on sale-main: MUST add +20 tons & +200.00 CNY
+        {
+          folioContractId: 'sale-inc',
+          subBusinessId: 'deal-a',
+          subBusinessName: '薯条业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'addendum',
+          addendumMode: 'incremental',
+          parentContractId: 'sale-main',
+          agreedTon: 20,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 20_000n,
+        },
+        // Pure unlimited framework contract: excluded
+        {
+          folioContractId: 'sale-fw',
+          subBusinessId: 'deal-a',
+          subBusinessName: '薯条业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'framework',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: null,
+          isFrameworkUnlimited: true,
+          currency: 'CNY',
+          taxInclusiveAmountFen: null,
+        },
+        // Purchase contract in Deal A: NEVER enters sales denominator
+        {
+          folioContractId: 'buy-a',
+          subBusinessId: 'deal-a',
+          subBusinessName: '薯条业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'purchase',
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: 500,
+          isFrameworkUnlimited: false,
+          currency: 'CNY',
+          taxInclusiveAmountFen: 999_999n,
+        },
+        // Ungrouped sale contract: 80 tons, USD 500.00 (multi-currency bar!)
+        {
+          folioContractId: 'sale-ungrouped',
+          subBusinessId: UNGROUPED_SUB_BUSINESS_ID,
+          subBusinessName: '未归组合同',
+          isVirtualSubBusiness: true,
+          contractKind: 'sale',
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: 80,
+          isFrameworkUnlimited: false,
+          currency: 'USD',
+          taxInclusiveAmountFen: 50_000n,
+        },
+        // Missing net weight & missing price sale contract in Deal B: must NOT coerce null to 0
+        {
+          folioContractId: 'sale-missing',
+          subBusinessId: 'deal-b',
+          subBusinessName: '起酥油业务',
+          isVirtualSubBusiness: false,
+          contractKind: 'sale',
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          agreedTon: null,
+          isFrameworkUnlimited: false,
+          currency: null,
+          taxInclusiveAmountFen: null,
+        },
+      ],
+      [
+        { id: 'deal-a', name: '薯条业务', isVirtual: false },
+        { id: 'deal-b', name: '起酥油业务', isVirtual: false },
+        { id: UNGROUPED_SUB_BUSINESS_ID, name: '未归组合同', isVirtual: true },
+      ],
+    )
+
+    // Eligibility checks
+    expect(result.eligibility.get('sale-override')?.included).toBe(false)
+    expect(result.eligibility.get('sale-inc')?.included).toBe(true)
+    expect(result.eligibility.get('sale-fw')?.included).toBe(false)
+    expect(result.eligibility.get('buy-a')?.included).toBe(false)
+
+    // Tonnage denominator: 100 + 20 (deal-a) + 80 (ungrouped) = 200 tons; missing = 1 (sale-missing)
+    expect(result.shareSummary.tonnage.totalTon).toBe(200)
+    expect(result.shareSummary.tonnage.coveredCount).toBe(3)
+    expect(result.shareSummary.tonnage.missingCount).toBe(1)
+    expect(result.bySubBusiness.get('deal-a')?.saleTon).toBe(120)
+    expect(result.bySubBusiness.get('deal-a')?.saleTonSharePercent).toBe(60)
+    expect(result.bySubBusiness.get(UNGROUPED_SUB_BUSINESS_ID)?.saleTon).toBe(80)
+    expect(result.bySubBusiness.get(UNGROUPED_SUB_BUSINESS_ID)?.saleTonSharePercent).toBe(40)
+    expect(result.bySubBusiness.get('deal-b')?.saleTon).toBeNull()
+    expect(result.bySubBusiness.get('deal-b')?.saleTonSharePercent).toBeNull()
+
+    // Multi-currency tax-inclusive bars: CNY 1200.00 (100% deal-a) and USD 500.00 (100% ungrouped), NEVER mixed!
+    expect(result.shareSummary.currencies).toHaveLength(2)
+    expect(result.shareSummary.currencies[0]).toEqual({
+      currency: 'CNY',
+      totalAmount: '1200.00',
+      coveredCount: 2,
+      segments: [{ subBusinessId: 'deal-a', name: '薯条业务', amount: '1200.00', sharePercent: 100, isVirtual: false }],
+    })
+    expect(result.shareSummary.currencies[1]).toEqual({
+      currency: 'USD',
+      totalAmount: '500.00',
+      coveredCount: 1,
+      segments: [
+        { subBusinessId: UNGROUPED_SUB_BUSINESS_ID, name: '未归组合同', amount: '500.00', sharePercent: 100, isVirtual: true },
+      ],
+    })
+    expect(result.shareSummary.amountMissingCount).toBe(1)
+  })
+
+  it('computes exact BigInt tax-inclusive amounts from tax-exclusive lines and refuses missing net weight without guessing', () => {
+    const tonMissing = computeContractAgreedTon({
+      folioContractId: 'c1',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      addendumMode: null,
+      parentContractId: null,
+      currency: 'CNY',
+      totalAmount: 10000,
+      taxBasis: 'tax_inclusive',
+      taxRate: 13,
+      lines: [
+        {
+          productId: 'p1',
+          agreedQuantity: 500,
+          agreedUnit: '箱',
+          unitWeightKg: null,
+          agreedQtyTon: null,
+          pricingMode: 'unit_price',
+          unitPrice: 20,
+          lineTotalAmount: null,
+          taxBasis: 'tax_inclusive',
+          taxRate: 13,
+          productMasterUnitWeightKg: null,
+        },
+      ],
+    })
+    expect(tonMissing.agreedTon).toBeNull()
+    expect(tonMissing.tonMissingReason).toContain('缺净重')
+
+    const amtTaxExcl = computeContractTaxInclusiveAmountFen({
+      folioContractId: 'c2',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      addendumMode: null,
+      parentContractId: null,
+      currency: 'USD',
+      totalAmount: null,
+      taxBasis: 'tax_exclusive',
+      taxRate: 13,
+      lines: [
+        {
+          productId: 'p1',
+          agreedQuantity: 100,
+          agreedUnit: '吨',
+          unitWeightKg: null,
+          agreedQtyTon: 100,
+          pricingMode: 'unit_price',
+          unitPrice: '100.00',
+          lineTotalAmount: null,
+          taxBasis: 'tax_exclusive',
+          taxRate: 13,
+        },
+      ],
+    })
+    // 100 * 100 * 1.13 = 11300.00 USD
+    expect(amtTaxExcl.currency).toBe('USD')
+    expect(amtTaxExcl.amountText).toBe('11300.00')
+    expect(amtTaxExcl.amountFen).toBe(1_130_000n)
+  })
+
+  it('summarizes costs strictly by borneBy and ISO currency without mixing currencies', () => {
+    const summary = summarizePanoramaCosts([
+      { borneBy: 'company', currency: 'CNY', scopedAmount: '1200.50' },
+      { borneBy: 'company', currency: 'CNY', scopedAmount: '300.25' },
+      { borneBy: 'company', currency: 'USD', scopedAmount: '80.00' },
+      { borneBy: 'customer', currency: 'CNY', scopedAmount: '500.00' },
+      { borneBy: 'company', currency: 'CNY', scopedAmount: null },
+    ])
+    expect(summary).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '1500.75', itemCount: 2 },
+      { borneBy: 'company', currency: 'USD', totalScopedAmount: '80.00', itemCount: 1 },
+      { borneBy: 'customer', currency: 'CNY', totalScopedAmount: '500.00', itemCount: 1 },
+    ])
+  })
+})
+
+describe('Customer Business Panorama DB queries (4-source union, folio_source_bindings, scope & masking)', () => {
+  async function createFixturePool() {
+    const db = newDb()
+    const { Pool: MemPool } = db.adapters.createPg()
+    const pool = new MemPool() as unknown as Pool
+    await ensureCoreSchema(pool)
+    await ensurePactaCoreSchema(pool)
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.customer_groups (id text PRIMARY KEY, name text NOT NULL, status text DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS public.parties (id text PRIMARY KEY, name text NOT NULL, customer_group_id text, status text DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS public.own_entities (id text PRIMARY KEY, name text NOT NULL, short_name text, status text DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS public.folio_source_bindings (
+        id text PRIMARY KEY, source_table text NOT NULL, source_id text NOT NULL, folio_record_id text NOT NULL,
+        field_bindings jsonb DEFAULT '{}'::jsonb, record_versions jsonb DEFAULT '{}'::jsonb, status text DEFAULT 'active'
+      );
+      CREATE TABLE IF NOT EXISTS public.trade_deals (
+        id text PRIMARY KEY, code text NOT NULL, name text, trade_type text, customer_group_id text,
+        owner_auth_user_id text NOT NULL, status text DEFAULT 'active', created_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.legal_contracts (
+        id text PRIMARY KEY, deal_id text, direction text NOT NULL, contract_number text NOT NULL,
+        title text, status text DEFAULT 'effective', folio_contract_id text, party_id text, own_entity_id text,
+        owner_auth_user_id text, currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text DEFAULT 'unit_price',
+        unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), created_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.executions (
+        id text PRIMARY KEY, deal_id text, sale_contract_id text, purchase_contract_id text,
+        pacta_fulfillment_line_id text, reference text DEFAULT '', execution_date date NOT NULL,
+        quantity numeric(18,3) NOT NULL, received_quantity numeric(18,3), quantity_unit text,
+        unit_weight_kg numeric(18,4), product_id text, frozen_sale_unit_price numeric(18,6),
+        frozen_purchase_unit_price numeric(18,6), deleted_at timestamptz
+      );
+      CREATE TABLE IF NOT EXISTS public.other_cost_items (
+        id text PRIMARY KEY, code text, deal_id text, contract_id text, cost_type text NOT NULL,
+        label text NOT NULL, currency text NOT NULL DEFAULT 'CNY', allocation_scope text NOT NULL DEFAULT 'contract_only',
+        borne_by text NOT NULL DEFAULT 'company', payee_party_id text, own_entity_id text,
+        legacy_vehicle_group_id text, period_start date, period_end date, expected_payment_date date,
+        notes text DEFAULT '', deleted_at timestamptz, created_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.other_cost_entries (
+        id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL,
+        idempotency_key text, reversal_of_entry_id text, created_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.other_cost_contracts (
+        id text PRIMARY KEY, cost_item_id text NOT NULL, legal_contract_id text, folio_contract_id text
+      );
+      CREATE TABLE IF NOT EXISTS public.other_cost_order_allocations (
+        id text PRIMARY KEY, cost_item_id text NOT NULL, dispatch_batch_id text, fulfillment_line_id text,
+        legacy_execution_id text, allocated_amount numeric(18,2) NOT NULL
+      );
+
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fg-alpha', 'groups', 'FG-000001', '{"集团名称":"阿尔法集团","往来角色":["客户"]}'::jsonb),
+        ('fg-beta', 'groups', 'FG-000002', '{"集团名称":"贝塔集团","往来角色":["客户"]}'::jsonb),
+        ('fe-own', 'entities', 'FE-000001', '{"全名":"上海广荟食品有限公司","简称":"上海广荟","主体用途":["我方主体"]}'::jsonb),
+        ('fe-alpha-sh', 'entities', 'FE-000002', '{"全名":"阿尔法上海食品有限公司","简称":"阿尔法上海","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["fg-alpha"]}'::jsonb),
+        ('fe-beta-bj', 'entities', 'FE-000003', '{"全名":"贝塔北京餐饮有限公司","简称":"贝塔北京","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["fg-beta"]}'::jsonb),
+        ('fe-sup', 'entities', 'FE-000004', '{"全名":"嘉吉原料供应有限公司","简称":"嘉吉","主体用途":["往来主体"],"往来角色":["供应商"],"供应商细分":["货品"]}'::jsonb),
+        ('fp-oil', 'products', 'FP-000001', '{"产品名称":"起酥油","规格名称":"20kg/箱","包装单位":"箱","每包装净重":20,"净重单位":"kg"}'::jsonb),
+        ('fl-wh', 'locations', 'FL-000001', '{"仓库名称":"星双耀上海大仓","所在地区":"上海"}'::jsonb),
+        ('fl-dc', 'locations', 'FL-000002', '{"仓库名称":"阿尔法昆山仓","所在地区":"昆山"}'::jsonb);
+
+      -- Distinct Richer local group IDs mapped strictly via folio_source_bindings (NOT equal UUIDs!)
+      INSERT INTO public.customer_groups (id, name) VALUES
+        ('rcg-alpha', '阿尔法集团（旧名）'),
+        ('rcg-beta', '贝塔集团');
+      INSERT INTO public.folio_source_bindings (id, source_table, source_id, folio_record_id) VALUES
+        ('bind-g1', 'customer_groups', 'rcg-alpha', 'fg-alpha'),
+        ('bind-g2', 'customer_groups', 'rcg-beta', 'fg-beta');
+
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-alpha-1', 'DL-A-001', '薯条主供', '内贸', 'rcg-alpha', 'user-1', 'active'),
+        ('deal-beta-1', 'DL-B-001', '华北烘焙', '内贸', 'rcg-beta', 'user-2', 'active'),
+        ('deal-stock', 'DL-STK-001', '公共备货池', '进口', NULL, 'user-1', 'active');
+    `)
+
+    // Sale contract in Deal Alpha-1 (1000 boxes * 20kg = 20t, CNY 200,000 tax inclusive)
+    const saleA = await createFolioContract(pool, {
+      title: '阿尔法销售主合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 200000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        {
+          productId: 'fp-oil',
+          agreedQuantity: 1000,
+          agreedUnit: '箱',
+          unitWeightKg: 20,
+          unitPrice: 200,
+          taxBasis: 'tax_inclusive',
+        },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+
+    // Sale contract in Deal Beta-1 (500 boxes = 10t, USD 15,000)
+    const saleB = await createFolioContract(pool, {
+      title: '贝塔销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-beta-bj'],
+      customerGroupId: 'fg-beta',
+      currency: 'USD',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 15000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        {
+          productId: 'fp-oil',
+          agreedQuantity: 500,
+          agreedUnit: '箱',
+          unitWeightKg: 20,
+          unitPrice: 30,
+          taxBasis: 'tax_inclusive',
+        },
+      ],
+      actorAuthUserId: 'user-2',
+    })
+
+    // Shared purchase contract linked to BOTH saleA and saleB
+    const buyShared = await createFolioContract(pool, {
+      title: '共享采购大合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 300000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        { productId: 'fp-oil', agreedQuantity: 2000, agreedUnit: '箱', unitWeightKg: 20, unitPrice: 150, taxBasis: 'tax_inclusive' },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+
+    // Pure stockpile purchase contract (no customer, no sale link)
+    const buyStockpile = await createFolioContract(pool, {
+      title: '敞口备货采购合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 50000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+
+    // Sale contract missing customer info -> pending attribution bucket
+    const salePending = await createFolioContract(pool, {
+      title: '待确认客户销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: [],
+      customerGroupId: null,
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 10000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: buyShared.id,
+      salesContractId: saleA.id,
+      productId: 'fp-oil',
+      deliveryMode: 'direct_ship',
+      costSourceMode: 'contract_tier',
+      plannedQuantity: 1000,
+      actorAuthUserId: 'user-1',
+    })
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: buyShared.id,
+      salesContractId: saleB.id,
+      productId: 'fp-oil',
+      deliveryMode: 'direct_ship',
+      costSourceMode: 'contract_tier',
+      plannedQuantity: 500,
+      actorAuthUserId: 'user-1',
+    })
+
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency, tax_basis, total_amount) VALUES
+        ('lc-sale-a', 'deal-alpha-1', 'sale', $1, '阿尔法销售主合同', $2, 'user-1', 'CNY', 'tax_inclusive', 200000),
+        ('lc-sale-b', 'deal-beta-1', 'sale', $3, '贝塔销售合同', $4, 'user-2', 'USD', 'tax_inclusive', 15000),
+        ('lc-buy-shared', NULL, 'purchase', $5, '共享采购大合同', $6, 'user-1', 'CNY', 'tax_inclusive', 300000),
+        ('lc-buy-stock', 'deal-stock', 'purchase', $7, '敞口备货采购合同', $8, 'user-1', 'CNY', 'tax_inclusive', 50000),
+        ('lc-sale-pending', NULL, 'sale', $9, '待确认客户销售合同', $10, 'user-1', 'CNY', 'tax_inclusive', 10000)`,
+      [
+        saleA.code, saleA.id,
+        saleB.code, saleB.id,
+        buyShared.code, buyShared.id,
+        buyStockpile.code, buyStockpile.id,
+        salePending.code, salePending.id,
+      ],
+    )
+
+    const batchA = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-08-01',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          orderedBoxQty: 200,
+          allocations: [{ contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 200 }],
+        },
+      ],
+    })
+    const batchB = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-beta',
+      customerEntityId: 'fe-beta-bj',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-08-02',
+      actorAuthUserId: 'user-2',
+      lines: [
+        {
+          productId: 'fp-oil',
+          orderedBoxQty: 100,
+          allocations: [{ contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 100 }],
+        },
+      ],
+    })
+
+    // Legacy execution in Deal Alpha-1 (not linked to Pacta line)
+    await pool.query(
+      `INSERT INTO public.executions (id, deal_id, sale_contract_id, reference, execution_date, quantity, received_quantity, quantity_unit, unit_weight_kg, product_id, frozen_sale_unit_price)
+       VALUES ('exec-legacy-a', 'deal-alpha-1', 'lc-sale-a', 'LEGACY-A-01', '2026-07-15', 100, 100, '箱', 20, 'fp-oil', 200)`,
+    )
+
+    // 4-source costs:
+    // 1) Deal bundle cost (deal_id = deal-alpha-1, contract_id IS NULL): 1000 CNY
+    // 2) Direct contract cost (contract_id = lc-sale-a): 500 CNY
+    // 3) Multi-contract cost (other_cost_contracts -> saleA): 400 CNY
+    // 4) Cross-group pooled freight allocated to batchA (600 CNY) + batchB (400 CNY) = 1000 CNY whole bill
+    // 5) Legacy execution allocated cost (legacy_execution_id = exec-legacy-a): 250 CNY
+    await pool.query(
+      `INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by) VALUES
+        ('cost-bundle', 'BC-000001', 'deal-alpha-1', NULL, 'warehousing', '归组统包仓储费', 'CNY', 'contract_only', 'company'),
+        ('cost-direct', 'BC-000002', 'deal-alpha-1', 'lc-sale-a', 'sample', '单合同样品费', 'CNY', 'contract_only', 'company'),
+        ('cost-multi', 'BC-000003', NULL, NULL, 'inspection', '多合同检验费', 'CNY', 'contract_only', 'customer'),
+        ('cost-pooled', 'BC-000004', NULL, NULL, 'freight', '跨集团拼车运费', 'CNY', 'order_allocated', 'company'),
+        ('cost-legacy-exec', 'BC-000005', NULL, NULL, 'handling', '历史执行装卸费', 'CNY', 'order_allocated', 'company')`,
+    )
+    await pool.query(
+      `INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount) VALUES
+        ('e1', 'cost-bundle', 'actual', 1000),
+        ('e2', 'cost-direct', 'actual', 500),
+        ('e3', 'cost-multi', 'estimate', 400),
+        ('e4', 'cost-pooled', 'actual', 1000),
+        ('e5', 'cost-legacy-exec', 'actual', 250)`,
+    )
+    await pool.query(
+      `INSERT INTO public.other_cost_contracts (id, cost_item_id, legal_contract_id, folio_contract_id) VALUES
+        ('occ-1', 'cost-multi', 'lc-sale-a', $1)`,
+      [saleA.id],
+    )
+    await pool.query(
+      `INSERT INTO public.other_cost_order_allocations (id, cost_item_id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id, allocated_amount) VALUES
+        ('oca-a', 'cost-pooled', $1, $2, NULL, 600),
+        ('oca-b', 'cost-pooled', $3, $4, NULL, 400),
+        ('oca-leg', 'cost-legacy-exec', NULL, NULL, 'exec-legacy-a', 250)`,
+      [batchA.dispatchBatchId, batchA.lineIds[0], batchB.dispatchBatchId, batchB.lineIds[0]],
+    )
+
+    return { pool, saleA, saleB, buyShared, buyStockpile, salePending, batchA, batchB }
+  }
+
+  it('strictly returns empty results when Pacta restricted scope has empty allowedFolioGroupIds (Redline #2)', async () => {
+    const { pool } = await createFixturePool()
+    const emptyScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: [] }
+    const dir = await queryCustomerBusinessCustomers(pool, emptyScope)
+    expect(dir.customers).toEqual([])
+    expect(dir.allSummary.totalContractCount).toBe(0)
+    expect(dir.specialBuckets.stockpilePurchase.contractCount).toBe(0)
+    expect(dir.specialBuckets.pendingAttribution.contractCount).toBe(0)
+
+    const wsSpecific = await queryCustomerBusinessWorkspace(pool, emptyScope, { customerKey: 'group:fg-alpha' })
+    expect(wsSpecific).toBeNull()
+
+    const wsAll = await queryCustomerBusinessWorkspace(pool, emptyScope, { customerKey: '__all__' })
+    expect(wsAll?.salesContracts).toEqual([])
+    expect(wsAll?.purchaseContracts).toEqual([])
+    expect(wsAll?.subBusinesses).toEqual([])
+
+    const costs = await queryCustomerBusinessCosts(pool, emptyScope, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    expect(costs).toBeNull()
+  })
+
+  it('bridges folio_source_bindings, places stockpile & pending contracts in special buckets, deduplicates 4-source costs, and masks cross-group pooled totals', async () => {
+    const { pool, saleA, buyShared } = await createFixturePool()
+
+    // 1. Global scope sees both customers + stockpile/shared purchase bucket (buyStockpile + buyShared) + pending attribution bucket
+    const dirAll = await queryCustomerBusinessCustomers(pool, { mode: 'all' })
+    expect(dirAll.customers.map((c) => c.recordId)).toEqual(['fg-alpha', 'fg-beta'])
+    expect(dirAll.specialBuckets.stockpilePurchase.contractCount).toBe(2)
+    expect(dirAll.specialBuckets.pendingAttribution.contractCount).toBe(1)
+
+    const wsStock = await queryCustomerBusinessWorkspace(pool, { mode: 'all' }, { customerKey: STOCKPILE_PURCHASE_BUCKET_KEY })
+    expect(wsStock.purchaseContracts.map((c) => c.title).sort()).toEqual(['共享采购大合同', '敞口备货采购合同'])
+
+    const wsPending = await queryCustomerBusinessWorkspace(pool, { mode: 'all' }, { customerKey: PENDING_ATTRIBUTION_BUCKET_KEY })
+    expect(wsPending.salesContracts).toHaveLength(1)
+    expect(wsPending.salesContracts[0]?.title).toBe('待确认客户销售合同')
+
+    // 2. Shared purchase contract under Alpha shows isSharedAcrossCustomers=true and only Alpha's sale link
+    const wsAlphaAll = await queryCustomerBusinessWorkspace(pool, { mode: 'all' }, { customerKey: 'group:fg-alpha' })
+    expect(wsAlphaAll.subBusinesses.some((s) => s.id === 'deal-alpha-1' && s.dealOnlyCostCount === 1 && s.costCount === 5)).toBe(true)
+    const sharedPurchaseRow = wsAlphaAll.purchaseContracts.find((p) => p.folioContractId === buyShared.id)
+    expect(sharedPurchaseRow?.isSharedAcrossCustomers).toBe(true)
+    expect(sharedPurchaseRow?.linkedSaleContracts.map((l) => l.folioContractId)).toEqual([saleA.id])
+
+    // 3. Deal-level 4-source union returns ALL 5 deduplicated costs (bundle + direct + multi + pooled line + legacy exec)
+    const dealCostsGlobal = await queryCustomerBusinessCosts(pool, { mode: 'all' }, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    expect(dealCostsGlobal).not.toBeNull()
+    expect(dealCostsGlobal!.costs).toHaveLength(5)
+    expect(new Set(dealCostsGlobal!.costs.map((c) => c.id)).size).toBe(5)
+    expect(dealCostsGlobal!.costs.find((c) => c.id === 'cost-bundle')?.sourceScope).toBe('deal_bundle')
+    // Pooled cost scopedAmount is 600.00 (NOT 1000.00!) so no double counting
+    const pooledGlobal = dealCostsGlobal!.costs.find((c) => c.id === 'cost-pooled')!
+    expect(pooledGlobal.isScopeTruncated).toBe(false)
+    expect(pooledGlobal.effectiveAmount).toBe('1000.00')
+    expect(pooledGlobal.scopedAmount).toBe('600.00')
+    // Total company CNY = 1000 (bundle) + 500 (direct) + 600 (pooled share) + 250 (legacy exec) = 2350.00
+    expect(dealCostsGlobal!.summaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '2350.00', itemCount: 4 },
+      { borneBy: 'customer', currency: 'CNY', totalScopedAmount: '400.00', itemCount: 1 },
+    ])
+
+    // 4. Single-contract view excludes pure deal bundle (no guessed split) and reports dealBundleCostCount=1
+    const contractCostsGlobal = await queryCustomerBusinessCosts(pool, { mode: 'all' }, { scopeKind: 'contract', scopeId: saleA.id })
+    expect(contractCostsGlobal!.dealBundleCostCount).toBe(1)
+    expect(contractCostsGlobal!.costs.map((c) => c.id).sort()).toEqual([
+      'cost-direct',
+      'cost-legacy-exec',
+      'cost-multi',
+      'cost-pooled',
+    ])
+
+    // 5. Restricted scope (only fg-alpha): cross-group pooled cost masks whole-bill effectiveAmount to null while keeping scopedAmount 600.00!
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const dealCostsRestricted = await queryCustomerBusinessCosts(pool, alphaScope, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    const pooledRestricted = dealCostsRestricted!.costs.find((c) => c.id === 'cost-pooled')!
+    expect(pooledRestricted.isScopeTruncated).toBe(true)
+    expect(pooledRestricted.effectiveAmount).toBeNull()
+    expect(pooledRestricted.scopedAmount).toBe('600.00')
+    // And cannot see Beta's deal at all
+    expect(await queryCustomerBusinessCosts(pool, alphaScope, { scopeKind: 'deal', scopeId: 'deal-beta-1' })).toBeNull()
+
+    // 6. Orders merge native Pacta fulfillment line + legacy execution with exact BigInt contract amount
+    const ordersAlpha = await queryCustomerBusinessOrders(pool, alphaScope, { scopeKind: 'deal', scopeId: 'deal-alpha-1' })
+    expect(ordersAlpha!.orders).toHaveLength(2)
+    // Native line: 200 boxes * 200 CNY = 40000.00; Legacy exec: 100 boxes * 200 CNY = 20000.00 -> total 60000.00 CNY
+    expect(ordersAlpha!.summary.contractAmountsByCurrency).toEqual([{ currency: 'CNY', amount: '60000.00' }])
+
+    // 7. Parity guarantee: Pacta restricted scope (fg-alpha) and Richer owner scope (user-1) covering the exact same deal return 100% identical numbers!
+    const richerOwnerScope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
+    const pactaWs = await queryCustomerBusinessWorkspace(pool, alphaScope, { customerKey: 'group:fg-alpha' })
+    const richerWs = await queryCustomerBusinessWorkspace(pool, richerOwnerScope, { customerKey: 'group:fg-alpha' })
+    expect(pactaWs.shareSummary).toEqual(richerWs.shareSummary)
+    expect(pactaWs.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount }))).toEqual(
+      richerWs.subBusinesses.map((s) => ({ id: s.id, saleTon: s.saleTon, costCount: s.costCount, orderCount: s.orderCount })),
+    )
+  })
+})

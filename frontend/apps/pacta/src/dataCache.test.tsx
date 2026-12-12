@@ -116,6 +116,52 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
         }),
     )
     const contractsSpy = vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [mockContract] })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/customer-business/customers')) {
+          return new Response(
+            JSON.stringify({
+              customers: [{ key: 'group:grp-1', kind: 'group', recordId: 'grp-1', code: 'FG-000001', name: '正新集团', dealCount: 0, saleContractCount: 1, purchaseContractCount: 0, saleTotalTon: 10, saleMissingTonCount: 0, saleAmountsByCurrency: [], saleAmountMissingCount: 1 }],
+              specialBuckets: {
+                stockpilePurchase: { key: '__stockpile_purchase__', label: '备货与公共采购', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+                pendingAttribution: { key: '__pending_attribution__', label: '待确认归属', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+              },
+              allSummary: { totalCustomerCount: 1, totalDealCount: 0, totalContractCount: 1, saleContractCount: 1, purchaseContractCount: 0 },
+              hostCapabilities: { canAccessPacta: true, canWriteContracts: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        if (url.includes('/customer-business/workspace')) {
+          return new Response(
+            JSON.stringify({
+              customer: { key: 'group:grp-1', kind: 'group', recordId: 'grp-1', code: 'FG-000001', name: '正新集团', entityNames: ['上海正新食品有限公司'] },
+              statusFilter: 'active',
+              subBusinesses: [],
+              shareSummary: { tonnage: { totalTon: 10, coveredCount: 1, missingCount: 0, segments: [] }, currencies: [], amountMissingCount: 1 },
+              salesContracts: [{
+                folioContractId: 'c-1', legalContractId: null, code: 'FC-000001', title: '正新起酥油年度销售合同 XS-2026-001', contractNumber: 'XS-2026-001',
+                contractKind: 'sale', documentNature: 'formal', addendumMode: null, parentContractId: null, status: 'active',
+                customerKey: 'group:grp-1', customerGroupId: 'grp-1', customerGroupName: '正新集团', dealId: null, dealCode: null, dealName: null, subBusinessId: '__ungrouped__',
+                ownEntityIds: ['own-1'], ownEntityNames: ['恒伟实创'], counterpartyEntityIds: ['cust-1'], counterpartyEntityNames: ['上海正新食品有限公司'],
+                productIds: [], productNames: [], currency: null, totalTaxInclusiveAmount: null, amountMissingReason: null, agreedQuantity: 10, agreedUnit: '吨', agreedTon: 10, tonMissingReason: null,
+                isFrameworkUnlimited: false, isExcludedFromDenominator: false, denominatorExclusionReason: null,
+                pendingPickupBoxQty: 0, inTransitBoxQty: 0, receivedBoxQty: 0, pendingPickupTon: 0, inTransitTon: 0, receivedTon: 0,
+                orderCount: 0, costCount: 0, financeStatus: null, linkedSaleContracts: [], isSharedAcrossCustomers: false,
+                signedDate: null, effectiveDate: '2026-01-01', expiryDate: '2026-12-31', createdAt: '2026-01-01T00:00:00Z', version: 1,
+              }],
+              purchaseContracts: [],
+              productOptions: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }),
+    )
 
     render(<App />)
 
@@ -142,12 +188,14 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
 
     vi.spyOn(api, 'bootstrap').mockImplementation(() => new Promise(() => {}))
     vi.spyOn(api, 'listContracts').mockImplementation(() => new Promise(() => {}))
+    vi.spyOn(api, 'listDeals').mockImplementation(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
 
     render(<App />)
 
-    expect(screen.queryByText(/正在加载/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/正在加载 Pacta/)).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByText('正新起酥油年度销售合同 XS-2026-001')).toBeInTheDocument()
+      expect(screen.getByTestId('customer-business-workbench')).toBeInTheDocument()
     })
   })
 

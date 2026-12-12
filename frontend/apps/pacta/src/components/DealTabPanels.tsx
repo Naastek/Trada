@@ -442,6 +442,7 @@ export function NewDealTabPanel({
   tradeTypes,
   ungroupedContracts,
   initialContractIds,
+  initialCustomerGroupId,
   onTitleChange,
   onDirtyChange,
   onCreated,
@@ -455,13 +456,14 @@ export function NewDealTabPanel({
   tradeTypes: string[]
   ungroupedContracts: PactaGroupedContract[]
   initialContractIds?: string[]
+  initialCustomerGroupId?: string | null
   onTitleChange: (name: string) => void
   onDirtyChange: (dirty: boolean) => void
   onCreated: (deal: PactaDealSummary) => Promise<void>
   onCancel: () => void
 }) {
   const isAdmin = actor.isPlatformAdmin || actor.role === 'admin'
-  const defaultGroupId = catalog.groups[0]?.id ?? ''
+  const defaultGroupId = initialCustomerGroupId?.trim() || catalog.groups[0]?.id || ''
   const [name, setName] = useState('')
   const [tradeType, setTradeType] = useState('内贸')
   const [customerGroupId, setCustomerGroupId] = useState(defaultGroupId)

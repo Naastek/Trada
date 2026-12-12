@@ -29,3 +29,22 @@ export function pactaVariancesUrl(contractId?: string | null): string {
   if (contractId) sp.set('contractId', contractId)
   return `${PACTA_BASE}/?${sp.toString()}`
 }
+
+export function pactaCustomerBusinessUrl(params?: {
+  customerKey?: string | null
+  dealId?: string | null
+  contractId?: string | null
+  action?: 'view' | 'create_contract' | 'create_deal' | 'record_cost' | 'dispatch'
+}): string {
+  if (params?.action === 'record_cost') {
+    const sp = new URLSearchParams({ view: 'other-costs', from: 'richer' })
+    if (params.dealId) sp.set('dealId', params.dealId)
+    if (params.contractId) sp.set('contractId', params.contractId)
+    return `${PACTA_BASE}/?${sp.toString()}`
+  }
+  const sp = new URLSearchParams({ view: 'contracts', from: 'richer' })
+  if (params?.customerKey) sp.set('customerKey', params.customerKey)
+  if (params?.dealId) sp.set('dealId', params.dealId)
+  if (params?.contractId) sp.set('contractId', params.contractId)
+  return `${PACTA_BASE}/?${sp.toString()}`
+}

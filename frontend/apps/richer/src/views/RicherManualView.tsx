@@ -237,15 +237,15 @@ export function RicherManualView({
       },
       {
         id: 'col-contracts',
-        title: '02 · 合同与归组',
+        title: '02 · 客户业务与合同',
         nodes: [
           navNode(
             'business',
             '02a',
-            '合同归组',
-            '采销归集',
-            '维护采销合同归组、多对多关联与全宽业财链路。',
-            '归组台账',
+            '客户业务',
+            '全景透视',
+            '按客户、子业务占比与采销合同透视订单与全量费用，并支持下钻归组财务与业财链路。',
+            '客户业务全景',
             <FolderKanban size={14} />,
           ),
           navNode(

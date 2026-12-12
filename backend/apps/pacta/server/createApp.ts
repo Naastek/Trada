@@ -17,12 +17,22 @@ import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
 import { RatioAllocationError, type PactaInvoicePreviewRecognitionClient } from '@trada/core-db/pacta-fulfillment'
 import { type ContractRecognitionClient } from '@trada/core-db/folio-master'
 import {
+  queryCustomerBusinessCosts,
+  queryCustomerBusinessCustomers,
+  queryCustomerBusinessOrders,
+  queryCustomerBusinessWorkspace,
+  type CustomerBusinessScope,
+  type CustomerBusinessStatusFilter,
+} from '@trada/core-db/customer-business'
+import {
   requireActor,
   requirePermission,
   resolvePassAuthIdentity,
   type AuthenticatedRequest,
+  type PactaActor,
   type PactaAuthOptions,
 } from './auth.js'
+import { hasPactaPermission } from './permissions.js'
 import { sendConditionalJson, etagMatchesHeader } from './conditionalJson.js'
 import { createPactaFileStorage } from './fileStorage.js'
 import { loadFulfillmentLineage, type FulfillmentLineageRootKind } from './fulfillmentLineage.js'
@@ -868,6 +878,123 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  const resolvePactaPanoramaScope = (actor: PactaActor): CustomerBusinessScope =>
+    actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')
+      ? { mode: 'all' }
+      : { mode: 'customer_groups', allowedFolioGroupIds: actor.customerGroupIds }
+
+  const parsePanoramaStatus = (raw: unknown): CustomerBusinessStatusFilter =>
+    raw === 'archived' || raw === 'all' ? raw : 'active'
+
+  const parsePanoramaScopeKind = (raw: unknown): 'deal' | 'contract' => {
+    if (raw === 'deal' || raw === 'sub_business') return 'deal'
+    if (raw === 'contract') return 'contract'
+    throw new HttpError(400, 'scopeKind/anchorType 必须是 deal、sub_business 或 contract')
+  }
+
+  // --- 客户业务全景 (Customer Business Panorama — bounded scoped queries) ---
+  app.get('/api/customer-business/customers', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const query = typeof request.query.q === 'string' ? request.query.q : undefined
+      const statusFilter = parsePanoramaStatus(request.query.status)
+      const payload = await queryCustomerBusinessCustomers(store.pool, resolvePactaPanoramaScope(actor), {
+        query,
+        statusFilter,
+      })
+      sendConditionalJson(
+        request,
+        response,
+        {
+          ...payload,
+          hostCapabilities: {
+            canAccessPacta: true,
+            canWriteContracts: hasPactaPermission(actor, 'pacta.contracts.write'),
+            canAssignOwner: actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.contracts.assign_owner'),
+          },
+        },
+        { readonlyPreview: isReadonlyPreview(request) },
+      )
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/customer-business/workspace', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : ''
+      if (!customerKey) throw new HttpError(400, '缺少 customerKey')
+      const statusFilter = parsePanoramaStatus(request.query.status)
+      const query = typeof request.query.q === 'string' ? request.query.q : undefined
+      const productId = typeof request.query.productId === 'string' ? request.query.productId.trim() : undefined
+      const payload = await queryCustomerBusinessWorkspace(store.pool, resolvePactaPanoramaScope(actor), {
+        customerKey,
+        statusFilter,
+        query,
+        productId,
+      })
+      if (!payload) throw new HttpError(404, '客户业务不存在或无权查看')
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/customer-business/orders', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const scopeKind = parsePanoramaScopeKind(request.query.scopeKind ?? request.query.anchorType)
+      const scopeId = String(request.query.scopeId ?? request.query.anchorId ?? '').trim()
+      if (!scopeId) throw new HttpError(400, '缺少 scopeId/anchorId')
+      const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+      const payload = await queryCustomerBusinessOrders(store.pool, resolvePactaPanoramaScope(actor), {
+        scopeKind,
+        scopeId,
+        customerKey,
+      })
+      if (!payload) throw new HttpError(404, '订单明细不存在或无权查看')
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/customer-business/costs', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.contracts.read',
+        '没有合同与客户业务查看权限',
+      )
+      const scopeKind = parsePanoramaScopeKind(request.query.scopeKind ?? request.query.anchorType)
+      const scopeId = String(request.query.scopeId ?? request.query.anchorId ?? '').trim()
+      if (!scopeId) throw new HttpError(400, '缺少 scopeId/anchorId')
+      const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+      const payload = await queryCustomerBusinessCosts(store.pool, resolvePactaPanoramaScope(actor), {
+        scopeKind,
+        scopeId,
+        customerKey,
+      })
+      if (!payload) throw new HttpError(404, '关联费用不存在或无权查看')
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   // --- 合同归组 (Contract Grouping — strictly zero margin / cash exposure) ---
   app.get('/api/deals', async (request, response, next) => {
     try {
@@ -881,7 +1008,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/deals', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止新建合同归组')
+      }
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.contracts.write', '没有合同归组编辑权限')
       const deal = await businessStore.createDeal(actor, request.body ?? {})
       response.status(201).json({ deal })
     } catch (error) {
@@ -891,7 +1021,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.patch('/api/deals/:id', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止编辑合同归组')
+      }
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.contracts.write', '没有合同归组编辑权限')
       const deal = await businessStore.updateDeal(actor, String(request.params.id), request.body ?? {})
       response.json({ deal })
     } catch (error) {
@@ -901,7 +1034,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/deals/:id/archive', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止归档合同归组')
+      }
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.contracts.write', '没有合同归组编辑权限')
       const deal = await businessStore.archiveDeal(actor, String(request.params.id))
       response.json({ deal })
     } catch (error) {
@@ -911,7 +1047,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.delete('/api/deals/:id', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止删除合同归组')
+      }
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.contracts.write', '没有合同归组编辑权限')
       await businessStore.deleteEmptyDeal(actor, String(request.params.id))
       response.status(204).end()
     } catch (error) {
@@ -921,7 +1060,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/deals/assign-contract', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止调整合同归组')
+      }
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.contracts.write', '没有合同归组编辑权限')
       const result = await businessStore.assignContractToDeal(actor, {
         contractId: typeof request.body?.contractId === 'string' ? request.body.contractId : '',
         dealId: typeof request.body?.dealId === 'string' ? request.body.dealId : null,

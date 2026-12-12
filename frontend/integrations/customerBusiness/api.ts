@@ -1,0 +1,86 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
+import type {
+  CustomerBusinessApiClient,
+  CustomerBusinessCostsPayload,
+  CustomerBusinessOrdersPayload,
+  CustomerBusinessStatusFilter,
+  CustomerBusinessWorkspacePayload,
+  CustomerDirectoryPayload,
+} from './types'
+
+export interface CreateCustomerBusinessApiOptions {
+  apiBasePath?: string
+  sessionExpiredEventName?: string
+}
+
+function buildQuery(params: Record<string, string | undefined | null>): string {
+  const sp = new URLSearchParams()
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null && val.trim() !== '') {
+      sp.set(key, val.trim())
+    }
+  }
+  const qs = sp.toString()
+  return qs ? `?${qs}` : ''
+}
+
+export function createCustomerBusinessApi(
+  options: CreateCustomerBusinessApiOptions = {},
+): CustomerBusinessApiClient {
+  const apiBasePath = (options.apiBasePath ?? '/api').replace(/\/+$/, '')
+  const sessionExpiredEventName = options.sessionExpiredEventName
+  const transport = createBrowserTransport({
+    apiBasePath,
+    pathMode: 'relative',
+    defaultErrorMessage: '请求失败，请稍后重试',
+    ...(sessionExpiredEventName
+      ? {
+          onSessionExpired: () => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new Event(sessionExpiredEventName))
+            }
+          },
+        }
+      : {}),
+  })
+
+  return {
+    fetchCustomers(params?: { q?: string; status?: CustomerBusinessStatusFilter }) {
+      const qs = buildQuery({ q: params?.q, status: params?.status })
+      return transport.requestJson<CustomerDirectoryPayload>(`/customer-business/customers${qs}`)
+    },
+
+    fetchWorkspace(params: {
+      customerKey: string
+      status?: CustomerBusinessStatusFilter
+      q?: string
+      productId?: string
+    }) {
+      const qs = buildQuery({
+        customerKey: params.customerKey,
+        status: params.status,
+        q: params.q,
+        productId: params.productId,
+      })
+      return transport.requestJson<CustomerBusinessWorkspacePayload>(`/customer-business/workspace${qs}`)
+    },
+
+    fetchOrders(params: { scopeKind: 'deal' | 'contract'; scopeId: string; customerKey?: string }) {
+      const qs = buildQuery({
+        scopeKind: params.scopeKind,
+        scopeId: params.scopeId,
+        customerKey: params.customerKey,
+      })
+      return transport.requestJson<CustomerBusinessOrdersPayload>(`/customer-business/orders${qs}`)
+    },
+
+    fetchCosts(params: { scopeKind: 'deal' | 'contract'; scopeId: string; customerKey?: string }) {
+      const qs = buildQuery({
+        scopeKind: params.scopeKind,
+        scopeId: params.scopeId,
+        customerKey: params.customerKey,
+      })
+      return transport.requestJson<CustomerBusinessCostsPayload>(`/customer-business/costs${qs}`)
+    },
+  }
+}

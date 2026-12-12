@@ -16,4 +16,4 @@
 
 - `contract-entry` 与 `draft` 切页保活防丢草稿；三处 L2a `DocumentTabsBar`（合同录入、合同管理、制单台）严禁跨左侧 L1 混跳。
 - 制单台复用 `frontend/integrations/logisticsDocumentPreview` 固定 `1080px` 横版 A4 纸面（`/` 缺值、`YYYY/MM/DD`、居中排版）与底部粘性交付坞；不接入 `DynamicSummary`。
-- 「合同管理」左树右表，右表行操作收口为左键详情 + 右键/`Shift+F10` `FloatingPopover`；超发明确标危险色 `超发 N 箱`；金额显式带 ISO 币种，日期走 `Asia/Shanghai`。
+- 「合同管理」原位升级为「客户业务」全景工作台（与 Richer 共用 `frontend/integrations/customerBusiness` 与 `@trada/core-db/customer-business`）：左栏可折叠客户名录 + 底部「备货与公共采购 / 待确认归属」兜底池；右主画布含 12px 销售占比色带（吨数单条 / 多币种含税额自动分条，点选子业务不改 100% 分母）与销售/配套采购双区表，点击合同或子业务胶囊滑出 `960px` 满宽单表订单/费用抽屉；行操作收口为点击明细 + 右键/`Shift+F10`/`…` `FloatingPopover`（完整保留多合同保活页签、拖拽移组与 30 天回收站）；非管理员空授权客户集团列表严格返回空集，跨集团拼单费用遮罩整票总额。

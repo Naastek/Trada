@@ -1075,7 +1075,7 @@ export class PactaBusinessStore {
     if (!contractId) throw new HttpError(400, '缺少合同 ID')
     const targetDealId = input.dealId?.trim() || null
 
-    const richerToFolioGroupMap = targetDealId ? await this.loadCustomerGroupFolioIdMap() : new Map<string, string>()
+    const richerToFolioGroupMap = await this.loadCustomerGroupFolioIdMap()
 
     return this.store.withTransaction(async (client) => {
       if (targetDealId) {
@@ -1093,6 +1093,47 @@ export class PactaBusinessStore {
       }
 
       const lc = await ensureRicherLegalContractRow(client, contractId, actor.authUserId)
+      const contractMeta = (
+        await client.query<{
+          deal_id: string | null
+          party_customer_group_id: string | null
+          folio_customer_group_id: string | null
+        }>(
+          `SELECT lc.deal_id, p.customer_group_id AS party_customer_group_id, fc.customer_group_id AS folio_customer_group_id
+           FROM legal_contracts lc
+           LEFT JOIN parties p ON p.id = lc.party_id
+           LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id
+           WHERE lc.id = $1`,
+          [lc.id],
+        )
+      ).rows[0]
+      const contractFolioGroupId =
+        contractMeta?.folio_customer_group_id ??
+        toFolioCustomerGroupId(contractMeta?.party_customer_group_id, richerToFolioGroupMap)
+      if (!this.store.canActorAccessCustomerGroup(actor, contractFolioGroupId)) {
+        throw new HttpError(403, '无权操作该合同的所属客户集团')
+      }
+      if (contractMeta?.deal_id && contractMeta.deal_id !== targetDealId) {
+        const sourceDeal = (
+          await client.query<{ id: string; status: string; customer_group_id: string | null }>(
+            'SELECT id, status, customer_group_id FROM trade_deals WHERE id = $1',
+            [contractMeta.deal_id],
+          )
+        ).rows[0]
+        if (sourceDeal) {
+          if (
+            !this.store.canActorAccessCustomerGroup(
+              actor,
+              toFolioCustomerGroupId(sourceDeal.customer_group_id, richerToFolioGroupMap),
+            )
+          ) {
+            throw new HttpError(403, '无权从原客户集团的合同归组移出合同')
+          }
+          if (sourceDeal.status !== 'active') {
+            throw new HttpError(409, '已归档的合同归组不能移出合同')
+          }
+        }
+      }
       if (lc.status === 'archived' || lc.status === 'terminated') {
         throw new HttpError(409, '已归档或已终止的合同不能调整归组')
       }

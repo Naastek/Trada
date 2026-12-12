@@ -34,6 +34,10 @@
       "pacta",
       "richer"
     ],
+    "frontend/integrations/customerBusiness/": [
+      "pacta",
+      "richer"
+    ],
     "frontend/integrations/logisticsDocumentPreview/": [
       "formdesk",
       "pacta"
@@ -58,6 +62,22 @@
     ],
     "packages/trada-core-db/src/contractEditor.ts": [
       "folio",
+      "pacta",
+      "richer"
+    ],
+    "packages/trada-core-db/src/customerBusinessTypes.ts": [
+      "pacta",
+      "richer"
+    ],
+    "packages/trada-core-db/src/customerBusinessMath.ts": [
+      "pacta",
+      "richer"
+    ],
+    "packages/trada-core-db/src/customerBusiness.ts": [
+      "pacta",
+      "richer"
+    ],
+    "packages/trada-core-db/src/customerBusinessEntry.ts": [
       "pacta",
       "richer"
     ],
@@ -218,6 +238,26 @@
     ],
     "trada/design-system/src/syncStatus.tsx": [
       "folio",
+      "stoka"
+    ],
+    "trada/design-system/src/visualManual.tsx": [
+      "expenses",
+      "folio",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "trada/design-system/src/styles/visualManual.css": [
+      "expenses",
+      "folio",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
       "stoka"
     ]
   },

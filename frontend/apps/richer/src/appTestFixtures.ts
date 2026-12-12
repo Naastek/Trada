@@ -23,11 +23,11 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团/ }))
 }
-export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '应收应付' | '收付款提醒' | '业务项目' | '合同归组' | '业务总览' | '合同管理' | '合同台账' | '履约核算' | '基础档案' | '业务地图' | '全局台账') {
+export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '应收应付' | '收付款提醒' | '业务项目' | '合同归组' | '客户业务' | '业务总览' | '合同管理' | '合同台账' | '履约核算' | '基础档案' | '业务地图' | '全局台账') {
   const mapped = name === '合同录入与草稿' ? '合同录入'
     : name === '资金与利润' ? '经营透视'
       : name === '收付款提醒' ? '应收应付'
-        : (name === '业务项目' || name === '业务地图' || name === '业务总览') ? '合同归组'
+        : (name === '业务项目' || name === '业务地图' || name === '业务总览' || name === '合同归组' || name === '客户业务') ? '客户业务'
           : (name === '全局台账' || name === '合同台账') ? '合同管理'
             : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
@@ -314,6 +314,168 @@ function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logo
     const configured = methodConfigured ?? recognitionConfigured ?? { ...responses, ...overrides }[url]
     if (method === 'GET' && url.includes('/legal-contracts/by-sha256/')) return json(configured ?? { duplicate: { legalContract: null, folioContractId: null, folioCode: null, title: null } })
     if (method === 'GET' && url.includes('/folio-contracts')) return json(configured ?? { contracts: [] })
+    if (method === 'GET' && url.includes('/customer-business/')) {
+      const merged = { ...responses, ...overrides }
+      const dealsList = ((merged[`${API}/trade-deals`] as { tradeDeals?: Array<typeof deal> } | undefined)?.tradeDeals ?? [deal])
+      const contractsList = ((merged[`${API}/legal-contracts`] as { legalContracts?: Array<Omit<typeof legalContract, 'direction'> & { direction: string }> } | undefined)?.legalContracts ?? [legalContract])
+      if (url.includes('/customer-business/customers')) {
+        return json(configured ?? {
+          customers: [
+            {
+              key: 'group:cg-1',
+              kind: 'group',
+              recordId: 'cg-1',
+              code: 'FG-000001',
+              name: '广州往来集团',
+              dealCount: dealsList.length,
+              saleContractCount: contractsList.filter((c) => c.direction === 'sale').length,
+              purchaseContractCount: contractsList.filter((c) => c.direction === 'purchase').length,
+              saleTotalTon: 100,
+              saleMissingTonCount: 0,
+              saleAmountsByCurrency: [{ currency: 'CNY', amount: '13000.00' }],
+              saleAmountMissingCount: 0,
+            },
+          ],
+          specialBuckets: {
+            stockpilePurchase: { key: '__stockpile_purchase__', label: '备货与公共采购', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+            pendingAttribution: { key: '__pending_attribution__', label: '待确认归属', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+          },
+          allSummary: {
+            totalCustomerCount: 1,
+            totalDealCount: dealsList.length,
+            totalContractCount: contractsList.length,
+            saleContractCount: contractsList.filter((c) => c.direction === 'sale').length,
+            purchaseContractCount: contractsList.filter((c) => c.direction === 'purchase').length,
+          },
+          hostCapabilities: { canAccessPacta: true },
+        })
+      }
+      if (url.includes('/customer-business/workspace')) {
+        const subBusinesses = dealsList.map((d, idx) => ({
+          id: d.id,
+          code: d.code,
+          name: (d as { name?: string }).name || d.businessPortfolioName || d.code,
+          tradeType: d.tradeType ?? '内贸',
+          customerGroupId: d.customerGroupId ?? 'cg-1',
+          customerGroupName: d.customerGroupName ?? '广州往来集团',
+          ownerAuthUserId: d.ownerAuthUserId,
+          ownerDisplayName: '林可',
+          status: d.status,
+          isVirtual: false,
+          isWritableTarget: d.status === 'active',
+          isSlicedAcrossCustomers: false,
+          saleContractCount: contractsList.filter((c) => c.dealId === d.id && c.direction === 'sale').length,
+          purchaseContractCount: contractsList.filter((c) => c.dealId === d.id && c.direction === 'purchase').length,
+          orderCount: idx === 0 ? 1 : 0,
+          costCount: 0,
+          dealOnlyCostCount: 0,
+          saleTon: idx === 0 ? 100 : 0,
+          saleTonCoveredCount: idx === 0 ? 1 : 0,
+          saleTonMissingCount: 0,
+          saleTonSharePercent: idx === 0 ? 100 : 0,
+          saleAmountsByCurrency: idx === 0 ? [{ currency: 'CNY', amount: '13000.00', sharePercent: 100 }] : [],
+          saleAmountMissingCount: 0,
+          canDelete: false,
+        }))
+        const toRow = (c: Omit<typeof legalContract, 'direction'> & { direction: string }) => ({
+          folioContractId: (c as { folioContractId?: string | null }).folioContractId ?? c.id,
+          legalContractId: c.id,
+          code: (c as { folioCode?: string | null }).folioCode ?? c.contractNumber,
+          title: (c as { title?: string | null }).title ?? c.contractNumber,
+          contractNumber: c.contractNumber,
+          contractKind: c.direction,
+          documentNature: 'formal',
+          addendumMode: null,
+          parentContractId: null,
+          status: 'active',
+          customerKey: 'group:cg-1',
+          customerGroupId: 'cg-1',
+          customerGroupName: '广州往来集团',
+          dealId: c.dealId,
+          dealCode: dealsList.find((d) => d.id === c.dealId)?.code ?? null,
+          dealName: dealsList.find((d) => d.id === c.dealId) ? ((dealsList.find((d) => d.id === c.dealId) as { name?: string }).name || dealsList.find((d) => d.id === c.dealId)!.businessPortfolioName) : null,
+          subBusinessId: c.dealId ?? '__ungrouped__',
+          ownEntityIds: c.ownEntityId ? [c.ownEntityId] : [],
+          ownEntityNames: ['上海自营'],
+          counterpartyEntityIds: c.partyId ? [c.partyId] : [],
+          counterpartyEntityNames: [c.direction === 'sale' ? '广州客户华南分公司' : '上海供应商'],
+          productIds: ['prod-1'],
+          productNames: ['标准铜精矿'],
+          currency: c.currency,
+          totalTaxInclusiveAmount: '13000.00',
+          amountMissingReason: null,
+          agreedQuantity: 100,
+          agreedUnit: '吨',
+          agreedTon: 100,
+          tonMissingReason: null,
+          isFrameworkUnlimited: false,
+          isExcludedFromDenominator: c.direction !== 'sale',
+          denominatorExclusionReason: null,
+          pendingPickupBoxQty: 0,
+          inTransitBoxQty: 0,
+          receivedBoxQty: 0,
+          pendingPickupTon: 0,
+          inTransitTon: 0,
+          receivedTon: 10,
+          orderCount: 1,
+          costCount: 0,
+          financeStatus: null,
+          linkedSaleContracts: [],
+          isSharedAcrossCustomers: false,
+          signedDate: c.signedDate,
+          effectiveDate: c.effectiveDate,
+          expiryDate: c.expiryDate,
+          createdAt: c.createdAt,
+          version: 1,
+        })
+        return json(configured ?? {
+          customer: { key: 'group:cg-1', kind: 'group', recordId: 'cg-1', code: 'FG-000001', name: '广州往来集团', entityNames: ['广州客户华南分公司'] },
+          statusFilter: 'active',
+          subBusinesses,
+          shareSummary: {
+            tonnage: {
+              totalTon: 100,
+              coveredCount: 1,
+              missingCount: 0,
+              segments: subBusinesses.length ? [{ subBusinessId: subBusinesses[0]!.id, name: subBusinesses[0]!.name, valueTon: 100, sharePercent: 100, isVirtual: false }] : [],
+            },
+            currencies: [{
+              currency: 'CNY',
+              totalAmount: '13000.00',
+              coveredCount: 1,
+              segments: subBusinesses.length ? [{ subBusinessId: subBusinesses[0]!.id, name: subBusinesses[0]!.name, amount: '13000.00', sharePercent: 100, isVirtual: false }] : [],
+            }],
+            amountMissingCount: 0,
+          },
+          salesContracts: contractsList.filter((c) => c.direction === 'sale').map(toRow),
+          purchaseContracts: contractsList.filter((c) => c.direction === 'purchase').map(toRow),
+          productOptions: [{ id: 'prod-1', name: '标准铜精矿' }],
+        })
+      }
+      if (url.includes('/customer-business/orders')) {
+        return json(configured ?? {
+          scopeKind: 'deal',
+          scopeId: deal.id,
+          scopeLabel: '华南现货',
+          customerName: '广州往来集团',
+          parentDeal: null,
+          orders: [],
+          summary: { totalOrderCount: 0, totalOrderedTon: null, totalReceivedTon: null, contractAmountsByCurrency: [], missingAmountCount: 0 },
+        })
+      }
+      if (url.includes('/customer-business/costs')) {
+        return json(configured ?? {
+          scopeKind: 'deal',
+          scopeId: deal.id,
+          scopeLabel: '华南现货',
+          customerName: '广州往来集团',
+          parentDeal: null,
+          dealBundleCostCount: 0,
+          costs: [],
+          summaryByBorneAndCurrency: [],
+        })
+      }
+    }
     if (method === 'GET' && /\/input-drafts\/[^/]+\/attachments\/[^/]+\/(preview|download)$/.test(url)) return Promise.resolve(new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { headers: { 'content-type': 'application/pdf' } }))
     const inputDraft = inputDraftResponse(url, init)
     if (inputDraft !== undefined) {

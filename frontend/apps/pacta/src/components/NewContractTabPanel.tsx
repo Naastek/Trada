@@ -18,15 +18,21 @@ import { SESSION_EXPIRED_EVENT, toast } from '../api'
 
 export interface NewContractTabPanelProps {
   initialKind?: ContractKind
+  initialCustomerGroupId?: string | null
+  initialParentContractId?: string | null
+  initialDealId?: string | null
   sequence?: number
   onOpenContractTab: (contractId: string) => void
   onLabelChange?: (label: string) => void
   onDirtyChange?: (dirty: boolean) => void
-  onContractCreated: (contract: ContractEditorContract) => void
+  onContractCreated: (contract: ContractEditorContract, meta?: { initialDealId?: string | null }) => void
 }
 
 export function NewContractTabPanel({
   initialKind = 'purchase',
+  initialCustomerGroupId = null,
+  initialParentContractId = null,
+  initialDealId = null,
   sequence = 1,
   onOpenContractTab,
   onLabelChange,
@@ -43,7 +49,19 @@ export function NewContractTabPanel({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  const [initialForm] = useState<ContractFormState>(() => createEmptyContractForm(initialKind))
+  const [initialForm] = useState<ContractFormState>(() => {
+    const base = createEmptyContractForm(initialKind)
+    return {
+      ...base,
+      ...(initialCustomerGroupId ? { customerGroupId: initialCustomerGroupId } : {}),
+      ...(initialParentContractId
+        ? {
+            documentNature: 'addendum' as const,
+            parentContractId: initialParentContractId,
+          }
+        : {}),
+    }
+  })
   const [form, setForm] = useState<ContractFormState>(initialForm)
   const [baselineSnapshot, setBaselineSnapshot] = useState<string>(() => JSON.stringify(initialForm))
   const [sessionKey, setSessionKey] = useState(0)
@@ -149,7 +167,7 @@ export function NewContractTabPanel({
           onOpenDuplicateContract={(dup) => onOpenContractTab(dup.id)}
           onSaved={(saved) => {
             toast(`已保存合同 ${saved.code}（${saved.title}）`)
-            onContractCreated(saved)
+            onContractCreated(saved, { initialDealId })
           }}
         />
       )}

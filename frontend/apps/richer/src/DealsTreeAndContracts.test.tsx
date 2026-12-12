@@ -64,9 +64,9 @@ describe('Richer read-only contract management and contract group drill-down', (
     expect(within(table).getAllByText('未填写').length).toBeGreaterThanOrEqual(2)
 
     fireEvent.click(within(table).getByRole('button', { name: '华南现货' }))
-    expect(await screen.findByRole('region', { name: '合同归组树状拖拽视图' })).toBeInTheDocument()
+    expect(await screen.findByTestId('customer-business-workbench')).toBeInTheDocument()
     expect(screen.getByText('来自「合同管理」')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新建合同归组' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument()
   })
 
   it('enables readable column widths, frozen leading columns, mobile sheet modals, and Pacta deep links without write buttons', async () => {
@@ -92,13 +92,9 @@ describe('Richer read-only contract management and contract group drill-down', (
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
 
     openBusinessLedger()
-    const dealTable = await screen.findByRole('table', { name: '合同归组列表' })
-    expect(dealTable).toHaveClass('trada-data-table')
-    expect(dealTable.querySelector('thead th[data-frozen="true"]')).not.toBeNull()
-    expect(within(dealTable).getByRole('link', { name: /去 Pacta 维护/ })).toHaveAttribute('href', `/trada/pacta/?view=groups&dealId=${deal.id}`)
-
-    fireEvent.click(await screen.findByRole('button', { name: '树状视图' }))
-    const treeRegion = await screen.findByRole('region', { name: '合同归组树状拖拽视图' })
-    expect(treeRegion).toHaveAttribute('data-mobile-pane', 'tree')
+    expect(await screen.findByTestId('customer-business-workbench')).toBeInTheDocument()
+    expect(await screen.findByTestId('cbp-sub-row-d-1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /在 Pacta 办理/ })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument()
   })
 })

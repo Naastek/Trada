@@ -103,7 +103,7 @@ const NAV: Array<{
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "allocationMatrix", label: "配货与毛利看板", icon: BarChart3, group: "经营与财务" },
   { view: "finance", label: "应收应付", icon: CalendarClock, group: "经营与财务" },
-  { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
+  { view: "business", label: "客户业务", icon: FolderKanban, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "fulfillmentCosting", label: "履约核算", icon: Calculator, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },

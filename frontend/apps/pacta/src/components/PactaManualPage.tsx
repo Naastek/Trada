@@ -60,7 +60,7 @@ const FLOW_STEP_STRIP: readonly ManualStepItem[] = [
     id: 'step-archive',
     step: '01',
     title: '建档归组',
-    detail: '先核对 Folio 主体与地点，再通过「合同录入」建档并归入对应合同归组。',
+    detail: '先核对 Folio 主体与地点，再通过「合同录入」或「合同管理」建档并归入对应客户子业务。',
   },
   {
     id: 'step-dispatch',
@@ -87,16 +87,16 @@ const CONTRACTS_WORKBENCH_ANNOTATIONS: readonly ManualAnatomyAnnotation[] = [
   {
     id: 'contracts-tree',
     zone: 2,
-    title: '左侧合同归组树',
-    badge: '左树定位',
-    summary: '按往来集团与合同归组快速收拢主合同与子协议，一眼看清同组下的采销对应关系。',
+    title: '左侧客户名录与子业务占比带',
+    badge: '全景透视',
+    summary: '按往来集团聚合客户名录与兜底池，顶部 100% 占比色带一目了然呈现子业务销售吨数或分币种含税额构成。',
   },
   {
     id: 'contracts-table',
     zone: 3,
-    title: '主表筛选与右键快捷动作',
+    title: '采销双区主表与宽幅订单/费用抽屉',
     badge: '高频台账',
-    summary: '单行工具栏完成关键词与状态筛选，左键看详情，右键或 Shift+F10 直达排车与交票。',
+    summary: '清晰区分销售合同与配套采购合同；点击合同或子业务胶囊滑出 960px 满宽单表抽屉看履约订单与全量费用，右键或 Shift+F10 直达编辑、移组与排车。',
   },
   {
     id: 'contracts-lineage',
@@ -249,9 +249,9 @@ export function PactaManualPage({
             'contracts',
             '03a',
             '合同管理',
-            '归组台账',
-            '左树右表管合同归组，追踪履约余量与交票进度。',
-            '合同归组',
+            '客户业务全景',
+            '按客户、子业务占比与采销双区表管理合同，一键穿透订单与全量费用。',
+            '客户业务',
             <FileCheck2 size={14} />,
           ),
           navNode(

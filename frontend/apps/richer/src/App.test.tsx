@@ -20,22 +20,22 @@ afterEach(() => {
 })
 
 describe('Richer pure read-only navigation shell', () => {
-  it('renders 经营透视, 应收应付, read-only 合同归组/合同管理/履约核算 and read-only Folio without 合同录入', async () => {
+  it('renders 经营透视, 应收应付, read-only 客户业务/合同管理/履约核算 and read-only Folio without 合同录入', async () => {
     mockApi()
     render(<App />)
 
     await screen.findByText('经营透视摘要')
     expect(screen.getAllByRole('button', { name: '经营透视' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '应收应付' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '合同归组' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '客户业务' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '履约核算' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
 
-    // Visiting ?view=entry redirects cleanly to 经营透视
-    fireEvent.click(screen.getAllByRole('button', { name: '合同归组' })[0]!)
-    expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新建合同归组' })).not.toBeInTheDocument()
+    // Clicking 客户业务 mounts the shared read-only CustomerBusinessWorkbench
+    fireEvent.click(screen.getAllByRole('button', { name: '客户业务' })[0]!)
+    expect(await screen.findByTestId('customer-business-workbench')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument()
   })
 
   it('keeps the current page selected when the app reloads', async () => {
@@ -43,9 +43,9 @@ describe('Richer pure read-only navigation shell', () => {
     mockApi()
     render(<App />)
 
-    expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
+    expect(await screen.findByTestId('customer-business-workbench')).toBeInTheDocument()
     expect(window.location.search).toContain('view=business')
-    expect(screen.getAllByRole('button', { name: '合同归组' })[0]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getAllByRole('button', { name: '客户业务' })[0]).toHaveAttribute('aria-current', 'page')
   })
 
   it('redirects legacy operations and globalLedger orders bookmarks to 履约核算 with standard WorkspaceTabsPage', async () => {

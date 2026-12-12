@@ -710,6 +710,176 @@ function installFetchMock(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
+    if (url.includes('/customer-business/customers')) {
+      return new Response(
+        JSON.stringify({
+          customers: [
+            {
+              key: 'group:grp-zx',
+              kind: 'group',
+              recordId: 'grp-zx',
+              code: 'FG-000001',
+              name: '正新集团',
+              dealCount: 1,
+              saleContractCount: dynamicContracts.filter((c) => c.contractKind === 'sale').length,
+              purchaseContractCount: dynamicContracts.filter((c) => c.contractKind === 'purchase').length,
+              saleTotalTon: 8,
+              saleMissingTonCount: 0,
+              saleAmountsByCurrency: [{ currency: 'CNY', amount: '96000.00' }],
+              saleAmountMissingCount: 0,
+            },
+          ],
+          specialBuckets: {
+            stockpilePurchase: { key: '__stockpile_purchase__', label: '备货与公共采购', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+            pendingAttribution: { key: '__pending_attribution__', label: '待确认归属', dealCount: 0, contractCount: 0, saleContractCount: 0, purchaseContractCount: 0 },
+          },
+          allSummary: {
+            totalCustomerCount: 1,
+            totalDealCount: 1,
+            totalContractCount: dynamicContracts.length,
+            saleContractCount: dynamicContracts.filter((c) => c.contractKind === 'sale').length,
+            purchaseContractCount: dynamicContracts.filter((c) => c.contractKind === 'purchase').length,
+          },
+          hostCapabilities: { canAccessPacta: true, canWriteContracts: true, canAssignOwner: true },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/customer-business/workspace')) {
+      const toRow = (c: PactaContractSummary) => ({
+        folioContractId: c.contractId,
+        legalContractId: c.contractId,
+        code: c.code,
+        title: c.title,
+        contractNumber: c.title || c.code,
+        contractKind: c.contractKind,
+        documentNature: c.documentNature,
+        addendumMode: null,
+        parentContractId: c.parentContractId,
+        status: 'active',
+        customerKey: 'group:grp-zx',
+        customerGroupId: c.customerGroupId,
+        customerGroupName: c.customerGroupName,
+        dealId: c.dealId,
+        dealCode: c.dealCode,
+        dealName: c.dealName,
+        subBusinessId: c.dealId ?? '__ungrouped__',
+        ownEntityIds: c.ownEntityIds,
+        ownEntityNames: c.ownEntityNames,
+        counterpartyEntityIds: c.counterpartyEntityIds,
+        counterpartyEntityNames: c.counterpartyEntityNames,
+        productIds: c.productProgress.map((p) => p.productId),
+        productNames: c.productProgress.map((p) => p.productName),
+        currency: 'CNY',
+        totalTaxInclusiveAmount: c.contractKind === 'sale' ? '96000.00' : '360000.00',
+        amountMissingReason: null,
+        agreedQuantity: c.productProgress[0]?.agreedQuantity ?? null,
+        agreedUnit: c.productProgress[0]?.agreedUnit ?? null,
+        agreedTon: c.productProgress[0]?.agreedQtyTon ?? null,
+        tonMissingReason: null,
+        isFrameworkUnlimited: false,
+        isExcludedFromDenominator: c.contractKind !== 'sale',
+        denominatorExclusionReason: null,
+        pendingPickupBoxQty: 0,
+        inTransitBoxQty: 0,
+        receivedBoxQty: 0,
+        pendingPickupTon: 0,
+        inTransitTon: 0,
+        receivedTon: 0,
+        orderCount: c.orders.length,
+        costCount: 0,
+        financeStatus: null,
+        linkedSaleContracts: [],
+        isSharedAcrossCustomers: false,
+        signedDate: c.effectiveDate,
+        effectiveDate: c.effectiveDate,
+        expiryDate: c.expiryDate,
+        createdAt: c.createdAt ?? '2026-05-02T00:00:00Z',
+        version: 1,
+      })
+      return new Response(
+        JSON.stringify({
+          customer: { key: 'group:grp-zx', kind: 'group', recordId: 'grp-zx', code: 'FG-000001', name: '正新集团', entityNames: ['上海正新'] },
+          statusFilter: 'active',
+          subBusinesses: [
+            {
+              id: 'deal-1',
+              code: '20260601-ZXJT-001',
+              name: '正新薯条业务',
+              tradeType: '内贸',
+              customerGroupId: 'grp-zx',
+              customerGroupName: '正新集团',
+              ownerAuthUserId: 'admin-1',
+              ownerDisplayName: '系统管理员',
+              status: 'active',
+              isVirtual: false,
+              isWritableTarget: true,
+              isSlicedAcrossCustomers: false,
+              saleContractCount: 1,
+              purchaseContractCount: 1,
+              orderCount: 1,
+              costCount: 2,
+              dealOnlyCostCount: 1,
+              saleTon: 8,
+              saleTonCoveredCount: 1,
+              saleTonMissingCount: 0,
+              saleTonSharePercent: 100,
+              saleAmountsByCurrency: [{ currency: 'CNY', amount: '96000.00', sharePercent: 100 }],
+              saleAmountMissingCount: 0,
+              canDelete: false,
+            },
+          ],
+          shareSummary: {
+            tonnage: {
+              totalTon: 8,
+              coveredCount: 1,
+              missingCount: 0,
+              segments: [{ subBusinessId: 'deal-1', name: '正新薯条业务', valueTon: 8, sharePercent: 100, isVirtual: false }],
+            },
+            currencies: [{
+              currency: 'CNY',
+              totalAmount: '96000.00',
+              coveredCount: 1,
+              segments: [{ subBusinessId: 'deal-1', name: '正新薯条业务', amount: '96000.00', sharePercent: 100, isVirtual: false }],
+            }],
+            amountMissingCount: 0,
+          },
+          salesContracts: dynamicContracts.filter((c) => c.contractKind === 'sale').map(toRow),
+          purchaseContracts: dynamicContracts.filter((c) => c.contractKind === 'purchase').map(toRow),
+          productOptions: [{ id: 'prod-16', name: '紫维艺起酥油' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/customer-business/orders')) {
+      return new Response(
+        JSON.stringify({
+          scopeKind: 'contract',
+          scopeId: 'c-old',
+          scopeLabel: '正新销售合同 XS-2026-01',
+          customerName: '正新集团',
+          parentDeal: { id: 'deal-1', code: '20260601-ZXJT-001', name: '正新薯条业务' },
+          orders: [],
+          summary: { totalOrderCount: 0, totalOrderedTon: null, totalReceivedTon: null, contractAmountsByCurrency: [], missingAmountCount: 0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/customer-business/costs')) {
+      return new Response(
+        JSON.stringify({
+          scopeKind: 'contract',
+          scopeId: 'c-old',
+          scopeLabel: '正新销售合同 XS-2026-01',
+          customerName: '正新集团',
+          parentDeal: { id: 'deal-1', code: '20260601-ZXJT-001', name: '正新薯条业务' },
+          dealBundleCostCount: 0,
+          costs: [],
+          summaryByBorneAndCurrency: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/deals')) {
       return new Response(
         JSON.stringify({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] }),
@@ -899,7 +1069,6 @@ describe('Pacta App workspace', () => {
 
     expect(await screen.findByText('正新销售合同 XS-2026-01')).toBeInTheDocument()
     expect(screen.getByText('南侨上游采购合同 CG-2026-01')).toBeInTheDocument()
-    expect(screen.getAllByText('紫维艺起酥油').length).toBeGreaterThan(0)
     expect(screen.getByText(/500 箱/)).toBeInTheDocument()
 
     // Sidebar tray groups
@@ -915,7 +1084,7 @@ describe('Pacta App workspace', () => {
     const saleRow = screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement
     fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
     const rowMenu = await screen.findByRole('menu')
-    await user.click(within(rowMenu).getByRole('menuitem', { name: '提货、送货、制单' }))
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '发起排车制单' }))
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('自动识别')).toBeInTheDocument()
@@ -1040,14 +1209,16 @@ describe('Pacta App workspace', () => {
     expect(screen.getByRole('button', { name: '新录入合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
 
-    // Open two contract detail tabs by clicking rows and switch between them without leaving 合同管理
-    await user.click(screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement)
+    // Open two contract detail tabs via row menu and switch between them without leaving 合同管理
+    fireEvent.contextMenu(screen.getByText('正新销售合同 XS-2026-01').closest('tr') as HTMLElement, { clientX: 200, clientY: 160 })
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开合同详情页签' }))
     expect(await screen.findByRole('tab', { name: '销 · 正新销售合同 XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).toContain('contractId=c-old')
 
     await user.click(screen.getByRole('tab', { name: '合同管理' }))
-    await user.click(screen.getByText('南侨上游采购合同 CG-2026-01').closest('tr') as HTMLElement)
+    fireEvent.contextMenu(screen.getByText('南侨上游采购合同 CG-2026-01').closest('tr') as HTMLElement, { clientX: 200, clientY: 160 })
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开合同详情页签' }))
     expect(await screen.findByRole('tab', { name: '采 · 南侨上游采购合同 CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('contractId=c-buy-1')
 
@@ -1106,8 +1277,9 @@ describe('Pacta App workspace', () => {
     expect(screen.queryByRole('tab', { name: /^临时草稿合同/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '合同管理' })).toHaveAttribute('aria-selected', 'true')
 
-    // In-page 录入合同 button also stays inside 合同管理 and opens a blank tab (no cross-menu jump)
-    await user.click(screen.getByRole('button', { name: '录入合同' }))
+    // In-page [新建 ▾] -> 新建采购合同 stays inside 合同管理 and opens a blank tab (no cross-menu jump)
+    await user.click(screen.getByRole('button', { name: '新建' }))
+    await user.click(await screen.findByRole('menuitem', { name: '新建采购合同' }))
     expect(screen.getAllByRole('button', { name: '合同管理' })[0]).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByRole('tab', { name: 'FC-000008' })).toHaveAttribute('aria-selected', 'true')
 
@@ -1129,7 +1301,9 @@ describe('Pacta App workspace', () => {
     expect(window.location.search).toContain('contractId=c-new-1')
 
     await user.click(screen.getByRole('tab', { name: '合同管理' }))
-    expect((await screen.findAllByText('新建采购框架合同 CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
+    await waitFor(() => {
+      expect(screen.getAllByText('新建采购框架合同 CG-2026-NEW').some((el) => Boolean(el.closest('td')))).toBe(true)
+    })
   })
 
   it('navigates to 发票提交 from 费用与票据 sidebar group and shows returned badge count', async () => {

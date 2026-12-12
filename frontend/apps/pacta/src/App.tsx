@@ -279,6 +279,10 @@ export default function App() {
     const editId = new URLSearchParams(window.location.search).get('editContractId')
     return editId ? { contractId: editId, editMode: true, nonce: 1 } : null
   })
+  const [deepLinkCustomerKey] = useState<string | null>(() => {
+    const value = new URLSearchParams(window.location.search).get('customerKey')
+    return value?.trim() || null
+  })
   const [deepLinkDealId, setDeepLinkDealId] = useState<string | null>(() => {
     return readViewFromLocation() === 'contracts'
       ? new URLSearchParams(window.location.search).get('dealId') || null
@@ -1025,6 +1029,7 @@ export default function App() {
                     kindFilter={kindFilter}
                     refreshKey={dataRefreshKey}
                     initialActiveContractId={activeContractTabId}
+                    initialCustomerKey={view === 'contracts' ? deepLinkCustomerKey : null}
                     initialDealId={view === 'contracts' ? deepLinkDealId : null}
                     openContractRequest={openContractRequest}
                     onClearOpenContractRequest={() => setOpenContractRequest(null)}

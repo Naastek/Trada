@@ -1,0 +1,889 @@
+/* Customer Business Panorama Workbench — 100% semantic tokens, warm restraint, hairline dividers, zero nested bordered boxes */
+
+.cbp-workbench {
+  --cbp-seg-0: var(--color-brand);
+  --cbp-seg-1: color-mix(in oklch, var(--color-warning) 82%, var(--color-surface));
+  --cbp-seg-2: color-mix(in oklch, var(--color-ok) 78%, var(--color-brand));
+  --cbp-seg-3: color-mix(in oklch, var(--color-danger) 72%, var(--color-warning));
+  --cbp-seg-4: color-mix(in oklch, var(--color-brand) 58%, var(--color-surface-muted));
+  --cbp-seg-5: color-mix(in oklch, var(--color-warning) 56%, var(--color-text-muted));
+  --cbp-seg-6: color-mix(in oklch, var(--color-ok) 54%, var(--color-text-secondary));
+  --cbp-seg-7: color-mix(in oklch, var(--color-text-muted) 68%, var(--color-surface-muted));
+  --cbp-seg-virtual: color-mix(in srgb, var(--color-text-muted) 38%, var(--color-surface-muted));
+
+  display: flex;
+  align-items: stretch;
+  height: calc(100vh - 108px);
+  min-height: 580px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-resting);
+  overflow: hidden;
+  color: var(--color-text);
+}
+
+/* ---------- Left Customer Directory Sidebar ---------- */
+.cbp-sidebar {
+  width: 224px;
+  flex: 0 0 224px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-subtle);
+  border-right: 1px solid var(--color-border-hairline);
+  transition: width 160ms ease, flex-basis 160ms ease;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cbp-sidebar--collapsed {
+  width: 44px;
+  flex: 0 0 44px;
+  align-items: center;
+  padding: 10px 4px;
+}
+
+.cbp-sidebar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 8px;
+  min-height: 44px;
+}
+
+.cbp-sidebar__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-sidebar__search {
+  padding: 0 10px 8px;
+}
+
+.cbp-sidebar__list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 2px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cbp-customer-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cbp-customer-item:hover {
+  background: var(--color-surface-active);
+}
+
+.cbp-customer-item--active {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.cbp-customer-item--active .cbp-customer-item__name {
+  font-weight: 600;
+  color: var(--color-brand);
+}
+
+.cbp-customer-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cbp-customer-item__name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-customer-item__count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.cbp-customer-item__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.cbp-sidebar__buckets {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--color-border-hairline);
+  padding: 8px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cbp-sidebar__bucket-label {
+  padding: 2px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-faint);
+}
+
+.cbp-bucket-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.cbp-bucket-badge--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+/* ---------- Right Main Canvas ---------- */
+.cbp-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: var(--color-surface);
+}
+
+.cbp-mobile-customer-bar {
+  display: none;
+}
+
+.cbp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-header__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cbp-header__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-header__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-heading);
+}
+
+.cbp-header__subtitle {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-metric-select {
+  min-width: 174px;
+}
+
+/* ---------- Share Band Section (12px rounded stacked bar + clean hairline legend rows) ---------- */
+.cbp-share-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-share-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cbp-share-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cbp-share-bar-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cbp-share-bar-row__label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-share-bar-row__total {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-heading);
+}
+
+.cbp-share-bar-row__note {
+  font-size: 12px;
+  color: var(--color-warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.cbp-share-track {
+  display: flex;
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  gap: 1.5px;
+}
+
+.cbp-share-segment {
+  height: 100%;
+  min-width: 4px;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: opacity 140ms ease, filter 140ms ease, transform 140ms ease;
+}
+
+.cbp-share-segment:hover {
+  filter: brightness(1.06);
+}
+
+.cbp-share-segment--dimmed {
+  opacity: 0.34;
+}
+
+.cbp-share-segment--active {
+  box-shadow: inset 0 0 0 1.5px var(--color-surface);
+}
+
+.cbp-share-segment--virtual {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    color-mix(in srgb, var(--color-surface) 38%, transparent) 4px,
+    color-mix(in srgb, var(--color-surface) 38%, transparent) 7px
+  );
+}
+
+/* Sub-business legend list (hairline rows, zero boxed cards) */
+.cbp-sub-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cbp-sub-toolbar__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.cbp-sub-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cbp-sub-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(130px, 0.9fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-divider-row);
+  border-radius: var(--radius-sm);
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cbp-sub-row:last-child {
+  border-bottom: 0;
+}
+
+.cbp-sub-row:hover {
+  background: var(--color-surface-subtle);
+}
+
+.cbp-sub-row--active {
+  background: var(--color-brand-soft);
+}
+
+.cbp-sub-row--drop-target {
+  background: var(--color-cell-wash);
+  box-shadow: inset 0 0 0 1.5px var(--color-brand);
+}
+
+.cbp-sub-row__main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cbp-sub-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.cbp-sub-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cbp-sub-row__name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cbp-sub-row__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-sub-row__meta {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-sub-row__metrics {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cbp-sub-row__value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cbp-sub-row__pct {
+  min-width: 48px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand);
+}
+
+.cbp-sub-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.cbp-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.cbp-pill-btn:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.cbp-pill-btn--has-bundle {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+}
+
+/* ---------- Contracts Toolbar & Dual Sections ---------- */
+.cbp-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cbp-filter-bar__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-filter-bar__search {
+  width: 244px;
+  flex: 0 0 244px;
+}
+
+.cbp-filter-bar__product {
+  width: 152px;
+  flex: 0 0 152px;
+}
+
+.cbp-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cbp-active-chip__clear {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cbp-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cbp-section-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cbp-section-block__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-heading);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cbp-section-block__count {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.cbp-contract-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cbp-contract-cell__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cbp-contract-cell__code {
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-contract-cell__sub {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-progress-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.cbp-micro-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cbp-micro-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.cbp-micro-tag--ok {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cbp-micro-tag--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.cbp-micro-tag--danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.cbp-micro-tag--brand {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.cbp-row-draggable {
+  cursor: pointer;
+}
+
+.cbp-row-draggable[draggable="true"] {
+  cursor: grab;
+}
+
+/* ---------- Popover Menu List ---------- */
+.cbp-menu-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  min-width: 176px;
+}
+
+.cbp-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cbp-menu-item:hover:not(:disabled) {
+  background: var(--color-surface-active);
+}
+
+.cbp-menu-item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.cbp-menu-item--danger {
+  color: var(--color-danger);
+}
+
+.cbp-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--color-border-hairline);
+}
+
+/* ---------- 960px Wide Orders & Costs Drawer (Zero nested bordered boxes) ---------- */
+.cbp-drawer {
+  width: min(960px, calc(100vw - 48px));
+  max-width: 100vw;
+}
+
+.cbp-drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cbp-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.cbp-breadcrumb__btn {
+  border: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-brand);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cbp-breadcrumb__btn:hover {
+  background: var(--color-brand-soft);
+}
+
+.cbp-breadcrumb__current {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cbp-drawer-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cbp-drawer-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border-hairline);
+  border-bottom: 1px solid var(--color-border-hairline);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-drawer-summary-items {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cbp-drawer-summary-metric strong {
+  color: var(--color-heading);
+  font-weight: 600;
+  margin-left: 4px;
+}
+
+.cbp-bundle-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-surface);
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.cbp-cost-footer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-hairline);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.cbp-cost-footer-summary strong {
+  color: var(--color-heading);
+  margin-left: 4px;
+}
+
+.cbp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.cbp-muted {
+  color: var(--color-text-muted);
+}
+
+.cbp-workbench .empty-state,
+.cbp-drawer .empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px 4px;
+}
+
+.cbp-workbench .empty-state > strong,
+.cbp-drawer .empty-state > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-workbench .empty-state > span,
+.cbp-drawer .empty-state > span {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+/* ---------- Responsive (Narrow screens <= 920px) ---------- */
+@media (max-width: 920px) {
+  .cbp-workbench {
+    flex-direction: column;
+    height: auto;
+    min-height: auto;
+  }
+
+  .cbp-filter-bar__search,
+  .cbp-filter-bar__product {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .cbp-sidebar {
+    display: none;
+  }
+
+  .cbp-mobile-customer-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--color-surface-subtle);
+    border-bottom: 1px solid var(--color-border-hairline);
+  }
+
+  .cbp-main {
+    overflow-y: visible;
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .cbp-sub-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .cbp-sub-row__metrics,
+  .cbp-sub-row__actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .cbp-drawer {
+    width: 100vw;
+  }
+}

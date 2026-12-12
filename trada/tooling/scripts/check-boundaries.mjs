@@ -542,9 +542,20 @@ function frontendProductIntegrationViolation({ repoRoot, file, specifier, source
     : specifier.startsWith('@/') || specifier.startsWith('~/')
       ? relativeToRepo(repoRoot, path.resolve(repoRoot, sourceDescriptor.sourceRoot, specifier.slice(2)))
       : specifier
-  if (frontendProductIntegrationRoots.some(root => (target === root || target.startsWith(`${root}/`)) && root !== sourceRoot)
-    && sourceDescriptor.role !== 'frontend-app') {
-    return { file, rule: 'frontend-product-integration-app-consumers-only', import: specifier }
+  const matchedIntegration = FRONTEND_PRODUCT_INTEGRATIONS.find(
+    (entry) => (target === entry.path || target.startsWith(`${entry.path}/`)) && entry.path !== sourceRoot,
+  )
+  if (matchedIntegration) {
+    if (sourceDescriptor.role !== 'frontend-app') {
+      return { file, rule: 'frontend-product-integration-app-consumers-only', import: specifier }
+    }
+    if (
+      matchedIntegration.scope === 'apps' &&
+      Array.isArray(matchedIntegration.frontendApps) &&
+      !matchedIntegration.frontendApps.includes(sourceDescriptor.app?.key)
+    ) {
+      return { file, rule: 'frontend-product-integration-disallowed-app-consumer', import: specifier }
+    }
   }
   if (sourceInside && (isForbiddenFrontendRuntimeModule(specifier) || isBackendRuntimeDependency(specifier)
     || /^(?:frontend|backend)\/apps(?:\/|$)/.test(target)

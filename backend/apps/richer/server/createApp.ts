@@ -9,6 +9,14 @@ import {
   resolveLocalSourceId,
 } from '@trada/core-db/folio-read'
 import { listFolioContracts, type FolioContractKind } from '@trada/core-db/folio-master'
+import {
+  queryCustomerBusinessCosts,
+  queryCustomerBusinessCustomers,
+  queryCustomerBusinessOrders,
+  queryCustomerBusinessWorkspace,
+  type CustomerBusinessScope,
+  type CustomerBusinessStatusFilter,
+} from '@trada/core-db/customer-business'
 import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
 import { HttpError } from './httpError.js'
@@ -152,6 +160,151 @@ export function createApp(options: CreateAppOptions = {}) {
           : (await options.businessRepository.listLegalContracts(actor)).flatMap((c) => [c.folioCode, c.contractNumber])
         const preview = await previewNextFolioContractCode(corePool, fallbackCodes)
         response.json(preview)
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    // --- 客户业务全景 (Customer Business Panorama — bounded scoped queries, unified with Pacta) ---
+    const resolveRicherPanoramaScope = (actor: ReturnType<typeof requireRicherActor>): CustomerBusinessScope =>
+      hasRicherGlobalScope(actor)
+        ? { mode: 'all' }
+        : { mode: 'owners', visibleOwnerAuthUserIds: visibleOwnerAuthUserIds(actor) }
+
+    const parseRicherPanoramaStatus = (raw: unknown): CustomerBusinessStatusFilter =>
+      raw === 'archived' || raw === 'all' ? raw : 'active'
+
+    const parseRicherPanoramaScopeKind = (raw: unknown): 'deal' | 'contract' => {
+      if (raw === 'deal' || raw === 'sub_business') return 'deal'
+      if (raw === 'contract') return 'contract'
+      throw new HttpError(400, 'scopeKind/anchorType 必须是 deal、sub_business 或 contract')
+    }
+
+    const resolveCanAccessPacta = async (actor: ReturnType<typeof requireRicherActor>): Promise<boolean> => {
+      if (actor.isPlatformAdmin) return true
+      if (!corePool) return false
+      try {
+        const res = await corePool.query<{ ok: number }>(
+          `SELECT 1 AS ok FROM pacta.user_profiles WHERE auth_user_id = $1 LIMIT 1`,
+          [actor.authUserId],
+        )
+        return res.rows.length > 0
+      } catch {
+        return false
+      }
+    }
+
+    app.get('/api/customer-business/customers', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        const query = typeof request.query.q === 'string' ? request.query.q : undefined
+        const statusFilter = parseRicherPanoramaStatus(request.query.status)
+        if (!corePool) {
+          response.json({
+            customers: [],
+            specialBuckets: {
+              stockpilePurchase: {
+                key: '__stockpile_purchase__',
+                label: '备货与公共采购',
+                dealCount: 0,
+                contractCount: 0,
+                saleContractCount: 0,
+                purchaseContractCount: 0,
+              },
+              pendingAttribution: {
+                key: '__pending_attribution__',
+                label: '待确认归属',
+                dealCount: 0,
+                contractCount: 0,
+                saleContractCount: 0,
+                purchaseContractCount: 0,
+              },
+            },
+            allSummary: {
+              totalCustomerCount: 0,
+              totalDealCount: 0,
+              totalContractCount: 0,
+              saleContractCount: 0,
+              purchaseContractCount: 0,
+            },
+            hostCapabilities: { canAccessPacta: actor.isPlatformAdmin },
+          })
+          return
+        }
+        const [payload, canAccessPacta] = await Promise.all([
+          queryCustomerBusinessCustomers(corePool, resolveRicherPanoramaScope(actor), { query, statusFilter }),
+          resolveCanAccessPacta(actor),
+        ])
+        response.json({
+          ...payload,
+          hostCapabilities: { canAccessPacta },
+        })
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    app.get('/api/customer-business/workspace', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
+        const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : ''
+        if (!customerKey) throw new HttpError(400, '缺少 customerKey')
+        const statusFilter = parseRicherPanoramaStatus(request.query.status)
+        const query = typeof request.query.q === 'string' ? request.query.q : undefined
+        const productId = typeof request.query.productId === 'string' ? request.query.productId.trim() : undefined
+        const payload = await queryCustomerBusinessWorkspace(corePool, resolveRicherPanoramaScope(actor), {
+          customerKey,
+          statusFilter,
+          query,
+          productId,
+        })
+        if (!payload) throw new HttpError(404, '客户业务不存在或无权查看')
+        response.json(payload)
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    app.get('/api/customer-business/orders', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
+        const scopeKind = parseRicherPanoramaScopeKind(request.query.scopeKind ?? request.query.anchorType)
+        const scopeId = String(request.query.scopeId ?? request.query.anchorId ?? '').trim()
+        if (!scopeId) throw new HttpError(400, '缺少 scopeId/anchorId')
+        const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+        const payload = await queryCustomerBusinessOrders(corePool, resolveRicherPanoramaScope(actor), {
+          scopeKind,
+          scopeId,
+          customerKey,
+        })
+        if (!payload) throw new HttpError(404, '订单明细不存在或无权查看')
+        response.json(payload)
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    app.get('/api/customer-business/costs', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
+        if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
+        const scopeKind = parseRicherPanoramaScopeKind(request.query.scopeKind ?? request.query.anchorType)
+        const scopeId = String(request.query.scopeId ?? request.query.anchorId ?? '').trim()
+        if (!scopeId) throw new HttpError(400, '缺少 scopeId/anchorId')
+        const customerKey = typeof request.query.customerKey === 'string' ? request.query.customerKey.trim() : undefined
+        const payload = await queryCustomerBusinessCosts(corePool, resolveRicherPanoramaScope(actor), {
+          scopeKind,
+          scopeId,
+          customerKey,
+        })
+        if (!payload) throw new HttpError(404, '关联费用不存在或无权查看')
+        response.json(payload)
       } catch (error) {
         next(error)
       }

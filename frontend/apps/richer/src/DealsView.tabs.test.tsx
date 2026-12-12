@@ -43,30 +43,33 @@ describe('Richer DealsView multi-document tabs (read-only)', () => {
     await screen.findByText('经营透视摘要')
     openBusinessLedger()
 
-    const dealTable = await screen.findByRole('table', { name: '合同归组列表' })
-    const tablist = screen.getByRole('tablist', { name: '合同归组标签' })
+    await screen.findByTestId('customer-business-workbench')
+    await screen.findByTestId('cbp-sub-row-d-1')
+    const tablist = screen.getByRole('tablist', { name: '客户业务标签' })
 
     // Pinned overview tab is active and NO '+' add-tab button exists in read-only Richer
-    expect(within(tablist).getByRole('tab', { name: '合同归组' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(tablist).getByRole('tab', { name: '客户业务' })).toHaveAttribute('aria-selected', 'true')
     expect(container.querySelector('.trada-workspace-tabs__add')).toBeNull()
 
-    // Open first deal tab and switch its inner sub-tab to 采销合同
-    await user.click(within(dealTable).getByRole('button', { name: '华南现货' }))
+    // Open first deal finance tab from sub-business overflow menu and switch its inner sub-tab to 采销合同
+    await user.click(screen.getByRole('button', { name: '管理子业务 华南现货' }))
+    await user.click(await screen.findByRole('menuitem', { name: '查看归组财务与业财链路' }))
     const tab1 = await within(tablist).findByRole('tab', { name: '华南现货' })
     expect(tab1).toHaveAttribute('aria-selected', 'true')
     const tabBarActions = container.querySelector('.trada-workspace-tabs__actions') as HTMLElement
     expect(tabBarActions).not.toBeNull()
-    expect(within(tabBarActions).getByRole('button', { name: '返回合同归组' })).toBeInTheDocument()
+    expect(within(tabBarActions).getByRole('button', { name: '返回客户业务' })).toBeInTheDocument()
     expect(within(tabBarActions).getByRole('link', { name: '去 Pacta 维护归组' })).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: /采销合同/ }))
     expect(screen.getByRole('tab', { name: /采销合同/ })).toHaveAttribute('aria-selected', 'true')
 
-    // Return to overview via 返回合同归组 (keeps tab1 open!) and open second deal tab
-    await user.click(within(tabBarActions).getByRole('button', { name: '返回合同归组' }))
-    expect(within(tablist).getByRole('tab', { name: '合同归组' })).toHaveAttribute('aria-selected', 'true')
+    // Return to overview via 返回客户业务 (keeps tab1 open!) and open second deal tab
+    await user.click(within(tabBarActions).getByRole('button', { name: '返回客户业务' }))
+    expect(within(tablist).getByRole('tab', { name: '客户业务' })).toHaveAttribute('aria-selected', 'true')
     expect(within(tablist).getByRole('tab', { name: '华南现货' })).toBeInTheDocument()
 
-    await user.click(within(dealTable).getByRole('button', { name: '华东专供' }))
+    await user.click(screen.getByRole('button', { name: '管理子业务 华东专供' }))
+    await user.click(await screen.findByRole('menuitem', { name: '查看归组财务与业财链路' }))
     const tab2 = await within(tablist).findByRole('tab', { name: '华东专供' })
     expect(tab2).toHaveAttribute('aria-selected', 'true')
 
@@ -81,8 +84,8 @@ describe('Richer DealsView multi-document tabs (read-only)', () => {
     expect(within(tablist).queryByRole('tab', { name: '华南现货' })).toBeNull()
     expect(tab2).toHaveAttribute('aria-selected', 'true')
 
-    // Close last tab2 -> returns to pinned 合同归组 tab
+    // Close last tab2 -> returns to pinned 客户业务 tab
     await user.click(within(tablist).getByRole('button', { name: '关闭 华东专供' }))
-    expect(within(tablist).getByRole('tab', { name: '合同归组' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(tablist).getByRole('tab', { name: '客户业务' })).toHaveAttribute('aria-selected', 'true')
   })
 })

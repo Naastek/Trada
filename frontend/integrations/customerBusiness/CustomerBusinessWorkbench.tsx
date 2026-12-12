@@ -1,0 +1,1490 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import {
+  Archive,
+  ChevronDown,
+  ExternalLink,
+  FilePlus2,
+  FolderKanban,
+  FolderPlus,
+  GitBranch,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  ReceiptText,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { Button, IconButton } from '@trada/ui/controls'
+import { FloatingPopover, useOverlayHandle } from '@trada/ui/floating'
+import { SearchField } from '@trada/ui/form'
+import { MISSING_VALUE, formatMoney, formatQuantity } from '@trada/ui/format'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DataTable, type DataTableColumn, type DataTableRowClickMeta } from '@trada/ui/table'
+import { OrdersCostsDrawer, type OrdersCostsDrawerAnchor } from './OrdersCostsDrawer'
+import { ShareBandSection } from './ShareBandSection'
+import {
+  ALL_CUSTOMERS_KEY,
+  PENDING_ATTRIBUTION_BUCKET_KEY,
+  STOCKPILE_PURCHASE_BUCKET_KEY,
+  UNGROUPED_SUB_BUSINESS_ID,
+  type CustomerBusinessApiClient,
+  type CustomerBusinessHost,
+  type CustomerBusinessHostActions,
+  type CustomerBusinessHostContext,
+  type CustomerBusinessMetric,
+  type CustomerBusinessStatusFilter,
+  type CustomerBusinessWorkspacePayload,
+  type CustomerDirectoryPayload,
+  type PanoramaContractRow,
+  type SubBusinessShareItem,
+} from './types'
+import './styles.css'
+
+export interface CustomerBusinessWorkbenchProps {
+  host: CustomerBusinessHost
+  api: CustomerBusinessApiClient
+  initialCustomerKey?: string | null
+  initialSubBusinessId?: string | null
+  statusFilter?: CustomerBusinessStatusFilter
+  onStatusFilterChange?: (next: CustomerBusinessStatusFilter) => void
+  onSelectionChange?: (selection: { customerKey: string; subBusinessId: string | null }) => void
+  refreshNonce?: number
+  hostActions?: CustomerBusinessHostActions
+}
+
+const METRIC_OPTIONS = [
+  { value: 'sale_tonnage', label: '销售合同吨数' },
+  { value: 'sale_tax_inclusive_amount', label: '销售合同额（含税）' },
+]
+
+const STATUS_OPTIONS = [
+  { value: 'active', label: '生效中' },
+  { value: 'archived', label: '已归档' },
+  { value: 'all', label: '全部状态' },
+]
+
+const NATURE_LABELS: Record<PanoramaContractRow['documentNature'], string> = {
+  formal: '正式',
+  framework: '框架',
+  addendum: '补充',
+  quotation: '报价',
+  other: '其他',
+}
+
+export function CustomerBusinessWorkbench({
+  host,
+  api,
+  initialCustomerKey,
+  initialSubBusinessId,
+  statusFilter: controlledStatusFilter,
+  onStatusFilterChange,
+  onSelectionChange,
+  refreshNonce = 0,
+  hostActions,
+}: CustomerBusinessWorkbenchProps) {
+  const [internalStatus, setInternalStatus] = useState<CustomerBusinessStatusFilter>('active')
+  const statusFilter = controlledStatusFilter ?? internalStatus
+  const setStatusFilter = useCallback(
+    (next: CustomerBusinessStatusFilter) => {
+      setInternalStatus(next)
+      onStatusFilterChange?.(next)
+    },
+    [onStatusFilterChange],
+  )
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [directory, setDirectory] = useState<CustomerDirectoryPayload | null>(null)
+  const [directoryLoading, setDirectoryLoading] = useState(true)
+  const [directoryError, setDirectoryError] = useState<string | null>(null)
+
+  const [selectedCustomerKey, setSelectedCustomerKey] = useState<string>(
+    initialCustomerKey?.trim() || '',
+  )
+  const [selectedSubBusinessId, setSelectedSubBusinessId] = useState<string | null>(
+    initialSubBusinessId?.trim() || null,
+  )
+  const [metric, setMetric] = useState<CustomerBusinessMetric>('sale_tonnage')
+  const [contractQuery, setContractQuery] = useState('')
+  const [selectedProductId, setSelectedProductId] = useState<string>('')
+
+  const [workspace, setWorkspace] = useState<CustomerBusinessWorkspacePayload | null>(null)
+  const [workspaceLoading, setWorkspaceLoading] = useState(false)
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const [drawerAnchor, setDrawerAnchor] = useState<OrdersCostsDrawerAnchor | null>(null)
+
+  const createMenuRef = useRef<HTMLSpanElement | null>(null)
+  const [createMenuOpen, setCreateMenuOpen] = useState(false)
+
+  const subMenu = useOverlayHandle<SubBusinessShareItem>()
+  const contractMenu = useOverlayHandle<PanoramaContractRow>()
+
+  // Sync external deep-link changes
+  useEffect(() => {
+    if (initialCustomerKey && initialCustomerKey.trim()) {
+      setSelectedCustomerKey(initialCustomerKey.trim())
+    }
+  }, [initialCustomerKey])
+
+  useEffect(() => {
+    if (initialSubBusinessId !== undefined) {
+      setSelectedSubBusinessId(initialSubBusinessId?.trim() || null)
+    }
+  }, [initialSubBusinessId])
+
+  // Load left customer directory
+  useEffect(() => {
+    let cancelled = false
+    setDirectoryLoading(true)
+    setDirectoryError(null)
+    api
+      .fetchCustomers({ q: customerSearch.trim() || undefined, status: statusFilter })
+      .then((res) => {
+        if (cancelled) return
+        if (!res || !Array.isArray(res.customers) || !res.specialBuckets || !res.allSummary) {
+          setDirectory(null)
+          return
+        }
+        setDirectory(res)
+        setSelectedCustomerKey((prev) => {
+          if (prev) return prev
+          if (res.customers.length > 0) return res.customers[0]!.key
+          if (res.specialBuckets.stockpilePurchase.contractCount > 0) return STOCKPILE_PURCHASE_BUCKET_KEY
+          if (res.specialBuckets.pendingAttribution.contractCount > 0) return PENDING_ATTRIBUTION_BUCKET_KEY
+          return ALL_CUSTOMERS_KEY
+        })
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setDirectoryError(err instanceof Error ? err.message : '加载客户名录失败')
+      })
+      .finally(() => {
+        if (!cancelled) setDirectoryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, customerSearch, statusFilter, refreshNonce])
+
+  // Load right workspace whenever selectedCustomerKey / filters change
+  useEffect(() => {
+    if (!selectedCustomerKey) return
+    let cancelled = false
+    setWorkspaceLoading(true)
+    setWorkspaceError(null)
+    api
+      .fetchWorkspace({
+        customerKey: selectedCustomerKey,
+        status: statusFilter,
+        q: contractQuery.trim() || undefined,
+        productId: selectedProductId || undefined,
+      })
+      .then((res) => {
+        if (cancelled) return
+        if (!res || !res.customer || !Array.isArray(res.subBusinesses)) {
+          setWorkspace(null)
+          return
+        }
+        setWorkspace(res)
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setWorkspaceError(err instanceof Error ? err.message : '加载客户业务全景失败')
+      })
+      .finally(() => {
+        if (!cancelled) setWorkspaceLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, selectedCustomerKey, statusFilter, contractQuery, selectedProductId, refreshNonce])
+
+  const handleSelectCustomer = useCallback(
+    (nextKey: string) => {
+      setSelectedCustomerKey(nextKey)
+      setSelectedSubBusinessId(null)
+      setSelectedProductId('')
+      onSelectionChange?.({ customerKey: nextKey, subBusinessId: null })
+    },
+    [onSelectionChange],
+  )
+
+  const handleToggleSubBusiness = useCallback(
+    (subId: string) => {
+      setSelectedSubBusinessId((prev) => {
+        const next = prev === subId ? null : subId
+        onSelectionChange?.({ customerKey: selectedCustomerKey, subBusinessId: next })
+        return next
+      })
+    },
+    [onSelectionChange, selectedCustomerKey],
+  )
+
+  const canAccessPacta = hostActions?.canAccessPacta ?? directory?.hostCapabilities?.canAccessPacta ?? (host === 'pacta')
+  const canWrite = hostActions?.canWrite ?? directory?.hostCapabilities?.canWriteContracts ?? (host === 'pacta')
+
+  const selectedSubBusiness = useMemo(
+    () => workspace?.subBusinesses.find((s) => s.id === selectedSubBusinessId) ?? null,
+    [workspace, selectedSubBusinessId],
+  )
+
+  const hostContext = useMemo<CustomerBusinessHostContext>(() => {
+    const customerKey = workspace?.customer.key ?? selectedCustomerKey ?? ALL_CUSTOMERS_KEY
+    const customerGroupId =
+      workspace?.customer.kind === 'group' ? workspace.customer.recordId : null
+    return {
+      customerKey,
+      customerGroupId,
+      customerName: workspace?.customer.name ?? '全部合同',
+      subBusinessId:
+        selectedSubBusiness && !selectedSubBusiness.isVirtual ? selectedSubBusiness.id : null,
+      subBusinessName:
+        selectedSubBusiness && !selectedSubBusiness.isVirtual ? selectedSubBusiness.name : null,
+    }
+  }, [workspace, selectedCustomerKey, selectedSubBusiness])
+
+  // Filter contracts strictly by selectedSubBusinessId WITHOUT mutating top 100% shareSummary denominator
+  const visibleSalesContracts = useMemo(() => {
+    const list = workspace?.salesContracts ?? []
+    if (!selectedSubBusinessId) return list
+    return list.filter((c) => c.subBusinessId === selectedSubBusinessId)
+  }, [workspace, selectedSubBusinessId])
+
+  const visiblePurchaseContracts = useMemo(() => {
+    const list = workspace?.purchaseContracts ?? []
+    if (!selectedSubBusinessId) return list
+    const visibleSaleIds = new Set(visibleSalesContracts.map((s) => s.folioContractId))
+    return list.filter(
+      (c) =>
+        c.subBusinessId === selectedSubBusinessId ||
+        c.linkedSaleContracts.some((ref) => visibleSaleIds.has(ref.folioContractId)),
+    )
+  }, [workspace, selectedSubBusinessId, visibleSalesContracts])
+
+  const mobileCustomerOptions = useMemo(() => {
+    if (!directory) return []
+    const opts = [
+      {
+        value: ALL_CUSTOMERS_KEY,
+        label: `全部合同（${directory.allSummary.totalContractCount}）`,
+      },
+      ...directory.customers.map((c) => ({
+        value: c.key,
+        label: `${c.name}（销 ${c.saleContractCount}）`,
+      })),
+      {
+        value: STOCKPILE_PURCHASE_BUCKET_KEY,
+        label: `${directory.specialBuckets.stockpilePurchase.label}（${directory.specialBuckets.stockpilePurchase.contractCount}）`,
+      },
+      {
+        value: PENDING_ATTRIBUTION_BUCKET_KEY,
+        label: `${directory.specialBuckets.pendingAttribution.label}（${directory.specialBuckets.pendingAttribution.contractCount}）`,
+      },
+    ]
+    return opts
+  }, [directory])
+
+  const productOptions = useMemo(
+    () =>
+      (workspace?.productOptions ?? []).map((p) => ({
+        value: p.id,
+        label: p.name,
+      })),
+    [workspace],
+  )
+
+  const openContractDrawer = useCallback(
+    (contract: PanoramaContractRow, initialTab: 'orders' | 'costs' = 'orders') => {
+      setDrawerAnchor({
+        scopeKind: 'contract',
+        scopeId: contract.folioContractId,
+        scopeLabel: contract.contractNumber || contract.code,
+        customerKey: workspace?.customer.key ?? selectedCustomerKey,
+        customerName: workspace?.customer.name ?? '全部合同',
+        parentDeal:
+          contract.dealId
+            ? {
+                id: contract.dealId,
+                code: contract.dealCode || '',
+                name: contract.dealName || contract.dealCode || '所属子业务',
+              }
+            : null,
+        initialTab,
+      })
+    },
+    [workspace, selectedCustomerKey],
+  )
+
+  const openSubBusinessDrawer = useCallback(
+    (sub: SubBusinessShareItem, initialTab: 'orders' | 'costs') => {
+      if (sub.isVirtual) return
+      setDrawerAnchor({
+        scopeKind: 'deal',
+        scopeId: sub.id,
+        scopeLabel: sub.name,
+        customerKey: workspace?.customer.key ?? selectedCustomerKey,
+        customerName: workspace?.customer.name ?? '全部合同',
+        parentDeal: null,
+        initialTab,
+      })
+    },
+    [workspace, selectedCustomerKey],
+  )
+
+  const handleDropContractToSubBusiness = useCallback(
+    async (contractId: string, targetSubId: string) => {
+      if (!hostActions?.onAssignContractToSubBusiness || !workspace) return
+      const target = [...workspace.salesContracts, ...workspace.purchaseContracts].find(
+        (c) => c.folioContractId === contractId || c.legalContractId === contractId,
+      )
+      if (!target) return
+      await hostActions.onAssignContractToSubBusiness(target, targetSubId)
+    },
+    [hostActions, workspace],
+  )
+
+  const buildContractColumns = useCallback(
+    (section: 'sale' | 'purchase'): DataTableColumn<PanoramaContractRow>[] => [
+      {
+        key: 'contract',
+        title: section === 'sale' ? '销售合同' : '配套采购合同',
+        pinned: true,
+        minWidth: 168,
+        render: (row) => (
+          <div className="cbp-contract-cell">
+            <div className="cbp-contract-cell__top">
+              <span className="cbp-contract-cell__code" title={row.title}>
+                {row.contractNumber || row.code}
+              </span>
+              {row.documentNature !== 'formal' ? (
+                <span className="cbp-micro-tag">{NATURE_LABELS[row.documentNature]}</span>
+              ) : null}
+              {row.addendumMode === 'override' ? (
+                <span className="cbp-micro-tag cbp-micro-tag--warning" title="覆盖型补充协议不重复累加分母">
+                  覆盖
+                </span>
+              ) : null}
+              {row.isSharedAcrossCustomers ? (
+                <span
+                  className="cbp-micro-tag cbp-micro-tag--warning"
+                  title="跨客户共享采购合同，仅作关联参考，不重复认列整单量额"
+                >
+                  跨客户共享
+                </span>
+              ) : null}
+            </div>
+            <span className="cbp-contract-cell__sub" title={row.title}>
+              {row.title !== row.contractNumber ? row.title : row.code}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'counterparty',
+        title: section === 'sale' ? '签约法律主体' : '供应商主体',
+        minWidth: 146,
+        render: (row) => (
+          <div className="cbp-contract-cell">
+            <span className="cbp-contract-cell__code">
+              {row.counterpartyEntityNames.length > 0
+                ? row.counterpartyEntityNames.join('、')
+                : MISSING_VALUE}
+            </span>
+            {section === 'purchase' && row.linkedSaleContracts.length > 0 ? (
+              <span className="cbp-contract-cell__sub">
+                供：{row.linkedSaleContracts.map((s) => s.code).join('、')}
+              </span>
+            ) : row.ownEntityNames.length > 0 ? (
+              <span className="cbp-contract-cell__sub">我方：{row.ownEntityNames.join('、')}</span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'subBusiness',
+        title: '所属子业务',
+        minWidth: 112,
+        render: (row) =>
+          row.dealName ? (
+            <span>{row.dealName}</span>
+          ) : (
+            <span className="cbp-muted">未归组合同</span>
+          ),
+      },
+      {
+        key: 'totalAmount',
+        title: '合同总额（含税）',
+        numeric: true,
+        minWidth: 146,
+        render: (row) =>
+          row.totalTaxInclusiveAmount !== null && row.currency ? (
+            <span className="cbp-num">
+              {formatMoney(row.totalTaxInclusiveAmount, { currency: row.currency, scale: 2 })}
+            </span>
+          ) : (
+            <span className="cbp-muted" title={row.amountMissingReason ?? '未填写商业金额'}>
+              {MISSING_VALUE}
+            </span>
+          ),
+      },
+      {
+        key: 'agreedTon',
+        title: '约定量 / 折吨',
+        numeric: true,
+        minWidth: 96,
+        render: (row) => (
+          <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
+            <span className="cbp-num">
+              {row.agreedTon !== null
+                ? formatQuantity(row.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
+                : row.isFrameworkUnlimited
+                  ? '框架不限量'
+                  : MISSING_VALUE}
+            </span>
+            {row.agreedQuantity !== null && row.agreedUnit && row.agreedUnit !== '吨' ? (
+              <span className="cbp-contract-cell__sub cbp-num">
+                {formatQuantity(row.agreedQuantity, { scale: 2, trimZeros: true, unit: row.agreedUnit })}
+              </span>
+            ) : row.tonMissingReason ? (
+              <span className="cbp-contract-cell__sub" style={{ color: 'var(--color-warning)' }}>
+                {row.tonMissingReason}
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'progress',
+        title: '待提 / 在途 / 实收（吨）',
+        numeric: true,
+        minWidth: 126,
+        render: (row) => (
+          <span className="cbp-progress-cell">
+            {formatQuantity(row.pendingPickupTon, { scale: 2, trimZeros: true })} /{' '}
+            {formatQuantity(row.inTransitTon, { scale: 2, trimZeros: true })} /{' '}
+            <strong>{formatQuantity(row.receivedTon, { scale: 2, trimZeros: true })}</strong>
+          </span>
+        ),
+      },
+      {
+        key: 'ordersAndCosts',
+        title: '订单 / 费用',
+        numeric: true,
+        minWidth: 108,
+        render: (row) => (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="cbp-pill-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                openContractDrawer(row, 'orders')
+              }}
+            >
+              单 {row.orderCount}
+            </button>
+            <button
+              type="button"
+              className="cbp-pill-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                openContractDrawer(row, 'costs')
+              }}
+            >
+              费 {row.costCount}
+            </button>
+          </div>
+        ),
+      },
+      {
+        key: 'financeMicro',
+        title: '协同状态',
+        minWidth: 94,
+        render: (row) => {
+          const fs = row.financeStatus
+          if (!fs) return <span className="cbp-muted">{MISSING_VALUE}</span>
+          return (
+            <div className="cbp-micro-dots">
+              {fs.reconciliationStatus !== 'unreconciled' ? (
+                <span
+                  className={`cbp-micro-tag ${fs.reconciliationStatus === 'reconciled' ? 'cbp-micro-tag--ok' : 'cbp-micro-tag--brand'}`}
+                >
+                  {fs.reconciliationStatus === 'reconciled' ? '已对账' : '对账中'}
+                </span>
+              ) : null}
+              {fs.invoiceStatus !== 'uninvoiced' ? (
+                <span
+                  className={`cbp-micro-tag ${fs.invoiceStatus === 'invoiced' ? 'cbp-micro-tag--ok' : 'cbp-micro-tag--brand'}`}
+                >
+                  {fs.invoiceStatus === 'invoiced' ? '已开票' : '部分票'}
+                </span>
+              ) : null}
+              {fs.settlementStatus !== 'unsettled' ? (
+                <span
+                  className={`cbp-micro-tag ${fs.settlementStatus === 'settled' ? 'cbp-micro-tag--ok' : 'cbp-micro-tag--brand'}`}
+                >
+                  {fs.settlementStatus === 'settled' ? '已结清' : '部分结'}
+                </span>
+              ) : null}
+              {fs.reconciliationStatus === 'unreconciled' &&
+              fs.invoiceStatus === 'uninvoiced' &&
+              fs.settlementStatus === 'unsettled' ? (
+                <span className="cbp-muted">{MISSING_VALUE}</span>
+              ) : null}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'actions',
+        title: '',
+        pinnedEnd: true,
+        pixelWidth: 48,
+        resizable: false,
+        render: (row) => {
+          const triggerProps = contractMenu.getTriggerProps(row.folioContractId, row, {
+            ariaHaspopup: 'menu',
+            controlsId: 'cbp-contract-row-menu',
+          })
+          return (
+            <IconButton
+              {...triggerProps}
+              icon={<MoreHorizontal size={15} />}
+              label={`更多操作 ${row.contractNumber}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                triggerProps.onClick?.(e)
+              }}
+            />
+          )
+        },
+      },
+    ],
+    [contractMenu, openContractDrawer],
+  )
+
+  const salesColumns = useMemo(() => buildContractColumns('sale'), [buildContractColumns])
+  const purchaseColumns = useMemo(() => buildContractColumns('purchase'), [buildContractColumns])
+
+  const getContractRowProps = useCallback(
+    (row: PanoramaContractRow) => {
+      const draggable = host === 'pacta' && canWrite && row.status === 'active'
+      return {
+        className: 'cbp-row-draggable',
+        draggable,
+        onDragStart: draggable
+          ? (event: DragEvent<HTMLTableRowElement>) => {
+              event.dataTransfer.setData('application/x-trada-contract-id', row.folioContractId)
+              event.dataTransfer.effectAllowed = 'move'
+            }
+          : undefined,
+        onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+          if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+            event.preventDefault()
+            contractMenu.openWith(row, {
+              trigger: event.currentTarget,
+              triggerId: row.folioContractId,
+            })
+          }
+        },
+      }
+    },
+    [host, canWrite, contractMenu],
+  )
+
+  const handleRowContextMenu = useCallback(
+    (row: PanoramaContractRow, meta: DataTableRowClickMeta) => {
+      meta.event.preventDefault()
+      contractMenu.openWith(row, {
+        trigger: meta.rowElement,
+        triggerId: row.folioContractId,
+        ...(meta.clientX !== undefined && meta.clientY !== undefined
+          ? { anchorPoint: { x: meta.clientX, y: meta.clientY } }
+          : {}),
+      })
+    },
+    [contractMenu],
+  )
+
+  const activeSubMenuPayload = subMenu.payload
+  const activeContractMenuPayload = contractMenu.payload
+
+  return (
+    <div className="cbp-workbench" data-testid="customer-business-workbench" data-host={host}>
+      {/* Mobile Customer Selector Bar */}
+      <div className="cbp-mobile-customer-bar" data-testid="cbp-mobile-customer-bar">
+        <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+          <ChoiceSelectControl
+            label="选择客户"
+            ariaLabel="选择客户"
+            options={mobileCustomerOptions}
+            selectedValues={selectedCustomerKey ? [selectedCustomerKey] : []}
+            onSelectedValuesChange={(vals) => {
+              if (vals[0]) handleSelectCustomer(vals[0])
+            }}
+            sortOptions={false}
+          />
+        </div>
+      </div>
+
+      {/* Desktop Collapsible Left Customer Sidebar */}
+      <aside
+        className={['cbp-sidebar', sidebarCollapsed ? 'cbp-sidebar--collapsed' : '']
+          .filter(Boolean)
+          .join(' ')}
+        aria-label="客户名录"
+      >
+        {sidebarCollapsed ? (
+          <IconButton
+            icon={<PanelLeftOpen size={16} />}
+            label="展开客户名录"
+            onClick={() => setSidebarCollapsed(false)}
+          />
+        ) : (
+          <>
+            <div className="cbp-sidebar__head">
+              <span className="cbp-sidebar__title">客户名录</span>
+              <IconButton
+                icon={<PanelLeftClose size={15} />}
+                label="收起客户名录"
+                onClick={() => setSidebarCollapsed(true)}
+              />
+            </div>
+
+            <div className="cbp-sidebar__search">
+              <SearchField
+                value={customerSearch}
+                onValueChange={setCustomerSearch}
+                clearable
+                size="compact"
+                placeholder="搜客户名 / 编号..."
+                ariaLabel="搜索客户"
+              />
+            </div>
+
+            <div className="cbp-sidebar__list" role="listbox" aria-label="客户列表">
+              {directory ? (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selectedCustomerKey === ALL_CUSTOMERS_KEY}
+                  className={[
+                    'cbp-customer-item',
+                    selectedCustomerKey === ALL_CUSTOMERS_KEY ? 'cbp-customer-item--active' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => handleSelectCustomer(ALL_CUSTOMERS_KEY)}
+                >
+                  <div className="cbp-customer-item__top">
+                    <span className="cbp-customer-item__name">全部合同</span>
+                    <span className="cbp-customer-item__count">
+                      {directory.allSummary.totalContractCount} 份
+                    </span>
+                  </div>
+                  <div className="cbp-customer-item__meta">
+                    <span>{directory.allSummary.totalCustomerCount} 家客户</span>
+                    <span>{directory.allSummary.totalDealCount} 子业务</span>
+                  </div>
+                </button>
+              ) : null}
+
+              {directoryLoading && !directory ? (
+                <div style={{ padding: '16px 8px' }}>
+                  <LoadingState message="加载客户..." />
+                </div>
+              ) : directoryError ? (
+                <div style={{ padding: '8px' }}>
+                  <ErrorState message={directoryError} />
+                </div>
+              ) : (
+                (directory?.customers ?? []).map((cust) => {
+                  const active = selectedCustomerKey === cust.key
+                  return (
+                    <button
+                      key={cust.key}
+                      type="button"
+                      role="option"
+                      data-testid={`cbp-customer-item-${cust.key}`}
+                      aria-selected={active}
+                      className={[
+                        'cbp-customer-item',
+                        active ? 'cbp-customer-item--active' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={() => handleSelectCustomer(cust.key)}
+                    >
+                      <div className="cbp-customer-item__top">
+                        <span className="cbp-customer-item__name" title={cust.name}>
+                          {cust.name}
+                        </span>
+                        <span className="cbp-customer-item__count">{cust.saleContractCount} 销</span>
+                      </div>
+                      <div className="cbp-customer-item__meta">
+                        <span>
+                          {cust.saleTotalTon !== null
+                            ? formatQuantity(cust.saleTotalTon, { scale: 2, trimZeros: true, unit: '吨' })
+                            : MISSING_VALUE}
+                        </span>
+                        <span>{cust.dealCount} 子业务</span>
+                      </div>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+
+            {/* Bottom Fixed Special Buckets (zero lost contracts) */}
+            {directory ? (
+              <div className="cbp-sidebar__buckets">
+                <div className="cbp-sidebar__bucket-label">专项与兜底池</div>
+                <button
+                  type="button"
+                  data-testid="cbp-bucket-stockpile"
+                  className={[
+                    'cbp-customer-item',
+                    selectedCustomerKey === STOCKPILE_PURCHASE_BUCKET_KEY
+                      ? 'cbp-customer-item--active'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => handleSelectCustomer(STOCKPILE_PURCHASE_BUCKET_KEY)}
+                >
+                  <div className="cbp-customer-item__top">
+                    <span className="cbp-customer-item__name">
+                      {directory.specialBuckets.stockpilePurchase.label}
+                    </span>
+                    <span className="cbp-bucket-badge">
+                      {directory.specialBuckets.stockpilePurchase.contractCount}
+                    </span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="cbp-bucket-pending"
+                  className={[
+                    'cbp-customer-item',
+                    selectedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY
+                      ? 'cbp-customer-item--active'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => handleSelectCustomer(PENDING_ATTRIBUTION_BUCKET_KEY)}
+                >
+                  <div className="cbp-customer-item__top">
+                    <span className="cbp-customer-item__name">
+                      {directory.specialBuckets.pendingAttribution.label}
+                    </span>
+                    <span
+                      className={[
+                        'cbp-bucket-badge',
+                        directory.specialBuckets.pendingAttribution.contractCount > 0
+                          ? 'cbp-bucket-badge--warning'
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {directory.specialBuckets.pendingAttribution.contractCount}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </aside>
+
+      {/* Right Main Canvas */}
+      <main className="cbp-main">
+        {/* Top Customer Header + Unique Metric Dropdown + Single Primary Action */}
+        <header className="cbp-header">
+          <div className="cbp-header__identity">
+            <div className="cbp-header__title-row">
+              <h2 className="cbp-header__title" data-testid="cbp-workspace-title">
+                {workspace?.customer.name ?? (directoryLoading ? '加载中...' : '客户业务')}
+              </h2>
+              {workspace?.customer.code ? (
+                <span className="cbp-micro-tag">{workspace.customer.code}</span>
+              ) : null}
+            </div>
+            {workspace && workspace.customer.entityNames.length > 0 ? (
+              <div className="cbp-header__subtitle">
+                <span>签约主体：{workspace.customer.entityNames.join('、')}</span>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="cbp-header__actions">
+            <div className="cbp-metric-select">
+              <ChoiceSelectControl
+                label="占比口径"
+                ariaLabel="占比口径"
+                options={METRIC_OPTIONS}
+                selectedValues={[metric]}
+                onSelectedValuesChange={(vals) => {
+                  const next = vals[0]
+                  if (next === 'sale_tonnage' || next === 'sale_tax_inclusive_amount') {
+                    setMetric(next)
+                  }
+                }}
+                sortOptions={false}
+              />
+            </div>
+
+            <div style={{ minWidth: 112 }}>
+              <ChoiceSelectControl
+                label="合同状态"
+                ariaLabel="合同状态"
+                options={STATUS_OPTIONS}
+                selectedValues={[statusFilter]}
+                onSelectedValuesChange={(vals) => {
+                  const next = vals[0]
+                  if (next === 'active' || next === 'archived' || next === 'all') {
+                    setStatusFilter(next)
+                  }
+                }}
+                sortOptions={false}
+              />
+            </div>
+
+            {host === 'pacta' && hostActions?.onOpenRecycleBin ? (
+              <Button
+                variant="secondary"
+                icon={<Trash2 size={14} />}
+                onClick={hostActions.onOpenRecycleBin}
+              >
+                回收站
+                {typeof hostActions.recycleBinCount === 'number' && hostActions.recycleBinCount > 0
+                  ? ` (${hostActions.recycleBinCount})`
+                  : ''}
+              </Button>
+            ) : null}
+
+            {host === 'pacta' && canWrite && (hostActions?.onCreateContract || hostActions?.onCreateSubBusiness) ? (
+              <>
+                <span ref={createMenuRef}>
+                  <Button
+                    variant="primary"
+                    icon={<Plus size={14} />}
+                    aria-haspopup="menu"
+                    aria-expanded={createMenuOpen}
+                    onClick={() => setCreateMenuOpen((o) => !o)}
+                  >
+                    新建
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </Button>
+                </span>
+                <FloatingPopover
+                  open={createMenuOpen}
+                  onClose={() => setCreateMenuOpen(false)}
+                  anchorRef={createMenuRef}
+                  label="新建菜单"
+                  role="menu"
+                  placement="bottom-end"
+                >
+                  <div className="cbp-menu-list">
+                    {hostActions.onCreateSubBusiness ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cbp-menu-item"
+                        onClick={() => {
+                          setCreateMenuOpen(false)
+                          hostActions.onCreateSubBusiness?.(hostContext)
+                        }}
+                      >
+                        <FolderPlus size={14} aria-hidden="true" />
+                        <span>新建子业务</span>
+                      </button>
+                    ) : null}
+                    {hostActions.onCreateContract ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cbp-menu-item"
+                        onClick={() => {
+                          setCreateMenuOpen(false)
+                          hostActions.onCreateContract?.({ ...hostContext, direction: 'sale' })
+                        }}
+                      >
+                        <FilePlus2 size={14} aria-hidden="true" />
+                        <span>新建销售合同</span>
+                      </button>
+                    ) : null}
+                    {hostActions.onCreateContract ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cbp-menu-item"
+                        onClick={() => {
+                          setCreateMenuOpen(false)
+                          hostActions.onCreateContract?.({ ...hostContext, direction: 'purchase' })
+                        }}
+                      >
+                        <FilePlus2 size={14} aria-hidden="true" />
+                        <span>新建采购合同</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </FloatingPopover>
+              </>
+            ) : null}
+
+            {host === 'richer' && hostActions?.onOpenInPacta ? (
+              <Button
+                variant="secondary"
+                icon={<ExternalLink size={14} />}
+                disabled={!canAccessPacta}
+                title={
+                  canAccessPacta
+                    ? '带当前客户与子业务上下文前往 Pacta 办理'
+                    : '当前账号尚未开通 Pacta 访问权限'
+                }
+                onClick={() =>
+                  hostActions.onOpenInPacta?.({
+                    customerKey: hostContext.customerKey,
+                    dealId: hostContext.subBusinessId,
+                    action: 'view',
+                  })
+                }
+              >
+                在 Pacta 办理
+              </Button>
+            ) : null}
+          </div>
+        </header>
+
+        {workspaceLoading && !workspace ? (
+          <LoadingState message="正在汇总客户子业务与合同全景..." />
+        ) : workspaceError ? (
+          <ErrorState message={workspaceError} />
+        ) : !workspace ? (
+          <EmptyState title="暂无可查看的客户业务" message="当前授权范围内还没有客户合同或子业务记录。" />
+        ) : (
+          <>
+            {/* 100% Share Band + Sub-business Legend */}
+            {workspace.customer.kind !== 'stockpile_purchase' &&
+            workspace.customer.kind !== 'pending_attribution' ? (
+              <ShareBandSection
+                host={host}
+                metric={metric}
+                shareSummary={workspace.shareSummary}
+                subBusinesses={workspace.subBusinesses}
+                selectedSubBusinessId={selectedSubBusinessId}
+                onToggleSubBusiness={handleToggleSubBusiness}
+                onOpenOrders={(sub) => openSubBusinessDrawer(sub, 'orders')}
+                onOpenCosts={(sub) => openSubBusinessDrawer(sub, 'costs')}
+                onOpenSubMenu={(sub, anchorEl) =>
+                  subMenu.openWith(sub, { trigger: anchorEl, triggerId: sub.id })
+                }
+                canDragDropAssign={host === 'pacta' && canWrite && Boolean(hostActions?.onAssignContractToSubBusiness)}
+                onDropContractToSubBusiness={handleDropContractToSubBusiness}
+              />
+            ) : null}
+
+            {/* Lightweight Contract Search + Product Filter */}
+            <div className="cbp-filter-bar">
+              <div className="cbp-filter-bar__left">
+                <div className="cbp-filter-bar__search">
+                  <SearchField
+                    value={contractQuery}
+                    onValueChange={setContractQuery}
+                    clearable
+                    placeholder="搜合同号 / 标题 / 签约主体..."
+                    ariaLabel="搜索合同"
+                  />
+                </div>
+                {productOptions.length > 0 ? (
+                  <div className="cbp-filter-bar__product">
+                    <ChoiceSelectControl
+                      label="按产品筛选"
+                      ariaLabel="按产品筛选"
+                      allLabel="全部产品"
+                      options={productOptions}
+                      selectedValues={selectedProductId ? [selectedProductId] : []}
+                      onSelectedValuesChange={(vals) => setSelectedProductId(vals[0] ?? '')}
+                    />
+                  </div>
+                ) : null}
+                {selectedSubBusiness ? (
+                  <span className="cbp-active-chip">
+                    <span>子业务：{selectedSubBusiness.name}</span>
+                    <button
+                      type="button"
+                      className="cbp-active-chip__clear"
+                      aria-label="取消子业务筛选"
+                      onClick={() => handleToggleSubBusiness(selectedSubBusiness.id)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </span>
+                ) : null}
+              </div>
+              <span className="cbp-muted" style={{ fontSize: 12 }}>
+                点击合同行查看订单与费用明细
+                {host === 'pacta' && canWrite ? '，拖拽合同行可调整子业务' : ''}
+              </span>
+            </div>
+
+            {/* Section 1: Sales Contracts */}
+            <section className="cbp-section-block" aria-label="销售合同">
+              <div className="cbp-section-block__head">
+                <h3 className="cbp-section-block__title">
+                  <span>销售合同</span>
+                  <span className="cbp-section-block__count">({visibleSalesContracts.length})</span>
+                </h3>
+              </div>
+              <DataTable
+                ariaLabel="销售合同列表"
+                columns={salesColumns}
+                rows={visibleSalesContracts}
+                rowKey={(row) => row.folioContractId}
+                stickyFirstColumn
+                compact
+                getRowProps={getContractRowProps}
+                onRowClick={(row) => openContractDrawer(row, 'orders')}
+                onRowContextMenu={handleRowContextMenu}
+                emptyTitle="暂无销售合同"
+                emptyMessage={
+                  selectedSubBusiness
+                    ? `「${selectedSubBusiness.name}」下暂无符合筛选条件的销售合同。`
+                    : '当前客户范围下暂无销售合同。'
+                }
+              />
+            </section>
+
+            {/* Section 2: Supporting Purchase Contracts */}
+            <section className="cbp-section-block" aria-label="配套采购合同">
+              <div className="cbp-section-block__head">
+                <h3 className="cbp-section-block__title">
+                  <span>配套采购合同</span>
+                  <span className="cbp-section-block__count">({visiblePurchaseContracts.length})</span>
+                </h3>
+              </div>
+              <DataTable
+                ariaLabel="配套采购合同列表"
+                columns={purchaseColumns}
+                rows={visiblePurchaseContracts}
+                rowKey={(row) => row.folioContractId}
+                stickyFirstColumn
+                compact
+                getRowProps={getContractRowProps}
+                onRowClick={(row) => openContractDrawer(row, 'orders')}
+                onRowContextMenu={handleRowContextMenu}
+                emptyTitle="暂无配套采购合同"
+                emptyMessage="当前范围内尚未关联上游采购合同。"
+              />
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Single-Instance Sub-business Overflow Menu */}
+      <FloatingPopover
+        id="cbp-sub-row-menu"
+        handle={subMenu}
+        label="子业务操作"
+        role="menu"
+        placement="bottom-end"
+      >
+        {activeSubMenuPayload ? (
+          <div className="cbp-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const sub = activeSubMenuPayload
+                subMenu.close()
+                openSubBusinessDrawer(sub, 'orders')
+              }}
+            >
+              <Truck size={14} aria-hidden="true" />
+              <span>查看全部履约订单</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const sub = activeSubMenuPayload
+                subMenu.close()
+                openSubBusinessDrawer(sub, 'costs')
+              }}
+            >
+              <ReceiptText size={14} aria-hidden="true" />
+              <span>查看全部费用（含统包）</span>
+            </button>
+
+            {host === 'richer' && hostActions?.onOpenSubBusinessFinance ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="cbp-menu-item"
+                onClick={() => {
+                  const sub = activeSubMenuPayload
+                  subMenu.close()
+                  hostActions.onOpenSubBusinessFinance?.(sub)
+                }}
+              >
+                <FolderKanban size={14} aria-hidden="true" />
+                <span>查看归组财务与业财链路</span>
+              </button>
+            ) : null}
+
+            {host === 'richer' && hostActions?.onOpenInPacta ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="cbp-menu-item"
+                disabled={!canAccessPacta}
+                onClick={() => {
+                  const sub = activeSubMenuPayload
+                  subMenu.close()
+                  hostActions.onOpenInPacta?.({
+                    customerKey: hostContext.customerKey,
+                    dealId: sub.id,
+                    action: 'view',
+                  })
+                }}
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+                <span>在 Pacta 办理</span>
+              </button>
+            ) : null}
+
+            {host === 'pacta' && canWrite ? (
+              <>
+                <div className="cbp-menu-divider" />
+                {hostActions?.onCreateContract && activeSubMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const sub = activeSubMenuPayload
+                      subMenu.close()
+                      hostActions.onCreateContract?.({
+                        ...hostContext,
+                        subBusinessId: sub.id,
+                        subBusinessName: sub.name,
+                      })
+                    }}
+                  >
+                    <FilePlus2 size={14} aria-hidden="true" />
+                    <span>在此子业务下新建合同</span>
+                  </button>
+                ) : null}
+                {hostActions?.onRecordCost ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const sub = activeSubMenuPayload
+                      subMenu.close()
+                      hostActions.onRecordCost?.({
+                        scopeKind: 'deal',
+                        scopeId: sub.id,
+                        label: sub.name,
+                      })
+                    }}
+                  >
+                    <ReceiptText size={14} aria-hidden="true" />
+                    <span>登记子业务统包费用</span>
+                  </button>
+                ) : null}
+                {hostActions?.onEditSubBusiness && activeSubMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const sub = activeSubMenuPayload
+                      subMenu.close()
+                      hostActions.onEditSubBusiness?.(sub, hostContext)
+                    }}
+                  >
+                    <FolderKanban size={14} aria-hidden="true" />
+                    <span>编辑子业务设置</span>
+                  </button>
+                ) : null}
+                {hostActions?.onArchiveSubBusiness && activeSubMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const sub = activeSubMenuPayload
+                      subMenu.close()
+                      hostActions.onArchiveSubBusiness?.(sub, hostContext)
+                    }}
+                  >
+                    <Archive size={14} aria-hidden="true" />
+                    <span>归档锁定子业务</span>
+                  </button>
+                ) : null}
+                {hostActions?.onDeleteSubBusiness && activeSubMenuPayload.canDelete ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item cbp-menu-item--danger"
+                    onClick={() => {
+                      const sub = activeSubMenuPayload
+                      subMenu.close()
+                      hostActions.onDeleteSubBusiness?.(sub, hostContext)
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>删除空子业务</span>
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </FloatingPopover>
+
+      {/* Single-Instance Contract Row Overflow / Context Menu */}
+      <FloatingPopover
+        id="cbp-contract-row-menu"
+        handle={contractMenu}
+        label="合同操作"
+        role="menu"
+        placement="bottom-end"
+      >
+        {activeContractMenuPayload ? (
+          <div className="cbp-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const row = activeContractMenuPayload
+                contractMenu.close()
+                openContractDrawer(row, 'orders')
+              }}
+            >
+              <Truck size={14} aria-hidden="true" />
+              <span>查看履约订单 ({activeContractMenuPayload.orderCount})</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="cbp-menu-item"
+              onClick={() => {
+                const row = activeContractMenuPayload
+                contractMenu.close()
+                openContractDrawer(row, 'costs')
+              }}
+            >
+              <ReceiptText size={14} aria-hidden="true" />
+              <span>查看关联费用 ({activeContractMenuPayload.costCount})</span>
+            </button>
+
+            {hostActions?.onOpenContractDetail ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="cbp-menu-item"
+                onClick={() => {
+                  const row = activeContractMenuPayload
+                  contractMenu.close()
+                  hostActions.onOpenContractDetail?.(row)
+                }}
+              >
+                <FolderKanban size={14} aria-hidden="true" />
+                <span>打开合同详情页签</span>
+              </button>
+            ) : null}
+
+            {hostActions?.onOpenLineage ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="cbp-menu-item"
+                onClick={() => {
+                  const row = activeContractMenuPayload
+                  contractMenu.close()
+                  hostActions.onOpenLineage?.({
+                    scopeKind: 'contract',
+                    scopeId: row.folioContractId,
+                    label: row.contractNumber || row.code,
+                  })
+                }}
+              >
+                <GitBranch size={14} aria-hidden="true" />
+                <span>{host === 'richer' ? '查看业财链路' : '查看履约链路'}</span>
+              </button>
+            ) : null}
+
+            {host === 'richer' && hostActions?.onOpenInPacta ? (
+              <>
+                <div className="cbp-menu-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="cbp-menu-item"
+                  disabled={!canAccessPacta}
+                  onClick={() => {
+                    const row = activeContractMenuPayload
+                    contractMenu.close()
+                    hostActions.onOpenInPacta?.({
+                      customerKey: hostContext.customerKey,
+                      dealId: row.dealId,
+                      contractId: row.folioContractId,
+                      action: 'view',
+                    })
+                  }}
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span>在 Pacta 办理</span>
+                </button>
+              </>
+            ) : null}
+
+            {host === 'pacta' && canWrite ? (
+              <>
+                <div className="cbp-menu-divider" />
+                {hostActions?.onEditContract && activeContractMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      hostActions.onEditContract?.(row)
+                    }}
+                  >
+                    <FolderKanban size={14} aria-hidden="true" />
+                    <span>编辑合同</span>
+                  </button>
+                ) : null}
+                {hostActions?.onCreateAddendum && activeContractMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      hostActions.onCreateAddendum?.(row)
+                    }}
+                  >
+                    <FilePlus2 size={14} aria-hidden="true" />
+                    <span>新建补充协议</span>
+                  </button>
+                ) : null}
+                {hostActions?.onOpenAssignSubBusinessModal && activeContractMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      hostActions.onOpenAssignSubBusinessModal?.(row)
+                    }}
+                  >
+                    <FolderKanban size={14} aria-hidden="true" />
+                    <span>移入 / 移出子业务</span>
+                  </button>
+                ) : null}
+                {hostActions?.onAssignContractToSubBusiness &&
+                activeContractMenuPayload.dealId &&
+                activeContractMenuPayload.subBusinessId !== UNGROUPED_SUB_BUSINESS_ID &&
+                activeContractMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      void hostActions.onAssignContractToSubBusiness?.(row, null)
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                    <span>移出当前子业务</span>
+                  </button>
+                ) : null}
+                {hostActions?.onDispatchContract && activeContractMenuPayload.status === 'active' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      hostActions.onDispatchContract?.(row)
+                    }}
+                  >
+                    <Truck size={14} aria-hidden="true" />
+                    <span>发起排车制单</span>
+                  </button>
+                ) : null}
+                {hostActions?.onRecordCost ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cbp-menu-item"
+                    onClick={() => {
+                      const row = activeContractMenuPayload
+                      contractMenu.close()
+                      hostActions.onRecordCost?.({
+                        scopeKind: 'contract',
+                        scopeId: row.folioContractId,
+                        label: row.contractNumber || row.code,
+                      })
+                    }}
+                  >
+                    <ReceiptText size={14} aria-hidden="true" />
+                    <span>登记业务费用</span>
+                  </button>
+                ) : null}
+                {hostActions?.onDeleteContract ? (
+                  <>
+                    <div className="cbp-menu-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbp-menu-item cbp-menu-item--danger"
+                      onClick={() => {
+                        const row = activeContractMenuPayload
+                        contractMenu.close()
+                        hostActions.onDeleteContract?.(row)
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>移入 30 天回收站</span>
+                    </button>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </FloatingPopover>
+
+      {/* 960px Wide Orders & Costs Drawer */}
+      <OrdersCostsDrawer
+        host={host}
+        api={api}
+        anchor={drawerAnchor}
+        onClose={() => setDrawerAnchor(null)}
+        onSwitchAnchor={(next) => setDrawerAnchor(next)}
+        hostActions={hostActions}
+        canAccessPacta={canAccessPacta}
+        canWrite={canWrite}
+      />
+    </div>
+  )
+}

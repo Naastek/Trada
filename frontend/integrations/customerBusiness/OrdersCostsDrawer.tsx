@@ -1,0 +1,574 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight, ExternalLink, Lock, Plus } from 'lucide-react'
+import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { MISSING_VALUE, formatDate, formatMoney, formatQuantity } from '@trada/ui/format'
+import { ErrorState, LoadingState } from '@trada/ui/states'
+import { Drawer } from '@trada/ui/surfaces'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
+import type {
+  CustomerBusinessApiClient,
+  CustomerBusinessCostsPayload,
+  CustomerBusinessHost,
+  CustomerBusinessHostActions,
+  CustomerBusinessOrdersPayload,
+  PanoramaCostRow,
+  PanoramaOrderRow,
+} from './types'
+
+export type DrawerTabKey = 'orders' | 'costs'
+
+export interface OrdersCostsDrawerAnchor {
+  scopeKind: 'deal' | 'contract'
+  scopeId: string
+  scopeLabel: string
+  customerKey: string
+  customerName: string
+  parentDeal?: { id: string; code: string; name: string } | null
+  initialTab: DrawerTabKey
+}
+
+export interface OrdersCostsDrawerProps {
+  host: CustomerBusinessHost
+  api: CustomerBusinessApiClient
+  anchor: OrdersCostsDrawerAnchor | null
+  onClose: () => void
+  onSwitchAnchor: (next: OrdersCostsDrawerAnchor) => void
+  hostActions?: CustomerBusinessHostActions
+  canAccessPacta?: boolean
+  canWrite?: boolean
+}
+
+const COST_TYPE_LABELS: Record<string, string> = {
+  freight: '运费',
+  warehousing: '仓储费',
+  handling: '装卸/操作费',
+  customs: '报关/清关费',
+  inspection: '检验检疫费',
+  insurance: '保险费',
+  commission: '佣金/代理费',
+  sample: '样品费',
+  other: '其他费用',
+}
+
+const BORNE_BY_LABELS: Record<'company' | 'supplier' | 'customer', string> = {
+  company: '我方承担',
+  supplier: '供应商承担',
+  customer: '客户承担',
+}
+
+const SOURCE_SCOPE_META: Record<
+  PanoramaCostRow['sourceScope'],
+  { label: string; toneClass: string }
+> = {
+  deal_bundle: { label: '子业务统包', toneClass: 'cbp-micro-tag--warning' },
+  contract_direct: { label: '关联合同', toneClass: 'cbp-micro-tag--brand' },
+  order_allocated: { label: '订单分摊', toneClass: 'cbp-micro-tag--ok' },
+}
+
+const FULFILLMENT_STATUS_LABELS: Record<string, string> = {
+  ordered: '待提货',
+  dispatched: '已排车',
+  picked_up: '在途',
+  received: '已实收',
+  completed: '已完成',
+  cancelled: '已取消',
+}
+
+export function OrdersCostsDrawer({
+  host,
+  api,
+  anchor,
+  onClose,
+  onSwitchAnchor,
+  hostActions,
+  canAccessPacta = false,
+  canWrite = false,
+}: OrdersCostsDrawerProps) {
+  const [activeTab, setActiveTab] = useState<DrawerTabKey>('orders')
+  const [ordersData, setOrdersData] = useState<CustomerBusinessOrdersPayload | null>(null)
+  const [costsData, setCostsData] = useState<CustomerBusinessCostsPayload | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!anchor) return
+    setActiveTab(anchor.initialTab)
+  }, [anchor])
+
+  useEffect(() => {
+    if (!anchor) return
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+
+    Promise.all([
+      api.fetchOrders({
+        scopeKind: anchor.scopeKind,
+        scopeId: anchor.scopeId,
+        customerKey: anchor.customerKey,
+      }),
+      api.fetchCosts({
+        scopeKind: anchor.scopeKind,
+        scopeId: anchor.scopeId,
+        customerKey: anchor.customerKey,
+      }),
+    ])
+      .then(([ordersRes, costsRes]) => {
+        if (cancelled) return
+        setOrdersData(ordersRes)
+        setCostsData(costsRes)
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setError(err instanceof Error ? err.message : '加载订单与费用明细失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [api, anchor])
+
+  const effectiveParentDeal =
+    ordersData?.parentDeal ?? costsData?.parentDeal ?? anchor?.parentDeal ?? null
+
+  const switchToParentDeal = (tab: DrawerTabKey = activeTab) => {
+    if (!anchor || !effectiveParentDeal) return
+    onSwitchAnchor({
+      scopeKind: 'deal',
+      scopeId: effectiveParentDeal.id,
+      scopeLabel: effectiveParentDeal.name || effectiveParentDeal.code,
+      customerKey: anchor.customerKey,
+      customerName: anchor.customerName,
+      parentDeal: null,
+      initialTab: tab,
+    })
+  }
+
+  const orderColumns = useMemo<DataTableColumn<PanoramaOrderRow>[]>(
+    () => [
+      {
+        key: 'batchCode',
+        title: '批次 / 单号',
+        pinned: true,
+        minWidth: 132,
+        render: (row) => (
+          <div className="cbp-contract-cell">
+            <span className="cbp-contract-cell__code">{row.batchCode || MISSING_VALUE}</span>
+            <span className="cbp-contract-cell__sub">
+              {row.sourceKind === 'legacy_execution' ? '历史执行记录' : row.vehicleGroupCode || '履约批次'}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'dispatchDate',
+        title: '发运日期',
+        minWidth: 96,
+        render: (row) => <span className="cbp-num">{formatDate(row.dispatchDate, { timeZone: 'Asia/Shanghai' })}</span>,
+      },
+      {
+        key: 'vehicleNumber',
+        title: '车牌 / 船名',
+        minWidth: 96,
+        render: (row) => row.vehicleNumber || MISSING_VALUE,
+      },
+      {
+        key: 'productName',
+        title: '产品',
+        minWidth: 136,
+        render: (row) => row.productName || MISSING_VALUE,
+      },
+      {
+        key: 'tonnage',
+        title: '约定 / 提货 / 实收（吨）',
+        numeric: true,
+        minWidth: 148,
+        render: (row) => {
+          const ordered =
+            row.orderedQtyTon !== null
+              ? formatQuantity(row.orderedQtyTon, { scale: 3, trimZeros: true })
+              : MISSING_VALUE
+          const pickup =
+            row.pickupQtyTon !== null
+              ? formatQuantity(row.pickupQtyTon, { scale: 3, trimZeros: true })
+              : MISSING_VALUE
+          const received =
+            row.receivedQtyTon !== null
+              ? formatQuantity(row.receivedQtyTon, { scale: 3, trimZeros: true })
+              : MISSING_VALUE
+          return (
+            <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
+              <span className="cbp-num">
+                {ordered} / {pickup} / {received}
+              </span>
+              {row.orderedBoxQty !== null ? (
+                <span className="cbp-contract-cell__sub cbp-num">
+                  {row.orderedBoxQty} {row.packageUnit}
+                </span>
+              ) : null}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'orderContractAmount',
+        title: '订单合同金额',
+        numeric: true,
+        minWidth: 124,
+        render: (row) =>
+          row.orderContractAmount !== null && row.currency ? (
+            <span className="cbp-num">
+              {formatMoney(row.orderContractAmount, { currency: row.currency, scale: 2 })}
+            </span>
+          ) : (
+            <span className="cbp-muted" title={row.orderAmountMissingReason ?? '缺商业条款单价'}>
+              {MISSING_VALUE}
+            </span>
+          ),
+      },
+      {
+        key: 'costCount',
+        title: '关联费用',
+        numeric: true,
+        minWidth: 72,
+        render: (row) => (
+          <span className="cbp-num">{row.costCount > 0 ? `${row.costCount} 笔` : MISSING_VALUE}</span>
+        ),
+      },
+      {
+        key: 'status',
+        title: '履约状态',
+        minWidth: 86,
+        render: (row) => {
+          const label = FULFILLMENT_STATUS_LABELS[row.fulfillmentStatus] ?? row.fulfillmentStatus
+          const tone =
+            row.fulfillmentStatus === 'received' || row.fulfillmentStatus === 'completed'
+              ? 'cbp-micro-tag--ok'
+              : row.fulfillmentStatus === 'cancelled'
+                ? 'cbp-micro-tag--danger'
+                : 'cbp-micro-tag--brand'
+          return <span className={`cbp-micro-tag ${tone}`}>{label}</span>
+        },
+      },
+    ],
+    [],
+  )
+
+  const costColumns = useMemo<DataTableColumn<PanoramaCostRow>[]>(
+    () => [
+      {
+        key: 'code',
+        title: '费用单号',
+        pinned: true,
+        minWidth: 108,
+        render: (row) => (
+          <div className="cbp-contract-cell">
+            <span className="cbp-contract-cell__code cbp-num">{row.code || MISSING_VALUE}</span>
+            <span className="cbp-contract-cell__sub">
+              {formatDate(row.expectedPaymentDate || row.createdAt, { timeZone: 'Asia/Shanghai' })}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'sourceScope',
+        title: '来源范围',
+        minWidth: 92,
+        render: (row) => {
+          const meta = SOURCE_SCOPE_META[row.sourceScope]
+          return <span className={`cbp-micro-tag ${meta.toneClass}`}>{meta.label}</span>
+        },
+      },
+      {
+        key: 'label',
+        title: '费用类别与摘要',
+        minWidth: 196,
+        render: (row) => (
+          <div className="cbp-contract-cell">
+            <span className="cbp-contract-cell__code">
+              {COST_TYPE_LABELS[row.costType] ?? row.costType} · {row.label}
+            </span>
+            <span className="cbp-contract-cell__sub">
+              {row.payeePartyName ? `收款方：${row.payeePartyName}` : row.notes || MISSING_VALUE}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'borneBy',
+        title: '承担方',
+        minWidth: 82,
+        render: (row) => BORNE_BY_LABELS[row.borneBy] ?? row.borneBy,
+      },
+      {
+        key: 'effectiveAmount',
+        title: '整票有效金额',
+        numeric: true,
+        minWidth: 122,
+        render: (row) =>
+          row.isScopeTruncated || row.effectiveAmount === null ? (
+            <span
+              className="cbp-muted"
+              title="跨授权集团拼单费用，已遮罩整票总额，仅计本账号可见分摊额"
+            >
+              {MISSING_VALUE}
+            </span>
+          ) : (
+            <span className="cbp-num">
+              {formatMoney(row.effectiveAmount, { currency: row.currency, scale: 2 })}
+            </span>
+          ),
+      },
+      {
+        key: 'scopedAmount',
+        title: '本范围归属 / 分摊金额',
+        numeric: true,
+        minWidth: 136,
+        render: (row) =>
+          row.scopedAmount !== null ? (
+            <span className="cbp-num" style={{ fontWeight: 600 }}>
+              {formatMoney(row.scopedAmount, { currency: row.currency, scale: 2 })}
+            </span>
+          ) : (
+            <span className="cbp-muted">{MISSING_VALUE}</span>
+          ),
+      },
+      {
+        key: 'status',
+        title: '状态',
+        minWidth: 96,
+        render: (row) => (
+          <div className="cbp-micro-dots">
+            <span
+              className={`cbp-micro-tag ${
+                row.status === 'reconciled'
+                  ? 'cbp-micro-tag--ok'
+                  : row.status === 'actual'
+                    ? 'cbp-micro-tag--brand'
+                    : 'cbp-micro-tag--warning'
+              }`}
+            >
+              {row.status === 'reconciled' ? '已核平' : row.status === 'actual' ? '实绩' : '预估'}
+            </span>
+            {row.isLocked ? (
+              <span className="cbp-micro-tag" title="财务已锁账">
+                <Lock size={11} aria-hidden="true" />
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [],
+  )
+
+  const drawerTitle = anchor
+    ? anchor.scopeKind === 'deal'
+      ? `子业务明细 · ${anchor.scopeLabel}`
+      : `合同明细 · ${anchor.scopeLabel}`
+    : '明细'
+
+  return (
+    <Drawer
+      open={Boolean(anchor)}
+      onClose={onClose}
+      side="right"
+      mobilePlacement="bottom"
+      width={940}
+      className="cbp-drawer"
+      title={drawerTitle}
+    >
+      {anchor ? (
+        <div className="cbp-drawer-content" data-testid="cbp-orders-costs-drawer">
+          {/* Breadcrumb navigation: Customer > Sub-business (clickable back to full bundle) > Contract */}
+          <nav className="cbp-breadcrumb" aria-label="业务层级面包屑">
+            <span>{anchor.customerName}</span>
+            {anchor.scopeKind === 'contract' && effectiveParentDeal ? (
+              <>
+                <ChevronRight size={13} aria-hidden="true" />
+                <button
+                  type="button"
+                  className="cbp-breadcrumb__btn"
+                  data-testid="cbp-breadcrumb-parent-deal"
+                  onClick={() => switchToParentDeal(activeTab)}
+                >
+                  {effectiveParentDeal.name || effectiveParentDeal.code}
+                </button>
+                <ChevronRight size={13} aria-hidden="true" />
+                <span className="cbp-breadcrumb__current">{anchor.scopeLabel}</span>
+              </>
+            ) : (
+              <>
+                <ChevronRight size={13} aria-hidden="true" />
+                <span className="cbp-breadcrumb__current">{anchor.scopeLabel}</span>
+              </>
+            )}
+          </nav>
+
+          {/* Single-row tab bar + host action */}
+          <div className="cbp-drawer-tabs-row">
+            <SegmentedControl<DrawerTabKey>
+              ariaLabel="明细视图切换"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
+                {
+                  value: 'orders',
+                  label: `履约订单 (${ordersData?.summary.totalOrderCount ?? 0})`,
+                },
+                {
+                  value: 'costs',
+                  label: `关联费用 (${costsData?.costs.length ?? 0})`,
+                },
+              ]}
+            />
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {host === 'pacta' && canWrite && activeTab === 'costs' && hostActions?.onRecordCost ? (
+                <Button
+                  variant="secondary"
+                  icon={<Plus size={14} />}
+                  onClick={() =>
+                    hostActions.onRecordCost?.({
+                      scopeKind: anchor.scopeKind,
+                      scopeId: anchor.scopeId,
+                      label: anchor.scopeLabel,
+                    })
+                  }
+                >
+                  登记费用
+                </Button>
+              ) : null}
+              {host === 'richer' && hostActions?.onOpenInPacta ? (
+                <Button
+                  variant="secondary"
+                  icon={<ExternalLink size={14} />}
+                  disabled={!canAccessPacta}
+                  title={canAccessPacta ? '前往 Pacta 办理履约或登记费用' : '当前账号尚未开通 Pacta 访问权限'}
+                  onClick={() =>
+                    hostActions.onOpenInPacta?.({
+                      customerKey: anchor.customerKey,
+                      dealId: anchor.scopeKind === 'deal' ? anchor.scopeId : effectiveParentDeal?.id ?? null,
+                      contractId: anchor.scopeKind === 'contract' ? anchor.scopeId : null,
+                      action: activeTab === 'costs' ? 'record_cost' : 'view',
+                    })
+                  }
+                >
+                  在 Pacta 办理
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          {loading ? (
+            <LoadingState message="正在加载订单与费用明细..." />
+          ) : error ? (
+            <ErrorState message={error} />
+          ) : activeTab === 'orders' ? (
+            <>
+              {ordersData ? (
+                <div className="cbp-drawer-summary-strip">
+                  <div className="cbp-drawer-summary-items">
+                    <span className="cbp-drawer-summary-metric">
+                      订单笔数 <strong>{ordersData.summary.totalOrderCount}</strong>
+                    </span>
+                    <span className="cbp-drawer-summary-metric">
+                      约定总吨
+                      <strong>
+                        {ordersData.summary.totalOrderedTon !== null
+                          ? formatQuantity(ordersData.summary.totalOrderedTon, {
+                              scale: 3,
+                              trimZeros: true,
+                              unit: '吨',
+                            })
+                          : MISSING_VALUE}
+                      </strong>
+                    </span>
+                    <span className="cbp-drawer-summary-metric">
+                      实收总吨
+                      <strong>
+                        {ordersData.summary.totalReceivedTon !== null
+                          ? formatQuantity(ordersData.summary.totalReceivedTon, {
+                              scale: 3,
+                              trimZeros: true,
+                              unit: '吨',
+                            })
+                          : MISSING_VALUE}
+                      </strong>
+                    </span>
+                    {ordersData.summary.contractAmountsByCurrency.map((amt) => (
+                      <span key={amt.currency} className="cbp-drawer-summary-metric">
+                        订单合同额
+                        <strong>{formatMoney(amt.amount, { currency: amt.currency, scale: 2 })}</strong>
+                      </span>
+                    ))}
+                  </div>
+                  {ordersData.summary.missingAmountCount > 0 ? (
+                    <span className="cbp-muted">
+                      另有 {ordersData.summary.missingAmountCount} 笔缺条款单价
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <DataTable
+                ariaLabel="履约订单明细表"
+                columns={orderColumns}
+                rows={ordersData?.orders ?? []}
+                rowKey={(row) => row.id}
+                stickyFirstColumn
+                compact
+                emptyTitle="暂无履约订单"
+                emptyMessage="当前范围内尚未产生发运批次或历史执行记录。"
+              />
+            </>
+          ) : (
+            <>
+              {anchor.scopeKind === 'contract' &&
+              costsData &&
+              costsData.dealBundleCostCount > 0 &&
+              effectiveParentDeal ? (
+                <div className="cbp-bundle-hint" data-testid="cbp-deal-bundle-hint">
+                  <span>
+                    本子业务另有 {costsData.dealBundleCostCount} 笔归组统包费用，点击上方子业务名查看全集。
+                  </span>
+                  <TextAction onClick={() => switchToParentDeal('costs')}>
+                    查看「{effectiveParentDeal.name || effectiveParentDeal.code}」全部费用
+                  </TextAction>
+                </div>
+              ) : null}
+
+              <DataTable
+                ariaLabel="关联费用明细表"
+                columns={costColumns}
+                rows={costsData?.costs ?? []}
+                rowKey={(row) => row.id}
+                stickyFirstColumn
+                compact
+                emptyTitle="暂无关联费用"
+                emptyMessage="当前范围内未登记归组统包费、合同费或订单分摊费用。"
+              />
+
+              {costsData && costsData.summaryByBorneAndCurrency.length > 0 ? (
+                <div className="cbp-cost-footer-summary" data-testid="cbp-cost-summary">
+                  <span>按承担方与币种汇总（仅计本范围分摊额，不双计）：</span>
+                  {costsData.summaryByBorneAndCurrency.map((item) => (
+                    <span key={`${item.borneBy}-${item.currency}`}>
+                      {BORNE_BY_LABELS[item.borneBy]}（{item.itemCount} 笔）
+                      <strong>
+                        {formatMoney(item.totalScopedAmount, { currency: item.currency, scale: 2 })}
+                      </strong>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </Drawer>
+  )
+}

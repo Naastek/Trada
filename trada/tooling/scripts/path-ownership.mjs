@@ -131,6 +131,10 @@ export const CORE_DB_SUBPATH_CONSUMERS = Object.freeze({
     'backend/apps/pacta',
     'backend/apps/richer',
   ]),
+  '@trada/core-db/customer-business': Object.freeze([
+    'backend/apps/pacta',
+    'backend/apps/richer',
+  ]),
   '@trada/core-db/richer-finance': Object.freeze([
     'backend/apps/richer',
   ]),
@@ -198,6 +202,12 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     kind: 'dir',
     scope: 'apps',
     frontendApps: Object.freeze(['passauth', 'folio', 'pacta', 'richer']),
+  }),
+  Object.freeze({
+    path: 'frontend/integrations/customerBusiness',
+    kind: 'dir',
+    scope: 'apps',
+    frontendApps: Object.freeze(['pacta', 'richer']),
   }),
   Object.freeze({
     path: 'frontend/integrations/passAuthSession.ts',
@@ -327,6 +337,38 @@ const SCOPED_SHARED_MODULE_SPECS = [
     scope: 'apps',
     frontendApps: [],
     backendApps: ['folio', 'formdesk', 'pacta', 'richer', 'stoka'],
+    reason: 'owned-runtime-package-source',
+  },
+  {
+    path: 'packages/trada-core-db/src/customerBusinessTypes.ts',
+    packageName: '@trada/core-db',
+    scope: 'apps',
+    frontendApps: [],
+    backendApps: ['pacta', 'richer'],
+    reason: 'owned-runtime-package-source',
+  },
+  {
+    path: 'packages/trada-core-db/src/customerBusinessMath.ts',
+    packageName: '@trada/core-db',
+    scope: 'apps',
+    frontendApps: [],
+    backendApps: ['pacta', 'richer'],
+    reason: 'owned-runtime-package-source',
+  },
+  {
+    path: 'packages/trada-core-db/src/customerBusiness.ts',
+    packageName: '@trada/core-db',
+    scope: 'apps',
+    frontendApps: [],
+    backendApps: ['pacta', 'richer'],
+    reason: 'owned-runtime-package-source',
+  },
+  {
+    path: 'packages/trada-core-db/src/customerBusinessEntry.ts',
+    packageName: '@trada/core-db',
+    scope: 'apps',
+    frontendApps: [],
+    backendApps: ['pacta', 'richer'],
     reason: 'owned-runtime-package-source',
   },
   // @trada/ui leaf modules consumed by a subset of frontends.
