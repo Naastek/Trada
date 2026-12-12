@@ -2022,15 +2022,22 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(mixedOpt.quantityTon).toBe(6)
     expect(alphaMixed!.fulfillmentHub.batches[0]?.orderedQtyTon).toBe(6)
 
-    // When admin views the same mixedBatch without customer filter, both 6t + 4t = 10t are visible;
-    // when admin filters by customerKey=group:fg-alpha, it narrows to 6t!
+    // Admin has Alpha + Beta scope: filtering by customerKey=group:fg-alpha finds mixedBatch,
+    // and BOTH dropdown quantityTon and batch-anchored canvas report admin's full visible 10t (100% consistent!)
     const adminMixedOpt = adminAllOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
     expect(adminMixedOpt.quantityTon).toBe(10)
     const adminAlphaMixedOpt = alphaFilterOptions.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)!
-    expect(adminAlphaMixedOpt.quantityTon).toBe(6)
+    expect(adminAlphaMixedOpt.quantityTon).toBe(10)
+    const adminAlphaMixedCanvas = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: mixedBatch.dispatchBatchId, customerKey: 'group:fg-alpha' },
+    )
+    expect(adminAlphaMixedCanvas!.fulfillmentHub.batches[0]?.orderedQtyTon).toBe(10)
 
-    // Missing tonnage on a visible allocation MUST remain null (never coerced to 0)
-    const unweighedBatch = await createPactaOrderBatch(pool, {
+    // Cross-customer batch where visible Alpha allocation lacks tonnage while whole-line ordered_qty_ton=10t (includes hidden Beta 4t):
+    // BOTH dropdown quantityTon AND batch canvas orderedQtyTon MUST be null (NEVER fall back to whole-line 10t!)
+    const truncatedUnweighedBatch = await createPactaOrderBatch(pool, {
       customerGroupId: 'fg-alpha',
       customerEntityId: 'fe-alpha-sh',
       shipFromWarehouseId: 'fl-wh',
@@ -2042,9 +2049,12 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
         {
           productId: 'fp-oil',
           packageUnit: '箱',
-          orderedBoxQty: 100,
+          unitWeightKg: 20,
+          orderedBoxQty: 500,
+          orderedQtyTon: 10,
           allocations: [
-            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
           ],
         },
       ],
@@ -2052,12 +2062,18 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     await pool.query(
       `UPDATE pacta.contract_allocations
        SET allocated_ordered_qty_ton = NULL, allocated_pickup_qty_ton = NULL, allocated_received_qty_ton = NULL
-       WHERE fulfillment_line_id = $1`,
-      [unweighedBatch.lineIds[0]],
+       WHERE fulfillment_line_id = $1 AND folio_contract_id = $2`,
+      [truncatedUnweighedBatch.lineIds[0], saleA.id],
     )
-    const unweighedOptions = await queryCustomerBusinessLineageOptions(pool, alphaScope)
-    const unweighedOpt = unweighedOptions.batches.find((b) => b.batchId === unweighedBatch.dispatchBatchId)!
-    expect(unweighedOpt.quantityTon).toBeNull()
+    const truncatedOptions = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    const truncatedOpt = truncatedOptions.batches.find((b) => b.batchId === truncatedUnweighedBatch.dispatchBatchId)!
+    expect(truncatedOpt.quantityTon).toBeNull()
+    const truncatedCanvas = await queryCustomerBusinessLineage(
+      pool,
+      alphaScope,
+      { anchorKind: 'batch', anchorId: truncatedUnweighedBatch.dispatchBatchId },
+    )
+    expect(truncatedCanvas!.fulfillmentHub.batches[0]?.orderedQtyTon).toBeNull()
 
     // Alpha-scoped user requesting unauthorized customerKey=group:fg-beta -> returns empty deals/contracts/batches
     const alphaProbeBeta = await queryCustomerBusinessLineageOptions(pool, alphaScope, {

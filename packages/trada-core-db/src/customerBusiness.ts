@@ -74,6 +74,50 @@ export function toNumberOrNull(value: unknown): number | null {
   return Number.isFinite(num) ? num : null
 }
 
+/**
+ * Single source of truth for summarizing a fulfillment line's scoped quantity/tonnage across
+ * `queryCustomerBusinessOrders` (canvas batch cards) and `queryCustomerBusinessLineageOptions` (batch selector):
+ * - Sums all selected allocations when every allocation has a finite value.
+ * - Falls back to the fulfillment line's whole-line value ONLY when `allowLineFallback` is true
+ *   (zero out-of-scope hidden allocations on this line and no peer allocations in the chosen direction excluded).
+ * - Never leaks hidden customers' tonnage and never silently coerces `null` to `0`.
+ */
+export function sumScopedLineField(
+  values: ReadonlyArray<number | null>,
+  lineFallback: number | null,
+  options: { allowLineFallback: boolean; round?: boolean },
+): number | null {
+  if (values.length === 0) {
+    return options.allowLineFallback ? lineFallback : null
+  }
+  let total = 0
+  let hasMissing = false
+  for (const value of values) {
+    if (value === null || !Number.isFinite(value)) {
+      hasMissing = true
+      break
+    }
+    total += value
+  }
+  if (!hasMissing) {
+    return options.round ? round3(total) : total
+  }
+  return options.allowLineFallback ? lineFallback : null
+}
+
+export function computeScopedLineTonnage(input: {
+  visibleSaleTons: ReadonlyArray<number | null>
+  visiblePurchaseTons: ReadonlyArray<number | null>
+  hasHiddenAllocation: boolean
+  lineFallbackTon: number | null
+}): number | null {
+  const chosen = input.visibleSaleTons.length > 0 ? input.visibleSaleTons : input.visiblePurchaseTons
+  return sumScopedLineField(chosen, input.lineFallbackTon, {
+    allowLineFallback: !input.hasHiddenAllocation,
+    round: true,
+  })
+}
+
 export function isScopeEmpty(scope: CustomerBusinessScope): boolean {
   if (scope.mode === 'customer_groups') return scope.allowedFolioGroupIds.length === 0
   if (scope.mode === 'owners') return scope.visibleOwnerAuthUserIds.length === 0
@@ -3616,38 +3660,54 @@ export async function queryCustomerBusinessOrders(
       const targetPurchaseAllocs = purchaseAllocations.filter(
         (a) => a.folioContractId !== null && targetFolioSet.has(a.folioContractId),
       )
-      const summaryAllocs: PanoramaOrderContractAllocation[] =
+      const summaryDirection: 'purchase' | 'sale' =
         options.scopeKind === 'contract'
           ? (anchor.targetContracts[0]?.contractKind === 'purchase'
-              ? targetPurchaseAllocs
+              ? 'purchase'
               : targetSaleAllocs.length > 0
-                ? targetSaleAllocs
-                : targetPurchaseAllocs)
-          : (targetSaleAllocs.length > 0 ? targetSaleAllocs : targetPurchaseAllocs)
+                ? 'sale'
+                : 'purchase')
+          : (targetSaleAllocs.length > 0 ? 'sale' : 'purchase')
+      const summaryAllocs: PanoramaOrderContractAllocation[] =
+        summaryDirection === 'purchase' ? targetPurchaseAllocs : targetSaleAllocs
 
-      const sumOptField = (
-        items: PanoramaOrderContractAllocation[],
-        pick: (a: PanoramaOrderContractAllocation) => number | null,
-        fallback: number | null,
-        round = false,
-      ): number | null => {
-        if (items.length === 0) return fallback
-        if (items.length === 1) return pick(items[0]!) ?? fallback
-        let total = 0
-        for (const item of items) {
-          const v = pick(item)
-          if (v === null) return null
-          total += v
-        }
-        return round ? round3(total) : total
-      }
+      const totalVisibleInDirection =
+        summaryDirection === 'purchase' ? purchaseAllocations.length : saleAllocations.length
+      const allowLineFallback =
+        maskedPurchaseAllocationCount === 0 &&
+        maskedSaleAllocationCount === 0 &&
+        summaryAllocs.length === totalVisibleInDirection
 
-      const orderedBox = sumOptField(summaryAllocs, (a) => a.orderedBoxQty, toNumberOrNull(first.ordered_box_qty))
-      const pickupBox = sumOptField(summaryAllocs, (a) => a.pickupBoxQty, toNumberOrNull(first.pickup_box_qty))
-      const receivedBox = sumOptField(summaryAllocs, (a) => a.receivedBoxQty, toNumberOrNull(first.received_box_qty))
-      const orderedTon = sumOptField(summaryAllocs, (a) => a.orderedQtyTon, toNumberOrNull(first.ordered_qty_ton), true)
-      const pickupTon = sumOptField(summaryAllocs, (a) => a.pickupQtyTon, toNumberOrNull(first.pickup_qty_ton), true)
-      const receivedTon = sumOptField(summaryAllocs, (a) => a.receivedQtyTon, toNumberOrNull(first.received_qty_ton), true)
+      const orderedBox = sumScopedLineField(
+        summaryAllocs.map((a) => a.orderedBoxQty),
+        toNumberOrNull(first.ordered_box_qty),
+        { allowLineFallback },
+      )
+      const pickupBox = sumScopedLineField(
+        summaryAllocs.map((a) => a.pickupBoxQty),
+        toNumberOrNull(first.pickup_box_qty),
+        { allowLineFallback },
+      )
+      const receivedBox = sumScopedLineField(
+        summaryAllocs.map((a) => a.receivedBoxQty),
+        toNumberOrNull(first.received_box_qty),
+        { allowLineFallback },
+      )
+      const orderedTon = sumScopedLineField(
+        summaryAllocs.map((a) => a.orderedQtyTon),
+        toNumberOrNull(first.ordered_qty_ton),
+        { allowLineFallback, round: true },
+      )
+      const pickupTon = sumScopedLineField(
+        summaryAllocs.map((a) => a.pickupQtyTon),
+        toNumberOrNull(first.pickup_qty_ton),
+        { allowLineFallback, round: true },
+      )
+      const receivedTon = sumScopedLineField(
+        summaryAllocs.map((a) => a.receivedQtyTon),
+        toNumberOrNull(first.received_qty_ton),
+        { allowLineFallback, round: true },
+      )
 
       let orderCurrency: string | null = null
       let orderAmountText: string | null = null
