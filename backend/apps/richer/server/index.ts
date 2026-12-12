@@ -26,6 +26,12 @@ await syncFolioMasterDataToRicher(pool).catch((error) => {
 })
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
+await businessRepository.ensureReminderSettlementTable().catch((error) => {
+  console.warn('[richer-reminder-schema]', error instanceof Error ? error.message : String(error))
+})
+await businessRepository.ensureExternalDataSynced().catch((error) => {
+  console.warn('[richer-startup-external-sync]', error instanceof Error ? error.message : String(error))
+})
 const inputDraftRepository = new PostgresInputDraftRepository(pool)
 const documentStorage = new FileDocumentStorage(config.storageDir, config.folioStorageDir)
 const apiSettingsStore = new EncryptedFileApiSettingsStore(

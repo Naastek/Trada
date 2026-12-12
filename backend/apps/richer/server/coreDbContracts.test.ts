@@ -508,6 +508,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
          ('folio-dual-1', 'entities', 'FE-000101', '{"全名":"双角色往来科技有限公司","主体用途":["往来主体"],"往来角色":["客户"]}'::jsonb, 'available'),
          ('folio-own-only-1', 'entities', 'FE-000102', '{"全名":"仅我方主体公司","主体用途":["我方主体"]}'::jsonb, 'available')`,
       )
+      await repo.ensureExternalDataSynced()
       const partiesRes = await request(app)
         .get('/api/parties')
         .set('Cookie', 'passauth_session=ok')
@@ -614,7 +615,8 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         actorDisplayName: admin.displayName,
       })
 
-      // First GET /api/legal-contracts syncs both into public.legal_contracts
+      // Explicit sync populates public.legal_contracts; GET /api/legal-contracts stays pure read-only
+      await repo.ensureExternalDataSynced()
       const listRes1 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
       const syncedList1 = listRes1.body.legalContracts as Array<{
         id: string
@@ -688,6 +690,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         actorAuthUserId: admin.authUserId,
         actorDisplayName: admin.displayName,
       })
+      await repo.ensureExternalDataSynced()
 
       // Re-reading reflects Folio updates while preserving Richer's dealId
       const listRes3 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
@@ -789,7 +792,8 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         },
       })
 
-      // 1. Initial read syncs commercial terms & contract_lines 1:1
+      // 1. Explicit sync aligns commercial terms & contract_lines 1:1; GET /api/legal-contracts stays pure read-only
+      await repo.ensureExternalDataSynced()
       const res1 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
       expect(res1.body.legalContracts).toHaveLength(1)
       const lc = res1.body.legalContracts[0]
@@ -831,6 +835,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         status: 'active',
         actorAuthUserId: admin.authUserId,
       })
+      await repo.ensureExternalDataSynced()
       await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
       const linesAfterStage = (await pool.query('SELECT unit_price FROM contract_lines WHERE contract_id = $1 ORDER BY sort_order ASC', [lc.id])).rows
       expect(linesAfterStage).toHaveLength(2)
@@ -853,6 +858,7 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         status: 'active',
         actorAuthUserId: admin.authUserId,
       })
+      await repo.ensureExternalDataSynced()
       const resLocked = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
       expect(resLocked.body.legalContracts[0].currency).toBe('CNY')
       expect(Number(resLocked.body.legalContracts[0].totalAmount)).toBe(220000)

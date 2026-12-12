@@ -11,10 +11,11 @@ import {
   recordPactaReceipt,
 } from '@trada/core-db/pacta-fulfillment'
 import { ensureCoreSchema } from '@trada/core-db/folio-read'
-import { listActiveOverrideRetroactiveGrants } from '@trada/core-db/richer-finance'
+import { listActiveOverrideRetroactiveGrants, type RicherFulfillmentFeedItem } from '@trada/core-db/richer-finance'
 import { createApp } from './createApp.js'
 import type { Execution, LegalContract } from './domain.js'
 import { FileDocumentStorage } from './documentStorage.js'
+import { pairFeedItemAllocations } from './pactaFulfillment.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { PostgresProfileRepository } from './profileRepository.js'
 
@@ -1154,6 +1155,111 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       // Grant for exec1 is now consumed
       const remainingGrants = await listActiveOverrideRetroactiveGrants(pool, [exec1.id, exec2.id])
       expect(remainingGrants).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[V2 Wave 1B] aligns Richer pairFeedItemAllocations with canonical MxN truth: never fabricates 1:1 FIFO pairs for ambiguous 60/40 x 50/50 lines, and honors explicit paired_allocation_id', () => {
+    const baseItem: RicherFulfillmentFeedItem = {
+      fulfillmentLineId: 'fl-mxn-1',
+      dispatchBatchId: 'db-mxn-1',
+      batchCode: 'DB-MXN-1',
+      businessType: 'normal_trade',
+      fulfillmentStatus: 'in_transit',
+      pickupStatus: 'picked_up',
+      receiptStatus: 'pending_receipt',
+      productId: 'f-prod-1',
+      packageUnit: '箱',
+      unitWeightKg: 16,
+      orderedBoxQty: 100,
+      orderedQtyTon: 1.6,
+      pickupBoxQty: 100,
+      pickupQtyTon: 1.6,
+      receivedBoxQty: null,
+      receivedQtyTon: null,
+      varianceBoxQty: null,
+      varianceReason: null,
+      returnDisposition: null,
+      orderDate: '2026-06-01',
+      pickupDate: '2026-06-02',
+      shippingDate: '2026-06-02',
+      arrivalDate: '2026-06-05',
+      actualReceivedDate: null,
+      vehicleGroup: null,
+      purchaseAllocations: [
+        { allocationId: 'pa-1', folioContractId: 'fc-p1', pairedAllocationId: null, allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'pa-2', folioContractId: 'fc-p2', pairedAllocationId: null, allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+      saleAllocations: [
+        { allocationId: 'sa-1', folioContractId: 'fc-s1', pairedAllocationId: null, allocatedOrderedBoxQty: 50, allocatedPickupBoxQty: 50, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'sa-2', folioContractId: 'fc-s2', pairedAllocationId: null, allocatedOrderedBoxQty: 50, allocatedPickupBoxQty: 50, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+    }
+
+    // Ambiguous 2x2 without paired_allocation_id -> ZERO 1:1 paired units (NO 50/10/40 FIFO fabrication!)
+    const ambiguousUnits = pairFeedItemAllocations(baseItem)
+    expect(ambiguousUnits.filter((u) => u.purchaseAllocationId && u.saleAllocationId)).toHaveLength(0)
+    expect(ambiguousUnits.filter((u) => u.purchaseAllocationId && !u.saleAllocationId).map((u) => [u.purchaseAllocationId, u.orderedQty])).toEqual([
+      ['pa-1', 60],
+      ['pa-2', 40],
+    ])
+    expect(ambiguousUnits.filter((u) => !u.purchaseAllocationId && u.saleAllocationId).map((u) => [u.saleAllocationId, u.orderedQty])).toEqual([
+      ['sa-1', 50],
+      ['sa-2', 50],
+    ])
+
+    // Explicit conserved paired_allocation_id (60<->60, 40<->40) -> strictly 2 deterministic paired units!
+    const explicitItem: RicherFulfillmentFeedItem = {
+      ...baseItem,
+      purchaseAllocations: [
+        { allocationId: 'pa-1', folioContractId: 'fc-p1', pairedAllocationId: 'sa-1', allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'pa-2', folioContractId: 'fc-p2', pairedAllocationId: 'sa-2', allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+      saleAllocations: [
+        { allocationId: 'sa-1', folioContractId: 'fc-s1', pairedAllocationId: 'pa-1', allocatedOrderedBoxQty: 60, allocatedPickupBoxQty: 60, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+        { allocationId: 'sa-2', folioContractId: 'fc-s2', pairedAllocationId: 'pa-2', allocatedOrderedBoxQty: 40, allocatedPickupBoxQty: 40, allocatedReceivedBoxQty: null, allocationStatus: 'confirmed' },
+      ],
+    }
+    const explicitUnits = pairFeedItemAllocations(explicitItem)
+    expect(explicitUnits).toHaveLength(2)
+    expect(explicitUnits.map((u) => [u.purchaseAllocationId, u.saleAllocationId, u.orderedQty])).toEqual([
+      ['pa-1', 'sa-1', 60],
+      ['pa-2', 'sa-2', 40],
+    ])
+  })
+
+  it('[V2 Wave 1B] GET /api/bootstrap executes ZERO write/sync SQL on 200 and on If-None-Match 304', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-bootstrap-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: { authOverride: { ...admin, username: 'admin' } },
+      })
+      const cookie = 'passauth_session=ok'
+
+      const executedSql: string[] = []
+      const origQuery = pool.query.bind(pool)
+      pool.query = ((sql: unknown, ...rest: unknown[]) => {
+        if (typeof sql === 'string') executedSql.push(sql)
+        return origQuery(sql as never, ...(rest as []))
+      }) as typeof pool.query
+
+      const first = await request(app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+      const etag = first.headers.etag
+      expect(etag).toBeTruthy()
+      const writeSqlOn200 = executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s))
+      expect(writeSqlOn200).toHaveLength(0)
+
+      executedSql.length = 0
+      await request(app).get('/api/bootstrap').set('Cookie', cookie).set('If-None-Match', etag).expect(304)
+      const writeSqlOn304 = executedSql.filter((s) => /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/i.test(s))
+      expect(writeSqlOn304).toHaveLength(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

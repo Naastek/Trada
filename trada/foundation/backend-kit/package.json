@@ -26,6 +26,10 @@
       "types": "./dist/capabilityPermissions.d.ts",
       "default": "./dist/capabilityPermissions.js"
     },
+    "./conditionalJson": {
+      "types": "./dist/conditionalJson.d.ts",
+      "default": "./dist/conditionalJson.js"
+    },
     "./httpError": {
       "types": "./dist/httpError.d.ts",
       "default": "./dist/httpError.js"

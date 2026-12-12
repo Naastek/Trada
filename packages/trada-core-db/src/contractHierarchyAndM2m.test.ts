@@ -744,4 +744,250 @@ describe('Allocation math, reconciliation schedule & price-free M2M matrix isola
     await expect(pool.query(`SELECT 1 FROM folio.contract_supply_links LIMIT 0`)).rejects.toThrow()
     await expect(pool.query(`SELECT 1 FROM folio.override_retroactive_grants LIMIT 0`)).rejects.toThrow()
   })
+
+  it('[V2 Wave 1B] conserves delivered qty across sibling supply links, keeps null plannedQuantity as null, and never swallows non-42P01 DB errors', async () => {
+    const pool = createTestPool()
+    await seedMaster(pool)
+
+    const pContract = await createFolioContract(pool, {
+      title: '双预占防翻倍采购合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['sup-1'],
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 300, agreedUnit: '箱' }],
+    })
+    const sContract = await createFolioContract(pool, {
+      title: '双预占防翻倍销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-1',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 300, agreedUnit: '箱' }],
+    })
+
+    // Two sibling supply links on the exact same (purchase, sale, product): 50 + 50
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: pContract.id,
+      salesContractId: sContract.id,
+      productId: 'prod-1',
+      deliveryMode: 'direct_ship',
+      costSourceMode: 'contract_tier',
+      plannedQuantity: 50,
+    })
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: pContract.id,
+      salesContractId: sContract.id,
+      productId: 'prod-1',
+      deliveryMode: 'direct_ship',
+      costSourceMode: 'contract_tier',
+      plannedQuantity: 50,
+    })
+
+    // Actual shipped quantity = 40 (MUST NOT become 80 across the 2 links!)
+    const batch1 = await createPactaOrderBatch(pool, {
+      actorAuthUserId: 'u-1',
+      businessType: 'normal_trade',
+      lines: [
+        {
+          productId: 'prod-1',
+          orderedBoxQty: 40,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: pContract.id, allocatedOrderedBoxQty: 40 },
+            { contractDirection: 'sale', folioContractId: sContract.id, allocatedOrderedBoxQty: 40 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch1.dispatchBatchId, {
+      pickupDate: '2026-04-10',
+      vehicles: [{ vehicleNumber: '沪D10001', lineUpdates: [{ fulfillmentLineId: batch1.lineIds[0]!, pickupBoxQty: 40 }] }],
+    })
+
+    const matrix40 = await buildPriceFreeAllocationMatrix(pool, { perspective: 'purchase' })
+    const row40 = matrix40.rows.find((r) => r.contractId === pContract.id)!
+    expect(row40.salesDeliveredQty).toBe(40) // strictly 40, NEVER 80!
+    expect(row40.salesReservedPendingQty).toBe(60) // strictly 10 + 50 = 60, NEVER 20!
+    expect(row40.salesAllocatedQty).toBe(100)
+    const linkChildren40 = row40.children.filter((c) => c.rowKey.startsWith('link:'))
+    expect(linkChildren40).toHaveLength(2)
+    expect(linkChildren40[0]!.deliveredQty).toBe(40)
+    expect(linkChildren40[0]!.reservedPendingQty).toBe(10)
+    expect(linkChildren40[1]!.deliveredQty).toBe(0)
+    expect(linkChildren40[1]!.reservedPendingQty).toBe(50)
+
+    // Ship another 80 (total actual delivered = 120 > 50 + 50 = 100): excess 20 must go to direct excess edge!
+    const batch2 = await createPactaOrderBatch(pool, {
+      actorAuthUserId: 'u-1',
+      businessType: 'normal_trade',
+      lines: [
+        {
+          productId: 'prod-1',
+          orderedBoxQty: 80,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: pContract.id, allocatedOrderedBoxQty: 80 },
+            { contractDirection: 'sale', folioContractId: sContract.id, allocatedOrderedBoxQty: 80 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch2.dispatchBatchId, {
+      pickupDate: '2026-04-11',
+      vehicles: [{ vehicleNumber: '沪D10002', lineUpdates: [{ fulfillmentLineId: batch2.lineIds[0]!, pickupBoxQty: 80 }] }],
+    })
+
+    const matrix120 = await buildPriceFreeAllocationMatrix(pool, { perspective: 'purchase' })
+    const row120 = matrix120.rows.find((r) => r.contractId === pContract.id)!
+    expect(row120.salesDeliveredQty).toBe(120)
+    expect(row120.salesReservedPendingQty).toBe(0)
+    expect(row120.children.reduce((acc, c) => acc + c.deliveredQty, 0)).toBe(120)
+    expect(row120.children.some((c) => c.rowKey.startsWith('delivered-excess:') && c.deliveredQty === 20)).toBe(true)
+
+    // Null plannedQuantity MUST stay null (never silently coerced to 0!)
+    const pNull = await createFolioContract(pool, {
+      title: '未知预占采购合同',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['sup-1'],
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 200, agreedUnit: '箱' }],
+    })
+    const sNull = await createFolioContract(pool, {
+      title: '未知预占销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-1',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 200, agreedUnit: '箱' }],
+    })
+    await createFolioContractSupplyLink(pool, {
+      purchaseContractId: pNull.id,
+      salesContractId: sNull.id,
+      productId: 'prod-1',
+      deliveryMode: 'direct_ship',
+      costSourceMode: 'contract_tier',
+      plannedQuantity: null,
+    })
+    const matrixNull = await buildPriceFreeAllocationMatrix(pool, { perspective: 'purchase' })
+    const rowNull = matrixNull.rows.find((r) => r.contractId === pNull.id)!
+    const childNull = rowNull.children.find((c) => c.rowKey.startsWith('link:'))!
+    expect(childNull.reservedPendingQty).toBeNull()
+    expect(childNull.matchedTotalQty).toBeNull()
+    expect(rowNull.salesReservedPendingQty).toBeNull()
+    expect(rowNull.salesAllocatedQty).toBeNull()
+    expect(rowNull.unallocatedBalanceQty).toBeNull()
+
+    // Read path MUST execute ZERO DDL (no CREATE/ALTER/UPDATE during listFolioContractSupplyLinks / buildPriceFreeAllocationMatrix)
+    const executedSql: string[] = []
+    const spyClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        executedSql.push(sql)
+        return pool.query(sql, params)
+      },
+    }
+    await buildPriceFreeAllocationMatrix(spyClient, { perspective: 'purchase' })
+    expect(executedSql.some((s) => /\b(CREATE|ALTER|UPDATE|INSERT|DELETE)\b/i.test(s))).toBe(false)
+
+    // Non-42P01/3F000 DB errors MUST throw loudly instead of silently returning empty rows!
+    const permDeniedClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        if (sql.includes('pacta.contract_allocations') && !sql.includes('information_schema')) {
+          throw Object.assign(new Error('permission denied for table contract_allocations'), { code: '42501' })
+        }
+        return pool.query(sql, params)
+      },
+    }
+    await expect(buildPriceFreeAllocationMatrix(permDeniedClient, { perspective: 'purchase' })).rejects.toThrow(/permission denied/)
+
+    const supplyLinksTimeoutClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        if (sql.includes('folio.contract_supply_links')) {
+          throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' })
+        }
+        return pool.query(sql, params)
+      },
+    }
+    await expect(buildPriceFreeAllocationMatrix(supplyLinksTimeoutClient, { perspective: 'purchase' })).rejects.toThrow(/timeout/)
+  })
+
+  it('[V2 Wave 1B] never fabricates 1:1 pairDelivered edges for ambiguous 2x2 (60/40 x 50/50) lines without paired_allocation_id', async () => {
+    const pool = createTestPool()
+    await seedMaster(pool)
+
+    const p1 = await createFolioContract(pool, {
+      title: '多采 P1',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['sup-1'],
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 100, agreedUnit: '箱' }],
+    })
+    const p2 = await createFolioContract(pool, {
+      title: '多采 P2',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['sup-1'],
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 100, agreedUnit: '箱' }],
+    })
+    const s1 = await createFolioContract(pool, {
+      title: '多销 S1',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-1',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 100, agreedUnit: '箱' }],
+    })
+    const s2 = await createFolioContract(pool, {
+      title: '多销 S2',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-1'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-1',
+      productQuotas: [{ productId: 'prod-1', agreedQuantity: 100, agreedUnit: '箱' }],
+    })
+
+    const batch = await createPactaOrderBatch(pool, {
+      actorAuthUserId: 'u-1',
+      businessType: 'normal_trade',
+      lines: [
+        {
+          productId: 'prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: p1.id, allocatedOrderedBoxQty: 60 },
+            { contractDirection: 'purchase', folioContractId: p2.id, allocatedOrderedBoxQty: 40 },
+            { contractDirection: 'sale', folioContractId: s1.id, allocatedOrderedBoxQty: 50 },
+            { contractDirection: 'sale', folioContractId: s2.id, allocatedOrderedBoxQty: 50 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-04-12',
+      vehicles: [{ vehicleNumber: '沪E10001', lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+
+    // Purchase perspective: each purchase keeps its true used qty (60 / 40), ZERO fabricated 30/30 or 20/20 pair edges!
+    const pMatrix = await buildPriceFreeAllocationMatrix(pool, { perspective: 'purchase' })
+    const p1Row = pMatrix.rows.find((r) => r.contractId === p1.id)!
+    const p2Row = pMatrix.rows.find((r) => r.contractId === p2.id)!
+    expect(p1Row.purchaseUsedQty).toBe(60)
+    expect(p2Row.purchaseUsedQty).toBe(40)
+    expect(p1Row.children.filter((c) => c.rowType === 'contract_link')).toHaveLength(0)
+    expect(p2Row.children.filter((c) => c.rowType === 'contract_link')).toHaveLength(0)
+
+    // Sales perspective (even when permission-scoped to only s1!): s1 keeps its real delivered=50, ZERO fabricated 1:1 edges!
+    const sMatrixScoped = await buildPriceFreeAllocationMatrix(pool, {
+      perspective: 'sales',
+      allowedContractIds: new Set([s1.id]),
+    })
+    expect(sMatrixScoped.rows).toHaveLength(1)
+    expect(sMatrixScoped.rows[0]!.salesDeliveredQty).toBe(50)
+    expect(sMatrixScoped.rows[0]!.children.filter((c) => c.rowType === 'contract_link')).toHaveLength(0)
+  })
 })

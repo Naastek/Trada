@@ -23,6 +23,8 @@ import {
   folioProductDisplayName,
 } from './folioFields.js'
 import { ensureContractHierarchyAndM2mSchema, ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
+import { safeCoreTableColumns } from './businessCosts.js'
+import { isMissingRelationOrSchemaError } from './allocationPairing.js'
 
 export type PactaSourceKind = 'pacta_native' | 'formdesk_sync' | 'historical_import'
 export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
@@ -591,6 +593,7 @@ export interface RicherFulfillmentFeedItem {
   purchaseAllocations: Array<{
     allocationId: string
     folioContractId: string
+    pairedAllocationId?: string | null
     allocatedOrderedBoxQty: number
     allocatedPickupBoxQty: number | null
     allocatedReceivedBoxQty: number | null
@@ -599,6 +602,7 @@ export interface RicherFulfillmentFeedItem {
   saleAllocations: Array<{
     allocationId: string
     folioContractId: string
+    pairedAllocationId?: string | null
     allocatedOrderedBoxQty: number
     allocatedPickupBoxQty: number | null
     allocatedReceivedBoxQty: number | null
@@ -2649,7 +2653,10 @@ export async function listStokaCustomerOrdersProjection(
   const hasPacta = await client
     .query(`SELECT 1 FROM pacta.fulfillment_lines LIMIT 0`)
     .then(() => true)
-    .catch(() => false)
+    .catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) return false
+      throw err
+    })
   if (!hasPacta) return []
 
   const conditions = [
@@ -2883,7 +2890,10 @@ export async function listRicherFulfillmentFeed(
   const hasPacta = await client
     .query(`SELECT 1 FROM pacta.fulfillment_lines LIMIT 0`)
     .then(() => true)
-    .catch(() => false)
+    .catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) return false
+      throw err
+    })
   if (!hasPacta) return []
 
   const conditions = [`db.fulfillment_status <> 'cancelled'`, `db.deleted_at IS NULL`, `fl.pickup_status <> 'cancelled'`]
@@ -2985,6 +2995,8 @@ export async function listRicherFulfillmentFeed(
 
   const lineIds = rows.map((r) => r.fulfillment_line_id)
   const placeholders = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+  const caCols = await safeCoreTableColumns(client, 'pacta', 'contract_allocations')
+  const hasPairedAllocCol = caCols.has('paired_allocation_id')
   const allocRows = (
     await client.query<
       QueryResultRow & {
@@ -2992,6 +3004,7 @@ export async function listRicherFulfillmentFeed(
         fulfillment_line_id: string
         contract_direction: PactaContractDirection
         folio_contract_id: string
+        paired_allocation_id: string | null
         allocated_ordered_box_qty: number
         allocated_pickup_box_qty: number | null
         allocated_received_box_qty: number | null
@@ -2999,6 +3012,7 @@ export async function listRicherFulfillmentFeed(
       }
     >(
       `SELECT id, fulfillment_line_id, contract_direction, folio_contract_id,
+              ${hasPairedAllocCol ? 'paired_allocation_id' : 'NULL::text AS paired_allocation_id'},
               allocated_ordered_box_qty, allocated_pickup_box_qty, allocated_received_box_qty, allocation_status
        FROM pacta.contract_allocations
        WHERE fulfillment_line_id IN (${placeholders}) AND allocation_status = 'confirmed' AND folio_contract_id IS NOT NULL
@@ -3013,6 +3027,7 @@ export async function listRicherFulfillmentFeed(
     const entry = {
       allocationId: alloc.id,
       folioContractId: alloc.folio_contract_id,
+      pairedAllocationId: alloc.paired_allocation_id ? String(alloc.paired_allocation_id) : null,
       allocatedOrderedBoxQty: Number(alloc.allocated_ordered_box_qty),
       allocatedPickupBoxQty: alloc.allocated_pickup_box_qty == null ? null : Number(alloc.allocated_pickup_box_qty),
       allocatedReceivedBoxQty: alloc.allocated_received_box_qty == null ? null : Number(alloc.allocated_received_box_qty),

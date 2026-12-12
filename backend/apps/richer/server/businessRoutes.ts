@@ -603,9 +603,6 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   }
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (!request.readonlyPreview) {
-      await repository.ensureExternalDataSynced?.()
-    }
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
     const [recognizeContracts, recognitionSettings] = await Promise.all([

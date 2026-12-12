@@ -1,4 +1,5 @@
 import type { QueryResultRow } from 'pg'
+import { resolveFulfillmentLinePairing } from './allocationPairing.js'
 import {
   formatFenToMoney,
   parseMoneyToFen,
@@ -2145,80 +2146,48 @@ export async function loadScopedGraph(
       }
     }
 
-    // Record verified fulfilled purchase-sale pairs per fulfillment_line
+    // Record verified fulfilled purchase-sale pairs per fulfillment_line using canonical pairing rules
     for (const [lineId, sides] of lineAllocSides.entries()) {
       if (sides.purchases.length === 0 || sides.sales.length === 0) continue
-
-      const pairedPIds = new Set<string>()
-      const pairedSIds = new Set<string>()
-      const saleById = new Map(sides.sales.map((s) => [s.allocationId, s]))
-
-      // 1) Explicit paired_allocation_id 1:1 pairs
-      for (const p of sides.purchases) {
-        const matchedSale =
-          (p.pairedAllocationId ? saleById.get(p.pairedAllocationId) : undefined) ??
-          sides.sales.find((s) => s.pairedAllocationId === p.allocationId)
-        if (!matchedSale) continue
-        pairedPIds.add(p.allocationId)
-        pairedSIds.add(matchedSale.allocationId)
-        const pairTon =
-          p.ton !== null && matchedSale.ton !== null
-            ? Math.min(p.ton, matchedSale.ton)
-            : (p.ton ?? matchedSale.ton)
-        recordFulfilledPair(p.fid, matchedSale.fid, pairTon, true)
-        const pContract = contractsByFolioId.get(p.fid)
-        if (pContract) pContract.linkedSaleFolioIds.add(matchedSale.fid)
-      }
-
-      // 2) Remaining unpaired allocations on this line
-      const remPurchases = sides.purchases.filter((p) => !pairedPIds.has(p.allocationId))
-      const remSales = sides.sales.filter((s) => !pairedSIds.has(s.allocationId))
-      if (remPurchases.length === 0 || remSales.length === 0) continue
 
       const trueCounts = trueLineSideCounts.get(lineId) ?? {
         purchaseCount: sides.purchases.length,
         saleCount: sides.sales.length,
       }
-      const trueRemP = Math.max(remPurchases.length, trueCounts.purchaseCount - pairedPIds.size)
-      const trueRemS = Math.max(remSales.length, trueCounts.saleCount - pairedSIds.size)
+      const pairing = resolveFulfillmentLinePairing({
+        purchases: sides.purchases.map((p) => ({
+          allocationId: p.allocationId,
+          pairedAllocationId: p.pairedAllocationId,
+          qty: p.ton,
+          fid: p.fid,
+        })),
+        sales: sides.sales.map((s) => ({
+          allocationId: s.allocationId,
+          pairedAllocationId: s.pairedAllocationId,
+          qty: s.ton,
+          fid: s.fid,
+        })),
+        truePurchaseCount: trueCounts.purchaseCount,
+        trueSaleCount: trueCounts.saleCount,
+      })
 
-      if (trueRemP === 1 && trueRemS === 1) {
-        // Strictly 1 purchase <-> 1 sale in DB: bounded by min(purchaseTon, saleTon)
-        const p = remPurchases[0]!
-        const s = remSales[0]!
-        const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : (p.ton ?? s.ton)
-        recordFulfilledPair(p.fid, s.fid, pairTon, true)
-        const pContract = contractsByFolioId.get(p.fid)
-        if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
-      } else if (trueRemP === 1 && trueRemS > 1) {
-        // Strictly 1 purchase in DB feeding multiple sales: each sale's supplied ton = min(p.ton, s.ton)
-        const p = remPurchases[0]!
-        for (const s of remSales) {
-          const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : s.ton
-          recordFulfilledPair(p.fid, s.fid, pairTon, true)
-          const pContract = contractsByFolioId.get(p.fid)
-          if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
-        }
-      } else if (trueRemP > 1 && trueRemS === 1) {
-        // Multiple purchases feeding strictly 1 sale in DB: each purchase's supplied ton = min(p.ton, s.ton)
-        const s = remSales[0]!
-        for (const p of remPurchases) {
-          const pairTon = p.ton !== null && s.ton !== null ? Math.min(p.ton, s.ton) : p.ton
-          recordFulfilledPair(p.fid, s.fid, pairTon, true)
-          const pContract = contractsByFolioId.get(p.fid)
-          if (pContract) pContract.linkedSaleFolioIds.add(s.fid)
-        }
-      } else {
+      for (const pair of pairing.deterministicPairs) {
+        recordFulfilledPair(pair.purchase.fid, pair.sale.fid, pair.qty, true)
+        const pContract = contractsByFolioId.get(pair.purchase.fid)
+        if (pContract) pContract.linkedSaleFolioIds.add(pair.sale.fid)
+      }
+
+      if (pairing.ambiguousPairs.length > 0) {
         // Multi-purchase (>1) x Multi-sale (>1) in DB without paired_allocation_id:
         // Mark co-fulfilled evidence, but NEVER fabricate 1:1 paired tonnage (must remain null).
-        const distinctP = [...new Set(remPurchases.map((x) => x.fid))]
-        const distinctS = [...new Set(remSales.map((x) => x.fid))]
-        for (const pFid of distinctP) {
-          for (const sFid of distinctS) {
-            recordFulfilledPair(pFid, sFid, null, false)
-            const pContract = contractsByFolioId.get(pFid)
-            if (pContract) pContract.linkedSaleFolioIds.add(sFid)
-          }
+        const seenPairs = new Set<string>()
+        for (const pair of pairing.ambiguousPairs) {
+          const dedupKey = `${pair.purchase.fid}::${pair.sale.fid}`
+          if (seenPairs.has(dedupKey)) continue
+          seenPairs.add(dedupKey)
+          recordFulfilledPair(pair.purchase.fid, pair.sale.fid, null, false)
+          const pContract = contractsByFolioId.get(pair.purchase.fid)
+          if (pContract) pContract.linkedSaleFolioIds.add(pair.sale.fid)
         }
       }
     }

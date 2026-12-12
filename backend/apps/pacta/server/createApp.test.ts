@@ -2002,9 +2002,8 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .get(`/api/contract-editor/contracts/${otherGroupSale.id}/override-impact`)
       .expect(403)
 
-    // [Blocker 6C] Supply-link creation, update & release enforce both actor RBAC and customer-group scope!
-    // Admin creates a supply link on otherGroupSale (grp-other)
-    const adminOtherLink = await request(adminApp)
+    // [V2 Wave 1B] Manual supply-link write endpoints are retired (410 Gone); read-only GET remains scoped!
+    await request(adminApp)
       .post('/api/supply-links')
       .send({
         purchaseContractId: purchaseContract.id,
@@ -2014,11 +2013,15 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
         costSourceMode: 'contract_tier',
         plannedQuantity: 50,
       })
-      .expect(201)
-    const otherLinkId = adminOtherLink.body.link.id as string
-
-    // Admin creates a supply link on grp-zx
-    const adminZxLink = await request(adminApp)
+      .expect(410)
+    await request(adminApp)
+      .patch('/api/supply-links/any-link-id')
+      .send({ plannedQuantity: 80 })
+      .expect(410)
+    await request(adminApp)
+      .delete('/api/supply-links/any-link-id')
+      .expect(410)
+    await request(dispApp)
       .post('/api/supply-links')
       .send({
         purchaseContractId: purchaseContract.id,
@@ -2026,47 +2029,19 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
         productId: 'prod-16',
         deliveryMode: 'direct_ship',
         costSourceMode: 'contract_tier',
-        plannedQuantity: 100,
-      })
-      .expect(201)
-    const zxLinkId = adminZxLink.body.link.id as string
-
-    // disp-zx CANNOT create, patch, or delete a supply link touching grp-other -> 403
-    await request(dispApp)
-      .post('/api/supply-links')
-      .send({
-        purchaseContractId: purchaseContract.id,
-        salesContractId: otherGroupSale.id,
-        productId: 'prod-20',
-        deliveryMode: 'direct_ship',
-        costSourceMode: 'contract_tier',
         plannedQuantity: 20,
       })
-      .expect(403)
-    await request(dispApp)
-      .patch(`/api/supply-links/${otherLinkId}`)
-      .send({ plannedQuantity: 80 })
-      .expect(403)
-    await request(dispApp)
-      .delete(`/api/supply-links/${otherLinkId}`)
-      .expect(403)
-
-    // Readonly viewer (lacking pacta.fulfillment.write) CANNOT mutate even grp-zx supply links -> 403
+      .expect(410)
     await request(viewerApp)
-      .patch(`/api/supply-links/${zxLinkId}`)
+      .patch('/api/supply-links/any-link-id')
       .send({ plannedQuantity: 120 })
-      .expect(403)
+      .expect(410)
     await request(viewerApp)
-      .delete(`/api/supply-links/${zxLinkId}`)
-      .expect(403)
+      .delete('/api/supply-links/any-link-id')
+      .expect(410)
 
-    // Authorized disp-zx CAN update & release grp-zx supply link -> 200
-    await request(dispApp)
-      .patch(`/api/supply-links/${zxLinkId}`)
-      .send({ plannedQuantity: 120 })
-      .expect(200)
-    await request(dispApp)
-      .delete(`/api/supply-links/${zxLinkId}`)
-      .expect(204)
+    // Historical read-only GET /api/supply-links continues to work and enforces customer-group scope
+    const listRes = await request(dispApp).get('/api/supply-links').expect(200)
+    expect(Array.isArray(listRes.body.links)).toBe(true)
   })
 })

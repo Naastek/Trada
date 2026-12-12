@@ -4,7 +4,10 @@ import {
   type PactaContractFulfillmentProgress,
   type StokaCustomerOrderProjection,
 } from '@trada/core-db/stoka-projection'
-import { type Queryable as CoreDbQueryable } from '@trada/core-db/folio-read'
+import {
+  isMissingRelationOrSchemaError,
+  type Queryable as CoreDbQueryable,
+} from '@trada/core-db/folio-read'
 import { dateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
@@ -250,9 +253,10 @@ function boxesToTon(boxes: number | null, weightKg: number | null, explicitTon: 
 
 /**
  * Checks whether Pacta fulfillment tables exist and hold at least one dispatch batch.
- * Returns false gracefully when running against minimal unit-test mocks or before
- * Pacta orders are populated/migrated, enabling seamless fallback to legacy actual_pickups
- * with zero risk of double-counting.
+ * Returns false ONLY when the Pacta schema/table is genuinely absent (42P01 / 3F000 in
+ * isolated unit-test fixtures) or when the table exists with 0 batches.
+ * Any real DB failure (permission denied, query timeout, connection failure, SQL error)
+ * MUST propagate so Stoka NEVER silently falls back to retired legacy `actual_pickups`!
  */
 export async function isPactaOrderSourceActive(pool: Queryable): Promise<boolean> {
   try {
@@ -260,8 +264,11 @@ export async function isPactaOrderSourceActive(pool: Queryable): Promise<boolean
       `select 1 as exists_flag from pacta.dispatch_batches limit 1`,
     )
     return (res.rows?.length ?? 0) > 0
-  } catch {
-    return false
+  } catch (error) {
+    if (isMissingRelationOrSchemaError(error)) {
+      return false
+    }
+    throw error
   }
 }
 
@@ -290,12 +297,22 @@ export async function loadStokaFolioIdMaps(pool: Queryable): Promise<StokaFolioI
          from folio_source_bindings
          where source_table in ('customers', 'products', 'warehouses')`,
       )
-      .catch(() => ({ rows: [] as Array<{ source_table: string; source_id: string; folio_record_id: string }> })),
+      .catch((error) => {
+        if (isMissingRelationOrSchemaError(error)) {
+          return { rows: [] as Array<{ source_table: string; source_id: string; folio_record_id: string }> }
+        }
+        throw error
+      }),
     pool
       .query<{ customer_id: string; product_id: string }>(
         `select customer_id, product_id from product_customer_bindings`,
       )
-      .catch(() => ({ rows: [] as Array<{ customer_id: string; product_id: string }> })),
+      .catch((error) => {
+        if (isMissingRelationOrSchemaError(error)) {
+          return { rows: [] as Array<{ customer_id: string; product_id: string }> }
+        }
+        throw error
+      }),
   ])
 
   const customersById = new Map(
@@ -663,14 +680,18 @@ export async function getCustomerOrdersOverview(
         )
       }
     }
-  } catch {
-    // Minimal fixtures may not have alerts rows
+  } catch (error) {
+    if (!isMissingRelationOrSchemaError(error)) throw error
+    // Minimal fixtures may not have alerts table
   }
 
   // Load effective customer plan quantities overlapping [startDate, endDate]
   const planTonByCustomerProduct = new Map<string, number>()
   try {
-    const amplifications = await loadEffectivePlanAmplifications(pool, 'manual').catch(() => new Map<string, string>())
+    const amplifications = await loadEffectivePlanAmplifications(pool, 'manual').catch((error) => {
+      if (isMissingRelationOrSchemaError(error)) return new Map<string, string>()
+      throw error
+    })
     const planParams: unknown[] = [startDate, endDate]
     const planClauses = ["p.status = 'active'", 'p.plan_start_date <= $2', 'p.plan_end_date >= $1']
     if (scopedCustomerIds) {
@@ -730,15 +751,17 @@ export async function getCustomerOrdersOverview(
       const key = `${row.customer_id}::${row.product_id}`
       planTonByCustomerProduct.set(key, (planTonByCustomerProduct.get(key) ?? 0) + share.bufferedQtyTon)
     }
-  } catch {
-    // Ignore if minimal fixture lacks plan tables
+  } catch (error) {
+    if (!isMissingRelationOrSchemaError(error)) throw error
+    // Ignore only if minimal fixture lacks plan tables
   }
 
   // Load price-free sale contract summaries from Folio + Pacta via @trada/core-db
   let saleContracts: PactaContractFulfillmentProgress[] = []
   try {
     saleContracts = await listContractFulfillmentSummaries(pool as unknown as CoreDbQueryable, { contractKinds: ['sale'] })
-  } catch {
+  } catch (error) {
+    if (!isMissingRelationOrSchemaError(error)) throw error
     saleContracts = []
   }
 

@@ -134,7 +134,8 @@ describe('Richer <-> Folio four master data auto-sync & binding self-healing', (
     // Verify resolveLocalSourceId ignores dangling binding before sync
     expect(await resolveLocalSourceId(pool, 'parties', 'fe-16')).toBeNull()
 
-    // Trigger auto-sync through repository list methods
+    // Trigger explicit sync before pure read-only repository list methods
+    await syncFolioMasterDataToRicher(pool)
     const [groups, ownEntities, parties, products] = await Promise.all([
       repo.listCustomerGroups(),
       repo.listOwnEntities(),
@@ -179,6 +180,7 @@ describe('Richer <-> Folio four master data auto-sync & binding self-healing', (
       WHERE id = 'fp-9'
     `)
 
+    await syncFolioMasterDataToRicher(pool)
     const updatedOwn = await repo.listOwnEntities()
     const hw = updatedOwn.find((o) => o.id === 'local-own-1')!
     expect(hw.name).toBe('恒伟实创（上海）科技有限公司')

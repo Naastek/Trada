@@ -414,7 +414,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     accountById: getAccountById, audit: insertAuditLog, assertAvailable: assertRepositoryAvailable,
   })
 
-  const debug = createRepositoryPermissionDebug(db, getAccountById, runImmediateTransaction, insertAuditLog)
+  const debug = createRepositoryPermissionDebug(db)
   const repository: PlatformRepository = {
     ...createThemePreferenceStore(db),
     ...createTableViewPreferenceStore(db),
@@ -489,8 +489,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       })
     },
 
-    createPermissionDebugSession: debug.createPermissionDebugSession,
-    createPermissionDebugSessionWithAudit: debug.createPermissionDebugSessionWithAudit,
     async authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 

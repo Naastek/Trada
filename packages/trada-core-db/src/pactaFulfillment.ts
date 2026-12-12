@@ -44,6 +44,8 @@ export {
 } from './pacta.js'
 export * from './allocationMath.js'
 export * from './allocationMatrix.js'
+export * from './allocationPairing.js'
+export * from './lineagePublicBridge.js'
 export * from './orderDeletion.js'
 export * from './arApBridge.js'
 export {

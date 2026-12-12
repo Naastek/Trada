@@ -12,6 +12,7 @@ import {
 import {
   formatFenToMoney,
   listContractFulfillmentSummaries,
+  resolveFulfillmentLinePairing,
   type PactaContractFulfillmentProgress,
 } from '@trada/core-db/pacta-fulfillment'
 import { isTonUnit, resolveLocalSourceId } from '@trada/core-db/folio-read'
@@ -370,7 +371,7 @@ export function matchContractQuoteForFulfillment(
   }
 }
 
-type PairedFulfillmentUnit = {
+export type PairedFulfillmentUnit = {
   syncKey: string
   item: RicherFulfillmentFeedItem
   purchaseAllocationId: string | null
@@ -381,9 +382,11 @@ type PairedFulfillmentUnit = {
   pickupQty: number | null
   receivedQty: number | null
   varianceQty: number | null
+  /** True when the unit came from an ambiguous M>=2 x N>=2 line without explicit paired_allocation_id. */
+  isAmbiguousMxnUnpaired?: boolean
 }
 
-function pairFeedItemAllocations(item: RicherFulfillmentFeedItem): PairedFulfillmentUnit[] {
+export function pairFeedItemAllocations(item: RicherFulfillmentFeedItem): PairedFulfillmentUnit[] {
   const purchases = item.purchaseAllocations
   const sales = item.saleAllocations
   const units: PairedFulfillmentUnit[] = []
@@ -403,148 +406,17 @@ function pairFeedItemAllocations(item: RicherFulfillmentFeedItem): PairedFulfill
     return Number(((allocOrdered / totalLineOrdered) * (item.receivedBoxQty ?? 0)).toFixed(3))
   }
 
-  if (purchases.length > 0 && sales.length > 0) {
-    if (purchases.length === 1 && sales.length === 1) {
-      const p = purchases[0]!
-      const s = sales[0]!
-      const orderedQty = s.allocatedOrderedBoxQty
-      const pickupQty = fallbackPickupForAlloc(orderedQty, s.allocatedPickupBoxQty ?? p.allocatedPickupBoxQty)
-      const receivedQty = fallbackReceivedForAlloc(orderedQty, s.allocatedReceivedBoxQty ?? p.allocatedReceivedBoxQty)
-      const varianceQty =
-        isReceived && receivedQty !== null
-          ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
-          : null
-      units.push({
-        syncKey: `${item.fulfillmentLineId}:${p.allocationId}:${s.allocationId}`,
-        item,
-        purchaseAllocationId: p.allocationId,
-        purchaseFolioContractId: p.folioContractId,
-        saleAllocationId: s.allocationId,
-        saleFolioContractId: s.folioContractId,
-        orderedQty,
-        pickupQty,
-        receivedQty,
-        varianceQty,
-      })
-      return units
-    }
-
-    // Greedy FIFO pairing so cross-contract splits on either side conserve total quantity exactly.
-    const pQueue = purchases.map((p) => ({
-      alloc: p,
-      remOrdered: p.allocatedOrderedBoxQty,
-      remPickup: fallbackPickupForAlloc(p.allocatedOrderedBoxQty, p.allocatedPickupBoxQty) ?? 0,
-      remReceived: fallbackReceivedForAlloc(p.allocatedOrderedBoxQty, p.allocatedReceivedBoxQty) ?? 0,
-    }))
-    const sQueue = sales.map((s) => ({
-      alloc: s,
-      remOrdered: s.allocatedOrderedBoxQty,
-      remPickup: fallbackPickupForAlloc(s.allocatedOrderedBoxQty, s.allocatedPickupBoxQty) ?? 0,
-      remReceived: fallbackReceivedForAlloc(s.allocatedOrderedBoxQty, s.allocatedReceivedBoxQty) ?? 0,
-    }))
-
-    let pi = 0
-    let si = 0
-    while (pi < pQueue.length && si < sQueue.length) {
-      const p = pQueue[pi]!
-      const s = sQueue[si]!
-      const takeOrdered = Math.min(p.remOrdered, s.remOrdered)
-      if (takeOrdered <= 0) {
-        if (p.remOrdered <= 0) pi++
-        if (s.remOrdered <= 0) si++
-        continue
-      }
-      const ratioP = p.remOrdered > 0 ? takeOrdered / p.remOrdered : 1
-      const ratioS = s.remOrdered > 0 ? takeOrdered / s.remOrdered : 1
-      const takePickup =
-        item.pickupStatus === 'picked_up'
-          ? Number((Math.min(p.remPickup * ratioP, s.remPickup * ratioS) || takeOrdered).toFixed(3))
-          : null
-      const takeReceived = isReceived
-        ? Number((s.remReceived * ratioS).toFixed(3))
+  const pushSinglePurchase = (
+    p: RicherFulfillmentFeedItem['purchaseAllocations'][number],
+    orderedQty: number,
+    pickupQty: number | null,
+    receivedQty: number | null,
+    isAmbiguousMxnUnpaired = false,
+  ) => {
+    const varianceQty =
+      isReceived && receivedQty !== null
+        ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
         : null
-      const varianceQty =
-        isReceived && takeReceived !== null
-          ? Math.max(0, Number(((takePickup ?? takeOrdered) - takeReceived).toFixed(3)))
-          : null
-
-      units.push({
-        syncKey: `${item.fulfillmentLineId}:${p.alloc.allocationId}:${s.alloc.allocationId}`,
-        item,
-        purchaseAllocationId: p.alloc.allocationId,
-        purchaseFolioContractId: p.alloc.folioContractId,
-        saleAllocationId: s.alloc.allocationId,
-        saleFolioContractId: s.alloc.folioContractId,
-        orderedQty: Number(takeOrdered.toFixed(3)),
-        pickupQty: takePickup,
-        receivedQty: takeReceived,
-        varianceQty,
-      })
-
-      p.remOrdered = Number((p.remOrdered - takeOrdered).toFixed(3))
-      s.remOrdered = Number((s.remOrdered - takeOrdered).toFixed(3))
-      if (takePickup !== null) {
-        p.remPickup = Math.max(0, Number((p.remPickup - takePickup).toFixed(3)))
-        s.remPickup = Math.max(0, Number((s.remPickup - takePickup).toFixed(3)))
-      }
-      if (takeReceived !== null) {
-        p.remReceived = Math.max(0, Number((p.remReceived - takeReceived).toFixed(3)))
-        s.remReceived = Math.max(0, Number((s.remReceived - takeReceived).toFixed(3)))
-      }
-      if (p.remOrdered <= 1e-6) pi++
-      if (s.remOrdered <= 1e-6) si++
-    }
-
-    // Any unmatched tail on purchase or sale side stays single-sided so nothing is lost.
-    while (pi < pQueue.length) {
-      const p = pQueue[pi++]!
-      if (p.remOrdered <= 1e-6) continue
-      const pickupQty = item.pickupStatus === 'picked_up' ? Number(p.remPickup.toFixed(3)) : null
-      const receivedQty = isReceived ? Number(p.remReceived.toFixed(3)) : null
-      units.push({
-        syncKey: `${item.fulfillmentLineId}:${p.alloc.allocationId}:none`,
-        item,
-        purchaseAllocationId: p.alloc.allocationId,
-        purchaseFolioContractId: p.alloc.folioContractId,
-        saleAllocationId: null,
-        saleFolioContractId: null,
-        orderedQty: Number(p.remOrdered.toFixed(3)),
-        pickupQty,
-        receivedQty,
-        varianceQty:
-          isReceived && receivedQty !== null
-            ? Math.max(0, Number(((pickupQty ?? p.remOrdered) - receivedQty).toFixed(3)))
-            : null,
-      })
-    }
-    while (si < sQueue.length) {
-      const s = sQueue[si++]!
-      if (s.remOrdered <= 1e-6) continue
-      const pickupQty = item.pickupStatus === 'picked_up' ? Number(s.remPickup.toFixed(3)) : null
-      const receivedQty = isReceived ? Number(s.remReceived.toFixed(3)) : null
-      units.push({
-        syncKey: `${item.fulfillmentLineId}:none:${s.alloc.allocationId}`,
-        item,
-        purchaseAllocationId: null,
-        purchaseFolioContractId: null,
-        saleAllocationId: s.alloc.allocationId,
-        saleFolioContractId: s.alloc.folioContractId,
-        orderedQty: Number(s.remOrdered.toFixed(3)),
-        pickupQty,
-        receivedQty,
-        varianceQty:
-          isReceived && receivedQty !== null
-            ? Math.max(0, Number(((pickupQty ?? s.remOrdered) - receivedQty).toFixed(3)))
-            : null,
-      })
-    }
-    return units
-  }
-
-  for (const p of purchases) {
-    const orderedQty = p.allocatedOrderedBoxQty
-    const pickupQty = fallbackPickupForAlloc(orderedQty, p.allocatedPickupBoxQty)
-    const receivedQty = fallbackReceivedForAlloc(orderedQty, p.allocatedReceivedBoxQty)
     units.push({
       syncKey: `${item.fulfillmentLineId}:${p.allocationId}:none`,
       item,
@@ -552,19 +424,25 @@ function pairFeedItemAllocations(item: RicherFulfillmentFeedItem): PairedFulfill
       purchaseFolioContractId: p.folioContractId,
       saleAllocationId: null,
       saleFolioContractId: null,
-      orderedQty,
+      orderedQty: Number(orderedQty.toFixed(3)),
       pickupQty,
       receivedQty,
-      varianceQty:
-        isReceived && receivedQty !== null
-          ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
-          : null,
+      varianceQty,
+      ...(isAmbiguousMxnUnpaired ? { isAmbiguousMxnUnpaired: true } : {}),
     })
   }
-  for (const s of sales) {
-    const orderedQty = s.allocatedOrderedBoxQty
-    const pickupQty = fallbackPickupForAlloc(orderedQty, s.allocatedPickupBoxQty)
-    const receivedQty = fallbackReceivedForAlloc(orderedQty, s.allocatedReceivedBoxQty)
+
+  const pushSingleSale = (
+    s: RicherFulfillmentFeedItem['saleAllocations'][number],
+    orderedQty: number,
+    pickupQty: number | null,
+    receivedQty: number | null,
+    isAmbiguousMxnUnpaired = false,
+  ) => {
+    const varianceQty =
+      isReceived && receivedQty !== null
+        ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
+        : null
     units.push({
       syncKey: `${item.fulfillmentLineId}:none:${s.allocationId}`,
       item,
@@ -572,15 +450,118 @@ function pairFeedItemAllocations(item: RicherFulfillmentFeedItem): PairedFulfill
       purchaseFolioContractId: null,
       saleAllocationId: s.allocationId,
       saleFolioContractId: s.folioContractId,
+      orderedQty: Number(orderedQty.toFixed(3)),
+      pickupQty,
+      receivedQty,
+      varianceQty,
+      ...(isAmbiguousMxnUnpaired ? { isAmbiguousMxnUnpaired: true } : {}),
+    })
+  }
+
+  const pairing = resolveFulfillmentLinePairing({
+    purchases: purchases.map((p) => ({
+      allocationId: p.allocationId,
+      pairedAllocationId: p.pairedAllocationId ?? null,
+      qty: p.allocatedOrderedBoxQty,
+      alloc: p,
+    })),
+    sales: sales.map((s) => ({
+      allocationId: s.allocationId,
+      pairedAllocationId: s.pairedAllocationId ?? null,
+      qty: s.allocatedOrderedBoxQty,
+      alloc: s,
+    })),
+  })
+
+  // Track consumed quantities on each side so any unmatched tail on a deterministic 1x1/1xN/Nx1 line is preserved.
+  const pRem = new Map(
+    purchases.map((p) => [
+      p.allocationId,
+      {
+        alloc: p,
+        ordered: p.allocatedOrderedBoxQty,
+        pickup: fallbackPickupForAlloc(p.allocatedOrderedBoxQty, p.allocatedPickupBoxQty),
+        received: fallbackReceivedForAlloc(p.allocatedOrderedBoxQty, p.allocatedReceivedBoxQty),
+      },
+    ]),
+  )
+  const sRem = new Map(
+    sales.map((s) => [
+      s.allocationId,
+      {
+        alloc: s,
+        ordered: s.allocatedOrderedBoxQty,
+        pickup: fallbackPickupForAlloc(s.allocatedOrderedBoxQty, s.allocatedPickupBoxQty),
+        received: fallbackReceivedForAlloc(s.allocatedOrderedBoxQty, s.allocatedReceivedBoxQty),
+      },
+    ]),
+  )
+
+  for (const pair of pairing.deterministicPairs) {
+    const p = pair.purchase.alloc
+    const s = pair.sale.alloc
+    const orderedQty = Number(
+      (pair.qty ?? Math.min(p.allocatedOrderedBoxQty, s.allocatedOrderedBoxQty)).toFixed(3),
+    )
+    const pickupQty =
+      pair.mode === 'unique_Nx1'
+        ? fallbackPickupForAlloc(orderedQty, p.allocatedPickupBoxQty)
+        : pair.mode === 'unique_1xN'
+          ? fallbackPickupForAlloc(orderedQty, s.allocatedPickupBoxQty)
+          : fallbackPickupForAlloc(orderedQty, s.allocatedPickupBoxQty ?? p.allocatedPickupBoxQty)
+    const receivedQty =
+      pair.mode === 'unique_Nx1'
+        ? fallbackReceivedForAlloc(orderedQty, p.allocatedReceivedBoxQty)
+        : pair.mode === 'unique_1xN'
+          ? fallbackReceivedForAlloc(orderedQty, s.allocatedReceivedBoxQty)
+          : fallbackReceivedForAlloc(orderedQty, s.allocatedReceivedBoxQty ?? p.allocatedReceivedBoxQty)
+    const varianceQty =
+      isReceived && receivedQty !== null
+        ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
+        : null
+
+    units.push({
+      syncKey: `${item.fulfillmentLineId}:${p.allocationId}:${s.allocationId}`,
+      item,
+      purchaseAllocationId: p.allocationId,
+      purchaseFolioContractId: p.folioContractId,
+      saleAllocationId: s.allocationId,
+      saleFolioContractId: s.folioContractId,
       orderedQty,
       pickupQty,
       receivedQty,
-      varianceQty:
-        isReceived && receivedQty !== null
-          ? Math.max(0, Number(((pickupQty ?? orderedQty) - receivedQty).toFixed(3)))
-          : null,
+      varianceQty,
     })
+
+    const pr = pRem.get(p.allocationId)
+    if (pr) {
+      pr.ordered = Number(Math.max(0, pr.ordered - orderedQty).toFixed(3))
+      if (pr.pickup !== null && pickupQty !== null) pr.pickup = Number(Math.max(0, pr.pickup - pickupQty).toFixed(3))
+      if (pr.received !== null && receivedQty !== null) pr.received = Number(Math.max(0, pr.received - receivedQty).toFixed(3))
+    }
+    const sr = sRem.get(s.allocationId)
+    if (sr) {
+      sr.ordered = Number(Math.max(0, sr.ordered - orderedQty).toFixed(3))
+      if (sr.pickup !== null && pickupQty !== null) sr.pickup = Number(Math.max(0, sr.pickup - pickupQty).toFixed(3))
+      if (sr.received !== null && receivedQty !== null) sr.received = Number(Math.max(0, sr.received - receivedQty).toFixed(3))
+    }
   }
+
+  // Emit remaining unpaired allocations (including ambiguous M>=2 x N>=2 lines without explicit paired_allocation_id,
+  // single-sided purchase/sale lines, or any unallocated tail) as honest single-sided units — NEVER fabricate 1:1 FIFO pairs!
+  const unpairedPurchaseIds = new Set(pairing.unpairedPurchases.map((p) => p.allocationId))
+  const unpairedSaleIds = new Set(pairing.unpairedSales.map((s) => s.allocationId))
+  for (const pr of pRem.values()) {
+    if (pr.ordered <= 1e-6) continue
+    const isAmbiguous = pairing.hasAmbiguousMxn && unpairedPurchaseIds.has(pr.alloc.allocationId)
+    pushSinglePurchase(pr.alloc, pr.ordered, pr.pickup, pr.received, isAmbiguous)
+  }
+  for (const sr of sRem.values()) {
+    if (sr.ordered <= 1e-6) continue
+    const isAmbiguous = pairing.hasAmbiguousMxn && unpairedSaleIds.has(sr.alloc.allocationId)
+    pushSingleSale(sr.alloc, sr.ordered, sr.pickup, sr.received, isAmbiguous)
+  }
+
   return units
 }
 
@@ -810,8 +791,12 @@ export async function syncPactaFulfillmentsWithClient(
 
   const existingExecutions = await loadExecutions(client, adminActor)
   const existingBySyncKey = new Map<string, Execution>()
+  const legacyPairedLineIds = new Set<string>()
   for (const exec of existingExecutions) {
     if (exec.pactaSyncKey) existingBySyncKey.set(exec.pactaSyncKey, exec)
+    if (exec.pactaFulfillmentLineId && exec.pactaPurchaseAllocationId && exec.pactaSaleAllocationId) {
+      legacyPairedLineIds.add(exec.pactaFulfillmentLineId)
+    }
   }
 
   const productCache = new Map<string, string | null>()
@@ -834,6 +819,11 @@ export async function syncPactaFulfillmentsWithClient(
     const localProductId = await resolveProduct(item.productId)
 
     for (const unit of units) {
+      // Preserve historical locked/already-synced legacy paired MxN executions with ZERO tampering or double-counting!
+      if (unit.isAmbiguousMxnUnpaired && legacyPairedLineIds.has(item.fulfillmentLineId)) {
+        skippedLockedCount++
+        continue
+      }
       const purchaseContract = unit.purchaseFolioContractId
         ? contractByFolioId.get(unit.purchaseFolioContractId) ?? null
         : null

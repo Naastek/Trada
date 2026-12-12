@@ -1461,9 +1461,8 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/supply-links', async (request, response, next) => {
     try {
-      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
-      const link = await store.createSupplyLink(actor, request.body ?? {})
-      response.status(201).json({ link })
+      requireActor(request as AuthenticatedRequest)
+      response.status(410).json({ error: '合同级手工预占写入接口已下线，请直接使用订单履约配货' })
     } catch (error) {
       next(error)
     }
@@ -1471,9 +1470,8 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.patch('/api/supply-links/:id', async (request, response, next) => {
     try {
-      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
-      const link = await store.updateSupplyLink(actor, String(request.params.id), request.body ?? {})
-      response.json({ link })
+      requireActor(request as AuthenticatedRequest)
+      response.status(410).json({ error: '合同级手工预占写入接口已下线，请直接使用订单履约配货' })
     } catch (error) {
       next(error)
     }
@@ -1481,9 +1479,8 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.delete('/api/supply-links/:id', async (request, response, next) => {
     try {
-      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.fulfillment.write', '没有配货预占编辑权限')
-      await store.deleteSupplyLink(actor, String(request.params.id))
-      response.status(204).end()
+      requireActor(request as AuthenticatedRequest)
+      response.status(410).json({ error: '合同级手工预占写入接口已下线，请直接使用订单履约配货' })
     } catch (error) {
       next(error)
     }

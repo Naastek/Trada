@@ -283,6 +283,11 @@ describe('listPlanSupplyInputs bounded reads', () => {
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
         calls.push({ text, params })
+        if (text.includes('from pacta.dispatch_batches')) {
+          return {
+            rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
         if (text.includes('from plan_amplification_publications')) {
           return {
             rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [],

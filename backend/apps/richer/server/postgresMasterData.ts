@@ -4,14 +4,12 @@ import { type QueryResultRow } from 'pg'
 import type { BusinessPortfolioInput,CreatePartyInput,CreateProductInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,UpdateBusinessPortfolioInput,UpdatePartyInput,UpdateProductInput } from './businessRepository.js'
 import type { BusinessPortfolio,CustomerGroup,CustomerTitle,OwnEntity,Party,Product,RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
-import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
 import { audit,MasterDataRow,ownEntityFrom,partyFrom,partyQuery,PartyRow,productFrom,requireActiveCategory,required,visibleOwnerAuthUserIds,withTransaction } from './postgresRepositoryHelpers.js'
 import { nextProductCode } from './productCode.js'
 
 export async function repo_listParties(this: PostgresRicherBusinessRepository) {
-    await syncFolioMasterDataToRicher(this.pool)
     const [partyRows, roleRows, contactRows] = await Promise.all([
       this.pool.query<QueryResultRow & {
         id: string
@@ -47,7 +45,6 @@ export async function repo_listParties(this: PostgresRicherBusinessRepository) {
   }
 
 export async function repo_listCustomerGroups(this: PostgresRicherBusinessRepository) {
-    await syncFolioMasterDataToRicher(this.pool)
     const rows = (await this.pool.query<{ id: string; name: string; status: CustomerGroup['status']; created_at: Date; updated_at: Date }>('select * from customer_groups order by name')).rows
     return rows.map((row): CustomerGroup => ({ id: row.id, name: row.name, status: row.status, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }))
   }
@@ -106,11 +103,11 @@ export async function repo_listBusinessPortfolios(this: PostgresRicherBusinessRe
     const params = !isGlobalReader(actor) ? [visibleOwnerAuthUserIds(actor)] : []
     const rows = (await this.pool.query<QueryResultRow & {
       id: string; customer_group_id: string; customer_group_name: string; name: string; status: BusinessPortfolio['status']; created_by_auth_user_id: string; deal_count: number; active_deal_count: number; created_at: Date; updated_at: Date
-    }>(`select bp.*,cg.name customer_group_name,count(td.id)::int deal_count,count(td.id) filter(where td.status='active')::int active_deal_count
+    }>(`select bp.id,bp.customer_group_id,bp.name,bp.status,bp.created_by_auth_user_id,bp.created_at,bp.updated_at,cg.name customer_group_name,count(td.id)::int deal_count,count(case when td.status='active' then 1 end)::int active_deal_count
        from business_portfolios bp join customer_groups cg on cg.id=bp.customer_group_id
        left join trade_deals td on td.business_portfolio_id=bp.id${scope}
        ${visibility}
-       group by bp.id,cg.name order by bp.name,bp.id`, params)).rows
+       group by bp.id,bp.customer_group_id,bp.name,bp.status,bp.created_by_auth_user_id,bp.created_at,bp.updated_at,cg.name order by bp.name,bp.id`, params)).rows
     return rows.map((row): BusinessPortfolio => ({ id: row.id, customerGroupId: row.customer_group_id, customerGroupName: row.customer_group_name, name: row.name, status: row.status, createdByAuthUserId: row.created_by_auth_user_id, dealCount: row.deal_count, activeDealCount: row.active_deal_count, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }))
   }
 
@@ -119,7 +116,6 @@ export async function repo_createBusinessPortfolio(this: PostgresRicherBusinessR
       const customerGroupId = required(input.customerGroupId, '客户集团', 120)
       const customerGroup = (await client.query<{ name: string }>("select name from customer_groups where id=$1 and status='active' for update", [customerGroupId])).rows[0]
       if (!customerGroup) throw new HttpError(400, '请选择启用的客户集团')
-      await this.assertFolioSourceAvailable(client, 'customer_groups', customerGroupId)
       const id = randomUUID()
       try { await client.query('insert into business_portfolios(id,customer_group_id,name,created_by_auth_user_id) values($1,$2,$3,$4)', [id, customerGroupId, required(input.name, '业务组名称'), actor.authUserId]) }
       catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该客户集团下业务组名称已存在'); throw error }
@@ -135,7 +131,6 @@ export async function repo_updateBusinessPortfolio(this: PostgresRicherBusinessR
       if (!current) throw new HttpError(404, '业务组不存在')
       if (!['active', 'archived'].includes(input.status)) throw new HttpError(400, '业务组状态无效')
       if (input.status === 'active' && current.customer_group_status !== 'active') throw new HttpError(409, '停用客户集团下的业务组不能启用')
-      if (input.status === 'active') await this.assertFolioSourceAvailable(client, 'customer_groups', current.customer_group_id)
       try { await client.query('update business_portfolios set name=$2,status=$3,updated_at=now() where id=$1', [id, required(input.name, '业务组名称'), input.status]) }
       catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该客户集团下业务组名称已存在'); throw error }
       await audit(client, actor, 'business_portfolio.updated', 'business_portfolio', id)
@@ -192,7 +187,6 @@ export async function repo_updateParty(this: PostgresRicherBusinessRepository, i
       const customerGroupId = input.customerGroupId?.trim() || null
       if (roles.includes('customer')) {
         if (!customerGroupId || !(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [customerGroupId])).rowCount) throw new HttpError(400, '客户往来单位必须归属启用的客户集团')
-        if (customerGroupId !== current.customer_group_id) await this.assertFolioSourceAvailable(client, 'customer_groups', customerGroupId)
       } else if (customerGroupId) throw new HttpError(400, '只有客户往来单位可以归属客户集团')
       if (current.customer_group_id && current.customer_group_id !== customerGroupId && (await client.query("select 1 from legal_contracts where party_id=$1 and direction='sale' limit 1", [id])).rowCount) throw new HttpError(409, '该往来单位已有销售合同，不能更换客户集团')
       const referenced = (await client.query<{ role: Party['roles'][number] }>(`select distinct case when dlt.direction='purchase' then 'supplier' else 'customer' end role from deal_leg_terms dlt where dlt.party_id=$1 union select 'customer' role from trade_deals where customer_party_id=$1 union select 'customer' role from customer_titles where customer_party_id=$1 union select 'carrier' role from freight_orders where carrier_party_id=$1`, [id])).rows.map(row => row.role)
@@ -226,7 +220,6 @@ export async function repo_updatePartyBusinessSettings(this: PostgresRicherBusin
       const customerGroupId = input.customerGroupId === undefined ? current.customer_group_id : input.customerGroupId
       if (roles.includes('customer')) {
         if (!customerGroupId || !(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [customerGroupId])).rowCount) throw new HttpError(400, '客户往来单位必须归属启用的客户集团')
-        if (customerGroupId !== current.customer_group_id) await this.assertFolioSourceAvailable(client, 'customer_groups', customerGroupId)
       } else if (customerGroupId) throw new HttpError(400, '只有客户往来单位可以归属客户集团')
       if (current.customer_group_id && current.customer_group_id !== customerGroupId && (await client.query("select 1 from legal_contracts where party_id=$1 and direction='sale' limit 1", [id])).rowCount) throw new HttpError(409, '该往来单位已有销售合同，不能更换客户集团')
       const referenced = (await client.query<{ role: Party['roles'][number] }>(`select distinct case when dlt.direction='purchase' then 'supplier' else 'customer' end role from deal_leg_terms dlt where dlt.party_id=$1 union select 'customer' role from trade_deals where customer_party_id=$1 union select 'customer' role from customer_titles where customer_party_id=$1 union select 'carrier' role from freight_orders where carrier_party_id=$1`, [id])).rows.map(row => row.role)
@@ -326,7 +319,6 @@ export async function repo_deleteCustomerTitle(this: PostgresRicherBusinessRepos
   }
 
 export async function repo_listOwnEntities(this: PostgresRicherBusinessRepository) {
-    await syncFolioMasterDataToRicher(this.pool)
     const rows = (await this.pool.query<MasterDataRow>('select * from own_entities order by name')).rows
     return rows.map(ownEntityFrom)
   }
@@ -384,7 +376,6 @@ export async function repo_deleteOwnEntity(this: PostgresRicherBusinessRepositor
   }
 
 export async function repo_listProducts(this: PostgresRicherBusinessRepository) {
-    await syncFolioMasterDataToRicher(this.pool)
     const rows = (await this.pool.query<MasterDataRow>('select * from products order by code')).rows
     return rows.map(productFrom)
   }
