@@ -3482,6 +3482,8 @@ export interface BatchWarehouseSnapshot {
   businessType?: string | null
   shipFromWarehouseKind?: string | null
   customerGroupId?: string | null
+  customerEntityId?: string | null
+  createdByAuthUserId?: string | null
   pickupDate?: string | null
   shippingDate?: string | null
   arrivalDate?: string | null
@@ -3855,6 +3857,8 @@ export async function queryCustomerBusinessOrders(
     const hasBusinessType = dbCols.has('business_type')
     const hasWhKind = dbCols.has('ship_from_warehouse_kind')
     const hasCustGroupId = dbCols.has('customer_group_id')
+    const hasCustEntityId = dbCols.has('customer_entity_id')
+    const hasCreatedBy = dbCols.has('created_by_auth_user_id')
     const hasArrivalDate = dbCols.has('arrival_date')
     const hasReceivingCo = dbCols.has('receiving_company_name')
     const hasReceiverName = dbCols.has('receiver_name')
@@ -3889,6 +3893,8 @@ export async function queryCustomerBusinessOrders(
                       ${hasBusinessType ? 'db.business_type' : 'NULL::text AS business_type'},
                       ${hasWhKind ? 'db.ship_from_warehouse_kind' : 'NULL::text AS ship_from_warehouse_kind'},
                       ${hasCustGroupId ? 'db.customer_group_id' : 'NULL::text AS customer_group_id'},
+                      ${hasCustEntityId ? 'db.customer_entity_id' : 'NULL::text AS customer_entity_id'},
+                      ${hasCreatedBy ? 'db.created_by_auth_user_id' : 'NULL::text AS created_by_auth_user_id'},
                       ${hasReceivingCo ? 'db.receiving_company_name' : 'NULL::text AS receiving_company_name'},
                       ${hasReceiverName ? 'db.receiver_name' : 'NULL::text AS receiver_name'},
                       ${hasReceiverPhone ? 'db.receiver_phone' : 'NULL::text AS receiver_phone'},
@@ -3935,6 +3941,8 @@ export async function queryCustomerBusinessOrders(
           businessType: trimStr(r.business_type),
           shipFromWarehouseKind: trimStr(r.ship_from_warehouse_kind),
           customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+          customerEntityId: r.customer_entity_id ? String(r.customer_entity_id) : null,
+          createdByAuthUserId: trimStr(r.created_by_auth_user_id),
           pickupDate: toDateOnly(r.pickup_date),
           shippingDate: toDateOnly(r.shipping_date),
           arrivalDate: toDateOnly(r.arrival_date),

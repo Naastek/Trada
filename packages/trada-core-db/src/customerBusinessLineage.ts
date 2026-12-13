@@ -86,6 +86,33 @@ function toTrimmedOrNull(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
+function isBatchHeaderOutOfScope(params: {
+  scope: CustomerBusinessScope
+  customerGroupId: string | null
+  customerEntityId: string | null
+  createdByAuthUserId: string | null
+  resolveEntityGroupIds: (entityId: string) => readonly string[]
+}): boolean {
+  const { scope, customerGroupId, customerEntityId, createdByAuthUserId, resolveEntityGroupIds } = params
+  if (scope.mode === 'all') return false
+  if (scope.mode === 'customer_groups') {
+    const allowed = new Set(scope.allowedFolioGroupIds)
+    if (customerGroupId) {
+      return !allowed.has(customerGroupId)
+    }
+    if (customerEntityId) {
+      const groupIds = resolveEntityGroupIds(customerEntityId)
+      return !groupIds.some((gid) => allowed.has(gid))
+    }
+    return false
+  }
+  const visibleOwners = new Set(scope.visibleOwnerAuthUserIds)
+  if (createdByAuthUserId && !visibleOwners.has(createdByAuthUserId)) {
+    return true
+  }
+  return false
+}
+
 function deriveLineageOrderFulfillmentMode(params: {
   businessType: string | null
   shipFromWarehouseKind: string | null
@@ -562,6 +589,8 @@ export async function queryCustomerBusinessLineage(
     businessType: string | null
     shipFromWarehouseKind: string | null
     customerGroupId: string | null
+    customerEntityId: string | null
+    createdByAuthUserId: string | null
     pickupDate: string | null
     shippingDate: string | null
     arrivalDate: string | null
@@ -584,6 +613,8 @@ export async function queryCustomerBusinessLineage(
       businessType: snap.businessType ?? null,
       shipFromWarehouseKind: snap.shipFromWarehouseKind ?? null,
       customerGroupId: snap.customerGroupId ?? null,
+      customerEntityId: snap.customerEntityId ?? null,
+      createdByAuthUserId: snap.createdByAuthUserId ?? null,
       pickupDate: snap.pickupDate ?? null,
       shippingDate: snap.shippingDate ?? null,
       arrivalDate: snap.arrivalDate ?? null,
@@ -611,6 +642,8 @@ export async function queryCustomerBusinessLineage(
     const hasBusinessType = dbCols.has('business_type')
     const hasWhKind = dbCols.has('ship_from_warehouse_kind')
     const hasCustGroupId = dbCols.has('customer_group_id')
+    const hasCustEntityId = dbCols.has('customer_entity_id')
+    const hasCreatedBy = dbCols.has('created_by_auth_user_id')
     const hasPickupDate = dbCols.has('pickup_date')
     const hasShippingDate = dbCols.has('shipping_date')
     const hasArrivalDate = dbCols.has('arrival_date')
@@ -629,6 +662,8 @@ export async function queryCustomerBusinessLineage(
               ${hasBusinessType ? 'business_type' : 'NULL::text AS business_type'},
               ${hasWhKind ? 'ship_from_warehouse_kind' : 'NULL::text AS ship_from_warehouse_kind'},
               ${hasCustGroupId ? 'customer_group_id' : 'NULL::text AS customer_group_id'},
+              ${hasCustEntityId ? 'customer_entity_id' : 'NULL::text AS customer_entity_id'},
+              ${hasCreatedBy ? 'created_by_auth_user_id' : 'NULL::text AS created_by_auth_user_id'},
               ${hasPickupDate ? 'pickup_date' : 'NULL::text AS pickup_date'},
               ${hasShippingDate ? 'shipping_date' : 'NULL::text AS shipping_date'},
               ${hasArrivalDate ? 'arrival_date' : 'NULL::text AS arrival_date'},
@@ -671,6 +706,8 @@ export async function queryCustomerBusinessLineage(
         businessType: toTrimmedOrNull(r.business_type),
         shipFromWarehouseKind: toTrimmedOrNull(r.ship_from_warehouse_kind),
         customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+        customerEntityId: r.customer_entity_id ? String(r.customer_entity_id) : null,
+        createdByAuthUserId: toTrimmedOrNull(r.created_by_auth_user_id),
         pickupDate: toDateOnly(r.pickup_date),
         shippingDate: toDateOnly(r.shipping_date),
         arrivalDate: toDateOnly(r.arrival_date),
@@ -1035,8 +1072,10 @@ export async function queryCustomerBusinessLineage(
     }
   }
 
-  const allowedScopeGroupSet =
-    scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
+  const resolveEntityGroupIds = (entityId: string): readonly string[] =>
+    anchorGraph.catalog.entitiesById.get(entityId)?.groupIds ??
+    customerGraph.catalog.entitiesById.get(entityId)?.groupIds ??
+    []
 
   const batches: LineageFulfillmentBatchNode[] = visibleBatchesRaw.map((order) => {
     const matchedCosts = [
@@ -1068,29 +1107,30 @@ export async function queryCustomerBusinessLineage(
     const wh = order.dispatchBatchId ? batchWarehouseByBatchId.get(order.dispatchBatchId) : undefined
     const meta = order.dispatchBatchId ? batchMetaByBatchId.get(order.dispatchBatchId) : undefined
     const lineMeta = order.fulfillmentLineId ? lineDetailByLineId.get(order.fulfillmentLineId) : undefined
-    // Redline: When this actor has ZERO visible sale allocations and >=1 masked out-of-scope sale allocation,
-    // strictly redact downstream delivery warehouse & receiver contact info to null.
+    // Redline: For restricted scopes (customer_groups or owners), redact batch-header delivery warehouse,
+    // receiver contact details, notes, variance, and driver PII whenever the batch header belongs out-of-scope
+    // or contains any masked cross-scope allocation (including mixed-carpool batches!).
     const hasOnlyMaskedSales =
       order.saleAllocations.length === 0 && order.maskedSaleAllocationCount > 0
-    const hasOnlyMaskedPurchases =
-      order.purchaseAllocations.length === 0 && order.maskedPurchaseAllocationCount > 0
-    const hasAnyMaskedCounterparty =
+    const hasAnyMaskedAllocation =
       order.maskedSaleAllocationCount > 0 || order.maskedPurchaseAllocationCount > 0
-    const isBatchExternalGroup =
-      allowedScopeGroupSet !== null &&
-      Boolean(meta?.customerGroupId) &&
-      !allowedScopeGroupSet.has(meta!.customerGroupId!)
-    const shouldRedactDriverPhone =
+    const batchHeaderOutOfScope = isBatchHeaderOutOfScope({
+      scope,
+      customerGroupId: meta?.customerGroupId ?? null,
+      customerEntityId: meta?.customerEntityId ?? null,
+      createdByAuthUserId: meta?.createdByAuthUserId ?? null,
+      resolveEntityGroupIds,
+    })
+    const shouldRedactBatchReceiverHeader =
       scope.mode !== 'all' &&
-      (hasOnlyMaskedSales || hasOnlyMaskedPurchases || (isBatchExternalGroup && hasAnyMaskedCounterparty))
-    const shouldRedactDriverName =
-      scope.mode !== 'all' &&
-      (hasOnlyMaskedSales || (isBatchExternalGroup && hasAnyMaskedCounterparty))
+      (hasOnlyMaskedSales || order.maskedSaleAllocationCount > 0 || batchHeaderOutOfScope)
+    const shouldRedactDriverPii =
+      scope.mode !== 'all' && (hasAnyMaskedAllocation || batchHeaderOutOfScope)
 
     const fallbackSaleTargetWh =
       order.saleAllocations.find((a) => a.targetWarehouseName)?.targetWarehouseName ?? null
-    const shipToWarehouseName = hasOnlyMaskedSales
-      ? null
+    const shipToWarehouseName = shouldRedactBatchReceiverHeader
+      ? (hasOnlyMaskedSales ? null : fallbackSaleTargetWh)
       : (meta?.shipToWarehouseName ?? wh?.shipToWarehouseName ?? fallbackSaleTargetWh)
 
     const rawBatchVehicles = order.dispatchBatchId ? (vehiclesByBatchId.get(order.dispatchBatchId) ?? []) : []
@@ -1099,8 +1139,8 @@ export async function queryCustomerBusinessLineage(
       code: v.code,
       vehicleNumber: v.vehicleNumber,
       vehicleType: v.vehicleType,
-      driverName: shouldRedactDriverName ? null : v.driverName,
-      driverPhone: shouldRedactDriverPhone ? null : v.driverPhone,
+      driverName: shouldRedactDriverPii ? null : v.driverName,
+      driverPhone: shouldRedactDriverPii ? null : v.driverPhone,
       externalSharedTonnage: v.externalSharedTonnage,
       isAssignedToLine: Boolean(order.vehicleGroupId && v.id === order.vehicleGroupId),
     }))
@@ -1149,16 +1189,16 @@ export async function queryCustomerBusinessLineage(
       receivedQtyTon: order.receivedQtyTon,
       pickupStatus: lineMeta?.pickupStatus ?? null,
       receiptStatus: order.receiptStatus || lineMeta?.receiptStatus || null,
-      varianceBoxQty: hasOnlyMaskedSales ? null : (lineMeta?.varianceBoxQty ?? null),
-      varianceReason: hasOnlyMaskedSales ? null : (lineMeta?.varianceReason ?? null),
+      varianceBoxQty: shouldRedactBatchReceiverHeader ? null : (lineMeta?.varianceBoxQty ?? null),
+      varianceReason: shouldRedactBatchReceiverHeader ? null : (lineMeta?.varianceReason ?? null),
       fulfillmentStatus: order.fulfillmentStatus,
       shipFromWarehouseName: meta?.warehouseName ?? wh?.warehouseName ?? null,
       shipToWarehouseName,
-      receivingCompanyName: hasOnlyMaskedSales ? null : (meta?.receivingCompanyName ?? null),
-      receiverName: hasOnlyMaskedSales ? null : (meta?.receiverName ?? null),
-      receiverPhone: hasOnlyMaskedSales ? null : (meta?.receiverPhone ?? null),
-      receiverAddress: hasOnlyMaskedSales ? null : (meta?.receiverAddress ?? null),
-      notes: hasOnlyMaskedSales ? null : (meta?.notes ?? null),
+      receivingCompanyName: shouldRedactBatchReceiverHeader ? null : (meta?.receivingCompanyName ?? null),
+      receiverName: shouldRedactBatchReceiverHeader ? null : (meta?.receiverName ?? null),
+      receiverPhone: shouldRedactBatchReceiverHeader ? null : (meta?.receiverPhone ?? null),
+      receiverAddress: shouldRedactBatchReceiverHeader ? null : (meta?.receiverAddress ?? null),
+      notes: shouldRedactBatchReceiverHeader ? null : (meta?.notes ?? null),
       vehicles: mappedVehicles,
       purchaseAllocations: order.purchaseAllocations,
       maskedPurchaseAllocationCount: order.maskedPurchaseAllocationCount,
@@ -2299,6 +2339,9 @@ export async function queryCustomerBusinessLineageOptions(
     ])
     const hasDbDeleted = dbCols.has('deleted_at')
     const hasDbCreatedAt = dbCols.has('created_at')
+    const hasCustGroupId = dbCols.has('customer_group_id')
+    const hasCustEntityId = dbCols.has('customer_entity_id')
+    const hasCreatedBy = dbCols.has('created_by_auth_user_id')
     const hasShipToId = dbCols.has('ship_to_location_id')
     const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
     const hasDestCity = dbCols.has('destination_city')
@@ -2330,6 +2373,9 @@ export async function queryCustomerBusinessLineageOptions(
                   db.pickup_date,
                   db.shipping_date,
                   ${hasDbCreatedAt ? 'db.created_at' : 'NULL::timestamptz AS created_at'},
+                  ${hasCustGroupId ? 'db.customer_group_id' : 'NULL::text AS customer_group_id'},
+                  ${hasCustEntityId ? 'db.customer_entity_id' : 'NULL::text AS customer_entity_id'},
+                  ${hasCreatedBy ? 'db.created_by_auth_user_id' : 'NULL::text AS created_by_auth_user_id'},
                   ${hasShipToId ? 'db.ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
                   ${hasShipToRaw ? 'db.ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
                   ${hasDestCity ? 'db.destination_city' : 'NULL::text AS destination_city'},
@@ -2370,6 +2416,7 @@ export async function queryCustomerBusinessLineageOptions(
         status: string
         rawShipToWarehouseName: string | null
         visibleSaleTargetWarehouseName: string | null
+        isBatchHeaderOutOfScope: boolean
         products: Set<string>
         vehicles: Set<string>
         saleContractNumbers: Set<string>
@@ -2378,7 +2425,10 @@ export async function queryCustomerBusinessLineageOptions(
       }
       const byBatch = new Map<string, BatchAgg>()
       const hiddenLineIds = new Set<string>()
+      const hiddenBatchIds = new Set<string>()
       const hiddenSaleBatchIds = new Set<string>()
+      const resolveOptEntityGroupIds = (entityId: string): readonly string[] =>
+        graph.catalog.entitiesById.get(entityId)?.groupIds ?? []
 
       for (const r of rows) {
         const lineId = String(r.fulfillment_line_id)
@@ -2387,6 +2437,7 @@ export async function queryCustomerBusinessLineageOptions(
         const contract = graph.contractsByFolioId.get(fid)
         if (!contract) {
           hiddenLineIds.add(lineId)
+          hiddenBatchIds.add(bid)
           if (r.contract_direction === 'sale') {
             hiddenSaleBatchIds.add(bid)
           }
@@ -2410,6 +2461,13 @@ export async function queryCustomerBusinessLineageOptions(
             (shipToId ? (graph.catalog.locationsById.get(shipToId)?.name ?? null) : null) ??
             shipToRaw ??
             destCity
+          const headerOutOfScope = isBatchHeaderOutOfScope({
+            scope,
+            customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+            customerEntityId: r.customer_entity_id ? String(r.customer_entity_id) : null,
+            createdByAuthUserId: toTrimmedOrNull(r.created_by_auth_user_id),
+            resolveEntityGroupIds: resolveOptEntityGroupIds,
+          })
           agg = {
             batchId: bid,
             batchCode: String(r.batch_code ?? bid),
@@ -2418,6 +2476,7 @@ export async function queryCustomerBusinessLineageOptions(
             status: String(r.fulfillment_status ?? 'ordered'),
             rawShipToWarehouseName,
             visibleSaleTargetWarehouseName: null,
+            isBatchHeaderOutOfScope: headerOutOfScope,
             products: new Set<string>(),
             vehicles: new Set<string>(),
             saleContractNumbers: new Set<string>(),
@@ -2468,11 +2527,19 @@ export async function queryCustomerBusinessLineageOptions(
 
       const aggList = [...byBatch.values()].sort((a, b) => b.sortTs.localeCompare(a.sortTs))
       for (const agg of aggList) {
-        // Redline: Never leak or search hidden out-of-scope customer delivery warehouse when actor has 0 visible sales & >=1 masked sale
+        // Redline: Never leak or search out-of-scope batch-header delivery warehouse when restricted actor
+        // sees a mixed-carpool batch, masked allocation, or external-owner/external-group batch header.
         const hasOnlyMaskedSales =
           agg.saleContractNumbers.size === 0 && hiddenSaleBatchIds.has(agg.batchId)
-        const shipToWarehouseName = hasOnlyMaskedSales
-          ? null
+        const hasHiddenAllocInBatch =
+          hiddenSaleBatchIds.has(agg.batchId) ||
+          hiddenBatchIds.has(agg.batchId) ||
+          [...agg.lineAllocsByLineId.keys()].some((lid) => hiddenLineIds.has(lid))
+        const shouldRedactHeaderWarehouse =
+          scope.mode !== 'all' &&
+          (hasOnlyMaskedSales || hasHiddenAllocInBatch || agg.isBatchHeaderOutOfScope)
+        const shipToWarehouseName = shouldRedactHeaderWarehouse
+          ? (hasOnlyMaskedSales ? null : agg.visibleSaleTargetWarehouseName)
           : (agg.rawShipToWarehouseName ?? agg.visibleSaleTargetWarehouseName)
 
         const prodSummary = [...agg.products].join('、')

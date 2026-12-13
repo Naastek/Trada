@@ -3576,4 +3576,249 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(alphaJson).not.toContain('贝塔专属司机')
     expect(alphaJson).not.toContain('110101199001016666')
   })
+
+  it('[Item #25 Follow-up #1] redacts external batch-header warehouse, receiver contacts, and driver PII on mixed-carpool batches for restricted customer_groups actors (canvas + options search)', async () => {
+    const { pool, saleA, saleB, buyShared } = await createFixturePool()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-alpha-mixed-wh', 'locations', 'FL-AMIX-1', '{"仓库名称":"阿尔法混装专属仓","所在地区":"昆山"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING
+    `)
+
+    // Alpha-headed mixed carpool batch with BOTH saleA (Alpha, 6t) and saleB (Beta, 4t) on the same line
+    const mixedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'supplier_factory',
+      shipToLocationId: 'fl-alpha-mixed-wh',
+      receivingCompanyName: '阿尔法混装收货单位',
+      receiverName: '阿尔法张主管',
+      receiverPhone: '13800001111',
+      receiverAddress: '昆山市阿尔法冷链园1号',
+      notes: '阿尔法内部混装卸货备注',
+      orderDate: '2026-05-12',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 500,
+          orderedQtyTon: 10,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, driver_id_card)
+       VALUES ('vg-mixed-25', 'PV-MIX-01', $1, '苏E99887', '17.5米挂车', '混装司机老李', '13900002222', '320583198201011234')`,
+      [mixedBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines
+       SET vehicle_group_id = 'vg-mixed-25', variance_box_qty = -2, variance_reason = '阿尔法卸货破损2箱'
+       WHERE id = $1`,
+      [mixedBatch.lineIds[0]],
+    )
+
+    // Beta-scoped actor sees its own saleB allocation (1 visible, 1 masked Alpha sale),
+    // but ALL Alpha batch-header delivery info & shared driver PII MUST be null!
+    const betaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-beta'] }
+    const betaMixedLineage = await queryCustomerBusinessLineage(pool, betaScope, {
+      anchorKind: 'batch',
+      anchorId: mixedBatch.dispatchBatchId,
+    })
+    expect(betaMixedLineage).not.toBeNull()
+    const betaNode = betaMixedLineage!.fulfillmentHub.batches[0]!
+    expect(betaNode.saleAllocations).toHaveLength(1)
+    expect(betaNode.saleAllocations[0]?.folioContractId).toBe(saleB.id)
+    expect(betaNode.maskedSaleAllocationCount).toBe(1)
+    expect(betaNode.shipToWarehouseName).toBeNull()
+    expect(betaNode.receivingCompanyName).toBeNull()
+    expect(betaNode.receiverName).toBeNull()
+    expect(betaNode.receiverPhone).toBeNull()
+    expect(betaNode.receiverAddress).toBeNull()
+    expect(betaNode.notes).toBeNull()
+    expect(betaNode.varianceBoxQty).toBeNull()
+    expect(betaNode.varianceReason).toBeNull()
+    expect(betaNode.vehicles).toHaveLength(1)
+    expect(betaNode.vehicles[0]?.vehicleNumber).toBe('苏E99887')
+    expect(betaNode.vehicles[0]?.driverName).toBeNull()
+    expect(betaNode.vehicles[0]?.driverPhone).toBeNull()
+
+    const betaJson = JSON.stringify(betaMixedLineage)
+    expect(betaJson).not.toContain('阿尔法混装')
+    expect(betaJson).not.toContain('阿尔法张主管')
+    expect(betaJson).not.toContain('13800001111')
+    expect(betaJson).not.toContain('13900002222')
+    expect(betaJson).not.toContain('混装司机老李')
+    expect(betaJson).not.toContain('320583198201011234')
+
+    // lineage-options search probing by Alpha warehouse name MUST return 0 batches for Beta!
+    const betaProbeSearch = await queryCustomerBusinessLineageOptions(pool, betaScope, {
+      query: '阿尔法混装专属仓',
+    })
+    expect(betaProbeSearch.batches).toEqual([])
+
+    const betaAllOpts = await queryCustomerBusinessLineageOptions(pool, betaScope)
+    const betaMixedOpt = betaAllOpts.batches.find((b) => b.batchId === mixedBatch.dispatchBatchId)
+    expect(betaMixedOpt).toBeDefined()
+    expect(betaMixedOpt!.shipToWarehouseName).toBeNull()
+    expect(betaMixedOpt!.summaryLabel).not.toContain('阿尔法混装专属仓')
+
+    // Admin with full scope sees complete warehouse, receiver, and driver details
+    const adminMixedLineage = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: mixedBatch.dispatchBatchId },
+    )
+    const adminNode = adminMixedLineage!.fulfillmentHub.batches[0]!
+    expect(adminNode.shipToWarehouseName).toBe('阿尔法混装专属仓')
+    expect(adminNode.receivingCompanyName).toBe('阿尔法混装收货单位')
+    expect(adminNode.receiverPhone).toBe('13800001111')
+    expect(adminNode.vehicles[0]?.driverName).toBe('混装司机老李')
+    expect(adminNode.vehicles[0]?.driverPhone).toBe('13900002222')
+  })
+
+  it('[Item #25 Follow-up #2] enforces owners-scope batch creator ownership and mixed-batch redaction in both canvas and lineage-options search', async () => {
+    const { pool, saleB } = await createFixturePool()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-owner1-wh', 'locations', 'FL-OWN-1', '{"仓库名称":"一号创建专属仓","所在地区":"苏州"}'::jsonb),
+        ('fl-owner2-wh', 'locations', 'FL-OWN-2', '{"仓库名称":"二号自建正常仓","所在地区":"北京"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING
+    `)
+
+    // 1. Batch created by user-1 (external to owner2Scope) linked to user-2's saleB ->
+    //    when viewed by owner2Scope, external creator's batch header & driver PII MUST be redacted!
+    const foreignCreatedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-beta',
+      customerEntityId: 'fe-beta-bj',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-owner1-wh',
+      receivingCompanyName: '一号内部收货公司',
+      receiverName: '一号联系人',
+      receiverPhone: '13611110000',
+      receiverAddress: '苏州市一号机密地址8号',
+      notes: '一号建单内部备注',
+      orderDate: '2026-05-15',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 100,
+          orderedQtyTon: 2,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 100, allocatedOrderedQtyTon: 2 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone)
+       VALUES ('vg-own-1', 'PV-OWN-01', $1, '苏B11122', '9.6米厢车', '一号司机', '13522220000')`,
+      [foreignCreatedBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-own-1' WHERE id = $1`,
+      [foreignCreatedBatch.lineIds[0]],
+    )
+
+    // 2. Pure user-2-created batch (created_by_auth_user_id = 'user-2', only user-2's saleB, 0 masked allocations) ->
+    //    when viewed by owner2Scope, MUST retain full receiver info & driver info and stay searchable!
+    const ownCreatedBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-beta',
+      customerEntityId: 'fe-beta-bj',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-owner2-wh',
+      receivingCompanyName: '二号自有收货公司',
+      receiverName: '二号收货人',
+      receiverPhone: '13733330000',
+      receiverAddress: '北京市二号物流园2号',
+      notes: '二号自建正常备注',
+      orderDate: '2026-05-16',
+      actorAuthUserId: 'user-2',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 150,
+          orderedQtyTon: 3,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone)
+       VALUES ('vg-own-2', 'PV-OWN-02', $1, '京A55566', '13米高栏', '二号自有司机', '13744440000')`,
+      [ownCreatedBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-own-2' WHERE id = $1`,
+      [ownCreatedBatch.lineIds[0]],
+    )
+
+    const owner2Scope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-2'] }
+    const owner2Lineage = await queryCustomerBusinessLineage(pool, owner2Scope, {
+      anchorKind: 'contract',
+      anchorId: saleB.id,
+      batchLimit: 30,
+    })
+    expect(owner2Lineage).not.toBeNull()
+
+    // Foreign-created batch MUST be redacted
+    const foreignNode = owner2Lineage!.fulfillmentHub.batches.find(
+      (b) => b.dispatchBatchId === foreignCreatedBatch.dispatchBatchId,
+    )!
+    expect(foreignNode).toBeDefined()
+    expect(foreignNode.shipToWarehouseName).toBeNull()
+    expect(foreignNode.receivingCompanyName).toBeNull()
+    expect(foreignNode.receiverName).toBeNull()
+    expect(foreignNode.receiverPhone).toBeNull()
+    expect(foreignNode.receiverAddress).toBeNull()
+    expect(foreignNode.notes).toBeNull()
+    expect(foreignNode.vehicles[0]?.vehicleNumber).toBe('苏B11122')
+    expect(foreignNode.vehicles[0]?.driverName).toBeNull()
+    expect(foreignNode.vehicles[0]?.driverPhone).toBeNull()
+
+    // Own-created batch MUST preserve full receiver & driver details
+    const ownNode = owner2Lineage!.fulfillmentHub.batches.find(
+      (b) => b.dispatchBatchId === ownCreatedBatch.dispatchBatchId,
+    )!
+    expect(ownNode).toBeDefined()
+    expect(ownNode.shipToWarehouseName).toBe('二号自建正常仓')
+    expect(ownNode.receivingCompanyName).toBe('二号自有收货公司')
+    expect(ownNode.receiverName).toBe('二号收货人')
+    expect(ownNode.receiverPhone).toBe('13733330000')
+    expect(ownNode.receiverAddress).toBe('北京市二号物流园2号')
+    expect(ownNode.notes).toBe('二号自建正常备注')
+    expect(ownNode.vehicles[0]?.driverName).toBe('二号自有司机')
+    expect(ownNode.vehicles[0]?.driverPhone).toBe('13744440000')
+
+    // lineage-options search: foreign creator's warehouse MUST NOT match; own warehouse MUST match!
+    const probeForeignOpt = await queryCustomerBusinessLineageOptions(pool, owner2Scope, {
+      query: '一号创建专属仓',
+    })
+    expect(probeForeignOpt.batches).toEqual([])
+
+    const searchOwnOpt = await queryCustomerBusinessLineageOptions(pool, owner2Scope, {
+      query: '二号自建正常仓',
+    })
+    expect(searchOwnOpt.batches.map((b) => b.batchId)).toEqual([ownCreatedBatch.dispatchBatchId])
+    expect(searchOwnOpt.batches[0]?.shipToWarehouseName).toBe('二号自建正常仓')
+  })
 })
