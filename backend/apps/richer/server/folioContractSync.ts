@@ -433,11 +433,13 @@ interface NormalizedLineForSync {
   sortOrder: number
 }
 
+export const FOLIO_LINE_REMOVED_FK_RETAINED = 'folio_line_removed_fk_retained'
+
 async function syncContractLinesFromFolio(
   client: PoolClient,
   contractId: string,
   lines: NormalizedLineForSync[],
-  options: { isNew: boolean; hasLineCommercialCols: boolean; hasLineTierCols?: boolean },
+  options: { isNew: boolean; hasLineCommercialCols: boolean; hasLineTierCols?: boolean; hasFolioProductIdCol?: boolean },
 ) {
   if (!lines.length && options.isNew) return
 
@@ -460,8 +462,13 @@ async function syncContractLinesFromFolio(
       )
     ).rows
 
+    // Ignore historical lines already archived strictly to satisfy historical execution FKs
+    const activeExistingLines = existingLines.filter(
+      (row) => row.change_reason !== FOLIO_LINE_REMOVED_FK_RETAINED,
+    )
+
     let hasStageHistory = false
-    for (const row of existingLines) {
+    for (const row of activeExistingLines) {
       if (row.valid_from || row.valid_to) {
         hasStageHistory = true
         break
@@ -469,9 +476,9 @@ async function syncContractLinesFromFolio(
     }
     if (hasStageHistory) return
 
-    const existingByFolioId = new Map<string, (typeof existingLines)[number]>()
-    const existingByKey = new Map<string, (typeof existingLines)[number]>()
-    for (const row of existingLines) {
+    const existingByFolioId = new Map<string, (typeof activeExistingLines)[number]>()
+    const existingByKey = new Map<string, (typeof activeExistingLines)[number]>()
+    for (const row of activeExistingLines) {
       if (row.folio_contract_product_id) existingByFolioId.set(row.folio_contract_product_id, row)
       existingByKey.set(`${row.product_id}::${row.tier_index ?? 0}`, row)
     }
@@ -557,7 +564,7 @@ async function syncContractLinesFromFolio(
         await insertSyncedContractLine(client, contractId, line, options.hasLineCommercialCols, Boolean(options.hasLineTierCols))
       }
     }
-    const unkeptIds = existingLines
+    const unkeptIds = activeExistingLines
       .filter((existing) => !keptIds.has(existing.id))
       .map((existing) => existing.id)
     if (unkeptIds.length > 0) {
@@ -582,9 +589,40 @@ async function syncContractLinesFromFolio(
           if (r.s_id) referencedLineIds.add(String(r.s_id))
         }
       }
+      const retainedIds = unkeptIds.filter((id) => referencedLineIds.has(id))
       const deletableIds = unkeptIds.filter((id) => !referencedLineIds.has(id))
       if (deletableIds.length > 0) {
-        await client.query(`delete from contract_lines where id in (${inPlaceholders(deletableIds.length)})`, deletableIds)
+        for (const id of deletableIds) {
+          const sp = `sp_del_cl_${id.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24)}`
+          const hasSavepoint = await client
+            .query(`savepoint ${sp}`)
+            .then(() => true)
+            .catch(() => false)
+          try {
+            await client.query('delete from contract_lines where id = $1', [id])
+            if (hasSavepoint) {
+              await client.query(`release savepoint ${sp}`).catch(() => {})
+            }
+          } catch (error) {
+            if ((error as { code?: string })?.code === '23503') {
+              if (hasSavepoint) {
+                await client.query(`rollback to savepoint ${sp}`).catch(() => {})
+              }
+              retainedIds.push(id)
+            } else {
+              throw error
+            }
+          }
+        }
+      }
+      if (retainedIds.length > 0) {
+        const setFolioIdNull = options.hasFolioProductIdCol ? ', folio_contract_product_id = null' : ''
+        await client.query(
+          `update contract_lines
+           set change_reason = $1${setFolioIdNull}, updated_at = now()
+           where id in (${inPlaceholders(retainedIds.length, 2)})`,
+          [FOLIO_LINE_REMOVED_FK_RETAINED, ...retainedIds],
+        )
       }
     }
     return
@@ -689,12 +727,12 @@ async function insertSyncedContractLine(
 export async function syncFolioContractsToRicher(
   pool: Pool | PoolClient,
   options?: SyncFolioContractsOptions,
-): Promise<void> {
+): Promise<boolean> {
   const [folioContractCols, lcCols] = await Promise.all([
     safeCoreTableColumns(pool, 'folio', 'contracts'),
     safeCoreTableColumns(pool, 'public', 'legal_contracts'),
   ])
-  if (folioContractCols.size === 0 || lcCols.size === 0) return
+  if (folioContractCols.size === 0 || lcCols.size === 0) return false
 
   const hasFolioKindCol = lcCols.has('folio_contract_kind')
   const hasFolioCommercialCols =
@@ -732,7 +770,7 @@ export async function syncFolioContractsToRicher(
   }
   const preflight = await querySyncCandidates(pool, flags, targetFamilyIds)
   const pendingCount = preflight.filter((row) => needsSync(row, hasFolioKindCol)).length
-  if (pendingCount === 0) return
+  if (pendingCount === 0) return true
 
   await withTransaction(pool, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('richer:folio-contract-sync', 0))")
@@ -785,6 +823,7 @@ export async function syncFolioContractsToRicher(
       clCols.has('tier_index') &&
       clCols.has('tier_label') &&
       clCols.has('ratio_percent')
+    const hasFolioProductIdCol = hasContractLinesTable && clCols.has('folio_contract_product_id')
     const hasFolioProductTierCols =
       fpCols.has('id') && fpCols.has('tier_index') && fpCols.has('tier_label') && fpCols.has('ratio_percent')
 
@@ -834,7 +873,9 @@ export async function syncFolioContractsToRicher(
           ? client.query<{ contract_id: string }>(
               `select distinct contract_id
                from contract_lines
-               where contract_id in (${inPlaceholders(existingLocalContractIds.length)}) and (valid_from is not null or valid_to is not null)`,
+               where contract_id in (${inPlaceholders(existingLocalContractIds.length)})
+                 and coalesce(change_reason, '') <> '${FOLIO_LINE_REMOVED_FK_RETAINED}'
+                 and (valid_from is not null or valid_to is not null)`,
               existingLocalContractIds,
             )
           : Promise.resolve({ rows: [] as Array<{ contract_id: string }> }),
@@ -1030,7 +1071,7 @@ export async function syncFolioContractsToRicher(
         }
 
         if (hasContractLinesTable && syncedLines.length > 0) {
-          await syncContractLinesFromFolio(client, id, syncedLines, { isNew: true, hasLineCommercialCols, hasLineTierCols })
+          await syncContractLinesFromFolio(client, id, syncedLines, { isNew: true, hasLineCommercialCols, hasLineTierCols, hasFolioProductIdCol })
         }
 
         await syncContractFiles(client, id, revisionId, row.fc_id, ownerAuthUserId)
@@ -1201,7 +1242,7 @@ export async function syncFolioContractsToRicher(
         }
 
         if (canSyncCommercial && hasContractLinesTable && syncedLines.length > 0) {
-          await syncContractLinesFromFolio(client, row.lc_id, syncedLines, { isNew: false, hasLineCommercialCols, hasLineTierCols })
+          await syncContractLinesFromFolio(client, row.lc_id, syncedLines, { isNew: false, hasLineCommercialCols, hasLineTierCols, hasFolioProductIdCol })
         }
 
         const currentRev = (
@@ -1258,4 +1299,5 @@ export async function syncFolioContractsToRicher(
       }
     }
   })
+  return true
 }

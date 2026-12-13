@@ -1643,4 +1643,500 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('[Verifier #1] isolates watermark probes per request so an in-flight probe from Request A never serves stale pre-edit prices to Request B', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-verifier-wm-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+
+      const folioSale = await createFolioContract(pool, {
+        title: '跨请求水位隔离合同 ISO-01',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-cust-1'],
+        currency: 'CNY',
+        totalAmount: 120000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          { productId: 'f-prod-1', agreedQuantity: 1000, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 120, lineTotalAmount: 120000, taxRate: 13 },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+      await repo.ensureExternalDataSynced()
+
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: {
+          platformAuthMode: 'required',
+          verifyPlatformAccess: async () => ({
+            moduleKey: 'richer',
+            accountId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            isPlatformAdmin: true,
+          }),
+        },
+      })
+
+      // Hold the first contracts watermark probe (Request A) AFTER its pre-edit snapshot executes
+      let holdNextProbe = true
+      let releaseRequestAProbe!: () => void
+      let requestAProbeCaptured!: () => void
+      const probeCapturedPromise = new Promise<void>((resolve) => { requestAProbeCaptured = resolve })
+      const releasePromise = new Promise<void>((resolve) => { releaseRequestAProbe = resolve })
+
+      const origQuery = pool.query.bind(pool)
+      pool.query = ((sql: unknown, ...rest: unknown[]) => {
+        const text = typeof sql === 'string' ? sql : (sql as { text?: string })?.text ?? ''
+        const isContractsWatermark = /from\s+folio\.records/i.test(text) && /from\s+folio\.contracts/i.test(text)
+        if (holdNextProbe && isContractsWatermark) {
+          holdNextProbe = false
+          const preEditResultPromise = origQuery(sql as never, ...(rest as never[]))
+          return (async () => {
+            const preEditRes = await preEditResultPromise
+            requestAProbeCaptured()
+            await releasePromise
+            return preEditRes
+          })()
+        }
+        return origQuery(sql as never, ...(rest as never[]))
+      }) as typeof pool.query
+
+      // Start Request A (supertest Test is a lazy thenable — attach .then to actually dispatch HTTP immediately)
+      const reqAPromise = request(app)
+        .get('/api/legal-contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .then((res) => res)
+      await probeCapturedPromise
+
+      // At t=2ms, Folio commits price edit 120 -> 220 while Request A's probe is STILL in-flight
+      await updateFolioContract(pool, folioSale.id, {
+        expectedVersion: folioSale.version,
+        title: '跨请求水位隔离合同 ISO-01',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-cust-1'],
+        currency: 'CNY',
+        totalAmount: 220000,
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          { productId: 'f-prod-1', agreedQuantity: 1000, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 220, lineTotalAmount: 220000, taxRate: 13 },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+
+      // At t=3ms, Request B arrives while Request A's probe is still suspended -> MUST run its own fresh probe and see 220 immediately!
+      const reqBRes = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      const contractB = (reqBRes.body.legalContracts as LegalContract[]).find((c) => c.folioContractId === folioSale.id)!
+      expect(Number(contractB.unitPrice)).toBe(220)
+      expect(Number(contractB.lines?.[0]?.unitPrice)).toBe(220)
+
+      releaseRequestAProbe()
+      const reqARes = await reqAPromise
+      expect(reqARes.status).toBe(200)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('[Verifier #2] excludes FK-retained removed high-sortOrder tier from active contract.lines so new executions use remaining active tier price', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(`
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS folio_contract_product_id text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tier_index integer NOT NULL DEFAULT 0;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tier_label text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS ratio_percent numeric(7,4);
+    `)
+    const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+    clearCoreSchemaCache(pool)
+
+    const folioSale = await createFolioContract(pool, {
+      title: '双阶梯撤销保护合同 TIER-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', tierIndex: 0, tierLabel: '基础阶梯', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+        { productId: 'f-prod-1', tierIndex: 1, tierLabel: '高价阶梯', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 300, lineTotalAmount: 150000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const lcBefore = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET status = 'effective' WHERE id = $1`, [lcBefore.id])
+
+    // Dispatch & sync Execution #1 -> matches high sortOrder tier (300) and records FK sale_contract_line_id
+    const batch1 = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-01',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        { productId: 'f-prod-1', packageUnit: '箱', unitWeightKg: 10, orderedBoxQty: 10, allocations: [{ contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 10 }] },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch1.dispatchBatchId, {
+      pickupDate: '2026-08-01',
+      shippingDate: '2026-08-01',
+      arrivalDate: '2026-08-02',
+      vehicles: [{ vehicleNumber: '沪A11111', lineUpdates: [{ fulfillmentLineId: batch1.lineIds[0]!, pickupBoxQty: 10 }] }],
+    })
+    const sync1 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync1.createdCount).toBe(1)
+    const exec1 = (await repo.listExecutions(admin)).find((e) => e.id === sync1.executionIds[0])!
+    expect(exec1.profitSnapshot.revenueAmount).toBe('3000.00')
+    expect(exec1.saleContractLineId).toBeTruthy()
+    const removedTierLineId = exec1.saleContractLineId!
+
+    // Remove high-price tier (tierIndex=1) in Folio, leaving only tierIndex=0 (unitPrice=100)
+    await updateFolioContract(pool, folioSale.id, {
+      expectedVersion: folioSale.version,
+      title: '双阶梯撤销保护合同 TIER-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', tierIndex: 0, tierLabel: '基础阶梯', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      status: 'active',
+      actorAuthUserId: admin.authUserId,
+    })
+
+    // Sync succeeds without FK error, archives removedTierLineId physically, and excludes it from active contract.lines
+    await repo.ensureExternalDataSynced()
+    const retainedRow = (
+      await pool.query<{ change_reason: string | null; folio_contract_product_id: string | null }>(
+        'select change_reason, folio_contract_product_id from contract_lines where id = $1',
+        [removedTierLineId],
+      )
+    ).rows[0]!
+    expect(retainedRow.change_reason).toBe('folio_line_removed_fk_retained')
+    expect(retainedRow.folio_contract_product_id).toBeNull()
+
+    const lcAfter = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+    expect(lcAfter.lines).toHaveLength(1)
+    expect(Number(lcAfter.lines![0]!.unitPrice)).toBe(100)
+
+    // Dispatch & sync Execution #2 -> MUST price at remaining active tier 100 (10 * 100 = 1000.00), NOT deleted 300!
+    const batch2 = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-05',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        { productId: 'f-prod-1', packageUnit: '箱', unitWeightKg: 10, orderedBoxQty: 10, allocations: [{ contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 10 }] },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch2.dispatchBatchId, {
+      pickupDate: '2026-08-05',
+      shippingDate: '2026-08-05',
+      arrivalDate: '2026-08-06',
+      vehicles: [{ vehicleNumber: '沪A22222', lineUpdates: [{ fulfillmentLineId: batch2.lineIds[0]!, pickupBoxQty: 10 }] }],
+    })
+    const sync2 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync2.createdCount).toBe(1)
+    const exec2 = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === batch2.lineIds[0])!
+    expect(exec2.profitSnapshot.revenueAmount).toBe('1000.00')
+  })
+
+  it('[Verifier #3] preserves non-zero warehouse_pool_mwac purchase cost on pure-sale unlocked resyncs and syncs ledger quantity', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(`
+      CREATE TABLE warehouse_pool_cost_ledgers (
+        id text PRIMARY KEY,
+        warehouse_folio_id text NOT NULL,
+        product_id text NOT NULL,
+        currency text NOT NULL,
+        tax_basis text NOT NULL,
+        event_type text NOT NULL,
+        source_contract_id text,
+        source_execution_id text REFERENCES executions(id),
+        quantity numeric(18,3) NOT NULL,
+        unit_cost numeric(18,6),
+        total_cost numeric(18,2),
+        running_pool_qty numeric(18,3) NOT NULL,
+        running_mwac_unit_cost numeric(18,6),
+        occurred_on date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      INSERT INTO warehouse_pool_cost_ledgers (
+        id, warehouse_folio_id, product_id, currency, tax_basis, event_type,
+        quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost, occurred_on
+      ) VALUES (
+        'wl-in-1', 'wh-port-1', 'prod-1', 'CNY', 'tax_inclusive', 'inbound_stockpile',
+        500.000, 75.000000, 37500.00, 500.000, 75.000000, '2026-08-01'
+      );
+    `)
+    const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+    clearCoreSchemaCache(pool)
+
+    const folioSale = await createFolioContract(pool, {
+      title: '纯销售备库MWAC合同 MWAC-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 120, lineTotalAmount: 60000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const lcSale = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET status = 'effective' WHERE id = $1`, [lcSale.id])
+
+    const batch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-10',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        {
+          productId: 'f-prod-1',
+          packageUnit: '箱',
+          unitWeightKg: 10,
+          orderedBoxQty: 100,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: folioSale.id,
+              allocatedOrderedBoxQty: 100,
+              costSourceMode: 'warehouse_pool_mwac',
+              targetWarehouseFolioId: 'wh-port-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-08-10',
+      shippingDate: '2026-08-10',
+      arrivalDate: '2026-08-12',
+      vehicles: [{ vehicleNumber: '沪A33333', lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+
+    const sync1 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync1.createdCount).toBe(1)
+    const execId = sync1.executionIds[0]!
+    const execBefore = (await repo.listExecutions(admin)).find((e) => e.id === execId)!
+    expect(execBefore.profitSnapshot.purchaseCostAmount).toBe('7500.00')
+    expect(execBefore.profitSnapshot.revenueAmount).toBe('12000.00')
+
+    // Update receipt date (same 100 boxes) -> unlocked resync MUST preserve 7500.00 (NEVER overwrite with 0.00!)
+    await recordPactaReceipt(pool, batch.lineIds[0]!, {
+      receivedBoxQty: 100,
+      actualReceivedDate: '2026-08-15',
+    })
+    const sync2 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync2.updatedCount).toBe(1)
+    const execAfterDate = (await repo.listExecutions(admin)).find((e) => e.id === execId)!
+    expect(execAfterDate.actualReceivedDate).toBe('2026-08-15')
+    expect(execAfterDate.profitSnapshot.purchaseCostAmount).toBe('7500.00')
+    expect(execAfterDate.profitSnapshot.revenueAmount).toBe('12000.00')
+
+    // Also update received quantity to 80 boxes -> scales MWAC cost by frozen unit_cost (80 * 75 = 6000.00) and updates ledger
+    await recordPactaReceipt(pool, batch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-16',
+    })
+    const sync3 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync3.updatedCount).toBe(1)
+    const execAfterQty = (await repo.listExecutions(admin)).find((e) => e.id === execId)!
+    expect(execAfterQty.profitSnapshot.purchaseCostAmount).toBe('6000.00')
+    const outLedger = (
+      await pool.query<{ quantity: string; total_cost: string; running_pool_qty: string }>(
+        `select quantity, total_cost, running_pool_qty from warehouse_pool_cost_ledgers where source_execution_id = $1 and event_type = 'outbound_consumption'`,
+        [execId],
+      )
+    ).rows[0]!
+    expect(Number(outLedger.quantity)).toBe(-80)
+    expect(Number(outLedger.total_cost)).toBe(6000)
+    expect(Number(outLedger.running_pool_qty)).toBe(420)
+  })
+
+  it('[Verifier #4] blocks resync via original deal monthly lock even after contract is re-bound to an unlocked deal B', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(`
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS month date;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS currency text;
+    `)
+    const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+    clearCoreSchemaCache(pool)
+
+    const dealA = await repo.createDeal({ name: '已锁账原业务A', customerGroupId: 'grp-1', customerPartyId: 'cust-1', productId: 'prod-1', ownerAuthUserId: admin.authUserId }, admin)
+    const dealB = await repo.createDeal({ name: '未锁账新业务B', customerGroupId: 'grp-1', customerPartyId: 'cust-1', productId: 'prod-1', ownerAuthUserId: admin.authUserId }, admin)
+
+    const folioSale = await createFolioContract(pool, {
+      title: '改绑业务月锁防绕过合同 REBIND-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 1000, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 100000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const lcSale = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET deal_id = $1, status = 'effective' WHERE id = $2`, [dealA.id, lcSale.id])
+
+    const batch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-07-10',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        { productId: 'f-prod-1', packageUnit: '箱', unitWeightKg: 10, orderedBoxQty: 100, allocations: [{ contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 }] },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-07-10',
+      shippingDate: '2026-07-10',
+      arrivalDate: '2026-07-12',
+      vehicles: [{ vehicleNumber: '沪A44444', lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    const sync1 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync1.createdCount).toBe(1)
+    const execId = sync1.executionIds[0]!
+
+    // Lock Deal A for 2026-07 CNY, then move contract from Deal A to unlocked Deal B
+    await pool.query(
+      `INSERT INTO verified_profit_declarations (id, deal_id, month, currency) VALUES ('vpd-deal-a-2026-07', $1, '2026-07-01', 'CNY')`,
+      [dealA.id],
+    )
+    await pool.query(`UPDATE legal_contracts SET deal_id = $1 WHERE id = $2`, [dealB.id, lcSale.id])
+
+    // Update receipt -> resync MUST still check original dealA's monthly lock and skip mutation!
+    await recordPactaReceipt(pool, batch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-07-16',
+    })
+    const sync2 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync2.skippedLockedCount).toBe(1)
+    expect(sync2.updatedCount).toBe(0)
+
+    const execRow = (
+      await pool.query<{ deal_id: string | null; quantity: string; received_quantity: string | null }>(
+        'select deal_id, quantity, received_quantity from executions where id = $1',
+        [execId],
+      )
+    ).rows[0]!
+    expect(execRow.deal_id).toBe(dealA.id)
+    expect(Number(execRow.quantity)).toBe(100)
+    expect(execRow.received_quantity).toBeNull()
+  })
+
+  it('[Verifier #5] does NOT advance lastContractWatermark when target tables are missing, auto-backfilling once tables appear without source changes', async () => {
+    const db = newDb()
+    db.public.registerFunction({
+      name: 'hashtextextended',
+      args: [DataType.text, DataType.integer],
+      returns: DataType.bigint,
+      implementation: () => 0,
+    })
+    db.public.registerFunction({
+      name: 'pg_advisory_xact_lock',
+      args: [DataType.bigint],
+      returns: DataType.integer,
+      implementation: () => 0,
+    })
+    const { Pool } = db.adapters.createPg()
+    const pool = new Pool()
+    await ensureCoreSchema(pool)
+
+    // Seed folio.records and folio.contracts BEFORE Richer's local tables (legal_contracts, etc.) exist
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields, availability, version) VALUES
+        ('f-own-late', 'entities', 'FE-900001', '{"全名":"延迟建表我方","角色":["我方"],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('f-cust-late', 'entities', 'FE-900002', '{"全名":"延迟建表客户","角色":["客户"],"资料状态":"正常"}'::jsonb, 'available', 1);
+    `)
+    const fc = await createFolioContract(pool, {
+      title: '缺表恢复自动补同步合同 LATE-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-late'],
+      counterpartyEntityIds: ['f-cust-late'],
+      currency: 'CNY',
+      actorAuthUserId: admin.authUserId,
+    })
+
+    const repo = new PostgresRicherBusinessRepository(pool)
+
+    // First sync runs while legal_contracts does NOT exist -> must NOT throw and must NOT advance watermarks
+    await repo.ensureExternalDataSynced({ scope: 'contracts' })
+
+    // Now create Richer's target tables WITHOUT modifying folio.records or folio.contracts (source watermark unchanged!)
+    await pool.query(`
+      CREATE TABLE categories (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE customer_groups (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE own_entities (id text PRIMARY KEY, name text NOT NULL UNIQUE, short_name text, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE parties (id text PRIMARY KEY, name text NOT NULL UNIQUE, tax_id text, customer_group_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE products (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text NOT NULL, category_id text NOT NULL, specification text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE legal_contracts (
+        id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, own_entity_id text, party_id text,
+        customer_title_id text, contract_number text NOT NULL, title text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete',
+        currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+        unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+        payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+        expiry_date date, status text NOT NULL DEFAULT 'draft', current_revision integer NOT NULL DEFAULT 1,
+        owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text,
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE legal_contract_revisions (
+        id text PRIMARY KEY, contract_id text NOT NULL, revision_number integer NOT NULL, amendment_type text NOT NULL,
+        change_reason text NOT NULL DEFAULT '', contract_number text NOT NULL, own_entity_id text, party_id text,
+        customer_title_id text, currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+        unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+        payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+        expiry_date date, status text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE legal_contract_products (contract_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+      CREATE TABLE legal_contract_revision_products (contract_revision_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+      CREATE TABLE documents (id text PRIMARY KEY, file_name text NOT NULL, mime_type text NOT NULL, byte_size integer NOT NULL, sha256 text NOT NULL, storage_key text NOT NULL, owner_auth_user_id text NOT NULL, contract_revision_id text, root_document_id text, version integer NOT NULL DEFAULT 1, is_current integer NOT NULL DEFAULT 1, document_kind text NOT NULL DEFAULT 'supporting', change_reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE document_links (id text PRIMARY KEY, document_id text NOT NULL, linked_type text NOT NULL, linked_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE contract_document_heads (contract_id text PRIMARY KEY, document_id text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+    `)
+
+    // Second sync (with IDENTICAL source watermark!) MUST now automatically backfill legal_contracts!
+    await repo.ensureExternalDataSynced({ scope: 'contracts' })
+    const synced = await pool.query<{ title: string }>('select title from legal_contracts where folio_contract_id = $1', [fc.id])
+    expect(synced.rows).toHaveLength(1)
+    expect(synced.rows[0]!.title).toBe('缺表恢复自动补同步合同 LATE-01')
+  })
 })

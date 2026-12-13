@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { safeCoreTableExists } from '@trada/core-db/folio-read'
 import type { Currency } from './domain.js'
 import type { Queryable } from './postgresRepositoryHelpers.js'
 
@@ -42,10 +43,7 @@ function poolKey(warehouseFolioId: string, productId: string, currency: string, 
 }
 
 async function ensureLedgerTableExists(queryable: Queryable): Promise<boolean> {
-  return queryable
-    .query('select 1 from public.warehouse_pool_cost_ledgers limit 0')
-    .then(() => true)
-    .catch(() => false)
+  return safeCoreTableExists(queryable, 'public', 'warehouse_pool_cost_ledgers')
 }
 
 export async function getLatestWarehousePoolState(
@@ -408,5 +406,74 @@ export async function recordWarehousePoolOutbound(
     unitCost,
     totalCost,
     missingReason: null,
+  }
+}
+
+export async function updateWarehousePoolOutboundConsumption(
+  client: Queryable,
+  input: {
+    ledgerId: string
+    newQtyOut: number
+    newTotalCost: string
+  },
+): Promise<void> {
+  if (!(await ensureLedgerTableExists(client))) return
+  if (!Number.isFinite(input.newQtyOut) || input.newQtyOut <= 0) return
+
+  const currentRes = await client.query<{
+    id: string
+    warehouse_folio_id: string
+    product_id: string
+    currency: Currency
+    tax_basis: 'tax_inclusive' | 'tax_exclusive'
+    quantity: string | number
+    running_pool_qty: string | number
+    occurred_on: string | Date
+    created_at: string | Date
+  }>(
+    `select id, warehouse_folio_id, product_id, currency, tax_basis,
+            quantity, running_pool_qty, occurred_on, created_at
+     from public.warehouse_pool_cost_ledgers
+     where id = $1
+     limit 1`,
+    [input.ledgerId],
+  )
+  const row = currentRes.rows[0]
+  if (!row) return
+
+  const oldQtyOut = Math.abs(Number(row.quantity))
+  const deltaPoolQty = Number((oldQtyOut - input.newQtyOut).toFixed(3))
+  const nextRunningQty = Number(Math.max(0, Number(row.running_pool_qty) + deltaPoolQty).toFixed(3))
+
+  await client.query(
+    `update public.warehouse_pool_cost_ledgers
+     set quantity = $2,
+         total_cost = $3,
+         running_pool_qty = $4
+     where id = $1`,
+    [input.ledgerId, (-input.newQtyOut).toFixed(3), input.newTotalCost, nextRunningQty.toFixed(3)],
+  )
+
+  if (deltaPoolQty !== 0) {
+    await client.query(
+      `update public.warehouse_pool_cost_ledgers
+       set running_pool_qty = greatest(0, running_pool_qty + $5::numeric)
+       where warehouse_folio_id = $1
+         and product_id = $2
+         and currency = $3
+         and tax_basis = $4
+         and id <> $6
+         and (occurred_on > $7 or (occurred_on = $7 and created_at > $8))`,
+      [
+        row.warehouse_folio_id,
+        row.product_id,
+        row.currency,
+        row.tax_basis,
+        deltaPoolQty.toFixed(3),
+        row.id,
+        row.occurred_on,
+        row.created_at,
+      ],
+    )
   }
 }

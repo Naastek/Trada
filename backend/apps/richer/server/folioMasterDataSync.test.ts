@@ -399,10 +399,19 @@ describe('Richer <-> Folio four master data auto-sync & binding self-healing', (
       [createdIds[0]],
     )
 
-    // Targeted incremental sync MUST succeed without 23503 FK error and preserve the referenced contract_line
+    // Targeted incremental sync MUST succeed without 23503 FK error and archive the referenced contract_line out of active pricing
     await syncFolioContractsToRicher(pool, { targetFolioContractIds: [createdIds[0]!] })
-    const preservedLine = await pool.query('select id from contract_lines where id = $1', [line1.id])
-    expect(preservedLine.rowCount).toBe(1)
+    const preservedLine = (
+      await pool.query<{ id: string; change_reason: string | null; folio_contract_product_id: string | null }>(
+        'select id, change_reason, folio_contract_product_id from contract_lines where id = $1',
+        [line1.id],
+      )
+    ).rows[0]
+    expect(preservedLine).toEqual({
+      id: line1.id,
+      change_reason: 'folio_line_removed_fk_retained',
+      folio_contract_product_id: null,
+    })
     const allLinesForLc1 = await pool.query<{ product_id: string }>('select product_id from contract_lines where contract_id = $1', [lc1.id])
     expect(allLinesForLc1.rows.map((r) => r.product_id)).toContain('fp-b2')
   })

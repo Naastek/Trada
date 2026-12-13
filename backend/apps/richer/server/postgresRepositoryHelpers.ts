@@ -591,7 +591,10 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
         unit_weight_kg: string | null; pricing_mode: 'unit_price' | 'total_amount'; unit_price: string | null
         total_amount: string | null; tax_rate?: string | null; tax_basis?: LegalContract['taxBasis']; trade_term?: LegalContract['tradeTerm']; price_basis?: LegalContract['priceBasis']; payment_days?: number | null; valid_from: string | null; valid_to: string | null; source_file_id: string | null
         change_reason: string; sort_order: number; created_at: Date; updated_at: Date
-      }>('select * from contract_lines where contract_id=any($1::text[]) order by sort_order asc,created_at asc,id asc', [contractIds])).rows
+      }>(
+        "select * from contract_lines where contract_id=any($1::text[]) and coalesce(change_reason, '') <> 'folio_line_removed_fk_retained' order by sort_order asc,created_at asc,id asc",
+        [contractIds],
+      )).rows
     : []
   const basisRows = (await queryable.query<ExecutionBasisRow>('select * from execution_bases where contract_id=any($1::text[]) order by created_at,id', [contractIds])).rows
   const basisIds = basisRows.map(row => row.id)

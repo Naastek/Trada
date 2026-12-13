@@ -60,6 +60,7 @@ type PartialExternalWatermarks = Partial<ExternalWatermarks>
 type RequestExternalSyncState = {
   watermarks: PartialExternalWatermarks
   syncedScopes: Set<ExternalSyncScope>
+  probeInFlight: Partial<Record<ExternalSyncScope, Promise<PartialExternalWatermarks>>>
 }
 
 const requestExternalSyncStorage = new AsyncLocalStorage<WeakMap<PostgresRicherBusinessRepository, RequestExternalSyncState>>()
@@ -98,9 +99,6 @@ function parseTimestampMs(value: Date | string | null | undefined): number {
 
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   private syncInFlight: Promise<void> | null = null
-  private watermarkProbeInFlightAll: Promise<ExternalWatermarks> | null = null
-  private watermarkProbeInFlightContracts: Promise<Pick<ExternalWatermarks, 'master' | 'contracts'>> | null = null
-  private watermarkProbeInFlightMaster: Promise<Pick<ExternalWatermarks, 'master'>> | null = null
   private combinedWatermarkProbeSupported = true
   private combinedContractsWatermarkProbeSupported = true
   private reminderTableReady = false
@@ -116,7 +114,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (!store) return undefined
     let state = store.get(this)
     if (!state) {
-      state = { watermarks: {}, syncedScopes: new Set() }
+      state = { watermarks: {}, syncedScopes: new Set(), probeInFlight: {} }
       store.set(this, state)
     }
     return state
@@ -143,7 +141,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     options?: { bypassRequestCache?: boolean },
   ): Promise<PartialExternalWatermarks> {
     const requestState = this.getRequestSyncState()
-    if (!options?.bypassRequestCache && requestState) {
+    const bypass = Boolean(options?.bypassRequestCache)
+
+    if (!bypass && requestState) {
       const cached = requestState.watermarks
       if (scope === 'master' && cached.master !== undefined) {
         return { master: cached.master }
@@ -162,39 +162,43 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     }
 
     if (scope === 'master') {
-      const pending =
-        this.watermarkProbeInFlightAll ??
-        this.watermarkProbeInFlightContracts ??
-        this.watermarkProbeInFlightMaster
-      if (pending) {
-        const res = await pending
-        if (requestState) Object.assign(requestState.watermarks, res)
-        return { master: res.master }
+      if (!bypass && requestState) {
+        const pending =
+          requestState.probeInFlight.all ??
+          requestState.probeInFlight.contracts ??
+          requestState.probeInFlight.master
+        if (pending) {
+          const res = await pending
+          Object.assign(requestState.watermarks, res)
+          return { master: res.master }
+        }
       }
       const created = this.executeMasterWatermarkProbe().finally(() => {
-        if (this.watermarkProbeInFlightMaster === created) {
-          this.watermarkProbeInFlightMaster = null
+        if (requestState && requestState.probeInFlight.master === created) {
+          delete requestState.probeInFlight.master
         }
       })
-      this.watermarkProbeInFlightMaster = created
+      if (requestState && !bypass) requestState.probeInFlight.master = created
       const res = await created
       if (requestState) requestState.watermarks.master = res.master
       return res
     }
 
     if (scope === 'contracts') {
-      const pending = this.watermarkProbeInFlightAll ?? this.watermarkProbeInFlightContracts
-      if (pending) {
-        const res = await pending
-        if (requestState) Object.assign(requestState.watermarks, res)
-        return { master: res.master, contracts: res.contracts }
+      if (!bypass && requestState) {
+        const pending = requestState.probeInFlight.all ?? requestState.probeInFlight.contracts
+        if (pending) {
+          const res = await pending
+          Object.assign(requestState.watermarks, res)
+          return { master: res.master, contracts: res.contracts }
+        }
       }
       const created = this.executeContractsWatermarkProbe().finally(() => {
-        if (this.watermarkProbeInFlightContracts === created) {
-          this.watermarkProbeInFlightContracts = null
+        if (requestState && requestState.probeInFlight.contracts === created) {
+          delete requestState.probeInFlight.contracts
         }
       })
-      this.watermarkProbeInFlightContracts = created
+      if (requestState && !bypass) requestState.probeInFlight.contracts = created
       const res = await created
       if (requestState) {
         requestState.watermarks.master = res.master
@@ -203,17 +207,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return res
     }
 
-    if (this.watermarkProbeInFlightAll) {
-      const res = await this.watermarkProbeInFlightAll
-      if (requestState) Object.assign(requestState.watermarks, res)
+    if (!bypass && requestState?.probeInFlight.all) {
+      const res = await requestState.probeInFlight.all
+      Object.assign(requestState.watermarks, res)
       return res
     }
     const created = this.executeExternalWatermarkProbe().finally(() => {
-      if (this.watermarkProbeInFlightAll === created) {
-        this.watermarkProbeInFlightAll = null
+      if (requestState && requestState.probeInFlight.all === created) {
+        delete requestState.probeInFlight.all
       }
     })
-    this.watermarkProbeInFlightAll = created
+    if (requestState && !bypass) requestState.probeInFlight.all = created
     const res = await created
     if (requestState) {
       requestState.watermarks.master = res.master
@@ -701,49 +705,72 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       current.pacta !== 'absent' &&
       (force || needContracts || current.pacta !== this.lastPactaWatermark)
 
-    const markRequestSynced = () => {
+    const markRequestSynced = (masterOk: boolean, contractsOk: boolean, pactaOk: boolean) => {
       if (!requestState) return
-      requestState.syncedScopes.add('master')
-      if (scope === 'contracts' || scope === 'all') requestState.syncedScopes.add('contracts')
-      if (scope === 'all') requestState.syncedScopes.add('all')
+      if (masterOk) requestState.syncedScopes.add('master')
+      if ((scope === 'contracts' || scope === 'all') && masterOk && contractsOk) {
+        requestState.syncedScopes.add('contracts')
+      }
+      if (scope === 'all' && masterOk && contractsOk && pactaOk) {
+        requestState.syncedScopes.add('all')
+      }
     }
 
     if (!needMaster && !needContracts && !needPacta) {
-      markRequestSynced()
+      markRequestSynced(true, true, true)
       return
     }
 
     const pool = this.pool as Pool
     const run = (async () => {
+      let masterOk = true
+      let contractsOk = true
+      let pactaOk = true
       try {
         if (needMaster) {
-          await syncFolioMasterDataToRicher(pool).catch((error) => {
-            if (isMissingRelationOrSchemaError(error)) return
+          const synced = await syncFolioMasterDataToRicher(pool).catch((error) => {
+            if (isMissingRelationOrSchemaError(error)) return false
             throw error
           })
-          this.lastMasterWatermark = current.master!
+          if (synced) {
+            this.lastMasterWatermark = current.master!
+          } else {
+            masterOk = false
+          }
         }
         if (needContracts) {
-          await syncFolioContractsToRicher(pool).catch((error) => {
-            if (isMissingRelationOrSchemaError(error)) return
+          const synced = await syncFolioContractsToRicher(pool).catch((error) => {
+            if (isMissingRelationOrSchemaError(error)) return false
             throw error
           })
-          this.lastContractWatermark = current.contracts!
+          if (synced) {
+            this.lastContractWatermark = current.contracts!
+          } else {
+            contractsOk = false
+          }
         }
         if (needPacta) {
           const pactaPresent = this.pactaTablesConfirmed || (await hasPactaTables(pool))
           if (pactaPresent) {
             this.pactaTablesConfirmed = true
-            await withTransaction(pool, (client) =>
-              syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true }),
-            ).catch((error) => {
-              if (isMissingRelationOrSchemaError(error)) return
+            const synced = await withTransaction(pool, async (client) => {
+              if (!(await safeCoreTableExists(client, 'public', 'executions'))) return false
+              await syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true })
+              return true
+            }).catch((error) => {
+              if (isMissingRelationOrSchemaError(error)) return false
               throw error
             })
+            if (synced) {
+              this.lastPactaWatermark = current.pacta!
+            } else {
+              pactaOk = false
+            }
+          } else {
+            pactaOk = false
           }
-          this.lastPactaWatermark = current.pacta!
         }
-        markRequestSynced()
+        markRequestSynced(masterOk, contractsOk, pactaOk)
       } catch (error) {
         if (requestState) {
           requestState.watermarks = {}

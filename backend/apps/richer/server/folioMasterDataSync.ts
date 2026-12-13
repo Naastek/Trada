@@ -242,7 +242,7 @@ export async function ensureLocalProduct(client: PoolClient, folioProductId: str
   return localId
 }
 
-const inFlightMasterSync = new WeakMap<Pool | PoolClient, Promise<void>>()
+const inFlightMasterSync = new WeakMap<Pool | PoolClient, Promise<boolean>>()
 const lastSyncedMasterDigests = new WeakMap<Pool | PoolClient, Map<string, string>>()
 
 function formatMasterRecordDigest(row: FolioMasterRow): string {
@@ -285,7 +285,7 @@ function bindingAlreadyUpToDate(
 export async function syncFolioMasterDataToRicher(
   pool: Pool | PoolClient,
   options?: SyncFolioMasterDataOptions,
-): Promise<void> {
+): Promise<boolean> {
   const forceFullRepair = Boolean(options?.forceFullRepair)
   const existing = inFlightMasterSync.get(pool)
   if (existing && !forceFullRepair) return existing
@@ -302,14 +302,14 @@ export async function syncFolioMasterDataToRicher(
 async function runSyncFolioMasterDataToRicher(
   pool: Pool | PoolClient,
   options: { forceFullRepair: boolean },
-): Promise<void> {
+): Promise<boolean> {
   const forceFullRepair = options.forceFullRepair
   const folioRecordCols = await safeCoreTableColumns(pool, 'folio', 'records')
-  if (folioRecordCols.size === 0) return
-  if (!(await tableExists(pool, 'customer_groups'))) return
-  if (!(await tableExists(pool, 'own_entities'))) return
-  if (!(await tableExists(pool, 'parties'))) return
-  if (!(await tableExists(pool, 'products'))) return
+  if (folioRecordCols.size === 0) return false
+  if (!(await tableExists(pool, 'customer_groups'))) return false
+  if (!(await tableExists(pool, 'own_entities'))) return false
+  if (!(await tableExists(pool, 'parties'))) return false
+  if (!(await tableExists(pool, 'products'))) return false
 
   const hasUpdatedAtCol = folioRecordCols.has('updated_at')
   const folioSelectSql = `select id, kind, code, fields, availability, version${hasUpdatedAtCol ? ', updated_at' : ''}
@@ -344,7 +344,7 @@ async function runSyncFolioMasterDataToRicher(
   ])
 
   const folioRows = folioRes.rows
-  if (!folioRows.length && !bindingsRes.rows.length) return
+  if (!folioRows.length && !bindingsRes.rows.length) return true
 
   const folioById = new Map(folioRows.map((r) => [r.id, r]))
   const localIdsByTable: Record<BindingRow['source_table'], Set<string>> = {
@@ -564,7 +564,7 @@ async function runSyncFolioMasterDataToRicher(
 
   if (!needsWrite && !forceFullRepair) {
     lastSyncedMasterDigests.set(pool, new Map(folioRows.map((r) => [r.id, formatMasterRecordDigest(r)])))
-    return
+    return true
   }
 
   const prevDigestMap = forceFullRepair ? undefined : lastSyncedMasterDigests.get(pool)
@@ -992,4 +992,5 @@ async function runSyncFolioMasterDataToRicher(
   if (committedDigestMap) {
     lastSyncedMasterDigests.set(pool, committedDigestMap)
   }
+  return true
 }

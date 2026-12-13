@@ -61,6 +61,7 @@ import {
   previewWarehousePoolOutboundCost,
   recordWarehousePoolInbound,
   recordWarehousePoolOutbound,
+  updateWarehousePoolOutboundConsumption,
 } from './warehousePoolCostLedger.js'
 
 const ZERO = DecimalValue.fromUnits(0n)
@@ -1091,7 +1092,9 @@ export async function syncPactaFulfillmentsWithClient(
   const adminActor: RicherActor = { ...actor, role: 'admin' }
   const allContracts = await loadContracts(client, adminActor)
   const contractByFolioId = new Map<string, LegalContract>()
+  const contractById = new Map<string, LegalContract>()
   for (const contract of allContracts) {
+    contractById.set(contract.id, contract)
     if (contract.folioContractId) {
       contractByFolioId.set(contract.folioContractId, contract)
     }
@@ -1114,12 +1117,13 @@ export async function syncPactaFulfillmentsWithClient(
   ])
   const allRelevantContractIds = [
     ...new Set(
-      liveFeed
-        .flatMap((item) => [
+      [
+        ...liveFeed.flatMap((item) => [
           ...item.purchaseAllocations.map((a) => contractByFolioId.get(a.folioContractId)?.id ?? null),
           ...item.saleAllocations.map((a) => contractByFolioId.get(a.folioContractId)?.id ?? null),
-        ])
-        .filter((id): id is string => Boolean(id)),
+        ]),
+        ...existingExecutions.flatMap((e) => [e.purchaseContractId, e.saleContractId]),
+      ].filter((id): id is string => Boolean(id)),
     ),
   ]
   const syncedExecutionIds = existingExecutions
@@ -1206,9 +1210,12 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       const contractIds = [purchaseContract?.id, saleContract?.id].filter((id): id is string => Boolean(id))
+      const existingContractIds = existing
+        ? [existing.purchaseContractId, existing.saleContractId].filter((id): id is string => Boolean(id))
+        : []
       const lockedBySettlementOrFinance =
         isLockedInBatchSettlementIndex(batchSettlementLocks, existing?.id ?? null, contractIds, evaluated.executionDate)
-        || (existing !== null && isLockedInBatchSettlementIndex(batchSettlementLocks, existing.id, contractIds, existing.executionDate))
+        || (existing !== null && isLockedInBatchSettlementIndex(batchSettlementLocks, existing.id, existingContractIds.length ? existingContractIds : contractIds, existing.executionDate))
         || (existing !== null && extraFinanceLocks.lockedExecutionIds.has(existing.id))
         || extraFinanceLocks.lockedFulfillmentLineIds.has(item.fulfillmentLineId)
       if (lockedBySettlementOrFinance) {
@@ -1440,6 +1447,78 @@ export async function syncPactaFulfillmentsWithClient(
       let appliedRetroAddendumId: string | null = existing.overrideRetroactiveAddendumId ?? null
       let appliedRetroAuthorizedAt: string | null = existing.overrideRetroactiveAuthorizedAt ?? null
 
+      // Preserve pure-sale warehouse_pool_mwac weighted cost on unlocked resyncs (NEVER overwrite with fake '0.00')
+      type MwacExistingAction =
+        | { kind: 'update_ledger'; ledgerId: string; newQtyOut: number; newTotalCost: string }
+        | {
+            kind: 'record_outbound'
+            warehouseFolioId: string
+            productId: string
+            currency: Currency
+            taxBasis: 'tax_inclusive' | 'tax_exclusive'
+            qtyOut: number
+          }
+        | null
+      let mwacExistingAction: MwacExistingAction = null
+      const isExistingMwacSaleOutbound =
+        (costSourceMode === 'warehouse_pool_mwac' || existing.costSourceMode === 'warehouse_pool_mwac') &&
+        Boolean(saleContract) &&
+        !purchaseContract
+      if (isExistingMwacSaleOutbound) {
+        const hasLedgerTable = await safeCoreTableExists(client, 'public', 'warehouse_pool_cost_ledgers')
+        const ledgerRow = hasLedgerTable
+          ? (
+              await client.query<{ id: string; unit_cost: string | number | null }>(
+                `select id, unit_cost
+                 from public.warehouse_pool_cost_ledgers
+                 where source_execution_id = $1 and event_type = 'outbound_consumption'
+                 limit 1`,
+                [existing.id],
+              )
+            ).rows[0]
+          : undefined
+        if (ledgerRow && ledgerRow.unit_cost !== null && ledgerRow.unit_cost !== undefined && Number.isFinite(Number(ledgerRow.unit_cost))) {
+          const frozenLedgerUnit = DecimalValue.parse(Number(ledgerRow.unit_cost).toFixed(6))
+          effectivePurchaseCostAmount = frozenLedgerUnit.multiply(DecimalValue.parse(quantityStr)).toString(2)
+          if (quantityStr !== existing.quantity) {
+            mwacExistingAction = {
+              kind: 'update_ledger',
+              ledgerId: ledgerRow.id,
+              newQtyOut: Number(quantityStr),
+              newTotalCost: effectivePurchaseCostAmount,
+            }
+          }
+        } else if (existingQtyDec.isGreaterThan(ZERO) && Number(existing.profitSnapshot.purchaseCostAmount) > 0) {
+          const derivedUnit = DecimalValue.parse(existing.profitSnapshot.purchaseCostAmount).divide(existingQtyDec)
+          effectivePurchaseCostAmount = derivedUnit.multiply(DecimalValue.parse(quantityStr)).toString(2)
+        } else {
+          const resolvedWhId = targetWhId ?? existing.targetWarehouseFolioId ?? null
+          if (resolvedWhId && localProductId) {
+            const mwacPreview = await previewWarehousePoolOutboundCost(client, {
+              warehouseFolioId: resolvedWhId,
+              productId: localProductId,
+              currency: (saleContract!.currency ?? 'CNY') as Currency,
+              taxBasis,
+              qtyOut: Number(quantityStr),
+            })
+            if (mwacPreview.totalCost === null) {
+              pendingQuoteCount++
+              executionIds.push(existing.id)
+              continue
+            }
+            effectivePurchaseCostAmount = mwacPreview.totalCost.toFixed(2)
+            mwacExistingAction = {
+              kind: 'record_outbound',
+              warehouseFolioId: resolvedWhId,
+              productId: localProductId,
+              currency: (saleContract!.currency ?? 'CNY') as Currency,
+              taxBasis,
+              qtyOut: Number(quantityStr),
+            }
+          }
+        }
+      }
+
       if (evaluated.purchaseQuote?.matched) {
         const currentPurchaseUnitNorm = DecimalValue.parse(evaluated.purchaseQuote.unitPrice).toString(6)
         const frozenPurchaseUnitNorm = frozenPurchaseUnit ? DecimalValue.parse(frozenPurchaseUnit).toString(6) : null
@@ -1539,17 +1618,27 @@ export async function syncPactaFulfillmentsWithClient(
         continue
       }
 
-      // Pre-write lock & liveness guard: validate monthly lock and row existence BEFORE mutating executions
+      // Pre-write lock & liveness guard: validate BOTH original affiliation/month AND target affiliation/month BEFORE mutating executions
+      const existingSaleContract = existing.saleContractId ? contractById.get(existing.saleContractId) ?? null : null
+      const existingPurchaseContract = existing.purchaseContractId ? contractById.get(existing.purchaseContractId) ?? null : null
+      const existingCurrency = existingSaleContract?.currency ?? existingPurchaseContract?.currency ?? execCurrency
+
       const lockedExistingMonth = await isExecutionMonthLocked(client, {
         executionId: existing.id,
-        dealId,
-        purchaseContractId: purchaseContract?.id ?? null,
-        saleContractId: saleContract?.id ?? null,
+        dealId: existing.dealId,
+        purchaseContractId: existing.purchaseContractId,
+        saleContractId: existing.saleContractId,
         executionDate: existing.executionDate,
-        currency: execCurrency,
+        currency: existingCurrency,
       })
+      const targetScopeChanged =
+        dealId !== existing.dealId
+        || (purchaseContract?.id ?? null) !== existing.purchaseContractId
+        || (saleContract?.id ?? null) !== existing.saleContractId
+        || evaluated.executionDate.slice(0, 7) !== existing.executionDate.slice(0, 7)
+        || execCurrency !== existingCurrency
       const lockedTargetMonth =
-        !lockedExistingMonth && evaluated.executionDate.slice(0, 7) !== existing.executionDate.slice(0, 7)
+        !lockedExistingMonth && targetScopeChanged
           ? await isExecutionMonthLocked(client, {
               executionId: existing.id,
               dealId,
@@ -1657,6 +1746,25 @@ export async function syncPactaFulfillmentsWithClient(
 
       if (consumedGrantIds.length > 0) {
         await markOverrideRetroactiveGrantsConsumed(client, consumedGrantIds)
+      }
+
+      if (mwacExistingAction?.kind === 'update_ledger') {
+        await updateWarehousePoolOutboundConsumption(client, {
+          ledgerId: mwacExistingAction.ledgerId,
+          newQtyOut: mwacExistingAction.newQtyOut,
+          newTotalCost: mwacExistingAction.newTotalCost,
+        })
+      } else if (mwacExistingAction?.kind === 'record_outbound') {
+        await recordWarehousePoolOutbound(client, {
+          warehouseFolioId: mwacExistingAction.warehouseFolioId,
+          productId: mwacExistingAction.productId,
+          executionId: existing.id,
+          sourceContractId: saleContract?.id ?? null,
+          eventDate: evaluated.executionDate,
+          currency: mwacExistingAction.currency,
+          taxBasis: mwacExistingAction.taxBasis,
+          qtyOut: mwacExistingAction.qtyOut,
+        })
       }
 
       if (!financialUnchanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
