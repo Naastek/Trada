@@ -1037,7 +1037,23 @@ export async function queryCustomerBusinessLineage(
     touchedSubIds.add(UNGROUPED_SUB_BUSINESS_ID)
   }
 
-  const attributionSubBusinesses: LineageSubBusinessNode[] = []
+  const EXTERNAL_SUB_SENTINEL = '__EXTERNAL__'
+  interface SubBusinessPrecomputed {
+    subId: string
+    isVirtual: boolean
+    deal: LoadedCoreGraph['dealsById'] extends Map<string, infer D> ? D | null : never
+    bucket: ReturnType<typeof computeCustomerShareSummary>['bySubBusiness'] extends Map<string, infer B> ? B | undefined : never
+    saleNodesInSub: LineageDownstreamSaleNode[]
+    allSalesInSub: EnrichedContract[]
+    subSaleFolioIdSet: Set<string>
+    hasOtherCustSaleInDeal: boolean
+    allPurchasesInSub: EnrichedContract[]
+    subPurchaseFolioIdSet: Set<string>
+    subFolioIds: Set<string>
+    subLegalIds: Set<string>
+  }
+
+  const subPrecomputedById = new Map<string, SubBusinessPrecomputed>()
   for (const subId of touchedSubIds) {
     const isVirtual = subId === UNGROUPED_SUB_BUSINESS_ID
     const deal = isVirtual ? null : mergedDealsById.get(subId) ?? null
@@ -1071,6 +1087,7 @@ export async function queryCustomerBusinessLineage(
               c.resolvedCustomerKey === effectiveCustomerKey ||
               [...c.linkedSaleFolioIds].some((sid) => subSaleFolioIdSet.has(sid))),
         )
+    const subPurchaseFolioIdSet = new Set<string>(allPurchasesInSub.map((p) => p.folioContractId))
 
     const subFolioIds = new Set<string>(subSaleFolioIdSet)
     const subLegalIds = new Set<string>()
@@ -1085,30 +1102,165 @@ export async function queryCustomerBusinessLineage(
       if (p.legalContractId) subLegalIds.add(p.legalContractId)
     }
 
-    const subLineIds = new Set<string>()
-    const subExecIds = new Set<string>()
-    for (const fid of subFolioIds) {
-      for (const f of [
-        anchorGraph.fulfillmentByFolioContractId.get(fid),
-        customerGraph.fulfillmentByFolioContractId.get(fid),
-      ]) {
-        if (!f) continue
-        for (const lid of f.lineIds) subLineIds.add(lid)
-        for (const eid of f.execIds) subExecIds.add(eid)
+    subPrecomputedById.set(subId, {
+      subId,
+      isVirtual,
+      deal,
+      bucket,
+      saleNodesInSub,
+      allSalesInSub,
+      subSaleFolioIdSet,
+      hasOtherCustSaleInDeal,
+      allPurchasesInSub,
+      subPurchaseFolioIdSet,
+      subFolioIds,
+      subLegalIds,
+    })
+  }
+
+  // Compute exclusive sub-business owner for every fulfillmentLineId and executionId so each order-allocated cost line
+  // can hit AT MOST ONE sub-business (preventing cross-sub-business carpool double-counting and shared-purchase cross-bleed).
+  interface LineOwnershipSignals {
+    saleSubIds: Set<string>
+    purchaseSubIds: Set<string>
+    dealSubIds: Set<string>
+    hasMaskedSale: boolean
+    hasMaskedPurchase: boolean
+  }
+  const lineSignals = new Map<string, LineOwnershipSignals>()
+  const execSignals = new Map<string, LineOwnershipSignals>()
+  const ensureSignals = (map: Map<string, LineOwnershipSignals>, id: string): LineOwnershipSignals => {
+    let entry = map.get(id)
+    if (!entry) {
+      entry = {
+        saleSubIds: new Set<string>(),
+        purchaseSubIds: new Set<string>(),
+        dealSubIds: new Set<string>(),
+        hasMaskedSale: false,
+        hasMaskedPurchase: false,
+      }
+      map.set(id, entry)
+    }
+    return entry
+  }
+
+  const resolveSaleSubId = (c: EnrichedContract): string => {
+    if (!isConcreteCustomer || c.resolvedCustomerKey === effectiveCustomerKey) {
+      const subId = c.dealId && customerScopedDealIds.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID
+      return touchedSubIds.has(subId) ? subId : EXTERNAL_SUB_SENTINEL
+    }
+    return EXTERNAL_SUB_SENTINEL
+  }
+
+  const recordPurchaseOwner = (sig: LineOwnershipSignals, fid: string) => {
+    let matchedAny = false
+    for (const pre of subPrecomputedById.values()) {
+      if (pre.subPurchaseFolioIdSet.has(fid)) {
+        sig.purchaseSubIds.add(pre.subId)
+        matchedAny = true
       }
     }
-    for (const order of allOrders) {
-      const touchesSub =
-        (!isVirtual && order.dealId === subId && !hasOtherCustSaleInDeal) ||
-        order.saleAllocations.some((sa) => Boolean(sa.folioContractId && subFolioIds.has(sa.folioContractId))) ||
-        order.purchaseAllocations.some((pa) => Boolean(pa.folioContractId && subFolioIds.has(pa.folioContractId)))
-      if (!touchesSub) continue
-      if (order.fulfillmentLineId) subLineIds.add(order.fulfillmentLineId)
-      if (order.executionId) subExecIds.add(order.executionId)
+    if (!matchedAny) {
+      sig.purchaseSubIds.add(EXTERNAL_SUB_SENTINEL)
     }
+  }
 
-    // Strictly evaluate each cost against THIS single sub-business boundary (consistent with single-deal queryCustomerBusinessCosts):
-    // - order_allocated: sum ONLY matched allocationLines belonging to this sub-business (requiring explicit allocatedAmount on every matched line)
+  for (const fulfillmentMap of [anchorGraph.fulfillmentByFolioContractId, customerGraph.fulfillmentByFolioContractId]) {
+    for (const [fid, f] of fulfillmentMap.entries()) {
+      const c = mergedContractsByFolioId.get(fid)
+      if (!c) continue
+      if (c.contractKind === 'sale') {
+        const saleSub = resolveSaleSubId(c)
+        for (const lid of f.lineIds) ensureSignals(lineSignals, lid).saleSubIds.add(saleSub)
+        for (const eid of f.execIds) ensureSignals(execSignals, eid).saleSubIds.add(saleSub)
+      } else if (c.contractKind === 'purchase') {
+        for (const lid of f.lineIds) recordPurchaseOwner(ensureSignals(lineSignals, lid), fid)
+        for (const eid of f.execIds) recordPurchaseOwner(ensureSignals(execSignals, eid), fid)
+      }
+    }
+  }
+
+  for (const order of allOrders) {
+    const targets: LineOwnershipSignals[] = []
+    if (order.fulfillmentLineId) targets.push(ensureSignals(lineSignals, order.fulfillmentLineId))
+    if (order.executionId) targets.push(ensureSignals(execSignals, order.executionId))
+    if (targets.length === 0) continue
+
+    for (const sig of targets) {
+      if (order.maskedSaleAllocationCount > 0) sig.hasMaskedSale = true
+      if (order.maskedPurchaseAllocationCount > 0) sig.hasMaskedPurchase = true
+
+      for (const sa of order.saleAllocations) {
+        if (!sa.folioContractId) {
+          sig.saleSubIds.add(EXTERNAL_SUB_SENTINEL)
+          continue
+        }
+        const sc = mergedContractsByFolioId.get(sa.folioContractId)
+        sig.saleSubIds.add(sc ? resolveSaleSubId(sc) : EXTERNAL_SUB_SENTINEL)
+      }
+      for (const pa of order.purchaseAllocations) {
+        if (pa.folioContractId) {
+          recordPurchaseOwner(sig, pa.folioContractId)
+        }
+      }
+      if (order.dealId) {
+        const pre = subPrecomputedById.get(order.dealId)
+        if (pre && !pre.hasOtherCustSaleInDeal) {
+          sig.dealSubIds.add(order.dealId)
+        } else {
+          sig.dealSubIds.add(EXTERNAL_SUB_SENTINEL)
+        }
+      }
+    }
+  }
+
+  const resolveExclusiveOwner = (sig: LineOwnershipSignals): string | null => {
+    if (sig.saleSubIds.size > 0 || sig.hasMaskedSale) {
+      if (!sig.hasMaskedSale && sig.saleSubIds.size === 1) {
+        const [only] = sig.saleSubIds
+        return only && only !== EXTERNAL_SUB_SENTINEL ? only : null
+      }
+      return null
+    }
+    if (sig.purchaseSubIds.size > 0 || sig.hasMaskedPurchase) {
+      if (!sig.hasMaskedPurchase && sig.purchaseSubIds.size === 1) {
+        const [only] = sig.purchaseSubIds
+        return only && only !== EXTERNAL_SUB_SENTINEL ? only : null
+      }
+      return null
+    }
+    if (sig.dealSubIds.size === 1) {
+      const [only] = sig.dealSubIds
+      return only && only !== EXTERNAL_SUB_SENTINEL ? only : null
+    }
+    return null
+  }
+
+  const exclusiveOwnerByLineId = new Map<string, string | null>()
+  for (const [lid, sig] of lineSignals.entries()) {
+    exclusiveOwnerByLineId.set(lid, resolveExclusiveOwner(sig))
+  }
+  const exclusiveOwnerByExecId = new Map<string, string | null>()
+  for (const [eid, sig] of execSignals.entries()) {
+    exclusiveOwnerByExecId.set(eid, resolveExclusiveOwner(sig))
+  }
+
+  const attributionSubBusinesses: LineageSubBusinessNode[] = []
+  for (const pre of subPrecomputedById.values()) {
+    const {
+      subId,
+      isVirtual,
+      deal,
+      bucket,
+      saleNodesInSub,
+      allSalesInSub,
+      allPurchasesInSub,
+      subFolioIds,
+      subLegalIds,
+    } = pre
+
+    // Strictly evaluate each cost against THIS single sub-business boundary:
+    // - order_allocated: sum ONLY allocationLines whose fulfillmentLineId/executionId is exclusively owned by this sub-business
     // - non-order-allocated: NEVER double-count unsplit costs spanning multiple sub-businesses or external contracts
     const subCostRows: Array<Pick<PanoramaCostRow, 'borneBy' | 'currency' | 'scopedAmount'>> = []
     for (const cost of allCosts) {
@@ -1118,11 +1270,15 @@ export async function queryCustomerBusinessLineage(
         cost.maskedAllocationCount > 0
 
       if (hasOrderAllocations) {
-        const matchedLines = cost.allocationLines.filter(
-          (al) =>
-            (al.fulfillmentLineId !== null && subLineIds.has(al.fulfillmentLineId)) ||
-            (al.executionId !== null && subExecIds.has(al.executionId)),
-        )
+        const matchedLines = cost.allocationLines.filter((al) => {
+          if (al.fulfillmentLineId !== null) {
+            return exclusiveOwnerByLineId.get(al.fulfillmentLineId) === subId
+          }
+          if (al.executionId !== null) {
+            return exclusiveOwnerByExecId.get(al.executionId) === subId
+          }
+          return false
+        })
         if (matchedLines.length === 0) continue
         let sumFen = 0n
         let allValid = true
