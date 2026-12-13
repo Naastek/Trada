@@ -2218,9 +2218,9 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
           <header className="workbench-review__header">
             <div className="workbench-review__identity">
               {readOnlyApproval ? (
-                <span className="workbench-review__eyebrow">审批记录，只读</span>
+                <span className="workbench-review__status-meta">审批记录，只读</span>
               ) : data?.batch.feishuRevision ? (
-                <span className="workbench-review__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? <> · #{data.batch.feishuRevision.serialNumber} <CopyButton iconOnly label="复制审批编号" value={data.batch.feishuRevision.serialNumber} /></> : ''}</span>
+                <span className="workbench-review__status-meta">退回修改{data.batch.feishuRevision.serialNumber ? <> · #{data.batch.feishuRevision.serialNumber} <CopyButton iconOnly label="复制审批编号" value={data.batch.feishuRevision.serialNumber} /></> : ''}</span>
               ) : null}
               {editingTitle ? (
                 <form className="workbench-title-editor" onSubmit={(event) => { event.preventDefault(); void commitBatchTitle() }}>

@@ -106,12 +106,26 @@
   border-color: color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
   color: var(--color-heading);
   text-align: left;
+  transition:
+    background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.tab--active,
-.tab:hover {
+.tab:active {
+  transform: scale(0.98);
+}
+
+.tab--active {
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    background: var(--color-brand-strong);
+    color: var(--color-brand-contrast);
+  }
 }
 
 .data-table th,
@@ -259,10 +273,10 @@
   min-height: 30px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0 8px;
   background: color-mix(in srgb, var(--color-danger-surface) 72%, var(--color-surface));
-  border-color: rgba(159, 47, 47, 0.14);
+  border-color: color-mix(in srgb, var(--color-danger) 24%, transparent);
   color: var(--color-danger);
 }
 
@@ -369,7 +383,7 @@
 .account-profile-list dt {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .account-profile-list dd {
@@ -413,8 +427,7 @@
   margin: 12px 0 0;
   padding: 12px 0 0;
   border-top: 1px solid color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
-  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--color-surface);
 }
 
 .settings-form-panel > .primary-button {
@@ -435,7 +448,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .export-summary {
@@ -459,7 +472,7 @@
   justify-content: center;
   padding: 0 10px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 @media (max-width: 1280px) {
