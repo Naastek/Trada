@@ -367,11 +367,14 @@ export function createApp(options: CreateAppOptions = {}) {
         const rawLimit = request.query.batchLimit
         const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : undefined
         const batchLimit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined
+        const rawStatus = typeof request.query.status === 'string' ? request.query.status.trim() : ''
+        const statusFilter = rawStatus ? parseRicherPanoramaStatus(rawStatus) : undefined
         const payload = await queryCustomerBusinessLineage(corePool, resolveRicherPanoramaScope(actor), {
           anchorKind,
           anchorId,
           customerKey,
           batchLimit,
+          statusFilter,
         })
         if (!payload) throw new HttpError(404, '上下游链路不存在或无权查看')
         response.json(payload)

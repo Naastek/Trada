@@ -22,6 +22,7 @@ import {
   queryCustomerBusinessLineageOptions,
 } from './customerBusinessLineage.js'
 import {
+  ALL_CUSTOMERS_KEY,
   PENDING_ATTRIBUTION_BUCKET_KEY,
   STOCKPILE_PURCHASE_BUCKET_KEY,
   UNGROUPED_SUB_BUSINESS_ID,
@@ -2264,18 +2265,30 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
       expect(alphaRedactedOpt.summaryLabel).not.toContain('密云专仓')
     }
 
-    // 5. Customer-level IDOR redline: Alpha actor requesting group:fg-beta or __all__ or unknown customer MUST get null
+    // 5. Customer-level IDOR redline: Alpha actor requesting group:fg-beta or unknown customer MUST get null;
+    //    requesting __all__ returns ONLY Alpha's scoped data (zero Beta leak), while empty scope gets null.
     const alphaProbeBetaCust = await queryCustomerBusinessLineage(pool, alphaScope, {
       anchorKind: 'customer',
       anchorId: 'group:fg-beta',
     })
     expect(alphaProbeBetaCust).toBeNull()
 
-    const alphaProbeAll = await queryCustomerBusinessLineage(pool, alphaScope, {
+    const alphaAllOverview = await queryCustomerBusinessLineage(pool, alphaScope, {
       anchorKind: 'customer',
       anchorId: '__all__',
+      batchLimit: 20,
     })
-    expect(alphaProbeAll).toBeNull()
+    expect(alphaAllOverview).not.toBeNull()
+    expect(alphaAllOverview!.anchor.anchorId).toBe(ALL_CUSTOMERS_KEY)
+    expect(JSON.stringify(alphaAllOverview)).not.toContain('贝塔')
+    expect(alphaAllOverview!.downstreamSales.every((s) => s.customerKey === 'group:fg-alpha')).toBe(true)
+
+    const emptyAllOverview = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'customer_groups', allowedFolioGroupIds: [] },
+      { anchorKind: 'customer', anchorId: '__all_customers__' },
+    )
+    expect(emptyAllOverview).toBeNull()
 
     const adminProbeEmptyCust = await queryCustomerBusinessLineage(
       pool,
@@ -2772,5 +2785,212 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     ).toEqual([
       { borneBy: 'company', currency: 'CNY', totalScopedAmount: '90.00', itemCount: 1 },
     ])
+  })
+
+  it('[Plan A] supports ALL_CUSTOMERS_KEY true overview with strict scope & bundle-cost isolation, honest cross-customer attribution, and statusFilter', async () => {
+    const { pool, saleA, saleB, buyShared } = await createFixturePool()
+
+    // Create a stockpile-only purchase contract (0 downstream sales)
+    const buyStockpileOnly = await createFolioContract(pool, {
+      title: '纯备货棕榈油采购单',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 90000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+
+    // Create an archived sale contract under Alpha to verify statusFilter
+    const saleAArchived = await createFolioContract(pool, {
+      title: '阿尔法历史已归档销售单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 50000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(`UPDATE folio.contracts SET status = 'archived' WHERE id = $1`, [saleAArchived.id])
+
+    // Create a carpool dispatch batch serving BOTH Alpha (saleA) and Beta (saleB)
+    const carpoolBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-30',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 400,
+          orderedQtyTon: 8,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 400, allocatedOrderedQtyTon: 8 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 250, allocatedOrderedQtyTon: 5 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+          ],
+        },
+      ],
+    })
+
+    // Create a multi-customer deal containing BOTH Alpha & Beta sales + a deal-level unsplit bundle cost
+    await pool.query(`
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-mixed-ab', 'DL-MIX-AB', '跨客户混装子业务', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+    const saleMixedA = await createFolioContract(pool, {
+      title: '混装阿尔法销单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 20000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+    const saleMixedB = await createFolioContract(pool, {
+      title: '混装贝塔销单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-beta-bj'],
+      customerGroupId: 'fg-beta',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 30000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-2',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency) VALUES
+         ('lc-mix-a', 'deal-mixed-ab', 'sale', $1, $2, $3, 'user-1', 'CNY'),
+         ('lc-mix-b', 'deal-mixed-ab', 'sale', $4, $5, $6, 'user-2', 'CNY');
+       INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by)
+       VALUES ('cost-mixed-deal-bundle', 'BC-MIX-999', 'deal-mixed-ab', NULL, 'warehousing', '跨客户整包仓储费', 'CNY', 'contract_only', 'company');
+       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount)
+       VALUES ('ce-mixed-deal-bundle', 'cost-mixed-deal-bundle', 'actual', 999.00);`,
+      [saleMixedA.code, saleMixedA.title, saleMixedA.id, saleMixedB.code, saleMixedB.title, saleMixedB.id],
+    )
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const emptyScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: [] as string[] }
+
+    // 1. queryCustomerBusinessLineageOptions returns ALL_CUSTOMERS_KEY as defaultAnchor when visible data exists, null when empty
+    const adminOpts = await queryCustomerBusinessLineageOptions(pool, { mode: 'all' })
+    expect(adminOpts.defaultAnchor).toEqual({
+      anchorKind: 'customer',
+      anchorId: ALL_CUSTOMERS_KEY,
+      label: '全部客户',
+      customerKey: ALL_CUSTOMERS_KEY,
+    })
+    const emptyOpts = await queryCustomerBusinessLineageOptions(pool, emptyScope)
+    expect(emptyOpts.defaultAnchor).toBeNull()
+
+    // 2. Global admin querying __all_customers__ (alias for ALL_CUSTOMERS_KEY) sees BOTH Alpha & Beta with customerDisplayName on downstreamSales
+    const adminAll = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: '__all_customers__', batchLimit: 20, statusFilter: 'active' },
+    )
+    expect(adminAll).not.toBeNull()
+    expect(adminAll!.anchor.anchorKind).toBe('customer')
+    expect(adminAll!.anchor.anchorId).toBe(ALL_CUSTOMERS_KEY)
+    expect(adminAll!.downstreamSales.some((s) => s.folioContractId === saleA.id && s.customerKey === 'group:fg-alpha' && s.customerDisplayName === '阿尔法集团')).toBe(true)
+    expect(adminAll!.downstreamSales.some((s) => s.folioContractId === saleB.id && s.customerKey === 'group:fg-beta' && s.customerDisplayName === '贝塔集团')).toBe(true)
+    // Active statusFilter excludes archived saleAArchived
+    expect(adminAll!.downstreamSales.some((s) => s.folioContractId === saleAArchived.id)).toBe(false)
+
+    // Archived statusFilter returns ONLY archived contracts
+    const adminArchived = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY, batchLimit: 20, statusFilter: 'archived' },
+    )
+    expect(adminArchived).not.toBeNull()
+    expect(adminArchived!.downstreamSales.map((s) => s.folioContractId)).toEqual([saleAArchived.id])
+
+    // 3. Restricted Alpha scope querying ALL_CUSTOMERS_KEY: strictly isolated from Beta & unsplit mixed-deal bundle cost has scopedAmount === null!
+    const alphaAll = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: '__all_customers__',
+      batchLimit: 20,
+      statusFilter: 'active',
+    })
+    expect(alphaAll).not.toBeNull()
+    expect(JSON.stringify(alphaAll)).not.toContain('贝塔')
+    expect(alphaAll!.downstreamSales.every((s) => s.customerKey === 'group:fg-alpha')).toBe(true)
+    const mixedBundleForAlpha = alphaAll!.fulfillmentHub.costs.find((c) => c.id === 'cost-mixed-deal-bundle')
+    if (mixedBundleForAlpha) {
+      expect(mixedBundleForAlpha.scopedAmount).toBeNull()
+    }
+    // Empty scope MUST return null
+    expect(
+      await queryCustomerBusinessLineage(pool, emptyScope, {
+        anchorKind: 'customer',
+        anchorId: '__all_customers__',
+      }),
+    ).toBeNull()
+
+    // 4. Honest cross-customer attribution:
+    //    - Shared purchase contract (buyShared) under admin -> attribution.customerKey === ALL_CUSTOMERS_KEY, involvedCustomers has BOTH Alpha & Beta
+    const sharedPurchaseAdmin = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'contract', anchorId: buyShared.id, batchLimit: 20 },
+    )
+    expect(sharedPurchaseAdmin).not.toBeNull()
+    expect(sharedPurchaseAdmin!.attribution.customerKey).toBe(ALL_CUSTOMERS_KEY)
+    expect(sharedPurchaseAdmin!.attribution.involvedCustomers.map((c) => c.customerKey).sort()).toEqual([
+      'group:fg-alpha',
+      'group:fg-beta',
+    ])
+
+    //    - Carpool dispatch batch (carpoolBatch) under admin -> attribution.customerKey === ALL_CUSTOMERS_KEY, involvedCustomers has BOTH Alpha & Beta
+    const carpoolAdmin = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: carpoolBatch.dispatchBatchId, batchLimit: 20 },
+    )
+    expect(carpoolAdmin).not.toBeNull()
+    expect(carpoolAdmin!.attribution.customerKey).toBe(ALL_CUSTOMERS_KEY)
+    expect(carpoolAdmin!.attribution.involvedCustomers.map((c) => c.customerKey).sort()).toEqual([
+      'group:fg-alpha',
+      'group:fg-beta',
+    ])
+
+    //    - Stockpile purchase with 0 downstream sales -> attribution.customerKey === ALL_CUSTOMERS_KEY, involvedCustomers === []
+    const stockpileAdmin = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'contract', anchorId: buyStockpileOnly.id },
+    )
+    expect(stockpileAdmin).not.toBeNull()
+    expect(stockpileAdmin!.attribution.customerKey).toBe(ALL_CUSTOMERS_KEY)
+    expect(stockpileAdmin!.attribution.involvedCustomers).toEqual([])
+
+    //    - Restricted Alpha scope viewing buyShared only sees Alpha (1 customer -> single-customer attribution, zero Beta leak)
+    const sharedPurchaseAlpha = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'contract',
+      anchorId: buyShared.id,
+      batchLimit: 20,
+    })
+    expect(sharedPurchaseAlpha).not.toBeNull()
+    expect(sharedPurchaseAlpha!.attribution.customerKey).toBe('group:fg-alpha')
+    expect(sharedPurchaseAlpha!.attribution.involvedCustomers.map((c) => c.customerKey)).toEqual(['group:fg-alpha'])
   })
 })

@@ -91,12 +91,14 @@ export function createCustomerBusinessApi(
       anchorId: string
       customerKey?: string
       batchLimit?: number
+      status?: CustomerBusinessStatusFilter
     }) {
       const qs = buildQuery({
         anchorKind: params.anchorKind,
         anchorId: params.anchorId,
         customerKey: params.customerKey,
         batchLimit: params.batchLimit !== undefined ? String(params.batchLimit) : undefined,
+        status: params.status,
       })
       return transport.requestJson<CustomerBusinessLineagePayload>(`/customer-business/lineage${qs}`)
     },

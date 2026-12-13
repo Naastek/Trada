@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
-  X,
 } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import {
@@ -20,6 +19,7 @@ import {
   STOCKPILE_PURCHASE_BUCKET_KEY,
   type CustomerBusinessApiClient,
   type CustomerBusinessLineagePayload,
+  type CustomerBusinessStatusFilter,
   type LineageAnchorKind,
   type LineageCostBrief,
   type LineageDownstreamSaleNode,
@@ -48,6 +48,8 @@ export interface CustomerBusinessLineageCanvasProps {
   variant?: 'modal' | 'board'
   /** Keep-alive visibility flag */
   active?: boolean
+  /** Optional contract status filter passed through to lineage queries (board mode) */
+  statusFilter?: CustomerBusinessStatusFilter
   /** Optional live search query for filtering displayed rows across all 3 columns */
   searchQuery?: string
   emptyTitle?: string
@@ -555,6 +557,8 @@ export function CustomerBusinessLineageCanvas({
   onSwitchAnchor,
   onPayloadLoaded,
   variant = 'modal',
+  active = true,
+  statusFilter,
   searchQuery = '',
   emptyTitle = '暂无关联单据',
   emptyMessage = '当前筛选下没有找到关联的采购、发货或销售记录。',
@@ -566,8 +570,11 @@ export function CustomerBusinessLineageCanvas({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({})
   const [showHubCosts, setShowHubCosts] = useState(false)
+  const [showEntities, setShowEntities] = useState(false)
 
-  const anchorKey = anchor ? `${anchor.anchorKind}:${anchor.anchorId}:${anchor.customerKey ?? ''}` : ''
+  const anchorKey = anchor
+    ? `${anchor.anchorKind}:${anchor.anchorId}:${anchor.customerKey ?? ''}:${statusFilter ?? ''}`
+    : ''
 
   useEffect(() => {
     if (!anchorKey) {
@@ -580,6 +587,7 @@ export function CustomerBusinessLineageCanvas({
     setSelectedNodeId(null)
     setExpandedCards({})
     setShowHubCosts(false)
+    setShowEntities(false)
   }, [anchorKey])
 
   useEffect(() => {
@@ -598,6 +606,7 @@ export function CustomerBusinessLineageCanvas({
         anchorId: anchor.anchorId,
         customerKey: anchor.customerKey,
         batchLimit,
+        ...(statusFilter ? { status: statusFilter } : {}),
       })
       .then((res) => {
         if (cancelled) return
@@ -615,7 +624,19 @@ export function CustomerBusinessLineageCanvas({
     return () => {
       cancelled = true
     }
-  }, [api, anchor, batchLimit, onPayloadLoaded])
+  }, [api, anchor, batchLimit, statusFilter, onPayloadLoaded])
+
+  // Escape key clears in-place card focus
+  useEffect(() => {
+    if (!selectedNodeId || !active) return
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedNodeId(null)
+      }
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [selectedNodeId, active])
 
   const toggleCardSection = useCallback((sectionKey: string) => {
     setExpandedCards((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }))
@@ -623,10 +644,6 @@ export function CustomerBusinessLineageCanvas({
 
   const toggleSelectNode = useCallback((nodeId: string) => {
     setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId))
-  }, [])
-
-  const clearSelection = useCallback(() => {
-    setSelectedNodeId(null)
   }, [])
 
   const handleCardKeyDown = useCallback(
@@ -699,7 +716,14 @@ export function CustomerBusinessLineageCanvas({
     if (!payload) return []
     if (!kw) return payload.downstreamSales
     return payload.downstreamSales.filter((s) => {
-      const hay = [s.title, s.code, ...s.customerEntityNames, ...s.productNames, s.dealName ?? '']
+      const hay = [
+        s.title,
+        s.code,
+        s.customerDisplayName ?? '',
+        ...s.customerEntityNames,
+        ...s.productNames,
+        s.dealName ?? '',
+      ]
         .join(' ')
         .toLowerCase()
       return hay.includes(kw)
@@ -745,12 +769,17 @@ export function CustomerBusinessLineageCanvas({
   )
 
   const switchToContract = useCallback(
-    (folioContractId: string, label: string) => {
+    (folioContractId: string, label: string, keepCurrentCustomer = true) => {
+      const currentCust = payload?.anchor.customerKey ?? anchor?.customerKey
+      const nextCustomerKey =
+        keepCurrentCustomer && currentCust && currentCust !== ALL_CUSTOMERS_KEY
+          ? currentCust
+          : undefined
       onSwitchAnchor({
         anchorKind: 'contract',
         anchorId: folioContractId,
         label,
-        customerKey: payload?.anchor.customerKey ?? anchor?.customerKey,
+        customerKey: nextCustomerKey,
       })
     },
     [onSwitchAnchor, payload, anchor],
@@ -758,11 +787,12 @@ export function CustomerBusinessLineageCanvas({
 
   const switchToDeal = useCallback(
     (subBusinessId: string, label: string) => {
+      const currentCust = payload?.anchor.customerKey ?? anchor?.customerKey
       onSwitchAnchor({
         anchorKind: 'deal',
         anchorId: subBusinessId,
         label,
-        customerKey: payload?.anchor.customerKey ?? anchor?.customerKey,
+        customerKey: currentCust && currentCust !== ALL_CUSTOMERS_KEY ? currentCust : undefined,
       })
     },
     [onSwitchAnchor, payload, anchor],
@@ -770,11 +800,12 @@ export function CustomerBusinessLineageCanvas({
 
   const switchToBatch = useCallback(
     (dispatchBatchId: string, label: string) => {
+      const currentCust = payload?.anchor.customerKey ?? anchor?.customerKey
       onSwitchAnchor({
         anchorKind: 'batch',
         anchorId: dispatchBatchId,
         label,
-        customerKey: payload?.anchor.customerKey ?? anchor?.customerKey,
+        customerKey: currentCust && currentCust !== ALL_CUSTOMERS_KEY ? currentCust : undefined,
       })
     },
     [onSwitchAnchor, payload, anchor],
@@ -1007,7 +1038,7 @@ export function CustomerBusinessLineageCanvas({
                     className="cbp-ln-link-btn"
                     onClick={(e) => {
                       stopCardToggle(e)
-                      switchToContract(dest.folioContractId, dest.title || dest.code)
+                      switchToContract(dest.folioContractId, dest.title || dest.code, dest.inCurrentCustomer)
                     }}
                   >
                     {dest.title || dest.code}
@@ -1246,6 +1277,16 @@ export function CustomerBusinessLineageCanvas({
 
     const hasActions = node.relatedAddendums.length > 0 || !node.isAnchor
 
+    const hasConcreteSaleCustomer = Boolean(
+      node.customerKey &&
+        (node.customerKey.startsWith('group:') || node.customerKey.startsWith('entity:')) &&
+        node.customerDisplayName,
+    )
+    const showSaleCustomerBtn =
+      hasConcreteSaleCustomer &&
+      (payload?.attribution.customerKey === ALL_CUSTOMERS_KEY ||
+        node.customerKey !== payload?.attribution.customerKey)
+
     return (
       <article
         key={node.nodeId}
@@ -1271,6 +1312,23 @@ export function CustomerBusinessLineageCanvas({
         </div>
 
         <div className="cbp-ln-item__sub">
+          {showSaleCustomerBtn ? (
+            <>
+              <button
+                type="button"
+                className="cbp-ln-customer-chip"
+                data-testid={`cbp-ln-sale-customer-${node.nodeId}`}
+                onClick={(e) => {
+                  stopCardToggle(e)
+                  switchToCustomer(node.customerKey!, node.customerDisplayName!)
+                }}
+              >
+                <span>{node.customerDisplayName}</span>
+                <ArrowUpRight size={11} aria-hidden="true" />
+              </button>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
           <span>买方：{node.customerEntityNames.length > 0 ? node.customerEntityNames.join('、') : MISSING_VALUE}</span>
           <span aria-hidden="true">·</span>
           <span className="cbp-ln-mono">{node.code}</span>
@@ -1424,12 +1482,362 @@ export function CustomerBusinessLineageCanvas({
     return parts.join(' · ')
   }, [payload, filteredBatches.length, filteredSupplyPlans.length, filteredBridges.length])
 
+  const isAllCustomersOverview =
+    Boolean(payload) &&
+    payload!.anchor.anchorKind === 'customer' &&
+    payload!.anchor.anchorId === ALL_CUSTOMERS_KEY
+
+  const isCrossCustomerDocAnchor =
+    Boolean(payload) &&
+    (payload!.anchor.anchorKind === 'contract' || payload!.anchor.anchorKind === 'batch') &&
+    payload!.attribution.customerKey === ALL_CUSTOMERS_KEY
+
+  const hasCostInfo =
+    Boolean(payload) &&
+    (costCurrencySummary.length > 0 ||
+      payload!.fulfillmentHub.costs.length > 0 ||
+      payload!.fulfillmentHub.dealBundleCostCount > 0)
+
   const canSwitchToAllSubBusinesses =
     Boolean(payload) &&
     payload!.attribution.customerKey !== ALL_CUSTOMERS_KEY &&
     payload!.attribution.customerKey !== STOCKPILE_PURCHASE_BUCKET_KEY &&
     payload!.attribution.customerKey !== PENDING_ATTRIBUTION_BUCKET_KEY &&
-    payload!.attribution.subBusinesses.length > 0
+    payload!.attribution.subBusinesses.length >= 2
+
+  const renderAttributionBanner = () => {
+    if (!payload || isAllCustomersOverview) return null
+
+    // Mode B: Multi-customer / stockpile single-document anchor (38px slim 1-row bar)
+    if (isCrossCustomerDocAnchor) {
+      const involvedCustomers = payload.attribution.involvedCustomers ?? []
+      const roleClass =
+        payload.anchor.anchorKind === 'batch'
+          ? 'cbp-ln-role--bat'
+          : payload.anchor.contractKind === 'purchase'
+            ? 'cbp-ln-role--pur'
+            : payload.anchor.contractKind === 'sale'
+              ? 'cbp-ln-role--sal'
+              : 'cbp-ln-role--deal'
+      const roleChar =
+        payload.anchor.anchorKind === 'batch'
+          ? '送'
+          : payload.anchor.contractKind === 'purchase'
+            ? '采'
+            : payload.anchor.contractKind === 'sale'
+              ? '销'
+              : '单'
+
+      return (
+        <section
+          className="cbp-ln-attr-panel cbp-ln-attr-panel--slim"
+          data-testid="cbp-ln-customer-ledger"
+          aria-label="单据归属说明"
+        >
+          <div className={['cbp-ln-attr-panel__top', showHubCosts ? 'has-below' : ''].filter(Boolean).join(' ')}>
+            <div className="cbp-ln-attr-customer">
+              <span className={`cbp-ln-role ${roleClass}`} aria-hidden="true">
+                {roleChar}
+              </span>
+              <span className="cbp-ln-attr-customer__meta">当前单据：</span>
+              <strong
+                className="cbp-ln-attr-customer__name cbp-ln-ellipsis"
+                title={payload.anchor.title}
+                data-testid="cbp-ln-anchor-summary"
+              >
+                {payload.anchor.title}
+              </strong>
+              {involvedCustomers.length >= 2 ? (
+                <>
+                  <span className="cbp-ln-attr-customer__meta">
+                    · 涉及 {involvedCustomers.length} 家客户：
+                  </span>
+                  <span className="cbp-ln-involved-customers">
+                    {involvedCustomers.map((ic) => (
+                      <button
+                        key={ic.customerKey}
+                        type="button"
+                        className="cbp-ln-customer-link"
+                        data-testid={`cbp-ln-involved-customer-${ic.customerKey}`}
+                        onClick={() => switchToCustomer(ic.customerKey, ic.name)}
+                      >
+                        <span>{ic.name}</span>
+                        <ArrowUpRight size={11} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </span>
+                </>
+              ) : (
+                <span className="cbp-ln-attr-customer__meta" data-testid="cbp-ln-stockpile-hint">
+                  · 备货采购（暂未关联下游客户）
+                </span>
+              )}
+            </div>
+
+            {hasCostInfo ? (
+              <div className="cbp-ln-attr-totals">
+                {costCurrencySummary.length > 0 ? (
+                  <span>
+                    物流杂费：
+                    <strong className="cbp-num">
+                      {costCurrencySummary
+                        .map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 }))
+                        .join(' / ')}
+                    </strong>
+                  </span>
+                ) : null}
+                {payload.fulfillmentHub.costs.length > 0 || payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+                  <button
+                    type="button"
+                    className="cbp-ln-ghost-btn"
+                    data-testid="cbp-ln-cost-drawer-toggle"
+                    aria-expanded={showHubCosts}
+                    onClick={() => setShowHubCosts((v) => !v)}
+                  >
+                    <span>
+                      {showHubCosts ? '收起费用' : `看费用明细 (${payload.fulfillmentHub.costs.length})`}
+                    </span>
+                    {showHubCosts ? (
+                      <ChevronUp size={13} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown size={13} aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {showHubCosts ? (
+            <div className="cbp-ln-cost-drawer" data-testid="cbp-ln-cost-drawer">
+              {payload.fulfillmentHub.costs.length > 0 ? (
+                payload.fulfillmentHub.costs.map(renderCostDrawerRow)
+              ) : (
+                <div className="cbp-muted">当前范围暂无已登记明细费用</div>
+              )}
+              {payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+                <div className="cbp-ln-masked-note">
+                  另含 {payload.fulfillmentHub.dealBundleCostCount} 笔整块业务公摊费（切换客户或子业务可看全部）
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      )
+    }
+
+    // Mode C & D: Single-customer ultra-slim banner (1 row for <=1 sub-business; + 34px underline tabs for >=2)
+    const entityNames = payload.attribution.entityNames
+    const subBusinesses = payload.attribution.subBusinesses
+    const hasMultipleSubBusinesses = subBusinesses.length >= 2
+    const onlySubBusiness = subBusinesses.length === 1 ? subBusinesses[0]! : null
+    const isDocAnchored = payload.anchor.anchorKind === 'contract' || payload.anchor.anchorKind === 'batch'
+    const showSingleEntity = entityNames.length === 1 && entityNames[0] !== payload.attribution.name
+    const showCollapsedEntities = entityNames.length >= 2
+    const hasBelowTop =
+      hasMultipleSubBusinesses || (showEntities && showCollapsedEntities) || showHubCosts
+
+    return (
+      <section className="cbp-ln-attr-panel" data-testid="cbp-ln-customer-ledger" aria-label="客户与业务归属">
+        <div className={['cbp-ln-attr-panel__top', hasBelowTop ? 'has-below' : ''].filter(Boolean).join(' ')}>
+          <div className="cbp-ln-attr-customer">
+            <span className="cbp-ln-role cbp-ln-role--deal" aria-hidden="true">
+              业
+            </span>
+            <strong className="cbp-ln-attr-customer__name">{payload.attribution.name}</strong>
+            {payload.attribution.code ? (
+              <span className="cbp-ln-mono">{payload.attribution.code}</span>
+            ) : null}
+
+            {showSingleEntity ? (
+              <span className="cbp-ln-attr-customer__meta cbp-ln-ellipsis" title={entityNames[0]}>
+                · 签约主体：{entityNames[0]}
+              </span>
+            ) : showCollapsedEntities ? (
+              <>
+                <span className="cbp-ln-attr-customer__sep" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  className="cbp-ln-entities-trigger"
+                  data-testid="cbp-ln-entities-toggle"
+                  title={entityNames.join(' / ')}
+                  aria-expanded={showEntities}
+                  onClick={() => setShowEntities((v) => !v)}
+                >
+                  {entityNames.length} 家签约主体
+                </button>
+              </>
+            ) : null}
+
+            {onlySubBusiness ? (
+              isDocAnchored ? (
+                <>
+                  <span className="cbp-ln-attr-customer__sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    className="cbp-ln-inline-deal-btn"
+                    data-testid={`cbp-ln-single-sub-${onlySubBusiness.subBusinessId}`}
+                    onClick={() => switchToDeal(onlySubBusiness.subBusinessId, onlySubBusiness.name)}
+                  >
+                    业务：{onlySubBusiness.name}
+                  </button>
+                </>
+              ) : (
+                <span
+                  className="cbp-ln-attr-customer__meta cbp-ln-ellipsis"
+                  data-testid={`cbp-ln-single-sub-${onlySubBusiness.subBusinessId}`}
+                  title={onlySubBusiness.name}
+                >
+                  · 业务：{onlySubBusiness.name}
+                </span>
+              )
+            ) : null}
+
+            {isDocAnchored ? (
+              <span
+                className="cbp-ln-attr-customer__meta cbp-ln-ellipsis"
+                data-testid="cbp-ln-anchor-summary"
+                title={payload.anchor.title}
+              >
+                · 单据：{payload.anchor.title}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="cbp-ln-attr-totals">
+            <span>
+              总销量：
+              <strong className="cbp-num">
+                {payload.attribution.shareSummary.tonnage.totalTon !== null
+                  ? fmtTon(payload.attribution.shareSummary.tonnage.totalTon)
+                  : MISSING_VALUE}
+              </strong>
+            </span>
+            <span>
+              总签约额：
+              <strong className="cbp-num">
+                {payload.attribution.shareSummary.currencies.length > 0
+                  ? payload.attribution.shareSummary.currencies
+                      .map((c) => formatMoney(c.totalAmount, { currency: c.currency, scale: 2 }))
+                      .join(' / ')
+                  : MISSING_VALUE}
+              </strong>
+            </span>
+            {hasCostInfo ? (
+              <>
+                {costCurrencySummary.length > 0 ? (
+                  <span>
+                    物流杂费：
+                    <strong className="cbp-num">
+                      {costCurrencySummary
+                        .map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 }))
+                        .join(' / ')}
+                    </strong>
+                  </span>
+                ) : null}
+                {payload.fulfillmentHub.costs.length > 0 || payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+                  <button
+                    type="button"
+                    className="cbp-ln-ghost-btn"
+                    data-testid="cbp-ln-cost-drawer-toggle"
+                    aria-expanded={showHubCosts}
+                    onClick={() => setShowHubCosts((v) => !v)}
+                  >
+                    <span>
+                      {showHubCosts ? '收起费用' : `看费用明细 (${payload.fulfillmentHub.costs.length})`}
+                    </span>
+                    {showHubCosts ? (
+                      <ChevronUp size={13} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown size={13} aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {showEntities && showCollapsedEntities ? (
+          <div className="cbp-ln-entities-panel" data-testid="cbp-ln-entities-panel">
+            <span className="cbp-ln-entities-panel__label">签约主体（{entityNames.length} 家）：</span>
+            <span className="cbp-ln-entities-panel__list">{entityNames.join(' · ')}</span>
+          </div>
+        ) : null}
+
+        {hasMultipleSubBusinesses ? (
+          <div className="cbp-ln-deal-tabs" role="tablist" aria-label="选择业务归属（子业务切换）">
+            {canSwitchToAllSubBusinesses ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={payload.anchor.anchorKind === 'customer'}
+                data-testid="cbp-ln-sub-tab-all"
+                className={`cbp-ln-deal-tab ${payload.anchor.anchorKind === 'customer' ? 'is-active' : ''}`}
+                onClick={() =>
+                  switchToCustomer(payload.attribution.customerKey, payload.attribution.name)
+                }
+              >
+                <span className="cbp-ln-deal-tab__name">全部子业务 ({subBusinesses.length})</span>
+              </button>
+            ) : null}
+            {subBusinesses.map((sub) => {
+              const isActive =
+                payload.anchor.anchorKind === 'deal' && payload.anchor.anchorId === sub.subBusinessId
+              const isLinkedDeal =
+                Boolean(focusGraph) && !isActive && focusGraph!.linkedSubBusinessIds.has(sub.subBusinessId)
+              const tonText = sub.saleTon !== null ? fmtTon(sub.saleTon) : MISSING_VALUE
+              const pctText =
+                sub.saleTonSharePercent !== null
+                  ? formatPercent(sub.saleTonSharePercent, { scale: 1, input: 'percent' })
+                  : MISSING_VALUE
+              return (
+                <button
+                  key={sub.nodeId}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  data-testid={`cbp-ln-sub-tab-${sub.subBusinessId}`}
+                  className={[
+                    'cbp-ln-deal-tab',
+                    isActive ? 'is-active' : '',
+                    isLinkedDeal ? 'is-linked-deal' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => switchToDeal(sub.subBusinessId, sub.name)}
+                >
+                  <span className="cbp-ln-deal-tab__name">{sub.name}</span>
+                  <span className="cbp-ln-deal-tab__meta cbp-num">
+                    {isLinkedDeal ? '← 归属' : `${tonText} (${pctText})`}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {showHubCosts ? (
+          <div className="cbp-ln-cost-drawer" data-testid="cbp-ln-cost-drawer">
+            {payload.fulfillmentHub.costs.length > 0 ? (
+              payload.fulfillmentHub.costs.map(renderCostDrawerRow)
+            ) : (
+              <div className="cbp-muted">当前范围暂无已登记明细费用</div>
+            )}
+            {payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+              <div className="cbp-ln-masked-note">
+                另含 {payload.fulfillmentHub.dealBundleCostCount} 笔整块业务公摊费（切换上方子业务或「全部子业务」可看全部）
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+    )
+  }
 
   return (
     <div
@@ -1452,166 +1860,7 @@ export function CustomerBusinessLineageCanvas({
             .join(' ')}
         >
           <div className="cbp-ln-stage" data-testid="cbp-lineage-canvas">
-            {/* Top Interactive Customer & Sub-Business Attribution Banner (Replaces Col 4!) */}
-            <section className="cbp-ln-attr-panel" data-testid="cbp-ln-customer-ledger" aria-label="客户与业务归属">
-              <div className="cbp-ln-attr-panel__top">
-                <div className="cbp-ln-attr-customer">
-                  <span className="cbp-ln-role cbp-ln-role--deal" aria-hidden="true">
-                    业
-                  </span>
-                  <strong className="cbp-ln-attr-customer__name">{payload.attribution.name}</strong>
-                  {payload.attribution.code ? (
-                    <span className="cbp-ln-mono">{payload.attribution.code}</span>
-                  ) : null}
-                  {payload.attribution.entityNames.length > 0 ? (
-                    <span className="cbp-ln-attr-customer__meta">
-                      · 签约主体：{payload.attribution.entityNames.join(' / ')}
-                    </span>
-                  ) : null}
-                  {payload.anchor.anchorKind === 'contract' || payload.anchor.anchorKind === 'batch' ? (
-                    <span className="cbp-ln-tag cbp-ln-tag--muted" data-testid="cbp-ln-anchor-summary">
-                      当前聚焦范围：{payload.anchor.title}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="cbp-ln-attr-totals">
-                  <span>
-                    总销量：
-                    <strong className="cbp-num">
-                      {payload.attribution.shareSummary.tonnage.totalTon !== null
-                        ? fmtTon(payload.attribution.shareSummary.tonnage.totalTon)
-                        : MISSING_VALUE}
-                    </strong>
-                  </span>
-                  <span>
-                    总签约额：
-                    <strong className="cbp-num">
-                      {payload.attribution.shareSummary.currencies.length > 0
-                        ? payload.attribution.shareSummary.currencies
-                            .map((c) => formatMoney(c.totalAmount, { currency: c.currency, scale: 2 }))
-                            .join(' / ')
-                        : MISSING_VALUE}
-                    </strong>
-                  </span>
-                  <span>
-                    物流杂费：
-                    <strong className="cbp-num">
-                      {costCurrencySummary.length > 0
-                        ? costCurrencySummary
-                            .map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 }))
-                            .join(' / ')
-                        : MISSING_VALUE}
-                    </strong>
-                  </span>
-                  {payload.fulfillmentHub.costs.length > 0 || payload.fulfillmentHub.dealBundleCostCount > 0 ? (
-                    <button
-                      type="button"
-                      className="cbp-ln-ghost-btn"
-                      data-testid="cbp-ln-cost-drawer-toggle"
-                      aria-expanded={showHubCosts}
-                      onClick={() => setShowHubCosts((v) => !v)}
-                    >
-                      <span>
-                        {showHubCosts ? '收起费用' : `看费用明细 (${payload.fulfillmentHub.costs.length})`}
-                      </span>
-                      {showHubCosts ? (
-                        <ChevronUp size={13} aria-hidden="true" />
-                      ) : (
-                        <ChevronDown size={13} aria-hidden="true" />
-                      )}
-                    </button>
-                  ) : null}
-
-                  {/* Constant-geometry 116px x 28px focus clear slot (0.0px layout shift!) */}
-                  <button
-                    type="button"
-                    className={`cbp-ln-clear-focus-btn ${selectedNodeId ? '' : 'is-idle'}`}
-                    data-testid="cbp-ln-clear-selection"
-                    disabled={!selectedNodeId}
-                    onClick={clearSelection}
-                  >
-                    {selectedNodeId ? (
-                      <>
-                        <span>取消单据聚焦</span>
-                        <X size={13} aria-hidden="true" />
-                      </>
-                    ) : (
-                      <span>点单聚焦上下游</span>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {payload.attribution.subBusinesses.length > 0 ? (
-                <div className="cbp-ln-deal-tabs" role="tablist" aria-label="选择业务归属（子业务切换）">
-                  <span className="cbp-ln-deal-tabs__label">选择业务归属：</span>
-                  {canSwitchToAllSubBusinesses ? (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={payload.anchor.anchorKind === 'customer'}
-                      data-testid="cbp-ln-sub-tab-all"
-                      className={`cbp-ln-deal-chip ${payload.anchor.anchorKind === 'customer' ? 'is-active' : ''}`}
-                      onClick={() =>
-                        switchToCustomer(payload.attribution.customerKey, payload.attribution.name)
-                      }
-                    >
-                      <span>全部子业务（{payload.attribution.subBusinesses.length} 块）</span>
-                      <span className="cbp-ln-deal-chip__share cbp-num">100%</span>
-                    </button>
-                  ) : null}
-                  {payload.attribution.subBusinesses.map((sub) => {
-                    const isActive =
-                      payload.anchor.anchorKind === 'deal' && payload.anchor.anchorId === sub.subBusinessId
-                    const isLinkedDeal =
-                      Boolean(focusGraph) && !isActive && focusGraph!.linkedSubBusinessIds.has(sub.subBusinessId)
-                    const tonText = sub.saleTon !== null ? fmtTon(sub.saleTon) : MISSING_VALUE
-                    const shareText = isLinkedDeal
-                      ? '← 归属此业务'
-                      : sub.saleTonSharePercent !== null
-                        ? `占 ${formatPercent(sub.saleTonSharePercent, { scale: 1, input: 'percent' })}`
-                        : `占 ${MISSING_VALUE}`
-                    return (
-                      <button
-                        key={sub.nodeId}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        data-testid={`cbp-ln-sub-tab-${sub.subBusinessId}`}
-                        className={[
-                          'cbp-ln-deal-chip',
-                          isActive ? 'is-active' : '',
-                          isLinkedDeal ? 'is-linked-deal' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                        onClick={() => switchToDeal(sub.subBusinessId, sub.name)}
-                      >
-                        <span>{sub.name}</span>
-                        <span className="cbp-ln-deal-chip__ton cbp-num">{tonText}</span>
-                        <span className="cbp-ln-deal-chip__share cbp-num">{shareText}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : null}
-
-              {showHubCosts ? (
-                <div className="cbp-ln-cost-drawer" data-testid="cbp-ln-cost-drawer">
-                  {payload.fulfillmentHub.costs.length > 0 ? (
-                    payload.fulfillmentHub.costs.map(renderCostDrawerRow)
-                  ) : (
-                    <div className="cbp-muted">当前范围暂无已登记明细费用</div>
-                  )}
-                  {payload.fulfillmentHub.dealBundleCostCount > 0 ? (
-                    <div className="cbp-ln-masked-note">
-                      另含 {payload.fulfillmentHub.dealBundleCostCount} 笔整块业务公摊费（切换上方子业务或「全部子业务」可看全部）
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </section>
+            {renderAttributionBanner()}
 
             {/* 3-Column Borderless Hairline Ledger (Zero Layout Shift on Selection!) */}
             <section className="cbp-ln-ledger-sheet" aria-label="三栏业务链路台账">

@@ -562,5 +562,38 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
       .get('/api/customer-business/lineage')
       .query({ anchorKind: 'customer', anchorId: 'group:grp-b' })
       .expect(404)
+
+    // [Plan A] All-customers overview via __all_customers__ / __all__:
+    // - Admin gets 200 with both groups and defaultAnchor = ALL_CUSTOMERS_KEY
+    const adminAllOpts = await request(adminApp).get('/api/customer-business/lineage-options').expect(200)
+    expect(adminAllOpts.body.defaultAnchor).toEqual({
+      anchorKind: 'customer',
+      anchorId: '__all__',
+      label: '全部客户',
+      customerKey: '__all__',
+    })
+    const adminAllRes = await request(adminApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'customer', anchorId: '__all_customers__', status: 'active' })
+      .expect(200)
+    expect(adminAllRes.body.anchor.anchorKind).toBe('customer')
+    expect(adminAllRes.body.anchor.anchorId).toBe('__all__')
+    expect(adminAllRes.body.downstreamSales.map((s: { folioContractId: string }) => s.folioContractId).sort()).toEqual(
+      [saleA.id, saleB.id].sort(),
+    )
+
+    // - Restricted Group A actor gets 200 strictly scoped to Group A (zero Group B leak)
+    const grpAAllRes = await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'customer', anchorId: '__all_customers__', status: 'active' })
+      .expect(200)
+    expect(grpAAllRes.body.downstreamSales.map((s: { folioContractId: string }) => s.folioContractId)).toEqual([saleA.id])
+    expect(JSON.stringify(grpAAllRes.body)).not.toContain(saleB.code)
+
+    // - Empty-scope actor gets 404 (fail-closed)
+    await request(emptyApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'customer', anchorId: '__all_customers__' })
+      .expect(404)
   })
 })

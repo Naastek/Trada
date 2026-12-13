@@ -20,7 +20,10 @@ import {
 
 afterEach(() => {
   cleanup()
-  window.localStorage.clear()
+  if (typeof window.localStorage?.clear === 'function') {
+    window.localStorage.clear()
+  }
+  window.history.replaceState({}, '', '/')
 })
 
 function buildMockApi() {
@@ -920,7 +923,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(costDetail).toHaveTextContent('4,500.00 CNY')
     expect(costDetail).toHaveTextContent('范围外拼车分摊（已脱敏')
 
-    // 3. Open Scheme 01 Lineage Modal -> shows top attribution banner + 3-column borderless ledger with plain business labels
+    // 3. Open Scheme 01 Lineage Modal -> shows slim single-row attribution banner + 3-column borderless ledger with plain business labels
     await user.click(screen.getByTestId('cbp-contract-lineage-fc-s1'))
     const modalBody = await screen.findByTestId('cbp-lineage-modal-body')
     expect(within(modalBody).queryByTestId('cbp-lineage-svg')).toBeNull()
@@ -928,7 +931,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(modalBody).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
     expect(within(modalBody).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
     expect(within(modalBody).getByTestId('cbp-ln-customer-ledger')).toHaveTextContent('120 吨')
-    expect(within(modalBody).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveTextContent('占 75.0%')
+    // Single sub-business deduplicates row 2 tab bar and shows inline business name
+    expect(within(modalBody).queryByRole('tablist', { name: /选择业务归属/ })).toBeNull()
+    expect(within(modalBody).getByTestId('cbp-ln-single-sub-deal-1')).toHaveTextContent('华东冷链主业务')
 
     // Plain language check: zero technical jargon leaks
     expect(modalBody.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对/)
@@ -1306,9 +1311,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-1')).toHaveTextContent('送达 17.6 吨')
     expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-2')).toHaveTextContent('送达 32 吨')
     expect(within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')).toHaveTextContent('源头供货 49.6 吨')
-    // Top sub-business attribution tab reverse-highlights "← 归属此业务"
+    // Top sub-business underline tab reverse-highlights "← 归属"
     expect(within(board).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveClass('is-linked-deal')
-    expect(within(board).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveTextContent('← 归属此业务')
+    expect(within(board).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveTextContent('← 归属')
 
     // 3. Reverse direction: click purchase FC-000014 -> sale FC-000018 accumulates 17.6 + 32 = 49.6 吨!
     await user.click(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1'))
@@ -1316,8 +1321,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-2')).toHaveTextContent('提货 32 吨')
     expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('供货 49.6 吨')
 
-    // 4. Clear focus via constant-height button -> restores full brightness
-    await user.click(within(board).getByTestId('cbp-ln-clear-selection'))
+    // 4. Clear focus via Escape key (duplicate header clear button is removed) -> restores full brightness
+    expect(within(board).queryByTestId('cbp-ln-clear-selection')).toBeNull()
+    await user.keyboard('{Escape}')
     expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).not.toHaveClass('is-dimmed')
 
     // 5. Switch sub-business via top attribution bar -> queries deal anchor, then click 全部子业务 -> queries customer anchor
@@ -1465,5 +1471,284 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     // Must NOT show "源头供货 17.6 吨" (silently dropping the null batch!)
     const purBadge = within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')
     expect(purBadge.textContent?.trim()).toBe('源头供货')
+  })
+
+  it('[Plan A] renders zero-header ALL_CUSTOMERS overview, slim single-row single-sub-business banner with 6 collapsed entities, cross-customer doc bar, and statusFilter passthrough', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+
+    const fetchLineageMock = vi.fn(
+      async (params: {
+        anchorKind: 'customer' | 'deal' | 'contract' | 'batch'
+        anchorId: string
+        customerKey?: string
+        batchLimit?: number
+        status?: 'active' | 'all' | 'archived'
+      }): Promise<CustomerBusinessLineagePayload> => {
+        const base = await baseApi.fetchLineage!(params)
+
+        // 1. ALL_CUSTOMERS true overview (zero header)
+        if (params.anchorKind === 'customer' && params.anchorId === ALL_CUSTOMERS_KEY) {
+          return {
+            ...base,
+            anchor: {
+              ...base.anchor,
+              anchorKind: 'customer',
+              anchorId: ALL_CUSTOMERS_KEY,
+              title: '全部客户',
+              customerKey: ALL_CUSTOMERS_KEY,
+              customerName: '全部客户',
+            },
+            downstreamSales: [
+              {
+                ...base.downstreamSales[0]!,
+                nodeId: 'sale:fc-s1',
+                folioContractId: 'fc-s1',
+                customerKey: 'group:grp-zx',
+                customerDisplayName: '正新集团',
+              },
+            ],
+            attribution: {
+              ...base.attribution,
+              customerKey: ALL_CUSTOMERS_KEY,
+              kind: 'all',
+              name: '全部客户',
+              entityNames: [],
+              involvedCustomers: [
+                { customerKey: 'group:grp-zx', name: '正新集团', code: 'FG-ZX' },
+                { customerKey: 'group:grp-pp', name: '盼盼食品', code: 'FG-PP' },
+              ],
+            },
+          }
+        }
+
+        // 2. Single customer with 1 sub-business, 6 signing entities, and zero costs
+        if (params.anchorKind === 'customer' && params.anchorId === 'group:grp-zx') {
+          return {
+            ...base,
+            anchor: {
+              ...base.anchor,
+              anchorKind: 'customer',
+              anchorId: 'group:grp-zx',
+              title: '正新集团 · 全部子业务',
+              customerKey: 'group:grp-zx',
+              customerName: '正新集团',
+            },
+            fulfillmentHub: {
+              ...base.fulfillmentHub,
+              costSummaryByBorneAndCurrency: [],
+              costs: [],
+              dealBundleCostCount: 0,
+            },
+            attribution: {
+              ...base.attribution,
+              customerKey: 'group:grp-zx',
+              kind: 'group',
+              code: 'FG-ZX',
+              name: '正新集团',
+              entityNames: [
+                '上海正新食品集团有限公司',
+                '浙江正新供应链有限公司',
+                '安徽正新食品有限公司',
+                '山东正新食品有限公司',
+                '河南正新食品有限公司',
+                '广东正新食品有限公司',
+              ],
+              involvedCustomers: [{ customerKey: 'group:grp-zx', name: '正新集团', code: 'FG-ZX' }],
+              subBusinesses: [
+                {
+                  ...base.attribution.subBusinesses[0]!,
+                  nodeId: 'sub:deal-zx-1',
+                  subBusinessId: 'deal-zx-1',
+                  name: '正新-起酥油',
+                },
+              ],
+            },
+          }
+        }
+
+        // 3. Cross-customer shared purchase contract (2 involved customers)
+        if (params.anchorKind === 'contract' && params.anchorId === 'fc-shared-buy') {
+          return {
+            ...base,
+            anchor: {
+              ...base.anchor,
+              anchorKind: 'contract',
+              anchorId: 'fc-shared-buy',
+              contractKind: 'purchase',
+              title: 'PO-SHARED · 集团统采棕榈油主合同',
+              customerKey: ALL_CUSTOMERS_KEY,
+              customerName: '全部客户与合同',
+            },
+            fulfillmentHub: {
+              ...base.fulfillmentHub,
+              costSummaryByBorneAndCurrency: [],
+              costs: [],
+              dealBundleCostCount: 0,
+            },
+            attribution: {
+              ...base.attribution,
+              customerKey: ALL_CUSTOMERS_KEY,
+              kind: 'all',
+              name: '全部客户与合同',
+              entityNames: [],
+              involvedCustomers: [
+                { customerKey: 'group:grp-zx', name: '正新集团', code: 'FG-ZX' },
+                { customerKey: 'group:grp-pp', name: '盼盼食品', code: 'FG-PP' },
+              ],
+              subBusinesses: [],
+            },
+          }
+        }
+
+        // 4. Pure stockpile purchase contract (0 involved customers)
+        return {
+          ...base,
+          anchor: {
+            ...base.anchor,
+            anchorKind: 'contract',
+            anchorId: 'fc-stockpile',
+            contractKind: 'purchase',
+            title: 'PO-STOCK · 港口纯备货采购单',
+            customerKey: ALL_CUSTOMERS_KEY,
+            customerName: '全部客户与合同',
+          },
+          fulfillmentHub: {
+            ...base.fulfillmentHub,
+            costSummaryByBorneAndCurrency: [],
+            costs: [],
+            dealBundleCostCount: 0,
+          },
+          attribution: {
+            ...base.attribution,
+            customerKey: ALL_CUSTOMERS_KEY,
+            kind: 'all',
+            name: '全部客户与合同',
+            entityNames: [],
+            involvedCustomers: [],
+            subBusinesses: [],
+          },
+        }
+      },
+    )
+
+    const optionsPayload: CustomerBusinessLineageOptionsPayload = {
+      customers: [
+        {
+          key: 'group:grp-zx',
+          kind: 'group',
+          code: 'FG-ZX',
+          name: '正新集团',
+          dealCount: 1,
+          saleContractCount: 1,
+          purchaseContractCount: 1,
+        },
+        {
+          key: 'group:grp-pp',
+          kind: 'group',
+          code: 'FG-PP',
+          name: '盼盼食品',
+          dealCount: 1,
+          saleContractCount: 1,
+          purchaseContractCount: 1,
+        },
+      ],
+      deals: [],
+      contracts: [
+        {
+          folioContractId: 'fc-shared-buy',
+          code: 'PO-SHARED',
+          contractNumber: 'PO-SHARED',
+          title: '集团统采棕榈油主合同',
+          kind: 'purchase',
+          counterpartyName: '恒天然',
+          dealId: null,
+          dealName: null,
+          customerKey: '__stockpile_purchase__',
+          quantityTon: 500,
+        },
+        {
+          folioContractId: 'fc-stockpile',
+          code: 'PO-STOCK',
+          contractNumber: 'PO-STOCK',
+          title: '港口纯备货采购单',
+          kind: 'purchase',
+          counterpartyName: '中粮',
+          dealId: null,
+          dealName: null,
+          customerKey: '__stockpile_purchase__',
+          quantityTon: 100,
+        },
+      ],
+      batches: [],
+      defaultAnchor: {
+        anchorKind: 'customer',
+        anchorId: ALL_CUSTOMERS_KEY,
+        label: '全部客户',
+        customerKey: ALL_CUSTOMERS_KEY,
+      },
+    }
+
+    const api: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: fetchLineageMock,
+      fetchLineageOptions: vi.fn().mockResolvedValue(optionsPayload),
+    }
+
+    render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
+    const board = await screen.findByTestId('customer-business-lineage-board')
+
+    // ① ALL_CUSTOMERS overview: 0 header (.cbp-ln-attr-panel is NOT rendered), statusFilter='active' passed, sale customer shortcut visible
+    expect(await within(board).findByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-ln-customer-ledger')).toBeNull()
+    expect(fetchLineageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY, status: 'active' }),
+    )
+
+    // Top status segmented control passes status='all' to fetchLineage
+    await user.click(within(board).getByRole('tab', { name: '全部' }))
+    await waitFor(() => {
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY, status: 'all' }),
+      )
+    })
+
+    // Click customer shortcut button on Col 3 sale row -> switches directly to 正新集团 single-customer view!
+    await user.click(within(board).getByTestId('cbp-ln-sale-customer-sale:fc-s1'))
+
+    // ② Single customer with 1 sub-business + 6 signing entities + zero costs:
+    const ledger = await within(board).findByTestId('cbp-ln-customer-ledger')
+    expect(ledger).toHaveTextContent('正新集团')
+    expect(ledger).toHaveTextContent('· 业务：正新-起酥油')
+    // No 2nd-row tab bar when <= 1 sub-business
+    expect(within(ledger).queryByRole('tablist')).toBeNull()
+    // 6 signing entities collapsed into "6 家签约主体" trigger (never sprawling inline!)
+    const entitiesToggle = within(ledger).getByTestId('cbp-ln-entities-toggle')
+    expect(entitiesToggle).toHaveTextContent('6 家签约主体')
+    expect(within(ledger).queryByTestId('cbp-ln-entities-panel')).toBeNull()
+    await user.click(entitiesToggle)
+    expect(within(ledger).getByTestId('cbp-ln-entities-panel')).toHaveTextContent('上海正新食品集团有限公司')
+    await user.click(entitiesToggle)
+    expect(within(ledger).queryByTestId('cbp-ln-entities-panel')).toBeNull()
+    // No empty "物流杂费：—" and no redundant "取消单据聚焦" button
+    expect(ledger.textContent).not.toContain('物流杂费')
+    expect(within(ledger).queryByTestId('cbp-ln-clear-selection')).toBeNull()
+
+    // ③ Cross-customer shared purchase contract -> 38px slim bar listing both involved customers
+    await user.click(screen.getByTestId('lineage-filter-reset'))
+    await waitFor(() => {
+      expect(within(board).queryByTestId('cbp-ln-customer-ledger')).toBeNull()
+    })
+    await user.click(screen.getByRole('combobox', { name: '按合同或发货订单快速定位' }))
+    await user.click(await screen.findByRole('option', { name: /PO-SHARED/ }))
+    const crossLedger = await within(board).findByTestId('cbp-ln-customer-ledger')
+    expect(crossLedger).toHaveTextContent('涉及 2 家客户')
+    expect(within(crossLedger).getByTestId('cbp-ln-involved-customer-group:grp-zx')).toHaveTextContent('正新集团')
+    expect(within(crossLedger).getByTestId('cbp-ln-involved-customer-group:grp-pp')).toHaveTextContent('盼盼食品')
+
+    // ④ Stockpile purchase contract (0 downstream customers) -> honest stockpile hint
+    await user.click(screen.getByRole('combobox', { name: '按合同或发货订单快速定位' }))
+    await user.click(await screen.findByRole('option', { name: /PO-STOCK/ }))
+    expect(await within(board).findByTestId('cbp-ln-stockpile-hint')).toHaveTextContent('备货采购（暂未关联下游客户）')
   })
 })

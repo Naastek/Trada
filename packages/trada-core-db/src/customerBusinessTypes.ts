@@ -556,6 +556,8 @@ export interface LineageDownstreamSaleNode {
   addendumMode: 'incremental' | 'override' | null
   parentContractId: string | null
   parentContractCode: string | null
+  customerKey: string
+  customerDisplayName: string
   customerEntityNames: string[]
   ownEntityNames: string[]
   productNames: string[]
@@ -598,6 +600,12 @@ export interface LineageSubBusinessNode {
   saleNodeIds: string[]
 }
 
+export interface LineageInvolvedCustomer {
+  customerKey: string
+  name: string
+  code: string | null
+}
+
 export interface LineageCustomerAttribution {
   nodeId: string
   customerKey: string
@@ -605,6 +613,7 @@ export interface LineageCustomerAttribution {
   code: string | null
   name: string
   entityNames: string[]
+  involvedCustomers: LineageInvolvedCustomer[]
   shareSummary: CustomerShareSummary
   subBusinesses: LineageSubBusinessNode[]
 }

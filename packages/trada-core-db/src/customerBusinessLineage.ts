@@ -47,6 +47,7 @@ import {
   type LineageEdge,
   type LineageEvidenceKind,
   type LineageFulfillmentBatchNode,
+  type LineageInvolvedCustomer,
   type LineageOptionBatch,
   type LineageOptionContract,
   type LineageOptionCustomer,
@@ -233,6 +234,7 @@ export async function queryCustomerBusinessLineage(
     anchorId: string
     customerKey?: string | null
     batchLimit?: number
+    statusFilter?: CustomerBusinessStatusFilter
   },
 ): Promise<CustomerBusinessLineagePayload | null> {
   if (isScopeEmpty(scope)) return null
@@ -240,10 +242,12 @@ export async function queryCustomerBusinessLineage(
   const anchorId = options.anchorId.trim()
   if (!anchorId) return null
 
+  const statusFilter: CustomerBusinessStatusFilter = options.statusFilter ?? 'all'
   const isCustomerAnchor = options.anchorKind === 'customer'
   const normalizedCustomerAnchorId = isCustomerAnchor ? normalizeCustomerKey(anchorId) : null
+  const isAllCustomersAnchor = isCustomerAnchor && normalizedCustomerAnchorId === ALL_CUSTOMERS_KEY
   if (isCustomerAnchor) {
-    if (!normalizedCustomerAnchorId || normalizedCustomerAnchorId === ALL_CUSTOMERS_KEY) return null
+    if (!normalizedCustomerAnchorId) return null
     if (!isCustomerKeyAllowedByScope(normalizedCustomerAnchorId, scope)) return null
   }
 
@@ -253,7 +257,7 @@ export async function queryCustomerBusinessLineage(
   )
 
   // Step 1: Load bounded anchor graph (with fulfillment & supply links) to validate anchor access
-  const anchorGraph = await loadScopedGraph(pool, scope, 'all', {
+  const anchorGraph = await loadScopedGraph(pool, scope, statusFilter, {
     anchorContractId: options.anchorKind === 'contract' ? anchorId : null,
     anchorDealId: options.anchorKind === 'deal' ? anchorId : null,
     anchorBatchId: options.anchorKind === 'batch' ? anchorId : null,
@@ -273,6 +277,7 @@ export async function queryCustomerBusinessLineage(
       scopeKind: 'batch',
       scopeId: anchorId,
       customerKey: options.customerKey,
+      statusFilter,
     })
     if (!preloadedBatchOrders || preloadedBatchOrders.orders.length === 0) return null
 
@@ -333,48 +338,60 @@ export async function queryCustomerBusinessLineage(
 
   // Determine the customer key for Ring 4 100% customer denominator
   const requestedCustKey =
-    options.customerKey && options.customerKey.trim() && options.customerKey !== ALL_CUSTOMERS_KEY
-      ? normalizeCustomerKey(options.customerKey)
+    options.customerKey && options.customerKey.trim()
+      ? (() => {
+          const norm = normalizeCustomerKey(options.customerKey)
+          return norm === ALL_CUSTOMERS_KEY ? null : norm
+        })()
       : null
+
+  const isConcreteKey = (key: string): boolean => key.startsWith('group:') || key.startsWith('entity:')
 
   let effectiveCustomerKey = isCustomerAnchor ? normalizedCustomerAnchorId! : requestedCustKey
   if (!effectiveCustomerKey) {
     if (isBatchAnchor) {
+      const concreteKeys = new Set<string>()
       const batchSales = anchorResolved.targetContracts.filter((c) => c.contractKind === 'sale')
-      const concreteSale = batchSales.find(
-        (c) => c.resolvedCustomerKey.startsWith('group:') || c.resolvedCustomerKey.startsWith('entity:'),
-      )
-      if (concreteSale) {
-        effectiveCustomerKey = concreteSale.resolvedCustomerKey
-      } else {
-        const concreteAny = anchorResolved.targetContracts.find(
-          (c) => c.resolvedCustomerKey.startsWith('group:') || c.resolvedCustomerKey.startsWith('entity:'),
-        )
-        if (concreteAny) {
-          effectiveCustomerKey = concreteAny.resolvedCustomerKey
-        } else if (anchorDeal) {
-          effectiveCustomerKey = anchorGraph.dealPrimaryBucket.get(anchorDeal.id) ?? ALL_CUSTOMERS_KEY
-        } else {
-          effectiveCustomerKey = anchorResolved.targetContracts[0]?.resolvedCustomerKey ?? ALL_CUSTOMERS_KEY
+      for (const s of batchSales) {
+        if (isConcreteKey(s.resolvedCustomerKey)) concreteKeys.add(s.resolvedCustomerKey)
+      }
+      if (concreteKeys.size === 0) {
+        for (const c of anchorResolved.targetContracts) {
+          if (isConcreteKey(c.resolvedCustomerKey)) concreteKeys.add(c.resolvedCustomerKey)
         }
       }
+      // Single customer -> single-customer banner; 0 or >=2 customers -> honest cross-customer banner (ALL_CUSTOMERS_KEY)
+      effectiveCustomerKey = concreteKeys.size === 1 ? [...concreteKeys][0]! : ALL_CUSTOMERS_KEY
     } else if (anchorContract) {
-      if (
-        anchorContract.resolvedCustomerKey !== STOCKPILE_PURCHASE_BUCKET_KEY &&
-        anchorContract.resolvedCustomerKey !== PENDING_ATTRIBUTION_BUCKET_KEY
-      ) {
-        effectiveCustomerKey = anchorContract.resolvedCustomerKey
-      } else {
-        // Purchase contract in stockpile bucket: pick linked sale's customer if unique
-        const linkedCustKeys = new Set<string>()
-        for (const sid of anchorContract.linkedSaleFolioIds) {
-          const sc = anchorGraph.contractsByFolioId.get(sid)
-          if ((sc && sc.resolvedCustomerKey.startsWith('group:')) || sc?.resolvedCustomerKey.startsWith('entity:')) {
-            linkedCustKeys.add(sc.resolvedCustomerKey)
+      const concreteKeys = new Set<string>()
+      if (isConcreteKey(anchorContract.resolvedCustomerKey)) {
+        concreteKeys.add(anchorContract.resolvedCustomerKey)
+      }
+      if (anchorContract.contractKind === 'purchase') {
+        const candidateSaleIds = new Set<string>([
+          ...anchorContract.linkedSaleFolioIds,
+          ...(anchorGraph.fulfilledPairsByPurchase.get(anchorContract.folioContractId)?.keys() ?? []),
+          ...(anchorGraph.contractLinkPairs.get(anchorContract.folioContractId) ?? []),
+        ])
+        for (const sl of anchorGraph.supplyLinkDetails) {
+          if (sl.purchaseContractId === anchorContract.folioContractId) {
+            candidateSaleIds.add(sl.salesContractId)
           }
         }
-        effectiveCustomerKey = linkedCustKeys.size >= 1 ? [...linkedCustKeys][0]! : anchorContract.resolvedCustomerKey
+        if (anchorContract.dealId) {
+          for (const dc of anchorGraph.contractsByDealId.get(anchorContract.dealId) ?? []) {
+            if (dc.contractKind === 'sale') candidateSaleIds.add(dc.folioContractId)
+          }
+        }
+        for (const sid of candidateSaleIds) {
+          const sc = anchorGraph.contractsByFolioId.get(sid)
+          if (sc && isConcreteKey(sc.resolvedCustomerKey)) {
+            concreteKeys.add(sc.resolvedCustomerKey)
+          }
+        }
       }
+      // Single customer -> single-customer banner; 0 (stockpile) or >=2 (multi-customer) -> honest ALL_CUSTOMERS_KEY
+      effectiveCustomerKey = concreteKeys.size === 1 ? [...concreteKeys][0]! : ALL_CUSTOMERS_KEY
     } else if (anchorDeal) {
       effectiveCustomerKey = anchorGraph.dealPrimaryBucket.get(anchorDeal.id) ?? ALL_CUSTOMERS_KEY
     } else {
@@ -383,11 +400,10 @@ export async function queryCustomerBusinessLineage(
   }
 
   // Step 2: Load full customer graph (single-customer bounded SQL) so Ring 4 100% sales denominator is exact
-  const isConcreteCustomer =
-    effectiveCustomerKey.startsWith('group:') || effectiveCustomerKey.startsWith('entity:')
+  const isConcreteCustomer = isConcreteKey(effectiveCustomerKey)
   const customerGraph: LoadedCoreGraph =
     isConcreteCustomer && !isCustomerAnchor
-      ? await loadScopedGraph(pool, scope, 'all', { targetCustomerKey: effectiveCustomerKey })
+      ? await loadScopedGraph(pool, scope, statusFilter, { targetCustomerKey: effectiveCustomerKey })
       : anchorGraph
 
   // Enforce strict scope check on explicitly requested customerKey or customer anchor (prevents cross-group / cross-owner name probing)
@@ -421,11 +437,13 @@ export async function queryCustomerBusinessLineage(
           scopeKind: options.anchorKind,
           scopeId: queryAnchorId,
           customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
+          statusFilter,
         }),
     queryCustomerBusinessCosts(pool, scope, {
       scopeKind: options.anchorKind,
       scopeId: queryAnchorId,
       customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
+      statusFilter,
     }),
   ])
 
@@ -985,6 +1003,7 @@ export async function queryCustomerBusinessLineage(
     const subBusinessId = c.dealId && mergedDealsById.has(c.dealId) ? c.dealId : UNGROUPED_SUB_BUSINESS_ID
     const parentContract = c.parentContractId ? mergedContractsByFolioId.get(c.parentContractId) : undefined
     const elig = eligibility.get(c.folioContractId)
+    const saleCustomerInfo = getCustomerDisplayInfo(c.resolvedCustomerKey, customerGraph)
 
     downstreamSales.push({
       nodeId: `sale:${c.folioContractId}`,
@@ -997,6 +1016,8 @@ export async function queryCustomerBusinessLineage(
       addendumMode: c.addendumMode,
       parentContractId: c.parentContractId,
       parentContractCode: parentContract?.code ?? null,
+      customerKey: c.resolvedCustomerKey,
+      customerDisplayName: saleCustomerInfo.name,
       customerEntityNames: c.counterpartyEntityNames,
       ownEntityNames: c.ownEntityNames,
       productNames: c.productNames,
@@ -1538,6 +1559,33 @@ export async function queryCustomerBusinessLineage(
     }
   }
 
+  const involvedCustomerKeySet = new Set<string>()
+  for (const s of downstreamSales) {
+    if (isConcreteKey(s.customerKey)) {
+      involvedCustomerKeySet.add(s.customerKey)
+    }
+  }
+  if (anchorContract && isConcreteKey(anchorContract.resolvedCustomerKey)) {
+    involvedCustomerKeySet.add(anchorContract.resolvedCustomerKey)
+  }
+  if (isCustomerAnchor && isConcreteCustomer) {
+    involvedCustomerKeySet.add(effectiveCustomerKey)
+  }
+  const involvedCustomers: LineageInvolvedCustomer[] = [...involvedCustomerKeySet]
+    .map((key) => {
+      const info = getCustomerDisplayInfo(key, customerGraph)
+      return {
+        customerKey: info.key,
+        name: info.name,
+        code: info.code,
+      }
+    })
+    .sort((a, b) => {
+      if (a.customerKey === effectiveCustomerKey) return -1
+      if (b.customerKey === effectiveCustomerKey) return 1
+      return a.name.localeCompare(b.name, 'zh-CN')
+    })
+
   const customerInfo = getCustomerDisplayInfo(effectiveCustomerKey, customerGraph)
   const batchProducts = isBatchAnchor
     ? [...new Set(batches.map((b) => b.productName).filter((name) => Boolean(name && name !== '未指定产品')))]
@@ -1556,20 +1604,24 @@ export async function queryCustomerBusinessLineage(
       dispatchBatchId: isBatchAnchor ? anchorId : null,
       code: isBatchAnchor
         ? anchorResolved.scopeLabel
-        : isCustomerAnchor
-          ? customerInfo.code
-          : (anchorContract?.code ?? anchorDeal?.code ?? null),
+        : isAllCustomersAnchor
+          ? null
+          : isCustomerAnchor
+            ? customerInfo.code
+            : (anchorContract?.code ?? anchorDeal?.code ?? null),
       title: isBatchAnchor
         ? (batchAnchorTitle ?? anchorResolved.scopeLabel)
-        : isCustomerAnchor
-          ? `${customerInfo.name} · 全部子业务`
-          : anchorContract
-            ? `${anchorContract.code} · ${anchorContract.title}`
-            : anchorDeal
-              ? anchorDeal.name
-              : anchorResolved.scopeLabel,
+        : isAllCustomersAnchor
+          ? '全部客户'
+          : isCustomerAnchor
+            ? `${customerInfo.name} · 全部子业务`
+            : anchorContract
+              ? `${anchorContract.code} · ${anchorContract.title}`
+              : anchorDeal
+                ? anchorDeal.name
+                : anchorResolved.scopeLabel,
       customerKey: customerInfo.key,
-      customerName: customerInfo.name,
+      customerName: isAllCustomersAnchor ? '全部客户' : customerInfo.name,
     },
     upstreamPurchases,
     fulfillmentHub: {
@@ -1589,8 +1641,9 @@ export async function queryCustomerBusinessLineage(
       customerKey: customerInfo.key,
       kind: customerInfo.kind,
       code: customerInfo.code,
-      name: customerInfo.name,
+      name: isAllCustomersAnchor ? '全部客户' : customerInfo.name,
       entityNames: customerInfo.entityNames,
+      involvedCustomers,
       shareSummary,
       subBusinesses: attributionSubBusinesses,
     },
@@ -2116,34 +2169,50 @@ export async function queryCustomerBusinessLineageOptions(
     }
   }
 
-  // 6. Compute automatic defaultAnchor so first entry renders a complete 4-ring lineage immediately
+  // 6. Compute automatic defaultAnchor so first entry renders immediately
   let defaultAnchor: LineageDefaultAnchor | null = null
-  const preferredDeal =
-    deals.find((d) => d.orderCount > 0) ??
-    deals.find((d) => d.saleContractCount + d.purchaseContractCount > 0) ??
-    null
-  if (preferredDeal) {
-    defaultAnchor = {
-      anchorKind: 'deal',
-      anchorId: preferredDeal.id,
-      label: preferredDeal.name,
-      customerKey: preferredDeal.customerKey,
+  if (requestedCustKey === ALL_CUSTOMERS_KEY) {
+    const hasVisibleData =
+      contracts.length > 0 ||
+      batches.length > 0 ||
+      deals.some((d) => d.saleContractCount + d.purchaseContractCount > 0) ||
+      (statusFilter !== 'archived' && deals.length > 0)
+    if (hasVisibleData) {
+      defaultAnchor = {
+        anchorKind: 'customer',
+        anchorId: ALL_CUSTOMERS_KEY,
+        label: '全部客户',
+        customerKey: ALL_CUSTOMERS_KEY,
+      }
     }
-  } else if (contracts.length > 0) {
-    const preferredContract = contracts[0]!
-    defaultAnchor = {
-      anchorKind: 'contract',
-      anchorId: preferredContract.folioContractId,
-      label: preferredContract.code,
-      customerKey: preferredContract.customerKey,
-    }
-  } else if (batches.length > 0) {
-    const preferredBatch = batches[0]!
-    defaultAnchor = {
-      anchorKind: 'batch',
-      anchorId: preferredBatch.batchId,
-      label: preferredBatch.batchCode,
-      customerKey: requestedCustKey,
+  } else {
+    const preferredDeal =
+      deals.find((d) => d.orderCount > 0) ??
+      deals.find((d) => d.saleContractCount + d.purchaseContractCount > 0) ??
+      null
+    if (preferredDeal) {
+      defaultAnchor = {
+        anchorKind: 'deal',
+        anchorId: preferredDeal.id,
+        label: preferredDeal.name,
+        customerKey: preferredDeal.customerKey,
+      }
+    } else if (contracts.length > 0) {
+      const preferredContract = contracts[0]!
+      defaultAnchor = {
+        anchorKind: 'contract',
+        anchorId: preferredContract.folioContractId,
+        label: preferredContract.code,
+        customerKey: preferredContract.customerKey,
+      }
+    } else if (batches.length > 0) {
+      const preferredBatch = batches[0]!
+      defaultAnchor = {
+        anchorKind: 'batch',
+        anchorId: preferredBatch.batchId,
+        label: preferredBatch.batchCode,
+        customerKey: requestedCustKey,
+      }
     }
   }
 

@@ -1047,11 +1047,14 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const rawLimit = request.query.batchLimit
       const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : undefined
       const batchLimit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined
+      const rawStatus = typeof request.query.status === 'string' ? request.query.status.trim() : ''
+      const statusFilter = rawStatus ? parsePanoramaStatus(rawStatus) : undefined
       const payload = await queryCustomerBusinessLineage(store.pool, resolvePactaPanoramaScope(actor), {
         anchorKind,
         anchorId,
         customerKey,
         batchLimit,
+        statusFilter,
       })
       if (!payload) throw new HttpError(404, '上下游链路不存在或无权查看')
       sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })

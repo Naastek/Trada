@@ -55,6 +55,14 @@ interface InitialBoardUrlState {
   docSelectionKey: string
 }
 
+function normalizeBoardCustomerKey(raw: string | null): string {
+  const trimmed = raw?.trim() || ''
+  if (!trimmed || trimmed === ALL_CUSTOMERS_KEY || trimmed === '__all_customers__') {
+    return ALL_CUSTOMERS_KEY
+  }
+  return trimmed
+}
+
 function readInitialBoardUrlState(): InitialBoardUrlState {
   if (typeof window === 'undefined') {
     return {
@@ -65,10 +73,14 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
     }
   }
   const params = new URLSearchParams(window.location.search)
-  const customerKey = params.get('lineageCustomer')?.trim() || ALL_CUSTOMERS_KEY
+  const customerKey = normalizeBoardCustomerKey(params.get('lineageCustomer'))
   const statusFilter = parseUrlStatus(params.get('lineageStatus'))
   const anchorKind = parseUrlAnchorKind(params.get('lineageAnchorKind'))
-  const anchorId = params.get('lineageAnchorId')?.trim() || ''
+  const rawAnchorId = params.get('lineageAnchorId')?.trim() || ''
+  const anchorId =
+    anchorKind === 'customer' && rawAnchorId
+      ? normalizeBoardCustomerKey(rawAnchorId)
+      : rawAnchorId
 
   const effectiveCustomerKey =
     anchorKind === 'customer' && anchorId ? anchorId : customerKey
@@ -78,7 +90,7 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
       ? {
           anchorKind,
           anchorId,
-          label: anchorId,
+          label: anchorKind === 'customer' && anchorId === ALL_CUSTOMERS_KEY ? '全部客户' : anchorId,
           customerKey: effectiveCustomerKey !== ALL_CUSTOMERS_KEY ? effectiveCustomerKey : undefined,
         }
       : null
@@ -151,7 +163,12 @@ export function CustomerBusinessLineageBoard({
           autoPickNextRef.current = false
           if (selectedCustomerKey !== ALL_CUSTOMERS_KEY) {
             const matchedCust = res.customers.find((c) => c.key === selectedCustomerKey)
-            if (matchedCust && (matchedCust.saleContractCount > 0 || matchedCust.purchaseContractCount > 0)) {
+            if (
+              matchedCust &&
+              (matchedCust.saleContractCount > 0 ||
+                matchedCust.purchaseContractCount > 0 ||
+                matchedCust.dealCount > 0)
+            ) {
               setAnchor({
                 anchorKind: 'customer',
                 anchorId: matchedCust.key,
@@ -207,7 +224,7 @@ export function CustomerBusinessLineageBoard({
     } else {
       params.delete('lineageCustomer')
     }
-    if (anchor) {
+    if (anchor && !(anchor.anchorKind === 'customer' && anchor.anchorId === ALL_CUSTOMERS_KEY)) {
       params.set('lineageAnchorKind', anchor.anchorKind)
       params.set('lineageAnchorId', anchor.anchorId)
     } else {
@@ -306,6 +323,14 @@ export function CustomerBusinessLineageBoard({
             label: cust?.name ?? selectedCustomerKey,
             customerKey: selectedCustomerKey,
           })
+        } else if (optionsPayload?.defaultAnchor) {
+          autoPickNextRef.current = false
+          setAnchor({
+            anchorKind: optionsPayload.defaultAnchor.anchorKind,
+            anchorId: optionsPayload.defaultAnchor.anchorId,
+            label: optionsPayload.defaultAnchor.label,
+            customerKey: optionsPayload.defaultAnchor.customerKey,
+          })
         } else {
           autoPickNextRef.current = true
         }
@@ -319,7 +344,7 @@ export function CustomerBusinessLineageBoard({
           anchorKind: 'contract',
           anchorId: fid,
           label: contract?.title || contract?.code || fid,
-          customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : contract?.customerKey,
+          customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : undefined,
         })
       } else if (next.startsWith('batch:')) {
         const bid = next.slice('batch:'.length)
@@ -360,13 +385,30 @@ export function CustomerBusinessLineageBoard({
   }, [])
 
   const handleReset = useCallback(() => {
+    const willRefetchOptions =
+      selectedCustomerKey !== ALL_CUSTOMERS_KEY ||
+      debouncedQuery !== '' ||
+      statusFilter !== 'active'
     setSelectedCustomerKey(ALL_CUSTOMERS_KEY)
     setSelectedDocKey('')
     setSearchInput('')
     setDebouncedQuery('')
     setStatusFilter('active')
-    autoPickNextRef.current = true
-  }, [])
+    if (willRefetchOptions) {
+      autoPickNextRef.current = true
+    } else if (optionsPayload?.defaultAnchor) {
+      autoPickNextRef.current = false
+      setAnchor({
+        anchorKind: optionsPayload.defaultAnchor.anchorKind,
+        anchorId: optionsPayload.defaultAnchor.anchorId,
+        label: optionsPayload.defaultAnchor.label,
+        customerKey: optionsPayload.defaultAnchor.customerKey,
+      })
+    } else {
+      autoPickNextRef.current = false
+      setAnchor(null)
+    }
+  }, [selectedCustomerKey, debouncedQuery, statusFilter, optionsPayload])
 
   const hasActiveFilters =
     selectedCustomerKey !== ALL_CUSTOMERS_KEY ||
@@ -455,6 +497,7 @@ export function CustomerBusinessLineageBoard({
               onSwitchAnchor={handleSwitchAnchorFromCanvas}
               variant="board"
               active={active}
+              statusFilter={statusFilter}
               searchQuery={searchInput}
               emptyTitle="当前筛选下暂无关联单据"
               emptyMessage="请选择客户、子业务、合同或发货订单查看采销与发货往来。"
