@@ -285,13 +285,6 @@ const SCOPED_SHARED_MODULE_SPECS = [
     reason: 'shared-backend-kit-source',
   },
   {
-    path: 'trada/foundation/backend-kit/src/httpError.ts',
-    packageName: '@trada/backend-kit',
-    exportSubpath: '@trada/backend-kit/httpError',
-    scope: 'apps',
-    reason: 'shared-backend-kit-source',
-  },
-  {
     path: 'trada/foundation/backend-kit/src/passauthRequest.ts',
     packageName: '@trada/backend-kit',
     exportSubpath: '@trada/backend-kit/passauthRequest',

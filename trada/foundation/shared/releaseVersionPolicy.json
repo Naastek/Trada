@@ -140,14 +140,6 @@
       "folio",
       "label"
     ],
-    "trada/foundation/backend-kit/src/httpError.ts": [
-      "expenses",
-      "folio",
-      "formdesk",
-      "label",
-      "richer",
-      "seal"
-    ],
     "trada/foundation/backend-kit/src/passauthRequest.ts": [
       "formdesk",
       "stoka",
