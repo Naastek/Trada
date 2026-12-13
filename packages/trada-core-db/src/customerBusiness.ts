@@ -3441,6 +3441,141 @@ export function findUnitPriceForContractProduct(
   return { unitPrice: null, agreedUnit: null, currency: contract.currency, missingReason: '合同未约定落定单价' }
 }
 
+interface DealContractCoverage {
+  dealsWithUnauthorizedContracts: Set<string>
+  dealsWithStatusFilteredContracts: Set<string>
+  authDealCustomerCount: (dealId: string) => number
+  authAllGraph: LoadedCoreGraph
+}
+
+/**
+ * Status-independent contract coverage check over a bounded list of deal IDs.
+ * Reuses `loadScopedGraph(pool, scope, 'all', { skipFulfillmentAndCosts: true })` so `owners` and
+ * `customer_groups` authorization rules stay 100% single-sourced with zero drift.
+ */
+async function inspectDealContractCoverage(
+  pool: Queryable,
+  scope: CustomerBusinessScope,
+  graph: LoadedCoreGraph,
+  dealIds: Iterable<string>,
+  options: {
+    statusFilter: CustomerBusinessStatusFilter
+    scopeKind: 'customer' | 'deal' | 'contract' | 'batch'
+    scopeId: string
+    cachedAuthAllGraph?: LoadedCoreGraph | null
+    existing?: DealContractCoverage | null
+  },
+): Promise<DealContractCoverage> {
+  const uniqueDealIds = [...new Set([...dealIds].filter(Boolean))]
+  const dealsWithUnauthorizedContracts = new Set<string>(
+    options.existing?.dealsWithUnauthorizedContracts ?? [],
+  )
+  const dealsWithStatusFilteredContracts = new Set<string>(
+    options.existing?.dealsWithStatusFilteredContracts ?? [],
+  )
+
+  if (uniqueDealIds.length === 0) {
+    const fallbackGraph = options.cachedAuthAllGraph ?? options.existing?.authAllGraph ?? graph
+    return {
+      dealsWithUnauthorizedContracts,
+      dealsWithStatusFilteredContracts,
+      authDealCustomerCount: (did) => fallbackGraph.dealCustomerKeys.get(did)?.size ?? 0,
+      authAllGraph: fallbackGraph,
+    }
+  }
+
+  const isAllCustomersScope =
+    options.scopeKind === 'customer' && normalizeCustomerKey(options.scopeId) === ALL_CUSTOMERS_KEY
+
+  // Fast-path reuse when current graph already holds full-status authorized contracts for these deals
+  // (also guarantees zero unbounded table scans on single-contract/single-deal global drawers)
+  const canReuseGraphAsAuthAll =
+    options.statusFilter === 'all' &&
+    (isAllCustomersScope ||
+      (scope.mode === 'all' &&
+        (options.scopeKind === 'deal' ||
+          options.scopeKind === 'customer' ||
+          options.scopeKind === 'contract' ||
+          options.scopeKind === 'batch')))
+
+  let authAllGraph = options.cachedAuthAllGraph ?? options.existing?.authAllGraph ?? null
+  if (!authAllGraph) {
+    if (canReuseGraphAsAuthAll) {
+      authAllGraph = graph
+    } else if (scope.mode === 'all' && options.scopeKind === 'deal' && options.scopeId !== UNGROUPED_SUB_BUSINESS_ID) {
+      authAllGraph = await loadScopedGraph(pool, scope, 'all', {
+        anchorDealId: options.scopeId,
+        skipFulfillmentAndCosts: true,
+      })
+    } else if (scope.mode === 'all' && options.scopeKind === 'customer' && !isAllCustomersScope) {
+      authAllGraph = await loadScopedGraph(pool, scope, 'all', {
+        targetCustomerKey: normalizeCustomerKey(options.scopeId),
+        skipFulfillmentAndCosts: true,
+      })
+    } else {
+      authAllGraph = await loadScopedGraph(pool, scope, 'all', {
+        skipFulfillmentAndCosts: true,
+      })
+    }
+  }
+
+  // Global mode with statusFilter === 'all' on contract/batch cannot have unauthorized or status-filtered contracts
+  const skipDbCheck =
+    scope.mode === 'all' &&
+    options.statusFilter === 'all' &&
+    (options.scopeKind === 'contract' || options.scopeKind === 'batch')
+
+  if (!skipDbCheck && (await safeCoreTableExists(pool, 'public', 'legal_contracts'))) {
+    const hasFolioTable = await safeCoreTableExists(pool, 'folio', 'contracts')
+    const lcRes = await pool.query<
+      QueryResultRow & {
+        deal_id: string
+        legal_contract_id: string
+        folio_contract_id: string | null
+        folio_status: string | null
+      }
+    >(
+      `SELECT lc.deal_id,
+              lc.id AS legal_contract_id,
+              lc.folio_contract_id,
+              ${hasFolioTable ? 'fc.status AS folio_status' : 'NULL::text AS folio_status'}
+       FROM public.legal_contracts lc
+       ${hasFolioTable ? 'LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id' : ''}
+       WHERE lc.deal_id IN (${placeholders(uniqueDealIds.length)})`,
+      uniqueDealIds,
+    )
+    for (const r of lcRes.rows) {
+      const did = String(r.deal_id)
+      const fStatus = r.folio_status ? String(r.folio_status) : null
+      if (fStatus === 'deleted') continue
+      const fid = r.folio_contract_id ? String(r.folio_contract_id) : null
+      const lid = String(r.legal_contract_id)
+      const isAuthorized = fid
+        ? authAllGraph.contractsByFolioId.has(fid)
+        : authAllGraph.contractsByLegalId.has(lid)
+      if (!isAuthorized) {
+        if (scope.mode !== 'all') {
+          dealsWithUnauthorizedContracts.add(did)
+        }
+        continue
+      }
+      const inCurrentGraph = fid
+        ? graph.contractsByFolioId.has(fid)
+        : graph.contractsByLegalId.has(lid)
+      if (!inCurrentGraph) {
+        dealsWithStatusFilteredContracts.add(did)
+      }
+    }
+  }
+
+  return {
+    dealsWithUnauthorizedContracts,
+    dealsWithStatusFilteredContracts,
+    authDealCustomerCount: (did) => authAllGraph.dealCustomerKeys.get(did)?.size ?? 0,
+    authAllGraph,
+  }
+}
+
 /**
  * Bounded drawer query for Fulfillment Orders (native Pacta fulfillment_lines + legacy public.executions deduplicated).
  */
@@ -3852,8 +3987,39 @@ export async function queryCustomerBusinessOrders(
 
   // 2. Legacy public.executions (merge executionId into matching Pacta lines, append pure legacy executions)
   const seenExecIds = new Set<string>()
+  const isAllCustomersScope =
+    options.scopeKind === 'customer' && normalizeCustomerKey(options.scopeId) === ALL_CUSTOMERS_KEY
+  const execDealIdsToInspect =
+    options.scopeKind === 'customer'
+      ? (anchor.targetDealIds ?? [])
+      : options.scopeKind === 'deal' && anchor.targetDealId
+        ? [anchor.targetDealId]
+        : []
+  const execDealCoverage = await inspectDealContractCoverage(pool, scope, graph, execDealIdsToInspect, {
+    statusFilter,
+    scopeKind: options.scopeKind,
+    scopeId: options.scopeId,
+  })
   const customerScopedDealIdsForExec =
-    options.scopeKind === 'customer' ? (anchor.targetDealIds ?? []).filter((did) => (graph.dealCustomerKeys.get(did)?.size ?? 0) <= 1) : []
+    options.scopeKind === 'customer'
+      ? (anchor.targetDealIds ?? []).filter((did) => {
+          if (execDealCoverage.dealsWithUnauthorizedContracts.has(did)) return false
+          if (execDealCoverage.dealsWithStatusFilteredContracts.has(did)) return false
+          if (!isAllCustomersScope && execDealCoverage.authDealCustomerCount(did) > 1) return false
+          return true
+        })
+      : []
+  const normalizedReqCustomer = options.customerKey ? normalizeCustomerKey(options.customerKey) : null
+  const singleCustomerSliceKey =
+    options.scopeKind === 'customer' && !isAllCustomersScope
+      ? effectiveTargetCustKey
+      : options.scopeKind === 'deal' &&
+          normalizedReqCustomer &&
+          normalizedReqCustomer !== ALL_CUSTOMERS_KEY &&
+          normalizedReqCustomer !== STOCKPILE_PURCHASE_BUCKET_KEY &&
+          normalizedReqCustomer !== PENDING_ATTRIBUTION_BUCKET_KEY
+        ? normalizedReqCustomer
+        : null
   if (
     hasExecutions &&
     (targetLegalIds.length > 0 ||
@@ -3977,9 +4143,31 @@ export async function queryCustomerBusinessOrders(
         // Pure legacy execution row
         const saleC = r.sale_contract_id ? graph.contractsByLegalId.get(String(r.sale_contract_id)) : undefined
         const purchaseC = r.purchase_contract_id ? graph.contractsByLegalId.get(String(r.purchase_contract_id)) : undefined
-        // Drop legacy execution whose contracts belong solely to unauthorized customers outside our target anchor
-        if (options.scopeKind === 'deal' && !saleC && !purchaseC && r.sale_contract_id && !targetLegalIds.includes(String(r.sale_contract_id))) {
+        const hasAnyContractRef = Boolean(r.sale_contract_id || r.purchase_contract_id)
+        // Redline: Drop any legacy execution whose referenced contract(s) are all outside actor's visible graph
+        if (hasAnyContractRef && !saleC && !purchaseC) {
           continue
+        }
+        // Redline: In single-customer or customer-sliced deal views, never leak another customer's sale execution
+        if (
+          singleCustomerSliceKey &&
+          r.sale_contract_id &&
+          (!saleC || saleC.resolvedCustomerKey !== singleCustomerSliceKey)
+        ) {
+          continue
+        }
+        // Redline: Drop pure deal-level legacy executions (no contract refs) on deals with unauthorized/status-filtered contracts
+        // or multi-customer deals under a single-customer slice
+        if (!hasAnyContractRef) {
+          const execDealId = r.deal_id ? String(r.deal_id) : null
+          if (
+            !execDealId ||
+            execDealCoverage.dealsWithUnauthorizedContracts.has(execDealId) ||
+            execDealCoverage.dealsWithStatusFilteredContracts.has(execDealId) ||
+            (singleCustomerSliceKey && execDealCoverage.authDealCustomerCount(execDealId) > 1)
+          ) {
+            continue
+          }
         }
         const rawPid = r.product_id ? String(r.product_id) : null
         const folioPid = rawPid ? (graph.bindings.richerProductToFolioProduct.get(rawPid) ?? rawPid) : null
@@ -4434,6 +4622,21 @@ export async function queryCustomerBusinessCosts(
 
   const customerScopedDealIdsForCost =
     options.scopeKind === 'customer' ? (anchor.targetDealIds ?? []) : []
+  const isAllCustomersScope =
+    options.scopeKind === 'customer' && normalizeCustomerKey(options.scopeId) === ALL_CUSTOMERS_KEY
+
+  const initialCostDealIds =
+    options.scopeKind === 'customer'
+      ? customerScopedDealIdsForCost
+      : options.scopeKind === 'deal' && anchor.targetDealId
+        ? [anchor.targetDealId]
+        : []
+  let costDealCoverage = await inspectDealContractCoverage(pool, scope, graph, initialCostDealIds, {
+    statusFilter,
+    scopeKind: options.scopeKind,
+    scopeId: options.scopeId,
+  })
+  const inspectedCostDealIds = new Set<string>(initialCostDealIds)
 
   if (
     hasExecutions &&
@@ -4455,16 +4658,21 @@ export async function queryCustomerBusinessCosts(
       const ph = placeholders(arr.length, start)
       conds.push(`sale_contract_id IN (${ph}) OR purchase_contract_id IN (${ph})`)
     }
-    if (options.scopeKind === 'deal' && anchor.targetDealId) {
+    if (
+      options.scopeKind === 'deal' &&
+      anchor.targetDealId &&
+      !costDealCoverage.dealsWithUnauthorizedContracts.has(anchor.targetDealId) &&
+      !costDealCoverage.dealsWithStatusFilteredContracts.has(anchor.targetDealId)
+    ) {
       params.push(anchor.targetDealId)
       conds.push(`deal_id = $${params.length}`)
     } else if (customerScopedDealIdsForCost.length > 0) {
-      const isAllCustomersScope = normalizeCustomerKey(options.scopeId) === ALL_CUSTOMERS_KEY
-      const unslicedDealIds = customerScopedDealIdsForCost.filter((did) =>
-        isAllCustomersScope && scope.mode === 'all'
-          ? true
-          : (graph.dealCustomerKeys.get(did)?.size ?? 0) <= 1,
-      )
+      const unslicedDealIds = customerScopedDealIdsForCost.filter((did) => {
+        if (costDealCoverage.dealsWithUnauthorizedContracts.has(did)) return false
+        if (costDealCoverage.dealsWithStatusFilteredContracts.has(did)) return false
+        if (!isAllCustomersScope && costDealCoverage.authDealCustomerCount(did) > 1) return false
+        return true
+      })
       if (unslicedDealIds.length > 0) {
         const start = params.length + 1
         params.push(...unslicedDealIds)
@@ -4771,60 +4979,24 @@ export async function queryCustomerBusinessCosts(
   const allowedGroupSet =
     scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
 
-  // For restricted scopes, detect any deal referenced by deal-level costs that contains hidden out-of-scope contracts
-  const dealsWithHiddenContracts = new Set<string>()
-  if (scope.mode !== 'all') {
-    const dealIdsToInspect = [
-      ...new Set(
-        itemRows
-          .map((r) => (r.deal_id ? String(r.deal_id) : null))
-          .filter((v): v is string => Boolean(v)),
-      ),
-    ]
-    if (dealIdsToInspect.length > 0 && (await safeCoreTableExists(pool, 'public', 'legal_contracts'))) {
-      const hasFolioTable = await safeCoreTableExists(pool, 'folio', 'contracts')
-      const lcRes = await pool.query<
-        QueryResultRow & {
-          deal_id: string
-          legal_contract_id: string
-          folio_contract_id: string | null
-          folio_status: string | null
-          folio_customer_group_id: string | null
-        }
-      >(
-        `SELECT lc.deal_id,
-                lc.id AS legal_contract_id,
-                lc.folio_contract_id,
-                ${hasFolioTable ? 'fc.status AS folio_status, fc.customer_group_id AS folio_customer_group_id' : 'NULL::text AS folio_status, NULL::text AS folio_customer_group_id'}
-         FROM public.legal_contracts lc
-         ${hasFolioTable ? 'LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id' : ''}
-         WHERE lc.deal_id IN (${placeholders(dealIdsToInspect.length)})`,
-        dealIdsToInspect,
-      )
-      for (const r of lcRes.rows) {
-        const did = String(r.deal_id)
-        const fStatus = r.folio_status ? String(r.folio_status) : null
-        if (fStatus === 'deleted') continue
-        const fid = r.folio_contract_id ? String(r.folio_contract_id) : null
-        if (fid) {
-          if (graph.contractsByFolioId.has(fid)) continue
-          const matchesStatus =
-            statusFilter === 'all'
-              ? fStatus === null || fStatus === 'active' || fStatus === 'archived'
-              : fStatus === statusFilter
-          const outOfGroup =
-            scope.mode === 'customer_groups' &&
-            r.folio_customer_group_id !== null &&
-            !allowedGroupSet!.has(String(r.folio_customer_group_id))
-          if (matchesStatus || outOfGroup) {
-            dealsWithHiddenContracts.add(did)
-          }
-        } else if (!graph.contractsByLegalId.has(String(r.legal_contract_id))) {
-          dealsWithHiddenContracts.add(did)
-        }
-      }
-    }
+  // Complete status-independent deal coverage inspection for any additional deal_id referenced by matched cost items
+  const extraCostDealIds = [
+    ...new Set(
+      itemRows
+        .map((r) => (r.deal_id ? String(r.deal_id) : null))
+        .filter((v): v is string => Boolean(v && !inspectedCostDealIds.has(v))),
+    ),
+  ]
+  if (extraCostDealIds.length > 0) {
+    costDealCoverage = await inspectDealContractCoverage(pool, scope, graph, extraCostDealIds, {
+      statusFilter,
+      scopeKind: options.scopeKind,
+      scopeId: options.scopeId,
+      cachedAuthAllGraph: costDealCoverage.authAllGraph,
+      existing: costDealCoverage,
+    })
   }
+  const { dealsWithUnauthorizedContracts, dealsWithStatusFilteredContracts, authDealCustomerCount } = costDealCoverage
 
   // Map fulfillment_line_id -> visible contract codes for cost allocation breakdown lines
   const visibleContractCodesByLineId = new Map<string, string[]>()
@@ -4857,21 +5029,36 @@ export async function queryCustomerBusinessCosts(
 
   const isAllocationVisibleToActor = (a: QueryResultRow): boolean => {
     if (scope.mode === 'all') return true
+    const execHasContractRef = Boolean(a.exec_sale_contract_id || a.exec_purchase_contract_id)
     if (scope.mode === 'customer_groups') {
       const gid = a.batch_customer_group_id ? String(a.batch_customer_group_id) : null
       if (gid && allowedGroupSet!.has(gid)) return true
-      // Check via execution's visible deal/contract
-      if (a.exec_deal_id && graph.dealsById.has(String(a.exec_deal_id))) return true
+      // Check via execution's visible contract(s), or pure deal-level execution on a clean deal
       if (a.exec_sale_contract_id && graph.contractsByLegalId.has(String(a.exec_sale_contract_id))) return true
       if (a.exec_purchase_contract_id && graph.contractsByLegalId.has(String(a.exec_purchase_contract_id))) return true
+      if (
+        !execHasContractRef &&
+        a.exec_deal_id &&
+        graph.dealsById.has(String(a.exec_deal_id)) &&
+        !dealsWithUnauthorizedContracts.has(String(a.exec_deal_id))
+      ) {
+        return true
+      }
       return false
     }
     if (scope.mode === 'owners') {
       if (a.fulfillment_line_id && targetLineIds.has(String(a.fulfillment_line_id))) return true
       if (a.legacy_execution_id && targetExecIds.has(String(a.legacy_execution_id))) return true
-      if (a.exec_deal_id && graph.dealsById.has(String(a.exec_deal_id))) return true
       if (a.exec_sale_contract_id && graph.contractsByLegalId.has(String(a.exec_sale_contract_id))) return true
       if (a.exec_purchase_contract_id && graph.contractsByLegalId.has(String(a.exec_purchase_contract_id))) return true
+      if (
+        !execHasContractRef &&
+        a.exec_deal_id &&
+        graph.dealsById.has(String(a.exec_deal_id)) &&
+        !dealsWithUnauthorizedContracts.has(String(a.exec_deal_id))
+      ) {
+        return true
+      }
       return false
     }
     return false
@@ -4914,8 +5101,10 @@ export async function queryCustomerBusinessCosts(
       else unauthorizedCount += 1
     }
     if (item.deal_id) {
-      if (graph.dealsById.has(String(item.deal_id))) authorizedCount += 1
+      const did = String(item.deal_id)
+      if (graph.dealsById.has(did)) authorizedCount += 1
       else unauthorizedCount += 1
+      if (dealsWithUnauthorizedContracts.has(did)) unauthorizedCount += 1
     }
 
     if (scope.mode !== 'all' && authorizedCount === 0) continue
@@ -4992,11 +5181,9 @@ export async function queryCustomerBusinessCosts(
         if (!targetLegalIds.has(lid)) hasExternalContractLink = true
       }
 
-      const isAllCustomersScope =
-        options.scopeKind === 'customer' && normalizeCustomerKey(options.scopeId) === ALL_CUSTOMERS_KEY
       const dealIdStr = item.deal_id ? String(item.deal_id) : null
-      const isMultiCustomerDeal = Boolean(dealIdStr && (graph.dealCustomerKeys.get(dealIdStr)?.size ?? 0) > 1)
-      const hasHiddenDealContracts = Boolean(dealIdStr && dealsWithHiddenContracts.has(dealIdStr))
+      const isMultiCustomerDeal = Boolean(dealIdStr && authDealCustomerCount(dealIdStr) > 1)
+      const isStatusFilteredDeal = Boolean(dealIdStr && dealsWithStatusFilteredContracts.has(dealIdStr))
 
       if (isScopeTruncated) {
         scopedAmountFen = null
@@ -5006,14 +5193,13 @@ export async function queryCustomerBusinessCosts(
       } else if ((options.scopeKind === 'deal' || options.scopeKind === 'customer') && hasExternalContractLink) {
         scopedAmountFen = null
       } else if (
-        options.scopeKind === 'customer' &&
         dealIdStr &&
         linkedContractKeys.size === 0 &&
-        ((!isAllCustomersScope && (isMultiCustomerDeal || hasHiddenDealContracts)) ||
-          (isAllCustomersScope && scope.mode !== 'all' && (isMultiCustomerDeal || hasHiddenDealContracts)))
+        (isStatusFilteredDeal ||
+          (options.scopeKind === 'customer' && !isAllCustomersScope && isMultiCustomerDeal))
       ) {
-        // Deal-level bundle cost on a multi-customer deal or deal with hidden out-of-scope contracts without order/contract split:
-        // never double-count into one customer or leak whole-bill total into a restricted all-customers view
+        // Deal-level bundle cost on a status-filtered deal or multi-customer deal under a single-customer slice:
+        // never claim 100% of whole-deal bundle into a partial slice
         scopedAmountFen = null
       } else {
         scopedAmountFen = entrySummary.effectiveFen

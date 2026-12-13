@@ -2935,9 +2935,11 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(JSON.stringify(alphaAll)).not.toContain('贝塔')
     expect(alphaAll!.downstreamSales.every((s) => s.customerKey === 'group:fg-alpha')).toBe(true)
     const mixedBundleForAlpha = alphaAll!.fulfillmentHub.costs.find((c) => c.id === 'cost-mixed-deal-bundle')
-    if (mixedBundleForAlpha) {
-      expect(mixedBundleForAlpha.scopedAmount).toBeNull()
-    }
+    expect(mixedBundleForAlpha).toBeDefined()
+    expect(mixedBundleForAlpha!.isScopeTruncated).toBe(true)
+    expect(mixedBundleForAlpha!.scopedAmount).toBeNull()
+    expect(mixedBundleForAlpha!.effectiveAmount).toBeNull()
+    expect(JSON.stringify(alphaAll!.fulfillmentHub.costs)).not.toContain('999.00')
     // Empty scope MUST return null
     expect(
       await queryCustomerBusinessLineage(pool, emptyScope, {
@@ -2992,5 +2994,159 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(sharedPurchaseAlpha).not.toBeNull()
     expect(sharedPurchaseAlpha!.attribution.customerKey).toBe('group:fg-alpha')
     expect(sharedPurchaseAlpha!.attribution.involvedCustomers.map((c) => c.customerKey)).toEqual(['group:fg-alpha'])
+  })
+
+  it('[Plan A Verifier Blockers #1/#2/#3 Regression] redacts mixed-deal bundle effectiveAmount, detects archived unauthorized owner contracts under statusFilter=active, and blocks Beta-only legacy executions', async () => {
+    const { pool } = await createFixturePool()
+
+    // Clear default fixture costs & executions so exact empty summaries and zero leaks are asserted cleanly
+    await pool.query(`
+      DELETE FROM public.other_cost_order_allocations;
+      DELETE FROM public.other_cost_contracts;
+      DELETE FROM public.other_cost_entries;
+      DELETE FROM public.other_cost_items;
+      DELETE FROM public.executions;
+    `)
+
+    await pool.query(`
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-mixed-ab', 'DL-MIX-V', '跨权限混合业务', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+
+    const saleMixedA = await createFolioContract(pool, {
+      title: '混合业务阿尔法销单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 20000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-1',
+    })
+    const saleMixedB = await createFolioContract(pool, {
+      title: '混合业务贝塔销单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-beta-bj'],
+      customerGroupId: 'fg-beta',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 30000,
+      productIds: ['fp-oil'],
+      actorAuthUserId: 'user-2',
+    })
+
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency) VALUES
+         ('lc-mix-a', 'deal-mixed-ab', 'sale', $1, $2, $3, 'user-1', 'CNY'),
+         ('lc-mix-b', 'deal-mixed-ab', 'sale', $4, $5, $6, 'user-2', 'CNY');
+       INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by)
+       VALUES ('cost-mixed-999', 'BC-MIX-999', 'deal-mixed-ab', NULL, 'warehousing', '混合业务整包仓储费', 'CNY', 'contract_only', 'company');
+       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount)
+       VALUES ('ce-mixed-999', 'cost-mixed-999', 'actual', 999.00);
+       INSERT INTO public.executions (id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity, quantity_unit)
+       VALUES ('ex-mixed-beta-only', 'deal-mixed-ab', 'lc-mix-b', NULL, 'BETA-LEGACY-777', '2026-04-29', 12.5, '吨');`,
+      [saleMixedA.code, saleMixedA.title, saleMixedA.id, saleMixedB.code, saleMixedB.title, saleMixedB.id],
+    )
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const owner1Scope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
+
+    // Blocker #1: Alpha customer_groups querying ALL_CUSTOMERS_KEY must get scopedAmount=null AND effectiveAmount=null (zero '999.00' leak!)
+    const alphaCostsAll = await queryCustomerBusinessCosts(pool, alphaScope, {
+      scopeKind: 'customer',
+      scopeId: ALL_CUSTOMERS_KEY,
+      statusFilter: 'active',
+    })
+    expect(alphaCostsAll).not.toBeNull()
+    const alphaBundleRow = alphaCostsAll!.costs.find((c) => c.id === 'cost-mixed-999')
+    expect(alphaBundleRow).toBeDefined()
+    expect(alphaBundleRow!.isScopeTruncated).toBe(true)
+    expect(alphaBundleRow!.scopedAmount).toBeNull()
+    expect(alphaBundleRow!.effectiveAmount).toBeNull()
+    expect(alphaBundleRow!.estimatedAmount).toBeNull()
+    expect(alphaBundleRow!.actualAmount).toBeNull()
+    expect(alphaBundleRow!.offsetAmount).toBeNull()
+    expect(alphaCostsAll!.summaryByBorneAndCurrency).toEqual([])
+    expect(JSON.stringify(alphaCostsAll)).not.toContain('999.00')
+
+    const alphaLineageAll = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: ALL_CUSTOMERS_KEY,
+      batchLimit: 20,
+      statusFilter: 'active',
+    })
+    expect(alphaLineageAll).not.toBeNull()
+    const alphaLineageBundle = alphaLineageAll!.fulfillmentHub.costs.find((c) => c.id === 'cost-mixed-999')
+    expect(alphaLineageBundle).toBeDefined()
+    expect(alphaLineageBundle!.isScopeTruncated).toBe(true)
+    expect(alphaLineageBundle!.scopedAmount).toBeNull()
+    expect(alphaLineageBundle!.effectiveAmount).toBeNull()
+    expect(alphaLineageAll!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(JSON.stringify(alphaLineageAll!.fulfillmentHub.costs)).not.toContain('999.00')
+
+    // Blocker #3: Beta-only legacy execution on deal-mixed-ab must NEVER leak to Alpha (all-customers, single-customer, or deal view),
+    // while global admin querying ALL_CUSTOMERS_KEY CAN see it normally.
+    const alphaOrdersAll = await queryCustomerBusinessOrders(pool, alphaScope, {
+      scopeKind: 'customer',
+      scopeId: ALL_CUSTOMERS_KEY,
+      statusFilter: 'active',
+    })
+    const alphaOrdersSingle = await queryCustomerBusinessOrders(pool, alphaScope, {
+      scopeKind: 'customer',
+      scopeId: 'group:fg-alpha',
+      statusFilter: 'active',
+    })
+    const alphaOrdersDeal = await queryCustomerBusinessOrders(pool, alphaScope, {
+      scopeKind: 'deal',
+      scopeId: 'deal-mixed-ab',
+      statusFilter: 'active',
+    })
+    expect(JSON.stringify(alphaOrdersAll)).not.toContain('BETA-LEGACY-777')
+    expect(JSON.stringify(alphaOrdersSingle)).not.toContain('BETA-LEGACY-777')
+    expect(JSON.stringify(alphaOrdersDeal)).not.toContain('BETA-LEGACY-777')
+    expect(JSON.stringify(alphaLineageAll!.fulfillmentHub.batches)).not.toContain('BETA-LEGACY-777')
+
+    const adminLineageAll = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY, batchLimit: 20, statusFilter: 'active' },
+    )
+    expect(adminLineageAll).not.toBeNull()
+    const betaLegacyBatch = adminLineageAll!.fulfillmentHub.batches.find((b) => b.batchCode === 'BETA-LEGACY-777')
+    expect(betaLegacyBatch).toBeDefined()
+    expect(betaLegacyBatch!.orderedQtyTon).toBe(12.5)
+
+    // Blocker #2: Archive user-2's saleMixedB; user-1 (owners mode) with statusFilter='active' MUST still detect the unauthorized
+    // archived contract on deal-mixed-ab -> scopedAmount=null, effectiveAmount=null, summary=[] (never count 999.00 into user-1!)
+    await pool.query(`UPDATE folio.contracts SET status = 'archived' WHERE id = $1`, [saleMixedB.id])
+
+    const owner1CostsActive = await queryCustomerBusinessCosts(pool, owner1Scope, {
+      scopeKind: 'customer',
+      scopeId: ALL_CUSTOMERS_KEY,
+      statusFilter: 'active',
+    })
+    expect(owner1CostsActive).not.toBeNull()
+    const owner1BundleRow = owner1CostsActive!.costs.find((c) => c.id === 'cost-mixed-999')
+    expect(owner1BundleRow).toBeDefined()
+    expect(owner1BundleRow!.isScopeTruncated).toBe(true)
+    expect(owner1BundleRow!.scopedAmount).toBeNull()
+    expect(owner1BundleRow!.effectiveAmount).toBeNull()
+    expect(owner1CostsActive!.summaryByBorneAndCurrency).toEqual([])
+    expect(JSON.stringify(owner1CostsActive)).not.toContain('999.00')
+
+    const owner1LineageActive = await queryCustomerBusinessLineage(pool, owner1Scope, {
+      anchorKind: 'customer',
+      anchorId: ALL_CUSTOMERS_KEY,
+      batchLimit: 20,
+      statusFilter: 'active',
+    })
+    expect(owner1LineageActive).not.toBeNull()
+    expect(owner1LineageActive!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(JSON.stringify(owner1LineageActive!.fulfillmentHub.costs)).not.toContain('999.00')
   })
 })
