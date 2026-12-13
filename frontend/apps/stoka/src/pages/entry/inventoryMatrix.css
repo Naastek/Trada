@@ -4,9 +4,9 @@
   min-width: 0;
   max-width: 100%;
   background: var(--color-surface);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-hairline);
   border-radius: var(--radius, 8px);
-  box-shadow: 0 1px 2px rgba(20, 31, 26, 0.04);
+  box-shadow: var(--shadow-resting);
 }
 
 /* Left product sidebar */
@@ -23,9 +23,8 @@
 
 .inventory-matrix-sidebar__title {
   padding: 2px 10px 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
   color: var(--color-text-muted);
 }
 
@@ -50,7 +49,12 @@
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
 .inventory-matrix-product-tab__name {
@@ -59,22 +63,32 @@
   white-space: nowrap;
 }
 
-.inventory-matrix-product-tab:hover {
-  background: color-mix(in srgb, var(--color-surface) 75%, transparent);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .inventory-matrix-product-tab:hover {
+    background: color-mix(in srgb, var(--color-surface) 75%, transparent);
+    color: var(--color-text);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-matrix-product-tab:active {
+    transform: scale(0.985);
+  }
 }
 
 .inventory-matrix-product-tab--active {
   background: var(--color-surface);
-  border-color: color-mix(in srgb, var(--color-brand) 24%, var(--color-border-panel));
+  border-color: color-mix(in srgb, var(--color-brand) 32%, var(--color-border-hairline));
   color: var(--color-brand-strong);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--color-brand), 0 1px 2px rgba(20, 31, 26, 0.05);
+  box-shadow: var(--shadow-resting);
 }
 
-.inventory-matrix-product-tab--active:hover {
-  background: var(--color-surface);
-  color: var(--color-brand-strong);
+@media (hover: hover) and (pointer: fine) {
+  .inventory-matrix-product-tab--active:hover {
+    background: var(--color-surface);
+    color: var(--color-brand-strong);
+  }
 }
 
 /* Right main workspace */
@@ -166,9 +180,9 @@
 }
 
 .inventory-matrix-save-status--dirty {
-  background: var(--color-warning-soft, #fdf6ea);
-  border: 1px solid color-mix(in srgb, var(--color-warning, #96580c) 30%, transparent);
-  color: var(--color-warning-text, #96580c);
+  background: var(--color-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  color: var(--color-warning);
   font-weight: 600;
 }
 
@@ -195,7 +209,6 @@
   padding: 5px 12px;
   border-radius: 6px;
   background: var(--color-brand-soft);
-  border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
 }
 
 .inventory-matrix-kpi__label {
@@ -246,7 +259,7 @@
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-hairline);
   border-radius: 6px;
   background: var(--color-surface);
 }
@@ -319,12 +332,12 @@
     min-height: 36px;
     padding: 6px 12px;
     scroll-snap-align: start;
-    border-color: var(--color-border-panel);
+    border-color: var(--color-border-hairline);
     background: var(--color-surface);
   }
 
   .inventory-matrix-product-tab--active {
-    border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border-panel));
+    border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border-hairline));
     background: var(--color-brand-soft);
     box-shadow: none;
   }
@@ -469,14 +482,31 @@
   color: var(--color-text-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.inventory-matrix-th-edit-btn:hover:not(:disabled),
 .inventory-matrix-th-edit-btn--active {
   border-color: var(--color-border-medium);
   background: var(--color-surface);
   color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .inventory-matrix-th-edit-btn:hover:not(:disabled) {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface);
+    color: var(--color-brand-strong);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-matrix-th-edit-btn:active:not(:disabled) {
+    transform: scale(0.95);
+  }
 }
 
 .inventory-matrix-th-edit-btn:disabled {
@@ -497,6 +527,7 @@
 .inventory-matrix-th--year {
   padding: 3px 8px;
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
@@ -517,6 +548,7 @@
 .inventory-matrix-week-num {
   display: block;
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -524,6 +556,7 @@
 .inventory-matrix-week-date {
   display: block;
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 400;
   color: var(--color-text-muted);
@@ -531,11 +564,7 @@
 
 .inventory-matrix-row {
   background: var(--color-surface);
-  transition: background-color 100ms ease;
-}
-
-.inventory-matrix-row:hover {
-  background: var(--color-surface-alt);
+  transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
 .inventory-matrix-row--dragging {
@@ -564,16 +593,8 @@
   text-align: left;
 }
 
-.inventory-matrix-row:hover .inventory-matrix-td--warehouse {
-  background: var(--color-surface-alt);
-}
-
 .inventory-matrix-add-row .inventory-matrix-td--warehouse {
   background: var(--color-surface);
-}
-
-.inventory-matrix-add-row:hover .inventory-matrix-td--warehouse {
-  background: var(--color-surface-subtle);
 }
 
 .inventory-matrix-total-row .inventory-matrix-td--warehouse {
@@ -597,11 +618,6 @@
   flex-shrink: 0;
 }
 
-.inventory-matrix-drag-handle:hover {
-  color: var(--color-text);
-  background: var(--color-surface-muted);
-}
-
 .inventory-matrix-drag-handle:active {
   cursor: grabbing;
 }
@@ -623,7 +639,7 @@
 }
 
 .inventory-matrix-td--error {
-  background: var(--color-danger-soft, #fdecec);
+  background: var(--color-danger-soft);
 }
 
 .inventory-matrix-td--selected {
@@ -710,11 +726,6 @@
   box-sizing: border-box;
 }
 
-.inventory-matrix-input:hover:not(:disabled) {
-  border-color: var(--color-border-medium);
-  background: var(--color-surface);
-}
-
 .inventory-matrix-input:focus {
   outline: none;
   border-color: var(--color-brand);
@@ -722,14 +733,15 @@
 }
 
 .inventory-matrix-td--error .inventory-matrix-input {
-  border-color: var(--color-danger-text, #c62828);
+  border-color: var(--color-danger);
 }
 
 .inventory-matrix-delay-tag {
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--color-warning-text, #8a5300);
-  background: var(--color-warning-soft, #fdf3e3);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
   border-radius: 4px;
   padding: 1px 4px;
   white-space: nowrap;
@@ -747,10 +759,6 @@
 /* Persistent bottom add-row */
 .inventory-matrix-add-row {
   background: var(--color-surface);
-}
-
-.inventory-matrix-add-row:hover {
-  background: var(--color-surface-subtle);
 }
 
 .inventory-matrix-td--add-row {
@@ -774,13 +782,17 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.inventory-matrix-add-trigger:hover:not(:disabled) {
-  border-color: var(--color-brand);
-  background: var(--color-brand-soft);
-  color: var(--color-brand-strong);
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-matrix-add-trigger:active:not(:disabled) {
+    transform: scale(0.985);
+  }
 }
 
 .inventory-matrix-add-trigger:disabled,
@@ -862,10 +874,7 @@
   cursor: pointer;
   font-family: var(--font-body);
   font-size: 13px;
-}
-
-.inventory-matrix-dropdown__option:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
+  transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
 .inventory-matrix-dropdown__option:disabled {
@@ -945,10 +954,6 @@
   font-size: 13px;
 }
 
-.inventory-matrix-manage__row:hover {
-  background: var(--color-surface-subtle);
-}
-
 .inventory-matrix-manage__row-name {
   white-space: nowrap;
 }
@@ -961,20 +966,63 @@
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--color-danger-text, #b42318);
+  color: var(--color-danger);
   font-family: var(--font-body);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
-}
-
-.inventory-matrix-manage__remove-btn:hover:not(:disabled) {
-  background: var(--color-danger-soft, #fdecec);
+  transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
 .inventory-matrix-manage__remove-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .inventory-matrix-row:hover {
+    background: var(--color-surface-alt);
+  }
+
+  .inventory-matrix-row:hover .inventory-matrix-td--warehouse {
+    background: var(--color-surface-alt);
+  }
+
+  .inventory-matrix-add-row:hover {
+    background: var(--color-surface-subtle);
+  }
+
+  .inventory-matrix-add-row:hover .inventory-matrix-td--warehouse {
+    background: var(--color-surface-subtle);
+  }
+
+  .inventory-matrix-drag-handle:hover {
+    color: var(--color-text);
+    background: var(--color-surface-muted);
+  }
+
+  .inventory-matrix-input:hover:not(:disabled) {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface);
+  }
+
+  .inventory-matrix-add-trigger:hover:not(:disabled) {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+  }
+
+  .inventory-matrix-dropdown__option:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+  }
+
+  .inventory-matrix-manage__row:hover {
+    background: var(--color-surface-subtle);
+  }
+
+  .inventory-matrix-manage__remove-btn:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+  }
 }
 
 /* Totals */

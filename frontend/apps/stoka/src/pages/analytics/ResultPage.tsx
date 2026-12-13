@@ -605,6 +605,7 @@ export function ResultPage({
       key: 'shortage',
       title: '需安排吨数',
       width: 'quantity',
+      numeric: true,
       sortField: 'shortage',
       render: (row) => (
         <span className={n(row.shortageQtyTon) > 0 ? 'shortage-quantity shortage-quantity--danger' : 'shortage-quantity'}>
@@ -612,7 +613,7 @@ export function ResultPage({
         </span>
       ),
     },
-    { key: 'covered', title: '应供 / 已覆盖', width: 'quantity', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
+    { key: 'covered', title: '应供 / 已覆盖', width: 'quantity', numeric: true, sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
     ...(canEditShortageWorklist ? [{
       key: 'edit',
       title: '处理',
@@ -791,7 +792,7 @@ export function ResultPage({
                   <DataTable tableId="stoka.shortage_worklist.allocations" viewMode="compact" rows={drill.allocations} columns={[
                     { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
                     { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
-                    { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => String(row.allocated_qty_ton ?? '-') },
+                    { key: 'qty', title: '分配吨数', width: 'quantity', numeric: true, render: (row) => String(row.allocated_qty_ton ?? '-') },
                     { key: 'source', title: '来源', width: 'content', render: (row) => row.source_type === 'shipment' ? '船期安排' : '当前库存' },
                   ]} />
                 </Panel>
@@ -806,8 +807,8 @@ export function ResultPage({
                   <DataTable tableId="stoka.shortage_worklist.requirements" viewMode="compact" rows={drill.replenishmentRequirements} columns={[
                     { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
                     { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
-                    { key: 'required', title: '需求吨数', width: 'quantity', render: (row) => String(row.required_qty_ton ?? '-') },
-                    { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => tonWithUnit(row.shortage_qty_ton) },
+                    { key: 'required', title: '需求吨数', width: 'quantity', numeric: true, render: (row) => String(row.required_qty_ton ?? '-') },
+                    { key: 'shortage', title: '需安排吨数', width: 'quantity', numeric: true, render: (row) => tonWithUnit(row.shortage_qty_ton) },
                   ]} />
                 </Panel>
               </>

@@ -1,22 +1,6 @@
 /* Stoka-only visual redesign layer. Keep this last in App.css. */
 
 :root {
-  --coverage-covered-bg: #eaf3ec;
-  --coverage-covered-fg: #1f7d5a;
-  --coverage-covered-soft-bg: #f2f8f2;
-  --coverage-warning-bg: #fdf6ea;
-  --coverage-warning-fg: #9a6a1c;
-  --coverage-warning-soft-bg: #fff9ef;
-  --coverage-risk-bg: #f5dfbf;
-  --coverage-risk-fg: #8a4f10;
-  --coverage-risk-soft-bg: #fbf0df;
-  --coverage-critical-bg: #f8d7cf;
-  --coverage-critical-fg: #a5402f;
-  --coverage-critical-soft-bg: #f8ebe6;
-  --coverage-missing-bg: #a5402f;
-  --coverage-missing-fg: #fff6f1;
-  --coverage-missing-soft-bg: #f8ebe6;
-
   --trend-series-order: var(--color-danger);
   --trend-series-plan: var(--color-brand);
   --trend-series-buffer: var(--color-warning);
@@ -24,12 +8,12 @@
   --trend-series-inbound: var(--color-ok);
 
   --trada-z-tooltip: var(--trada-z-popover);
-  --stoka-panel-bg: rgba(251, 249, 244, 0.92);
-  --stoka-panel-bg-solid: #fbf9f4;
-  --stoka-panel-hover: rgba(255, 250, 240, 0.58);
-  --stoka-matrix-line: rgba(28, 42, 37, 0.13);
-  --stoka-matrix-line-strong: rgba(28, 42, 37, 0.18);
-  --stoka-row-hover: #f6f2e9;
+  --stoka-panel-bg: var(--color-surface-raised);
+  --stoka-panel-bg-solid: var(--color-surface);
+  --stoka-panel-hover: var(--color-surface-subtle);
+  --stoka-matrix-line: var(--color-border-hairline);
+  --stoka-matrix-line-strong: var(--color-border-medium);
+  --stoka-row-hover: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
 
   color: var(--color-text);
   background: var(--color-app-bg);
@@ -62,27 +46,9 @@
   box-shadow: var(--shadow-hairline);
 }
 
-.data-sync-status__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--color-ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 12%, transparent);
-}
-
-.data-sync-status--loading .data-sync-status__dot {
-  background: var(--color-warning);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 13%, transparent);
-}
-
 .data-sync-status--error {
   border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
   color: var(--color-danger);
-}
-
-.data-sync-status--error .data-sync-status__dot {
-  background: var(--color-danger);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 12%, transparent);
 }
 
 .data-sync-status__retry {
@@ -97,26 +63,24 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.data-sync-status__retry:hover,
+@media (hover: hover) and (pointer: fine) {
+  .data-sync-status__retry:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
 .data-sync-status__retry:focus-visible {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .data-sync-status--loading .data-sync-status__dot {
-    animation: data-sync-status-pulse 900ms var(--trada-motion-ease-standard) infinite alternate;
-  }
-}
-
-@keyframes data-sync-status-pulse {
-  from {
-    opacity: 0.55;
-  }
-
-  to {
-    opacity: 1;
+  .data-sync-status__retry:active {
+    transform: scale(0.95);
   }
 }
 
@@ -143,8 +107,7 @@ textarea {
 .trend-chart,
 .trend-detail-card,
 .customer-context-bar,
-.summary-drill-note,
-.line-items {
+.summary-drill-note {
   border-color: var(--color-border-panel);
   border-radius: var(--radius);
   background: var(--stoka-panel-bg);
@@ -155,13 +118,10 @@ textarea {
 }
 
 .collapse-title,
-.supply-status__copy h2,
-.supply-decision__meta strong,
 .trend-detail-card__header strong,
-.coverage-cell__top strong,
 .status-cell strong {
   font-family: var(--font-body);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0;
 }
 

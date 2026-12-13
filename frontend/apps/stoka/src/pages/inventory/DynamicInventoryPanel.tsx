@@ -102,14 +102,14 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
   const chooseWarehouse = (row: DynamicWarehouse) => change({ warehouseId: row.warehouseId })
   const snapshotColumns: DataTableColumn<typeof rows[number]>[] = [
     { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => <><TextAction onClick={() => chooseWarehouse(row)} aria-pressed={row.warehouseId === warehouse?.warehouseId}>{row.name}{row.warehouseId === warehouse?.warehouseId ? '，已选' : ''}</TextAction>{row.warning ? <span className="dynamic-inventory__row-status" title={row.warning}><span>{row.point?.balanceQtyTon == null ? '资料待确认' : '含历史估算'}</span></span> : null}</> },
-    { key: 'opening', title: '当日期初', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '—' : <Quantity value={row.point?.openingQtyTon} /> },
-    { key: 'inbound', title: '预计入仓＋', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '已含在盘点中' : qty(row.point?.inboundQtyTon) },
-    { key: 'orders', title: '订单需求−', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '不重复扣减' : qty(row.point?.orderQtyTon) },
-    { key: 'plans', title: '计划需求−', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '不重复扣减' : qty(row.point?.planQtyTon) },
-    { key: 'balance', title: '日末可用余量', width: 'quantity', render: (row) => <><TextAction onClick={() => chooseWarehouse(row)}><Quantity value={row.point?.balanceQtyTon} /></TextAction>{row.point?.isInventoryBaseline ? <small className="dynamic-inventory__baseline">日终盘点库存</small> : null}</> },
+    { key: 'opening', title: '当日期初', width: 'quantity', numeric: true, render: (row) => row.point?.isInventoryBaseline ? '—' : <Quantity value={row.point?.openingQtyTon} /> },
+    { key: 'inbound', title: '预计入仓＋', width: 'quantity', numeric: true, render: (row) => row.point?.isInventoryBaseline ? '已含在盘点中' : qty(row.point?.inboundQtyTon) },
+    { key: 'orders', title: '订单需求−', width: 'quantity', numeric: true, render: (row) => row.point?.isInventoryBaseline ? '不重复扣减' : qty(row.point?.orderQtyTon) },
+    { key: 'plans', title: '计划需求−', width: 'quantity', numeric: true, render: (row) => row.point?.isInventoryBaseline ? '不重复扣减' : qty(row.point?.planQtyTon) },
+    { key: 'balance', title: '日末可用余量', width: 'quantity', numeric: true, render: (row) => <><TextAction onClick={() => chooseWarehouse(row)}><Quantity value={row.point?.balanceQtyTon} /></TextAction>{row.point?.isInventoryBaseline ? <small className="dynamic-inventory__baseline">日终盘点库存</small> : null}</> },
   ]
   const matrixColumns: DataTableColumn<typeof rows[number]>[] = [snapshotColumns[0], ...periods.map((period): DataTableColumn<typeof rows[number]> => ({
-    key: period.key, title: period.label, width: 'quantity', render: (row) => {
+    key: period.key, title: period.label, width: 'quantity', numeric: true, render: (row) => {
       const value = periodBalance(row.points, period.start, period.end)
       return <TextAction onClick={() => change({ warehouseId: row.warehouseId, date: row.points[period.end].date })}>
         <span><Quantity value={value.balance} />{state.mode === 'week' && value.firstShortage ? <small className="dynamic-inventory__shortage">{value.firstShortage.slice(5)} 起曾有缺口</small> : null}</span>
@@ -169,7 +169,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
           <DataTable tableId="stoka.inventory_forecast.events" viewMode="compact" ariaLabel="所选日期变动明细" rows={point.events.map((event, eventIndex) => ({ ...event, key: `${event.type}:${event.id}:${eventIndex}` }))} columns={[
             { key: 'type', title: '变动类型', width: 'status', render: (row) => eventNames[row.type as InventoryEvent['type']] },
             { key: 'label', title: '来源说明', width: 'wide-content', render: (row) => String(row.label) },
-            { key: 'qty', title: '数量（吨）', width: 'quantity', render: (row) => `${row.type === 'inbound' ? '+' : '−'}${qty(row.qtyTon as number)}` },
+            { key: 'qty', title: '数量（吨）', width: 'quantity', numeric: true, render: (row) => `${row.type === 'inbound' ? '+' : '−'}${qty(row.qtyTon as number)}` },
           ]} />
         </Panel> : null}
       </>}

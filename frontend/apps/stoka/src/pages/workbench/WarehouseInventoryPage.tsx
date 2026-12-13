@@ -399,12 +399,12 @@ export function WarehouseInventoryPage({
               } },
               { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
               { key: 'family', title: '产品系列', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
-              { key: 'stock', title: '系列库存', width: 'quantity', render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryPoolRow).currentInventoryQtyTon) },
-              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
+              { key: 'stock', title: '系列库存', width: 'quantity', numeric: true, render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryPoolRow).currentInventoryQtyTon) },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', numeric: true, render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)
               } },
-              { key: 'shortage', title: '当前/未来缺口', width: 'quantity', render: (row) => {
+              { key: 'shortage', title: '当前/未来缺口', width: 'quantity', numeric: true, render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return shortageLabel(item)
               } },
@@ -441,9 +441,9 @@ export function WarehouseInventoryPage({
               rowClassName={(row) => demandCustomerRiskRowClass(row, selectedPool.forecastKnown)}
               columns={[
                 { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') },
-                { key: 'required', title: '需求', width: 'quantity', render: (row) => tonWithUnit(row.requiredQtyTon) },
-                { key: 'allocated', title: '已覆盖', width: 'quantity', render: (row) => tonWithUnit(row.allocatedQtyTon) },
-                { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => tonWithUnit(row.shortageQtyTon) },
+                { key: 'required', title: '需求', width: 'quantity', numeric: true, render: (row) => tonWithUnit(row.requiredQtyTon) },
+                { key: 'allocated', title: '已覆盖', width: 'quantity', numeric: true, render: (row) => tonWithUnit(row.allocatedQtyTon) },
+                { key: 'shortage', title: '缺口', width: 'quantity', numeric: true, render: (row) => tonWithUnit(row.shortageQtyTon) },
                 { key: 'date', title: '最近缺口', width: 'date', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
                 { key: 'accepted', title: '供应/备选产品', width: 'wide-content', render: (row) => {
                   const ids = new Set((row.acceptedProductIds as string[]) ?? [])
@@ -505,12 +505,12 @@ export function WarehouseInventoryPage({
                 const item = row as unknown as WarehouseInventoryRow
                 return `${item.productName} / ${item.productFamily}`
               } },
-              { key: 'stock', title: '当前库存', width: 'quantity', render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryRow).currentInventoryQtyTon) },
-              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
+              { key: 'stock', title: '当前库存', width: 'quantity', numeric: true, render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryRow).currentInventoryQtyTon) },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', numeric: true, render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)
               } },
-              { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => {
+              { key: 'shortage', title: '缺口', width: 'quantity', numeric: true, render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return shortageLabel(item)
               } },
@@ -597,8 +597,8 @@ export function WarehouseInventoryPage({
               { key: 'kind', title: '类型', width: 'status', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },
               { key: 'source', title: '来源', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryHistoryPoint).sourceLabel || (row as unknown as WarehouseInventoryHistoryPoint).source) },
               { key: 'effective', title: '生效日期', width: 'date', render: (row) => displayDate(String((row as unknown as WarehouseInventoryHistoryPoint).effectiveDate)) },
-              { key: 'qty', title: '数量', width: 'quantity', render: (row) => tonWithUnit((row as unknown as WarehouseInventoryHistoryPoint).qtyTon) },
-              { key: 'balance', title: '结余', width: 'quantity', render: (row) => {
+              { key: 'qty', title: '数量', width: 'quantity', numeric: true, render: (row) => tonWithUnit((row as unknown as WarehouseInventoryHistoryPoint).qtyTon) },
+              { key: 'balance', title: '结余', width: 'quantity', numeric: true, render: (row) => {
                 const point = row as unknown as WarehouseInventoryHistoryPoint
                 return point.balanceQtyTon == null ? '-' : tonWithUnit(point.balanceQtyTon)
               } },

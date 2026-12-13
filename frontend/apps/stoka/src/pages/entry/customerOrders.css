@@ -74,11 +74,23 @@
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.co-expand-btn:hover {
-  background: var(--color-surface-subtle);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .co-expand-btn:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .co-expand-btn:active {
+    transform: scale(0.95);
+  }
 }
 
 .co-contract-cell {
@@ -111,15 +123,16 @@
 .co-mono {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .co-over-dispatched {
-  color: var(--color-danger, #dc2626);
+  color: var(--color-danger);
   font-weight: 600;
 }
 
 .co-variance {
-  color: var(--color-warning, #d97706);
+  color: var(--color-warning);
 }
 
 .co-progress {
@@ -133,7 +146,7 @@
   flex: 1;
   height: 6px;
   border-radius: 999px;
-  background: var(--color-surface-alt, #e5e7eb);
+  background: var(--color-surface-alt);
   overflow: hidden;
 }
 
@@ -141,7 +154,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--color-accent, #0d9488);
+  background: var(--color-brand);
 }
 
 .co-progress__label {

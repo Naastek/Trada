@@ -5,7 +5,7 @@
   align-items: center;
   padding: 2px;
   border-radius: var(--radius-sm, 6px);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-hairline);
   background: var(--color-surface-subtle);
   height: var(--trada-control-height, 32px);
   box-sizing: border-box;
@@ -25,19 +25,31 @@
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
   white-space: nowrap;
 }
 
-.plan-matrix-unit-switch__btn:hover:not(:disabled) {
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .plan-matrix-unit-switch__btn:hover:not(:disabled) {
+    color: var(--color-text);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .plan-matrix-unit-switch__btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 
 .plan-matrix-unit-switch__btn--active {
   background: var(--color-surface);
   color: var(--color-brand-strong);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(20, 31, 26, 0.08);
+  box-shadow: var(--shadow-resting);
 }
 
 .plan-matrix-toolbar-meta {
@@ -95,6 +107,7 @@
   display: block;
   font-size: 12.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 
@@ -110,7 +123,6 @@
   padding: 8px 12px;
   border-radius: var(--radius-sm, 6px);
   background: var(--color-surface-subtle);
-  border: 1px solid var(--color-divider);
   font-size: 12.5px;
   color: var(--color-text-secondary);
 }
@@ -128,7 +140,7 @@
   gap: 2px;
   height: 22px;
   padding: 0 6px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-hairline);
   border-radius: 4px;
   background: var(--color-surface);
   color: var(--color-text-secondary);
@@ -138,13 +150,25 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.plan-matrix-history-btn:hover:not(:disabled) {
-  border-color: var(--color-brand);
-  color: var(--color-brand-strong);
-  background: var(--color-brand-soft);
+@media (hover: hover) and (pointer: fine) {
+  .plan-matrix-history-btn:hover:not(:disabled) {
+    border-color: var(--color-brand);
+    color: var(--color-brand-strong);
+    background: var(--color-brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .plan-matrix-history-btn:active:not(:disabled) {
+    transform: scale(0.96);
+  }
 }
 
 .plan-matrix-history-btn:disabled {
@@ -153,26 +177,28 @@
 }
 
 .plan-matrix-history-btn--reset {
-  border-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-border-panel));
+  border-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-border-hairline));
   color: var(--color-brand-strong);
   background: var(--color-brand-soft);
 }
 
 .inventory-matrix-table .plan-matrix-th-month--historical {
-  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 68%, var(--color-surface-subtle));
+  background: color-mix(in srgb, var(--color-surface-muted) 68%, var(--color-surface-subtle));
   color: var(--color-text-secondary);
 }
 
 .inventory-matrix-table .plan-matrix-td--historical {
-  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 55%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-surface-muted) 55%, var(--color-surface));
   color: var(--color-text-muted);
 }
 
-.inventory-matrix-row:hover .plan-matrix-td--historical {
-  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 72%, var(--color-surface));
+@media (hover: hover) and (pointer: fine) {
+  .inventory-matrix-row:hover .plan-matrix-td--historical {
+    background: color-mix(in srgb, var(--color-surface-muted) 72%, var(--color-surface));
+  }
 }
 
 .inventory-matrix-total-row .plan-matrix-td--historical {
-  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 70%, var(--color-surface-subtle));
+  background: color-mix(in srgb, var(--color-surface-muted) 70%, var(--color-surface-subtle));
   color: var(--color-text-secondary);
 }

@@ -9,19 +9,24 @@
   background: var(--stoka-color-plan-risk);
   color: var(--stoka-color-plan-risk-ink);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.35;
 }
-.full-matrix-page .full-matrix-cell__footer { gap: 6px; }
+
+.full-matrix-page .full-matrix-cell__footer {
+  gap: 6px;
+}
+
 .full-matrix-plan-risk-detail {
   display: grid;
   gap: 4px;
   padding: 10px 12px;
-  border-left: 4px solid var(--stoka-color-plan-risk);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--stoka-color-plan-risk) 14%, var(--color-surface));
+  background: var(--color-warning-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warning) 30%, transparent);
   font-size: 13px;
 }
+
 .full-matrix-page .full-matrix-table {
   display: grid;
   grid-template-columns: 164px repeat(var(--matrix-period-count), minmax(var(--matrix-period-width), 1fr));
@@ -533,7 +538,6 @@
   }
 }
 
-
 /* Progress and stock share one quiet surface. No extra border or competing severity. */
 .full-matrix-page .full-matrix-period-group {
   display: grid;
@@ -544,6 +548,7 @@
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--color-text) 3%, var(--color-surface));
 }
+
 .full-matrix-page .full-matrix-plan-progress {
   display: grid;
   align-content: start;
@@ -555,6 +560,7 @@
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
+
 .full-matrix-page .full-matrix-plan-progress__heading {
   display: flex;
   flex-wrap: wrap;
@@ -562,21 +568,33 @@
   gap: 4px;
   color: var(--color-heading);
 }
-.full-matrix-page .full-matrix-plan-progress__heading strong { font-weight: 600; }
-.full-matrix-page .full-matrix-plan-progress__detail { overflow-wrap: anywhere; }
+
+.full-matrix-page .full-matrix-plan-progress__heading strong {
+  font-weight: 600;
+}
+
+.full-matrix-page .full-matrix-plan-progress__detail {
+  overflow-wrap: anywhere;
+}
+
 .full-matrix-page .full-matrix-progress-track {
   height: 4px;
   border-radius: 4px;
   background: var(--color-border);
   overflow: hidden;
 }
+
 .full-matrix-page .full-matrix-progress-track > span {
   display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--color-brand);
 }
-.full-matrix-page .full-matrix-progress-track--unavailable { opacity: .45; }
+
+.full-matrix-page .full-matrix-progress-track--unavailable {
+  opacity: 0.45;
+}
+
 .full-matrix-page .full-matrix-time-progress {
   display: flex;
   align-items: center;
@@ -585,22 +603,83 @@
   color: var(--color-text-secondary);
   font-size: 12px;
 }
-.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track { width: 120px; }
-.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track > span { background: var(--color-text-muted); }
-.full-matrix-page .full-matrix-table .full-matrix-cell { border-left-width: 1px; border-radius: 6px; }
-.full-matrix-page .full-matrix-table .full-matrix-cell:is(:hover, :focus-visible) { transform: none; box-shadow: none; }
-.full-matrix-page .full-matrix-table .full-matrix-cell__label { white-space: nowrap; flex: 0 0 auto; }
-.full-matrix-page .full-matrix-table .full-matrix-cell__ending .full-matrix-cell__ending-value { font-size: 18px; }
-.full-matrix-page .full-matrix-table tbody tr > :is(th, td) { border-bottom: 1px solid var(--color-border); }
+
+.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track {
+  width: 120px;
+}
+
+.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track > span {
+  background: var(--color-text-muted);
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell {
+  border-left-width: 1px;
+  border-radius: 6px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell:focus-visible {
+  transform: none;
+  box-shadow: none;
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .full-matrix-page .full-matrix-table .full-matrix-cell:hover {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__label {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending .full-matrix-cell__ending-value {
+  font-size: 18px;
+}
+
+.full-matrix-page .full-matrix-table tbody tr > :is(th, td) {
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
 @media (max-width: 767px) {
-  .full-matrix-page .full-matrix-table tbody tr { grid-template-rows: 64px 84px; }
-  .full-matrix-page .full-matrix-table tbody :is(th, td) { grid-row: 1 / span 2; }
-  .full-matrix-page .full-matrix-period-group { grid-row: 1 / span 2; padding: 4px; }
-  .full-matrix-page .full-matrix-table .full-matrix-cell { grid-row: 2; }
-  .full-matrix-page .full-matrix-plan-progress { font-size: 12px; padding: 0 0 6px; gap: 4px; }
-  .full-matrix-page .full-matrix-plan-progress__heading { gap: 2px 4px; }
-  .full-matrix-page .full-matrix-time-progress { padding: 6px 8px; gap: 6px; }
-  .full-matrix-page .full-matrix-time-progress .full-matrix-progress-track { width: 72px; }
+  .full-matrix-page .full-matrix-table tbody tr {
+    grid-template-rows: 64px 84px;
+  }
+
+  .full-matrix-page .full-matrix-table tbody :is(th, td) {
+    grid-row: 1 / span 2;
+  }
+
+  .full-matrix-page .full-matrix-period-group {
+    grid-row: 1 / span 2;
+    padding: 4px;
+  }
+
+  .full-matrix-page .full-matrix-table .full-matrix-cell {
+    grid-row: 2;
+  }
+
+  .full-matrix-page .full-matrix-plan-progress {
+    font-size: 12px;
+    padding: 0 0 6px;
+    gap: 4px;
+  }
+
+  .full-matrix-page .full-matrix-plan-progress__heading {
+    gap: 2px 4px;
+  }
+
+  .full-matrix-page .full-matrix-time-progress {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .full-matrix-page .full-matrix-time-progress .full-matrix-progress-track {
+    width: 72px;
+  }
 }
 
 /* Stable geometry: never use line wrapping to fit a stock fact into a column. */
@@ -611,8 +690,12 @@
   overflow-wrap: normal;
   flex-wrap: nowrap;
 }
+
 .full-matrix-page .full-matrix-table .full-matrix-cell__row,
-.full-matrix-page .full-matrix-plan-progress__heading { flex-wrap: nowrap; }
+.full-matrix-page .full-matrix-plan-progress__heading {
+  flex-wrap: nowrap;
+}
+
 .full-matrix-page .full-matrix-table .full-matrix-dimension__product > span {
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -620,9 +703,12 @@
   overflow: hidden;
 }
 
-.full-matrix-page .full-matrix-cell__compact :is(span, small, strong) { white-space: nowrap; overflow-wrap: normal; }
+.full-matrix-page .full-matrix-cell__compact :is(span, small, strong) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 
-/* Keep the yellow rail after the stock-card and hover shadow resets. */
+/* Keep the amber top rail after the stock-card and hover shadow resets. */
 .full-matrix-page .full-matrix-table .full-matrix-cell.full-matrix-cell--plan-risk {
-  box-shadow: inset 0 3px 0 var(--stoka-color-plan-risk);
+  box-shadow: inset 0 2px 0 var(--stoka-color-plan-risk);
 }

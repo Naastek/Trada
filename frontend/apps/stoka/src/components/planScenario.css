@@ -1,47 +1,305 @@
-.stoka-plan-scenario__summary { display: grid; gap: 10px; max-height: min(60dvh, 480px); }
-.stoka-plan-scenario__summary-heading { display: grid; gap: 2px; }
-.stoka-plan-scenario__summary-heading small, .stoka-plan-scenario__summary > small { color: var(--color-text-secondary); font-size: 12px; }
-.stoka-plan-scenario__summary-scroll { overflow: hidden; }
-.stoka-plan-scenario__summary-viewport { max-height: min(calc(60dvh - 118px), 370px); overflow-y: auto; padding-right: 10px; }
-.stoka-plan-scenario__summary ul { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
-.stoka-plan-scenario__summary-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--color-border-medium) 72%, transparent); font-size: 12px; }
-.stoka-plan-scenario__summary-identity { display: grid; gap: 2px; min-width: 0; }
-.stoka-plan-scenario__summary-detail { color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.stoka-plan-scenario__summary-percent { color: var(--color-brand); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
-.stoka-plan-scenario__summary-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
-.stoka-plan-scenario__summary-action { justify-self: stretch; }
-.stoka-plan-scenario-modal { width: fit-content; max-width: min(900px, calc(100vw - 32px)); }
-.stoka-plan-scenario-modal__intro, .stoka-plan-scenario-modal__meta small { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
-.stoka-plan-scenario-editor-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.stoka-plan-scenario-editor-tabs__tab { flex: 0 1 auto; max-width: 100%; white-space: normal; }
-.stoka-plan-scenario-editor-scroll { margin-top: 12px; overflow: hidden; }
-.stoka-plan-scenario-editor-viewport { max-height: min(56dvh, 580px); overflow-y: auto; padding-right: 10px; }
-.stoka-plan-scenario-editor { display: grid; gap: 10px; min-width: 0; }
-.stoka-plan-scenario-editor__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(180px, .7fr); gap: 14px; align-items: center; min-width: 0; padding: 12px; border: 1px solid var(--color-border-medium); border-radius: var(--radius); background: color-mix(in srgb, var(--color-surface) 92%, var(--color-app-bg)); }
-.stoka-plan-scenario-editor__identity { display: grid; gap: 3px; min-width: 0; }.stoka-plan-scenario-editor__identity span { font-size: 13px; overflow-wrap: anywhere; }.stoka-plan-scenario-editor__identity small { color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.stoka-plan-scenario-editor__amounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 0; }.stoka-plan-scenario-editor__amounts div { display: grid; min-width: 0; gap: 2px; }.stoka-plan-scenario-editor__amounts dt { color: var(--color-text-secondary); font-size: 12px; }.stoka-plan-scenario-editor__amounts dd { min-width: 0; margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.stoka-plan-scenario-editor__input { display: grid; gap: 5px; min-width: 0; }.stoka-plan-scenario-editor__input-label { color: var(--color-text-secondary); font-size: 12px; }.stoka-plan-scenario-editor__error { color: var(--color-danger, #9d3027); font-size: 12px; line-height: 1.35; }
-.stoka-plan-scenario-modal__meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }.stoka-plan-scenario-modal__actions { gap: 10px; margin-top: 16px; }
-@media (max-width: 900px) { .stoka-plan-scenario-modal .stoka-plan-scenario-modal__actions > button { min-height: 44px; }.stoka-plan-scenario-editor__row { grid-template-columns: 1fr; gap: 10px; }.stoka-plan-scenario-editor__amounts { max-width: none; } }
-@media (max-width: 480px) { .stoka-plan-scenario-modal { width: fit-content; max-width: min(100vw - 16px, 900px); }.stoka-plan-scenario-editor__amounts { gap: 5px; }.stoka-plan-scenario-editor__amounts dt { font-size: 12px; }.stoka-plan-scenario-editor__amounts dd { font-size: 12px; }.stoka-plan-scenario-modal__meta { align-items: flex-start; flex-direction: column; }.stoka-plan-scenario-modal__actions { justify-content: stretch; }.stoka-plan-scenario-modal__actions > * { flex: 1 1 auto; } }
+.stoka-plan-scenario__summary {
+  display: grid;
+  gap: 10px;
+  max-height: min(60dvh, 480px);
+}
+
+.stoka-plan-scenario__summary-heading {
+  display: grid;
+  gap: 2px;
+}
+
+.stoka-plan-scenario__summary-heading small,
+.stoka-plan-scenario__summary > small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.stoka-plan-scenario__summary-scroll {
+  overflow: hidden;
+}
+
+.stoka-plan-scenario__summary-viewport {
+  max-height: min(calc(60dvh - 118px), 370px);
+  overflow-y: auto;
+  padding-right: 10px;
+}
+
+.stoka-plan-scenario__summary ul {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.stoka-plan-scenario__summary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+  font-size: 12px;
+}
+
+.stoka-plan-scenario__summary-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stoka-plan-scenario__summary-detail {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.stoka-plan-scenario__summary-percent {
+  color: var(--color-brand);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stoka-plan-scenario__summary-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.stoka-plan-scenario__summary-action {
+  justify-self: stretch;
+}
+
+.stoka-plan-scenario-modal {
+  width: fit-content;
+  max-width: min(900px, calc(100vw - 32px));
+}
+
+.stoka-plan-scenario-modal__intro,
+.stoka-plan-scenario-modal__meta small {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stoka-plan-scenario-editor-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.stoka-plan-scenario-editor-tabs__tab {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.stoka-plan-scenario-editor-scroll {
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.stoka-plan-scenario-editor-viewport {
+  max-height: min(56dvh, 580px);
+  overflow-y: auto;
+  padding-right: 10px;
+}
+
+.stoka-plan-scenario-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stoka-plan-scenario-editor__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(180px, 0.7fr);
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+}
+
+.stoka-plan-scenario-editor__identity {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.stoka-plan-scenario-editor__identity span {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.stoka-plan-scenario-editor__identity small {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.stoka-plan-scenario-editor__amounts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.stoka-plan-scenario-editor__amounts div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.stoka-plan-scenario-editor__amounts dt {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.stoka-plan-scenario-editor__amounts dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stoka-plan-scenario-editor__input {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.stoka-plan-scenario-editor__input-label {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.stoka-plan-scenario-editor__error {
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.stoka-plan-scenario-modal__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.stoka-plan-scenario-modal__actions {
+  gap: 10px;
+  margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .stoka-plan-scenario-modal .stoka-plan-scenario-modal__actions > button {
+    min-height: 44px;
+  }
+
+  .stoka-plan-scenario-editor__row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .stoka-plan-scenario-editor__amounts {
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .stoka-plan-scenario-modal {
+    width: fit-content;
+    max-width: min(100vw - 16px, 900px);
+  }
+
+  .stoka-plan-scenario-editor__amounts {
+    gap: 5px;
+  }
+
+  .stoka-plan-scenario-editor__amounts dt,
+  .stoka-plan-scenario-editor__amounts dd {
+    font-size: 12px;
+  }
+
+  .stoka-plan-scenario-modal__meta {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .stoka-plan-scenario-modal__actions {
+    justify-content: stretch;
+  }
+
+  .stoka-plan-scenario-modal__actions > * {
+    flex: 1 1 auto;
+  }
+}
 
 .trada-floating-action.stoka-plan-scenario__trigger {
   color: var(--color-text);
   background: transparent;
   border-color: transparent;
 }
+
 .trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"] {
   color: var(--color-warning);
 }
-.trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"]:hover:not(:disabled),
+
 .trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"][aria-expanded="true"] {
   background: var(--color-warning-soft);
   color: var(--color-warning);
 }
-.stoka-plan-scenario-modal__actions .stoka-plan-scenario__push { margin-right: auto; }
-.stoka-plan-publication__list { max-height: 45dvh; }
-.stoka-plan-publication__list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.stoka-plan-publication__list li { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--color-border); padding: 8px 0; font-size: 12px; }
-.stoka-plan-publication__list strong { color: var(--color-warning); white-space: nowrap; }
 
-.trada-floating-action.stoka-plan-scenario__trigger > svg { color: inherit; }
+@media (hover: hover) and (pointer: fine) {
+  .trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"]:hover:not(:disabled) {
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+  }
+}
+
+.stoka-plan-scenario-modal__actions .stoka-plan-scenario__push {
+  margin-right: auto;
+}
+
+.stoka-plan-publication__list {
+  max-height: 45dvh;
+}
+
+.stoka-plan-publication__list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.stoka-plan-publication__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  padding: 8px 0;
+  font-size: 12px;
+}
+
+.stoka-plan-publication__list strong {
+  color: var(--color-warning);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trada-floating-action.stoka-plan-scenario__trigger > svg {
+  color: inherit;
+}

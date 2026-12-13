@@ -2,7 +2,7 @@
 .dynamic-inventory__metadata strong { display: block; color: var(--color-warning); font-weight: 500; }
 .dynamic-inventory__date-controls { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
 .dynamic-inventory__slider-field { margin-top: 16px; }
-.dynamic-inventory__slider-field input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--color-accent); cursor: ew-resize; }
+.dynamic-inventory__slider-field input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--color-brand); cursor: ew-resize; }
 .dynamic-inventory__shortage { color: var(--color-danger); font-weight: 600; }
 .dynamic-inventory__unknown { color: var(--color-warning); }
 .dynamic-inventory__warning { color: var(--color-warning); font-size: 13px; }

@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { formatQuantity, MISSING_VALUE } from '@trada/ui/format'
 import { Chip, Stack } from '@trada/ui/layout'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import {
   folioApi,
@@ -29,8 +29,8 @@ function formatQtyWithTon(qty: number | bigint | null | undefined, unit: string 
   return `${base}（${formatTon(ton)}）`
 }
 
-function orderStatusLabel(item: ContractFulfillmentOrderItem): { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' } {
-  if (item.receiptStatus === 'received') return { label: '足额实收', tone: 'success' }
+function orderStatusLabel(item: ContractFulfillmentOrderItem): { label: string; tone: StatusBadgeTone } {
+  if (item.receiptStatus === 'received') return { label: '足额实收', tone: 'ok' }
   if (
     item.receiptStatus === 'rejected'
     || (item.receiptStatus === 'received_with_variance' && item.allocatedReceivedBoxQty === 0)
@@ -141,6 +141,7 @@ export function ContractFulfillmentPanel({
                 key: 'agreed',
                 title: '合同约定总量',
                 width: 'quantity',
+                numeric: true,
                 render: (item) => {
                   const unit = item.packageUnit || item.agreedUnit || '箱'
                   if (item.isFrameworkUnlimited) return <Chip>框架不限量</Chip>
@@ -159,30 +160,35 @@ export function ContractFulfillmentPanel({
                 key: 'pending',
                 title: '已录订单（未提货）',
                 width: 'quantity',
+                numeric: true,
                 render: (item) => formatQtyWithTon(item.orderedPendingPickupBoxQty, item.packageUnit || item.agreedUnit || '箱', item.orderedPendingPickupTon),
               },
               {
                 key: 'inTransit',
                 title: '已提货（在途）',
                 width: 'quantity',
+                numeric: true,
                 render: (item) => formatQtyWithTon(item.pickedUpInTransitBoxQty, item.packageUnit || item.agreedUnit || '箱', item.pickedUpInTransitTon),
               },
               {
                 key: 'pickedUp',
                 title: '累计实际提货',
                 width: 'quantity',
+                numeric: true,
                 render: (item) => formatQtyWithTon(item.actualPickedUpBoxQty, item.packageUnit || item.agreedUnit || '箱', item.actualPickedUpTon),
               },
               {
                 key: 'received',
                 title: '已实收 / 核销',
                 width: 'quantity',
+                numeric: true,
                 render: (item) => formatQtyWithTon(item.receivedBoxQty, item.packageUnit || item.agreedUnit || '箱', item.receivedTon),
               },
               {
                 key: 'remaining',
                 title: '剩余可用量',
                 width: 'content',
+                numeric: true,
                 render: (item) => {
                   const unit = item.packageUnit || item.agreedUnit || '箱'
                   const isOverDispatched = item.remainingAvailableQty !== null && item.remainingAvailableQty < 0
@@ -251,9 +257,9 @@ export function ContractFulfillmentPanel({
                     <>
                       <div className="folio-fulfillment__primary">{order.batchCode}</div>
                       <div className="folio-fulfillment__chips">
-                        <span className={`folio-fulfillment__badge folio-fulfillment__badge--${status.tone}`}>{status.label}</span>
+                        <StatusBadge indicator="icon" tone={status.tone}>{status.label}</StatusBadge>
                         {order.allocationMode === 'cross_contract_split' ? (
-                          <span className="folio-fulfillment__badge folio-fulfillment__badge--neutral">跨合同拆分</span>
+                          <StatusBadge indicator="none" tone="neutral">跨合同拆分</StatusBadge>
                         ) : null}
                       </div>
                     </>
@@ -309,12 +315,14 @@ export function ContractFulfillmentPanel({
                 key: 'ordered',
                 title: '订单量',
                 width: 'quantity',
+                numeric: true,
                 render: (order) => formatQtyWithTon(order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedOrderedQtyTon),
               },
               {
                 key: 'pickup',
                 title: '实际提货量',
                 width: 'quantity',
+                numeric: true,
                 render: (order) => order.pickupStatus === 'picked_up'
                   ? formatQtyWithTon(order.allocatedPickupBoxQty ?? order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedPickupQtyTon)
                   : '未提货',
@@ -323,6 +331,7 @@ export function ContractFulfillmentPanel({
                 key: 'received',
                 title: '到货实收量',
                 width: 'quantity',
+                numeric: true,
                 render: (order) => order.allocatedReceivedBoxQty !== null
                   ? formatQtyWithTon(order.allocatedReceivedBoxQty, order.packageUnit, order.allocatedReceivedQtyTon)
                   : '待实收',

@@ -799,10 +799,12 @@ export function FolioCatalogTable({
               ? ('enum' as const)
               : ('text' as const)
 
+      const isNumericColumn = column.width === 'quantity' || columnField?.type === 'number'
       return {
         key: column.key,
         title: headerLabel(column.key),
         width: column.width,
+        numeric: isNumericColumn,
         minWidth: column.key === 'code' ? 112 : column.minWidth,
         pinned: frozen ? frozen.includes(column.key) : isCodeColumn,
         required: isCodeColumn || column.key === catalog.nameField || (catalog.key === 'skus' && column.key === 'name'),

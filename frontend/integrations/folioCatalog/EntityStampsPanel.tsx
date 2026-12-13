@@ -5,7 +5,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
 import { Field, FileInput, SelectField } from '@trada/ui/form'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import type { FolioRecord } from './api'
 import { isOwnEntityFields } from './entityRoleRules'
@@ -303,12 +303,12 @@ export function EntityStampsPanel({
                 </div>
                 <div className="folio-signing-card-title">
                   <span>{asset.name}</span>
-                  {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
+                  {asset.isDefault ? <StatusBadge indicator="none" tone="info">默认</StatusBadge> : null}
                 </div>
                 <div className="folio-signing-meta">
-                  <span className={`folio-signing-badge ${stampType === 'shipping' ? 'folio-signing-badge--shipping' : ''}`}>
+                  <StatusBadge indicator="none" tone={stampType === 'shipping' ? 'ok' : 'neutral'}>
                     {stampTypeLabel(stampType)}
-                  </span>
+                  </StatusBadge>
                   <span className="folio-signing-badge">
                     {stampType === 'shipping' && asset.documentSides.length > 0
                       ? `用印 + 制单（${asset.documentSides.map((s) => (s === 'pickup' ? '提货单' : '送货单')).join(' / ')}）`

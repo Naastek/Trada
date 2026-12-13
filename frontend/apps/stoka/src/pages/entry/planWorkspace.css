@@ -28,7 +28,9 @@
   max-width: 30ch;
 }
 
-.plan-order-workspace .customer-context-bar { padding: 8px 10px; }
+.plan-order-workspace .customer-context-bar {
+  padding: 8px 10px;
+}
 
 .plan-order-workspace .plan-customer-preference,
 .plan-order-workspace .plan-customer-preference .customer-context-bar,
@@ -77,7 +79,7 @@
 
 .plan-order-workspace .plan-customer-name {
   color: var(--color-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .plan-order-workspace .plan-product-name {
@@ -203,7 +205,9 @@
   .plan-order-workspace .trada-data-table__row--clickable {
     transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
   }
+}
 
+@media (hover: hover) and (pointer: fine) {
   .plan-order-workspace .trada-data-table__row--clickable:hover {
     background: color-mix(in srgb, var(--color-surface) 88%, var(--color-brand));
   }

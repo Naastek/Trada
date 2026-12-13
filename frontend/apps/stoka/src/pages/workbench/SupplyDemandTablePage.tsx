@@ -568,6 +568,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     })() : field.group === '身份' ? '仓库与产品' : field.group,
     pixelWidth: field.key === 'warehouseName' ? 156 : field.identity ? 152 : field.key === 'dataStatus' ? 160 : field.kind === 'date' ? 148 : field.kind === 'number' ? 132 : 140,
     width: field.identity ? 'identity' : field.kind === 'number' ? 'quantity' : 'content',
+    numeric: field.kind === 'number',
     pinned: Boolean(field.identity),
     required: Boolean(field.identity),
     sortField: field.key,
