@@ -415,6 +415,7 @@ export interface WarehousePoolOutboundReplayUpdate {
   unitCost: number
   totalCost: string
   quantity: string
+  isTarget?: boolean
 }
 
 export async function updateWarehousePoolOutboundConsumption(
@@ -503,6 +504,30 @@ export async function updateWarehousePoolOutboundConsumption(
     return Number(a).toFixed(digits) === b.toFixed(digits)
   }
 
+  const applyImmutableOutboundConservation = (
+    prevQty: number,
+    nextQty: number,
+    qtyOut: number,
+    row: { unit_cost: string | number | null; total_cost: string | number | null },
+    currentMwac: number | null,
+  ): number | null => {
+    if (currentMwac === null) return null
+    if (numEqual(row.unit_cost, currentMwac, 6)) return currentMwac
+    const persistedTotalCost =
+      row.total_cost !== null && row.total_cost !== undefined && Number.isFinite(Number(row.total_cost))
+        ? Number(row.total_cost)
+        : row.unit_cost !== null && row.unit_cost !== undefined && Number.isFinite(Number(row.unit_cost))
+          ? Number((qtyOut * Number(row.unit_cost)).toFixed(2))
+          : null
+    if (persistedTotalCost === null) return null
+    const remainingValue = prevQty * currentMwac - persistedTotalCost
+    return nextQty > 0
+      ? remainingValue >= 0
+        ? Number((remainingValue / nextQty).toFixed(6))
+        : 0
+      : null
+  }
+
   for (const row of businessRows) {
     const isTarget = row.id === input.ledgerId
     if (isTarget) seenTarget = true
@@ -555,7 +580,8 @@ export async function updateWarehousePoolOutboundConsumption(
       const nextQty = Number(Math.max(0, prevQty - qtyOut).toFixed(3))
 
       if (!seenTarget) {
-        // Strictly prior to target row: preserve row verbatim and track its persisted state
+        // Strictly prior to target row: preserve row verbatim (zero SQL writes) and conserve pool value in memory
+        runningMwac = applyImmutableOutboundConservation(prevQty, nextQty, qtyOut, row, runningMwac)
         runningQty = nextQty
         lastPersistedQty = Number(row.running_pool_qty)
         lastPersistedMwac =
@@ -601,13 +627,14 @@ export async function updateWarehousePoolOutboundConsumption(
             ],
           )
         }
-        if (!isTarget && costChanged && row.source_execution_id && nextUnitCost !== null && nextTotalCost !== null) {
+        if ((isTarget || costChanged) && row.source_execution_id && nextUnitCost !== null && nextTotalCost !== null) {
           downstreamUpdates.push({
             ledgerId: row.id,
             executionId: row.source_execution_id,
             unitCost: nextUnitCost,
             totalCost: nextTotalCost.toFixed(2),
             quantity: qtyOut.toFixed(3),
+            ...(isTarget ? { isTarget: true } : {}),
           })
         }
         runningQty = nextQty
@@ -616,23 +643,7 @@ export async function updateWarehousePoolOutboundConsumption(
       } else {
         // Locked downstream outbound row MUST remain 100% immutable (zero fields updated).
         // Advance in-memory pool state with strict physical quantity & monetary value conservation.
-        const lockedTotalCost =
-          row.total_cost !== null && row.total_cost !== undefined && Number.isFinite(Number(row.total_cost))
-            ? Number(row.total_cost)
-            : row.unit_cost !== null && row.unit_cost !== undefined && Number.isFinite(Number(row.unit_cost))
-              ? Number((qtyOut * Number(row.unit_cost)).toFixed(2))
-              : null
-        if (runningMwac !== null && lockedTotalCost !== null) {
-          const remainingValue = prevQty * runningMwac - lockedTotalCost
-          runningMwac =
-            nextQty > 0
-              ? remainingValue >= 0
-                ? Number((remainingValue / nextQty).toFixed(6))
-                : 0
-              : null
-        } else {
-          runningMwac = null
-        }
+        runningMwac = applyImmutableOutboundConservation(prevQty, nextQty, qtyOut, row, runningMwac)
         runningQty = nextQty
         lastPersistedQty = Number(row.running_pool_qty)
         lastPersistedMwac =

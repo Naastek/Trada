@@ -1756,8 +1756,11 @@ export async function syncPactaFulfillmentsWithClient(
         await markOverrideRetroactiveGrantsConsumed(client, consumedGrantIds)
       }
 
+      let effectiveNextSnapshot = nextSnapshot
+      let targetReplayCostChanged = false
+
       if (mwacExistingAction?.kind === 'update_ledger') {
-        const downstreamUpdates = await updateWarehousePoolOutboundConsumption(client, {
+        const replayUpdates = await updateWarehousePoolOutboundConsumption(client, {
           ledgerId: mwacExistingAction.ledgerId,
           newQtyOut: mwacExistingAction.newQtyOut,
           newTotalCost: mwacExistingAction.newTotalCost,
@@ -1785,7 +1788,35 @@ export async function syncPactaFulfillmentsWithClient(
             })
           },
         })
-        for (const ds of downstreamUpdates) {
+        const targetUpdate = replayUpdates.find((u) => u.isTarget)
+        if (targetUpdate) {
+          const reconciledUnitStr = targetUpdate.unitCost.toFixed(6)
+          if (reconciledUnitStr !== existing.frozenPurchaseUnitPrice) {
+            await client
+              .query(`update executions set frozen_purchase_unit_price = $2 where id = $1`, [existing.id, reconciledUnitStr])
+              .catch(() => {})
+          }
+          if (targetUpdate.totalCost !== effectiveNextSnapshot.purchaseCostAmount) {
+            targetReplayCostChanged = true
+            effectiveNextSnapshot = businessProfitSnapshot({
+              executionId: existing.id,
+              dealId,
+              termsVersion: null,
+              taxBasis,
+              quantity: quantityStr,
+              committedQuantity: quantityStr,
+              purchaseCostAmount: targetUpdate.totalCost,
+              revenueAmount: effectiveRevenueAmount,
+              purchasePriceBasis,
+              salePriceBasis,
+              allocatedDirectCostAmount,
+              companyFreightAmounts: freightAmounts,
+              revision: existing.profitSnapshot.revision + 1,
+            })
+          }
+        }
+        for (const ds of replayUpdates) {
+          if (ds.isTarget) continue
           const dExec = existingById.get(ds.executionId)
           if (!dExec) continue
           await client
@@ -1841,8 +1872,8 @@ export async function syncPactaFulfillmentsWithClient(
         })
       }
 
-      if (!financialUnchanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
-        await insertSnapshot(client, nextSnapshot)
+      if (!financialUnchanged || targetReplayCostChanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
+        await insertSnapshot(client, effectiveNextSnapshot)
       }
       await audit(client, actor, 'execution.pacta_resynced', 'execution', existing.id)
       updatedCount++

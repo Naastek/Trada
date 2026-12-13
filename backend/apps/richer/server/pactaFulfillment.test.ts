@@ -2906,5 +2906,103 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     expect(latestPool).toBeTruthy()
     expect(latestPool!.runningPoolQty).toBe(115)
     expect(latestPool!.runningMwacUnitCost).toBe(13.913043)
+
+    // Step 6 (Sequential Replay): Add unlocked E3 (20 boxes on 2026-08-18 @ 13.913043), then edit E3 qty 20 -> 5!
+    const batchE3 = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-18',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        {
+          productId: 'f-prod-1',
+          packageUnit: '箱',
+          unitWeightKg: 10,
+          orderedBoxQty: 20,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: folioSale.id,
+              allocatedOrderedBoxQty: 20,
+              costSourceMode: 'warehouse_pool_mwac',
+              targetWarehouseFolioId: 'wh-lock-pool-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batchE3.dispatchBatchId, {
+      pickupDate: '2026-08-18',
+      shippingDate: '2026-08-18',
+      arrivalDate: '2026-08-19',
+      vehicles: [{ vehicleNumber: '沪A77773', lineUpdates: [{ fulfillmentLineId: batchE3.lineIds[0]!, pickupBoxQty: 20 }] }],
+    })
+    const syncE3Initial = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(syncE3Initial.createdCount).toBe(1)
+    const execE3 = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === batchE3.lineIds[0])!
+    expect(execE3.profitSnapshot.purchaseCostAmount).toBe('278.26')
+
+    // Modify E3 receipt qty from 20 -> 5 and resync -> sequential replay MUST conserve E2's 150.00 so E3 stays at 13.913043 (5 * 13.913043 = 69.57, NOT 70.00!)
+    await recordPactaReceipt(pool, batchE3.lineIds[0]!, {
+      receivedBoxQty: 5,
+      actualReceivedDate: '2026-08-20',
+    })
+    const syncE3Edit = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(syncE3Edit.updatedCount).toBe(1)
+
+    // 1) Locked historical E2 ledger row STILL 100% immutable
+    const lockedLedgerStillIntact = (
+      await pool.query<{
+        quantity: string
+        unit_cost: string
+        total_cost: string
+        running_pool_qty: string
+        running_mwac_unit_cost: string
+      }>(
+        `select quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost
+         from warehouse_pool_cost_ledgers
+         where source_execution_id = $1 and event_type = 'outbound_consumption'`,
+        [lockedExec.id],
+      )
+    ).rows[0]!
+    expect(Number(lockedLedgerStillIntact.quantity).toFixed(3)).toBe('-10.000')
+    expect(Number(lockedLedgerStillIntact.unit_cost).toFixed(6)).toBe('15.000000')
+    expect(Number(lockedLedgerStillIntact.total_cost).toFixed(2)).toBe('150.00')
+    expect(Number(lockedLedgerStillIntact.running_pool_qty).toFixed(3)).toBe('90.000')
+    expect(Number(lockedLedgerStillIntact.running_mwac_unit_cost).toFixed(6)).toBe('15.000000')
+
+    // 2) E3 execution snapshot & ledger row BOTH equal 69.57 (unit_cost 13.913043, running 110.000 @ 13.913043)
+    const execE3After = (await repo.listExecutions(admin)).find((e) => e.id === execE3.id)!
+    expect(execE3After.profitSnapshot.purchaseCostAmount).toBe('69.57')
+
+    const ledgerE3After = (
+      await pool.query<{
+        quantity: string
+        unit_cost: string
+        total_cost: string
+        running_pool_qty: string
+        running_mwac_unit_cost: string
+      }>(
+        `select quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost
+         from warehouse_pool_cost_ledgers
+         where source_execution_id = $1 and event_type = 'outbound_consumption'`,
+        [execE3.id],
+      )
+    ).rows[0]!
+    expect(Number(ledgerE3After.quantity).toFixed(3)).toBe('-5.000')
+    expect(Number(ledgerE3After.unit_cost).toFixed(6)).toBe('13.913043')
+    expect(Number(ledgerE3After.total_cost).toFixed(2)).toBe('69.57')
+    expect(Number(ledgerE3After.running_pool_qty).toFixed(3)).toBe('110.000')
+    expect(Number(ledgerE3After.running_mwac_unit_cost).toFixed(6)).toBe('13.913043')
+
+    // 3) getLatestWarehousePoolState returns 110 @ 13.913043
+    const latestPoolAfterE3 = await getLatestWarehousePoolState(pool, {
+      warehouseFolioId: 'wh-lock-pool-1',
+      productId: 'prod-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+    })
+    expect(latestPoolAfterE3).toBeTruthy()
+    expect(latestPoolAfterE3!.runningPoolQty).toBe(110)
+    expect(latestPoolAfterE3!.runningMwacUnitCost).toBe(13.913043)
   })
 })
