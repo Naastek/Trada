@@ -309,7 +309,13 @@ export async function queryCustomerBusinessLineage(
       isCustomerAnchor ? normalizedCustomerAnchorId : options.customerKey,
     )
     if (!anchorResolved.found) return null
-    if (isCustomerAnchor && anchorResolved.targetContracts.length === 0) return null
+    if (
+      isCustomerAnchor &&
+      anchorResolved.targetContracts.length === 0 &&
+      (anchorResolved.targetDealIds?.length ?? 0) === 0
+    ) {
+      return null
+    }
   }
 
   const anchorContract =
@@ -396,6 +402,10 @@ export async function queryCustomerBusinessLineage(
   const mergedContractsByFolioId = new Map<string, EnrichedContract>(customerGraph.contractsByFolioId)
   for (const [fid, c] of anchorGraph.contractsByFolioId.entries()) {
     if (!mergedContractsByFolioId.has(fid)) mergedContractsByFolioId.set(fid, c)
+  }
+  const mergedContractsByLegalId = new Map<string, EnrichedContract>(customerGraph.contractsByLegalId)
+  for (const [lid, c] of anchorGraph.contractsByLegalId.entries()) {
+    if (!mergedContractsByLegalId.has(lid)) mergedContractsByLegalId.set(lid, c)
   }
   const mergedDealsById = new Map(customerGraph.dealsById)
   for (const [did, d] of anchorGraph.dealsById.entries()) {
@@ -655,6 +665,24 @@ export async function queryCustomerBusinessLineage(
   const customerScopedDealIds = new Set<string>()
   for (const s of customerSalesForDenom) {
     if (s.dealId && customerGraph.dealsById.has(s.dealId)) customerScopedDealIds.add(s.dealId)
+  }
+  const shouldIncludeCustomerDeal = (did: string): boolean => {
+    const deal = customerGraph.dealsById.get(did)
+    if (!deal) return false
+    const dealContracts = customerGraph.contractsByDealId.get(did) ?? []
+    return dealContracts.length > 0 || deal.status !== 'closed'
+  }
+  if (isConcreteCustomer) {
+    for (const did of customerGraph.dealIdsByCustomerKey.get(effectiveCustomerKey) ?? []) {
+      if (shouldIncludeCustomerDeal(did)) customerScopedDealIds.add(did)
+    }
+  }
+  if (effectiveCustomerKey !== ALL_CUSTOMERS_KEY) {
+    for (const [did, bucket] of customerGraph.dealPrimaryBucket.entries()) {
+      if (bucket === effectiveCustomerKey && shouldIncludeCustomerDeal(did)) {
+        customerScopedDealIds.add(did)
+      }
+    }
   }
   if (anchorDeal && mergedDealsById.has(anchorDeal.id)) {
     customerScopedDealIds.add(anchorDeal.id)
@@ -1018,18 +1046,139 @@ export async function queryCustomerBusinessLineage(
     const allSalesInSub = customerSalesForDenom.filter(
       (s) => (s.dealId && customerScopedDealIds.has(s.dealId) ? s.dealId : UNGROUPED_SUB_BUSINESS_ID) === subId,
     )
-    const allPurchasesInSub = [...mergedContractsByFolioId.values()].filter(
-      (c) => c.contractKind === 'purchase' && (isVirtual ? !c.dealId : c.dealId === subId),
-    )
+    const subSaleFolioIdSet = new Set<string>([
+      ...allSalesInSub.map((s) => s.folioContractId),
+      ...saleNodesInSub.map((s) => s.folioContractId),
+    ])
+    const dealContractsAll = isVirtual
+      ? []
+      : [...mergedContractsByFolioId.values()].filter((c) => c.dealId === subId)
+    const hasOtherCustSaleInDeal =
+      !isVirtual &&
+      isConcreteCustomer &&
+      dealContractsAll.some((c) => c.contractKind === 'sale' && c.resolvedCustomerKey !== effectiveCustomerKey)
+    const allPurchasesInSub = isVirtual
+      ? [...mergedContractsByFolioId.values()].filter(
+          (c) =>
+            c.contractKind === 'purchase' &&
+            !c.dealId &&
+            (!isConcreteCustomer || c.resolvedCustomerKey === effectiveCustomerKey),
+        )
+      : dealContractsAll.filter(
+          (c) =>
+            c.contractKind === 'purchase' &&
+            (!hasOtherCustSaleInDeal ||
+              c.resolvedCustomerKey === effectiveCustomerKey ||
+              [...c.linkedSaleFolioIds].some((sid) => subSaleFolioIdSet.has(sid))),
+        )
 
-    // Costs attributed to this sub-business from the loaded deduplicated cost list
-    const subCosts = allCosts.filter((cost) => {
-      if (!isVirtual && cost.dealId === subId) return true
-      if (cost.contractRefs.some((ref) => saleNodesInSub.some((sn) => sn.folioContractId === ref.folioContractId))) {
-        return true
+    const subFolioIds = new Set<string>(subSaleFolioIdSet)
+    const subLegalIds = new Set<string>()
+    for (const s of allSalesInSub) {
+      if (s.legalContractId) subLegalIds.add(s.legalContractId)
+    }
+    for (const sn of saleNodesInSub) {
+      if (sn.legalContractId) subLegalIds.add(sn.legalContractId)
+    }
+    for (const p of allPurchasesInSub) {
+      subFolioIds.add(p.folioContractId)
+      if (p.legalContractId) subLegalIds.add(p.legalContractId)
+    }
+
+    const subLineIds = new Set<string>()
+    const subExecIds = new Set<string>()
+    for (const fid of subFolioIds) {
+      for (const f of [
+        anchorGraph.fulfillmentByFolioContractId.get(fid),
+        customerGraph.fulfillmentByFolioContractId.get(fid),
+      ]) {
+        if (!f) continue
+        for (const lid of f.lineIds) subLineIds.add(lid)
+        for (const eid of f.execIds) subExecIds.add(eid)
       }
-      return false
-    })
+    }
+    for (const order of allOrders) {
+      const touchesSub =
+        (!isVirtual && order.dealId === subId && !hasOtherCustSaleInDeal) ||
+        order.saleAllocations.some((sa) => Boolean(sa.folioContractId && subFolioIds.has(sa.folioContractId))) ||
+        order.purchaseAllocations.some((pa) => Boolean(pa.folioContractId && subFolioIds.has(pa.folioContractId)))
+      if (!touchesSub) continue
+      if (order.fulfillmentLineId) subLineIds.add(order.fulfillmentLineId)
+      if (order.executionId) subExecIds.add(order.executionId)
+    }
+
+    // Strictly evaluate each cost against THIS single sub-business boundary (consistent with single-deal queryCustomerBusinessCosts):
+    // - order_allocated: sum ONLY matched allocationLines belonging to this sub-business (requiring explicit allocatedAmount on every matched line)
+    // - non-order-allocated: NEVER double-count unsplit costs spanning multiple sub-businesses or external contracts
+    const subCostRows: Array<Pick<PanoramaCostRow, 'borneBy' | 'currency' | 'scopedAmount'>> = []
+    for (const cost of allCosts) {
+      const hasOrderAllocations =
+        cost.allocationScope === 'order_allocated' ||
+        cost.allocationLines.length > 0 ||
+        cost.maskedAllocationCount > 0
+
+      if (hasOrderAllocations) {
+        const matchedLines = cost.allocationLines.filter(
+          (al) =>
+            (al.fulfillmentLineId !== null && subLineIds.has(al.fulfillmentLineId)) ||
+            (al.executionId !== null && subExecIds.has(al.executionId)),
+        )
+        if (matchedLines.length === 0) continue
+        let sumFen = 0n
+        let allValid = true
+        for (const al of matchedLines) {
+          if (al.allocatedAmount === null || al.allocatedAmount === '') {
+            allValid = false
+            break
+          }
+          try {
+            sumFen += parseMoneyToFen(al.allocatedAmount)
+          } catch {
+            allValid = false
+            break
+          }
+        }
+        if (!allValid) continue
+        subCostRows.push({
+          borneBy: cost.borneBy,
+          currency: cost.currency,
+          scopedAmount: formatFenToMoney(sumFen),
+        })
+        continue
+      }
+
+      if (cost.isScopeTruncated || cost.scopedAmount === null || cost.scopedAmount === '') continue
+
+      if (cost.contractRefs.length > 0) {
+        let hasAnyInSub = false
+        let hasExternalRef = false
+        for (const ref of cost.contractRefs) {
+          const lid = ref.legalContractId
+          const resolvedFid =
+            ref.folioContractId ?? (lid ? (mergedContractsByLegalId.get(lid)?.folioContractId ?? null) : null)
+          const inSub = Boolean(
+            (resolvedFid && subFolioIds.has(resolvedFid)) || (lid && subLegalIds.has(lid)),
+          )
+          if (inSub) hasAnyInSub = true
+          else hasExternalRef = true
+        }
+        if (!hasAnyInSub || hasExternalRef) continue
+        subCostRows.push({
+          borneBy: cost.borneBy,
+          currency: cost.currency,
+          scopedAmount: cost.scopedAmount,
+        })
+        continue
+      }
+
+      if (!isVirtual && cost.dealId === subId) {
+        subCostRows.push({
+          borneBy: cost.borneBy,
+          currency: cost.currency,
+          scopedAmount: cost.scopedAmount,
+        })
+      }
+    }
 
     const saleAmountsByCurrency = bucket
       ? [...bucket.saleAmountsByCurrency.entries()]
@@ -1056,7 +1205,7 @@ export async function queryCustomerBusinessLineage(
       saleTon: bucket?.saleTon ?? null,
       saleTonSharePercent: bucket?.saleTonSharePercent ?? null,
       saleAmountsByCurrency,
-      costSummaryByBorneAndCurrency: summarizePanoramaCosts(subCosts),
+      costSummaryByBorneAndCurrency: summarizePanoramaCosts(subCostRows),
       saleNodeIds: saleNodesInSub.map((s) => s.nodeId),
     })
   }

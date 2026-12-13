@@ -2285,4 +2285,253 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(adminProbeEmptyCust).toBeNull()
     expect(batchB.dispatchBatchId).toBeTruthy()
   })
+
+  it('[Item #22 Blocker #1 Regression] includes purchase-only sub-business B in customer-level attribution and upstream purchases without polluting sales share', async () => {
+    const { pool, saleA } = await createFixturePool()
+
+    // Add sub-business B under fg-alpha that currently ONLY has an active purchase contract (zero sales contracts)
+    await pool.query(`
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-alpha-buy-only', 'DL-A-BUY', '阿尔法预采备货子业务', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+    const buyOnlyB = await createFolioContract(pool, {
+      title: '阿尔法预采棕榈油采购单',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 160000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        {
+          productId: 'fp-oil',
+          agreedQuantity: 1000,
+          agreedUnit: '箱',
+          unitWeightKg: 20,
+          unitPrice: 160,
+          taxBasis: 'tax_inclusive',
+        },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency)
+       VALUES ('lc-buy-only-b', 'deal-alpha-buy-only', 'purchase', $1, $2, $3, 'user-1', 'CNY')`,
+      [buyOnlyB.code, buyOnlyB.title, buyOnlyB.id],
+    )
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+
+    // 1. Customer-level anchor MUST include BOTH deal-alpha-1 (sale) AND deal-alpha-buy-only (purchase-only),
+    //    and Ring 1 upstreamPurchases MUST return buyOnlyB.
+    const custLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: 'group:fg-alpha',
+      batchLimit: 20,
+    })
+    expect(custLineage).not.toBeNull()
+    expect(custLineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual([
+      'deal-alpha-1',
+      'deal-alpha-buy-only',
+    ])
+    const buyOnlySub = custLineage!.attribution.subBusinesses.find(
+      (sb) => sb.subBusinessId === 'deal-alpha-buy-only',
+    )!
+    expect(buyOnlySub.saleContractCount).toBe(0)
+    expect(buyOnlySub.purchaseContractCount).toBe(1)
+    expect(buyOnlySub.saleTon).toBeNull()
+    expect(buyOnlySub.saleTonSharePercent).toBeNull()
+    expect(buyOnlySub.saleAmountsByCurrency).toEqual([])
+    expect(custLineage!.upstreamPurchases.map((u) => u.folioContractId)).toContain(buyOnlyB.id)
+    expect(custLineage!.downstreamSales.map((s) => s.folioContractId)).toContain(saleA.id)
+    // Sales-only denominator remains strictly 20t from deal-alpha-1 (never polluted by purchase-only sub-business)
+    expect(custLineage!.attribution.shareSummary.tonnage.totalTon).toBe(20)
+
+    // 2. Single-deal anchor on deal-alpha-1 MUST also keep deal-alpha-buy-only in top attribution switcher
+    const dealALineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-1',
+    })
+    expect(dealALineage).not.toBeNull()
+    expect(dealALineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual([
+      'deal-alpha-1',
+      'deal-alpha-buy-only',
+    ])
+
+    // 3. Single-deal anchor on purchase-only deal-alpha-buy-only works identically
+    const dealBLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-buy-only',
+    })
+    expect(dealBLineage).not.toBeNull()
+    expect(dealBLineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual([
+      'deal-alpha-1',
+      'deal-alpha-buy-only',
+    ])
+    expect(dealBLineage!.upstreamPurchases.map((u) => u.folioContractId)).toContain(buyOnlyB.id)
+  })
+
+  it('[Item #22 Blocker #2 Regression] prevents double-counting cross-sub-business unsplit costs at sub-business level while keeping customer total and order-allocated splits exact', async () => {
+    const { pool, saleA, buyShared, batchA } = await createFixturePool()
+
+    // Clear default fixture costs so exact amounts (300 / 100 / 120 + 80) are asserted cleanly
+    await pool.query(`
+      DELETE FROM public.other_cost_order_allocations;
+      DELETE FROM public.other_cost_contracts;
+      DELETE FROM public.other_cost_entries;
+      DELETE FROM public.other_cost_items;
+    `)
+
+    // Create sub-business B (deal-alpha-2) with saleA2 & batchA2 under the same customer fg-alpha
+    await pool.query(`
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-alpha-2', 'DL-A-002', '阿尔法华南子业务', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+    const saleA2 = await createFolioContract(pool, {
+      title: '阿尔法华南销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 100000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        {
+          productId: 'fp-oil',
+          agreedQuantity: 500,
+          agreedUnit: '箱',
+          unitWeightKg: 20,
+          unitPrice: 200,
+          taxBasis: 'tax_inclusive',
+        },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency)
+       VALUES ('lc-sale-a2', 'deal-alpha-2', 'sale', $1, $2, $3, 'user-1', 'CNY')`,
+      [saleA2.code, saleA2.title, saleA2.id],
+    )
+    const batchA2 = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-04-28',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 250,
+          orderedQtyTon: 5,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 250, allocatedOrderedQtyTon: 5 },
+            { contractDirection: 'sale', folioContractId: saleA2.id, allocatedOrderedBoxQty: 250, allocatedOrderedQtyTon: 5 },
+          ],
+        },
+      ],
+    })
+
+    // 1) Unsplit 300 CNY cost shared across saleA (deal-alpha-1) and saleA2 (deal-alpha-2)
+    await pool.query(
+      `INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by)
+       VALUES ('cost-shared-ab', 'BC-SHARE-300', NULL, NULL, 'inspection', '跨子业务共享未拆分费用', 'CNY', 'contract_only', 'company');
+       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount)
+       VALUES ('ce-shared-ab', 'cost-shared-ab', 'actual', 300.00);
+       INSERT INTO public.other_cost_contracts (id, cost_item_id, legal_contract_id, folio_contract_id) VALUES
+         ('occ-shared-a', 'cost-shared-ab', 'lc-sale-a', $1),
+         ('occ-shared-b', 'cost-shared-ab', 'lc-sale-a2', $2);`,
+      [saleA.id, saleA2.id],
+    )
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+
+    const custSharedOnly = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: 'group:fg-alpha',
+      batchLimit: 20,
+    })
+    const dealASharedOnly = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-1',
+    })
+    const dealBSharedOnly = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-2',
+    })
+
+    // Customer-level total MUST count 300.00 once
+    expect(custSharedOnly!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '300.00', itemCount: 1 },
+    ])
+    // Neither sub-business A nor sub-business B may double-count the unsplit 300.00 — 100% consistent with single-deal queries!
+    const sbACust = custSharedOnly!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-1')!
+    const sbBCust = custSharedOnly!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-2')!
+    expect(sbACust.costSummaryByBorneAndCurrency).toEqual([])
+    expect(sbBCust.costSummaryByBorneAndCurrency).toEqual([])
+    expect(dealASharedOnly!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(dealBSharedOnly!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(
+      dealASharedOnly!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-1')!
+        .costSummaryByBorneAndCurrency,
+    ).toEqual([])
+    expect(
+      dealBSharedOnly!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-2')!
+        .costSummaryByBorneAndCurrency,
+    ).toEqual([])
+
+    // 2) Add a single-sub-business cost (100 CNY on saleA) and an explicitly order-allocated split cost (120 CNY to batchA + 80 CNY to batchA2)
+    await pool.query(
+      `INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by) VALUES
+         ('cost-a-only', 'BC-A-100', 'deal-alpha-1', 'lc-sale-a', 'sample', '子业务A专属费', 'CNY', 'contract_only', 'company'),
+         ('cost-split-ab', 'BC-SPLIT-200', NULL, NULL, 'freight', '按单拆分跨子业务运费', 'CNY', 'order_allocated', 'company');
+       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount) VALUES
+         ('ce-a-only', 'cost-a-only', 'actual', 100.00),
+         ('ce-split-ab', 'cost-split-ab', 'actual', 200.00);
+       INSERT INTO public.other_cost_order_allocations (id, cost_item_id, dispatch_batch_id, fulfillment_line_id, allocated_amount) VALUES
+         ('oca-split-a', 'cost-split-ab', $1, $2, 120.00),
+         ('oca-split-b', 'cost-split-ab', $3, $4, 80.00);`,
+      [batchA.dispatchBatchId, batchA.lineIds[0], batchA2.dispatchBatchId, batchA2.lineIds[0]],
+    )
+
+    const custFull = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: 'group:fg-alpha',
+      batchLimit: 20,
+    })
+    const dealAFull = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-1',
+    })
+    const dealBFull = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-2',
+    })
+
+    // Customer total = 300 + 100 + 200 = 600.00 (3 items)
+    expect(custFull!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '600.00', itemCount: 3 },
+    ])
+    // Sub-business A = 100 (own) + 120 (order-allocated) = 220.00 (unsplit 300 excluded)
+    const sbAFull = custFull!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-1')!
+    const sbBFull = custFull!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-2')!
+    expect(sbAFull.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '220.00', itemCount: 2 },
+    ])
+    // Sub-business B = 80 (order-allocated) = 80.00 (unsplit 300 excluded)
+    expect(sbBFull.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '80.00', itemCount: 1 },
+    ])
+    // Exact parity with single-deal queries
+    expect(dealAFull!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual(sbAFull.costSummaryByBorneAndCurrency)
+    expect(dealBFull!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual(sbBFull.costSummaryByBorneAndCurrency)
+  })
 })
