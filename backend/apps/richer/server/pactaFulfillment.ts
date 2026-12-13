@@ -15,7 +15,8 @@ import {
   resolveFulfillmentLinePairing,
   type PactaContractFulfillmentProgress,
 } from '@trada/core-db/pacta-fulfillment'
-import { isTonUnit, resolveLocalSourceId } from '@trada/core-db/folio-read'
+import { acquireFulfillmentFinanceLocks } from '@trada/core-db/folio-master'
+import { isTonUnit, resolveLocalSourceId, safeCoreTableColumns, safeCoreTableExists } from '@trada/core-db/folio-read'
 import type {
   ContractEvidenceDocumentInput,
   ResolveVarianceSpecialLossInput,
@@ -94,10 +95,7 @@ function boxesToTonDec(boxes: number | null, unitWeightKg: number | null): strin
  * never aborts an active PostgreSQL transaction; works identically on real PostgreSQL and pg-mem.
  */
 export async function hasPactaTables(queryable: Queryable): Promise<boolean> {
-  return queryable
-    .query('select 1 from pacta.fulfillment_lines limit 0')
-    .then(() => true)
-    .catch(() => false)
+  return safeCoreTableExists(queryable, 'pacta', 'fulfillment_lines')
 }
 
 function summarizeContractProgress(
@@ -597,6 +595,270 @@ function buildFrozenSettlementSnapshot(
   }
 }
 
+function inPlaceholders(count: number, startIndex = 1): string {
+  return Array.from({ length: count }, (_, idx) => `$${startIndex + idx}`).join(', ')
+}
+
+function toDateOnly(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  if (value instanceof Date) {
+    const year = value.getFullYear()
+    const month = String(value.getMonth() + 1).padStart(2, '0')
+    const day = String(value.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+  const str = String(value).trim()
+  return str.length >= 10 ? str.slice(0, 10) : str || null
+}
+
+type BatchSettlementLockIndex = {
+  lockedExecutionIds: Set<string>
+  lockedPeriodsByContractId: Map<string, Array<{ periodStart: string; periodEnd: string }>>
+}
+
+async function loadBatchSettlementLocks(
+  queryable: Queryable,
+  executionIds: readonly string[],
+  contractIds: readonly string[],
+): Promise<BatchSettlementLockIndex> {
+  const uniqueExecIds = [...new Set(executionIds.filter(Boolean))]
+  const uniqueContractIds = [...new Set(contractIds.filter(Boolean))]
+  const lockedExecutionIds = new Set<string>()
+  const lockedPeriodsByContractId = new Map<string, Array<{ periodStart: string; periodEnd: string }>>()
+
+  const [lineRes, periodRes] = await Promise.all([
+    uniqueExecIds.length > 0
+      ? queryable.query<QueryResultRow & { execution_id: string }>(
+          `select distinct sl.execution_id
+           from settlement_lines sl
+           join settlement_revisions sr on sr.id = sl.revision_id
+           join settlement_periods sp on sp.id = sr.period_id
+           where sl.execution_id in (${inPlaceholders(uniqueExecIds.length)}) and sp.status = 'confirmed'`,
+          uniqueExecIds,
+        )
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { execution_id: string }> }),
+    uniqueContractIds.length > 0
+      ? queryable.query<
+          QueryResultRow & {
+            legal_contract_id: string
+            period_start: Date | string
+            period_end: Date | string
+          }
+        >(
+          `select legal_contract_id, period_start, period_end
+           from settlement_periods
+           where legal_contract_id in (${inPlaceholders(uniqueContractIds.length)})
+             and status = 'confirmed'`,
+          uniqueContractIds,
+        )
+      : Promise.resolve({
+          rows: [] as Array<
+            QueryResultRow & {
+              legal_contract_id: string
+              period_start: Date | string
+              period_end: Date | string
+            }
+          >,
+        }),
+  ])
+
+  for (const row of lineRes.rows) {
+    if (row.execution_id) lockedExecutionIds.add(String(row.execution_id))
+  }
+  for (const row of periodRes.rows) {
+    const cid = String(row.legal_contract_id)
+    const start = toDateOnly(row.period_start)
+    const end = toDateOnly(row.period_end)
+    if (!start || !end) continue
+    const list = lockedPeriodsByContractId.get(cid) ?? []
+    list.push({ periodStart: start, periodEnd: end })
+    lockedPeriodsByContractId.set(cid, list)
+  }
+
+  return { lockedExecutionIds, lockedPeriodsByContractId }
+}
+
+function isLockedInBatchSettlementIndex(
+  index: BatchSettlementLockIndex,
+  executionId: string | null,
+  contractIds: readonly string[],
+  executionDate: string,
+): boolean {
+  if (executionId && index.lockedExecutionIds.has(executionId)) return true
+  const dateOnly = toDateOnly(executionDate) ?? executionDate
+  for (const cid of contractIds) {
+    const periods = index.lockedPeriodsByContractId.get(cid)
+    if (!periods) continue
+    for (const p of periods) {
+      if (dateOnly >= p.periodStart && dateOnly <= p.periodEnd) return true
+    }
+  }
+  return false
+}
+
+type ExecutionExtraFinanceLockIndex = {
+  lockedExecutionIds: Set<string>
+  lockedFulfillmentLineIds: Set<string>
+}
+
+async function loadExecutionExtraFinanceLocks(
+  client: Queryable,
+  executionIds: readonly string[],
+  fulfillmentLineIds: readonly string[],
+): Promise<ExecutionExtraFinanceLockIndex> {
+  const uniqueExecIds = [...new Set(executionIds.filter(Boolean))]
+  const uniqueLineIds = [...new Set(fulfillmentLineIds.filter(Boolean))]
+  const lockedExecutionIds = new Set<string>()
+  const lockedFulfillmentLineIds = new Set<string>()
+  if (!uniqueExecIds.length && !uniqueLineIds.length) {
+    return { lockedExecutionIds, lockedFulfillmentLineIds }
+  }
+
+  const [hasStmtLines, hasInvAllocs, hasPayAllocs, hasProjections, hasReminders] = await Promise.all([
+    uniqueExecIds.length > 0 ? safeCoreTableExists(client, 'public', 'ar_ap_statement_lines') : Promise.resolve(false),
+    uniqueExecIds.length > 0 ? safeCoreTableExists(client, 'public', 'ar_ap_invoice_allocations') : Promise.resolve(false),
+    uniqueExecIds.length > 0 ? safeCoreTableExists(client, 'public', 'ar_ap_payment_allocations') : Promise.resolve(false),
+    uniqueLineIds.length > 0 ? safeCoreTableExists(client, 'pacta', 'order_finance_status_projections') : Promise.resolve(false),
+    uniqueExecIds.length > 0 ? safeCoreTableExists(client, 'public', 'payment_reminder_settlements') : Promise.resolve(false),
+  ])
+
+  const reminderKeys = hasReminders
+    ? uniqueExecIds.flatMap((id) => [`exec-pay:${id}`, `exec-rec:${id}`])
+    : []
+
+  const [stmtRes, invRes, payRes, projRes, remRes] = await Promise.all([
+    hasStmtLines
+      ? client
+          .query<QueryResultRow & { source_id: string }>(
+            `select distinct sl.source_id
+             from ar_ap_statement_lines sl
+             join ar_ap_statements s on s.id = sl.statement_id
+             where sl.is_active_head = true
+               and s.status = 'confirmed'
+               and sl.source_type in ('execution_sale', 'execution_purchase')
+               and sl.source_id in (${inPlaceholders(uniqueExecIds.length)})`,
+            uniqueExecIds,
+          )
+          .catch(() => ({ rows: [] as Array<QueryResultRow & { source_id: string }> }))
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { source_id: string }> }),
+    hasInvAllocs
+      ? client
+          .query<QueryResultRow & { source_id: string }>(
+            `select distinct ia.source_id
+             from ar_ap_invoice_allocations ia
+             join ar_ap_invoices i on i.id = ia.invoice_id
+             where ia.is_active = true
+               and i.status <> 'voided'
+               and ia.source_type in ('execution_sale', 'execution_purchase')
+               and ia.source_id in (${inPlaceholders(uniqueExecIds.length)})`,
+            uniqueExecIds,
+          )
+          .catch(() => ({ rows: [] as Array<QueryResultRow & { source_id: string }> }))
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { source_id: string }> }),
+    hasPayAllocs
+      ? client
+          .query<QueryResultRow & { source_id: string }>(
+            `select distinct pa.source_id
+             from ar_ap_payment_allocations pa
+             join ar_ap_payments p on p.id = pa.payment_id
+             where pa.is_active = true
+               and p.status <> 'voided'
+               and pa.source_type in ('execution_sale', 'execution_purchase')
+               and pa.source_id in (${inPlaceholders(uniqueExecIds.length)})`,
+            uniqueExecIds,
+          )
+          .catch(() => ({ rows: [] as Array<QueryResultRow & { source_id: string }> }))
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { source_id: string }> }),
+    hasProjections
+      ? client
+          .query<QueryResultRow & { target_id: string }>(
+            `select distinct target_id
+             from pacta.order_finance_status_projections
+             where target_kind = 'fulfillment_line'
+               and target_id in (${inPlaceholders(uniqueLineIds.length)})
+               and is_locked = true`,
+            uniqueLineIds,
+          )
+          .catch(() => ({ rows: [] as Array<QueryResultRow & { target_id: string }> }))
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { target_id: string }> }),
+    hasReminders && reminderKeys.length > 0
+      ? client
+          .query<QueryResultRow & { reminder_key: string }>(
+            `select reminder_key
+             from payment_reminder_settlements
+             where reminder_key in (${inPlaceholders(reminderKeys.length)})`,
+            reminderKeys,
+          )
+          .catch(() => ({ rows: [] as Array<QueryResultRow & { reminder_key: string }> }))
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { reminder_key: string }> }),
+  ])
+
+  for (const r of stmtRes.rows) if (r.source_id) lockedExecutionIds.add(String(r.source_id))
+  for (const r of invRes.rows) if (r.source_id) lockedExecutionIds.add(String(r.source_id))
+  for (const r of payRes.rows) if (r.source_id) lockedExecutionIds.add(String(r.source_id))
+  for (const r of projRes.rows) if (r.target_id) lockedFulfillmentLineIds.add(String(r.target_id))
+  for (const r of remRes.rows) {
+    const key = String(r.reminder_key ?? '')
+    if (key.startsWith('exec-pay:')) lockedExecutionIds.add(key.slice('exec-pay:'.length))
+    else if (key.startsWith('exec-rec:')) lockedExecutionIds.add(key.slice('exec-rec:'.length))
+  }
+
+  return { lockedExecutionIds, lockedFulfillmentLineIds }
+}
+
+type AllocationMetadataRow = {
+  fulfillmentRole: string | null
+  costSourceMode: string | null
+  explicitFxRate: string | null
+  targetWarehouseFolioId: string | null
+}
+
+async function loadBatchAllocationMetadata(
+  client: Queryable,
+  allocationIds: readonly string[],
+): Promise<Map<string, AllocationMetadataRow>> {
+  const uniqueIds = [...new Set(allocationIds.filter(Boolean))]
+  const result = new Map<string, AllocationMetadataRow>()
+  if (!uniqueIds.length) return result
+
+  const cols = await safeCoreTableColumns(client, 'pacta', 'contract_allocations')
+  const selectParts = ['id']
+  const hasRole = cols.has('fulfillment_role')
+  const hasCostMode = cols.has('cost_source_mode')
+  const hasFx = cols.has('explicit_fx_rate')
+  const hasWh = cols.has('target_warehouse_folio_id')
+  if (!hasRole && !hasCostMode && !hasFx && !hasWh) return result
+
+  if (hasRole) selectParts.push('fulfillment_role')
+  if (hasCostMode) selectParts.push('cost_source_mode')
+  if (hasFx) selectParts.push('explicit_fx_rate')
+  if (hasWh) selectParts.push('target_warehouse_folio_id')
+
+  const res = await client.query<
+    QueryResultRow & {
+      id: string
+      fulfillment_role?: string | null
+      cost_source_mode?: string | null
+      explicit_fx_rate?: string | number | null
+      target_warehouse_folio_id?: string | null
+    }
+  >(
+    `select ${selectParts.join(', ')}
+     from pacta.contract_allocations
+     where id in (${inPlaceholders(uniqueIds.length)})`,
+    uniqueIds,
+  )
+  for (const row of res.rows) {
+    result.set(String(row.id), {
+      fulfillmentRole: row.fulfillment_role ?? null,
+      costSourceMode: row.cost_source_mode ?? null,
+      explicitFxRate: row.explicit_fx_rate != null ? String(row.explicit_fx_rate) : null,
+      targetWarehouseFolioId: row.target_warehouse_folio_id ?? null,
+    })
+  }
+  return result
+}
+
 async function isExecutionSettlementLocked(
   client: Queryable,
   executionId: string | null,
@@ -759,6 +1021,7 @@ export async function syncPactaFulfillmentsWithClient(
   }
 
   const rawFeed = await listRicherFulfillmentFeed(client, {
+    folioContractId: input.folioContractId,
     vehicleGroupId: input.vehicleGroupId,
     includeUnpickedOrders: false,
   })
@@ -770,6 +1033,51 @@ export async function syncPactaFulfillmentsWithClient(
       )
     : rawFeed
   if (!feed.length) {
+    return {
+      createdCount: 0,
+      updatedCount: 0,
+      unchangedCount: 0,
+      pendingQuoteCount: 0,
+      skippedLockedCount: 0,
+      executionIds: [],
+    }
+  }
+
+  // Acquire deterministic fulfillment finance locks BEFORE reading mutable financial state or writing executions
+  const batchIds = [...new Set(feed.map((item) => item.dispatchBatchId).filter(Boolean))]
+  await acquireFulfillmentFinanceLocks(client, batchIds)
+
+  // Re-verify batch & fulfillment-line liveness after acquiring locks so concurrently soft-deleted rows are skipped
+  const [batchCols, lineCols, execCols] = await Promise.all([
+    safeCoreTableColumns(client, 'pacta', 'dispatch_batches'),
+    safeCoreTableColumns(client, 'pacta', 'fulfillment_lines'),
+    safeCoreTableColumns(client, 'public', 'executions'),
+  ])
+  const feedLineIds = [...new Set(feed.map((item) => item.fulfillmentLineId).filter(Boolean))]
+  const [aliveBatchRes, aliveLineRes] = await Promise.all([
+    batchIds.length > 0
+      ? client.query<QueryResultRow & { id: string }>(
+          batchCols.has('deleted_at')
+            ? `select id from pacta.dispatch_batches where id in (${inPlaceholders(batchIds.length)}) and deleted_at is null`
+            : `select id from pacta.dispatch_batches where id in (${inPlaceholders(batchIds.length)})`,
+          batchIds,
+        )
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { id: string }> }),
+    feedLineIds.length > 0
+      ? client.query<QueryResultRow & { id: string }>(
+          lineCols.has('deleted_at')
+            ? `select id from pacta.fulfillment_lines where id in (${inPlaceholders(feedLineIds.length)}) and deleted_at is null`
+            : `select id from pacta.fulfillment_lines where id in (${inPlaceholders(feedLineIds.length)})`,
+          feedLineIds,
+        )
+      : Promise.resolve({ rows: [] as Array<QueryResultRow & { id: string }> }),
+  ])
+  const aliveBatchIds = new Set(aliveBatchRes.rows.map((r) => String(r.id)))
+  const aliveLineIds = new Set(aliveLineRes.rows.map((r) => String(r.id)))
+  const liveFeed = feed.filter(
+    (item) => aliveBatchIds.has(item.dispatchBatchId) && aliveLineIds.has(item.fulfillmentLineId),
+  )
+  if (!liveFeed.length) {
     return {
       createdCount: 0,
       updatedCount: 0,
@@ -799,6 +1107,30 @@ export async function syncPactaFulfillmentsWithClient(
     }
   }
 
+  // Batch-load allocation metadata & 5-level financial locks once before iterating feed items
+  const allFeedAllocationIds = liveFeed.flatMap((item) => [
+    ...item.purchaseAllocations.map((a) => a.allocationId),
+    ...item.saleAllocations.map((a) => a.allocationId),
+  ])
+  const allRelevantContractIds = [
+    ...new Set(
+      liveFeed
+        .flatMap((item) => [
+          ...item.purchaseAllocations.map((a) => contractByFolioId.get(a.folioContractId)?.id ?? null),
+          ...item.saleAllocations.map((a) => contractByFolioId.get(a.folioContractId)?.id ?? null),
+        ])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  const syncedExecutionIds = existingExecutions
+    .filter((e) => Boolean(e.pactaSyncKey))
+    .map((e) => e.id)
+  const [allocMetaById, batchSettlementLocks, extraFinanceLocks] = await Promise.all([
+    loadBatchAllocationMetadata(client, allFeedAllocationIds),
+    loadBatchSettlementLocks(client, syncedExecutionIds, allRelevantContractIds),
+    loadExecutionExtraFinanceLocks(client, syncedExecutionIds, feedLineIds),
+  ])
+
   const productCache = new Map<string, string | null>()
   const resolveProduct = async (folioProductId: string) => {
     if (productCache.has(folioProductId)) return productCache.get(folioProductId)!
@@ -814,7 +1146,7 @@ export async function syncPactaFulfillmentsWithClient(
   let skippedLockedCount = 0
   const executionIds: string[] = []
 
-  for (const item of feed) {
+  for (const item of liveFeed) {
     const units = pairFeedItemAllocations(item)
     const localProductId = await resolveProduct(item.productId)
 
@@ -854,31 +1186,18 @@ export async function syncPactaFulfillmentsWithClient(
 
       const evaluated = evaluateUnitPricing(unit, purchaseContract, saleContract, localProductId)
 
-      // Pull allocation-level role/cost metadata from pacta.contract_allocations up front so MWAC mode can resolve cost
+      // Pull allocation-level role/cost metadata from batch-loaded pacta.contract_allocations map
       let purchaseRole = 'direct_fulfillment'
       let costSourceMode = 'contract_tier'
       let explicitFxRate: string | null = null
       let targetWhId: string | null = null
       const metaAllocId = unit.purchaseAllocationId ?? unit.saleAllocationId
       if (metaAllocId) {
-        const allocMeta = (
-          await client
-            .query<{
-              fulfillment_role?: string | null
-              cost_source_mode?: string | null
-              explicit_fx_rate?: string | null
-              target_warehouse_folio_id?: string | null
-            }>(
-              `select fulfillment_role, cost_source_mode, explicit_fx_rate, target_warehouse_folio_id
-               from pacta.contract_allocations where id = $1 limit 1`,
-              [metaAllocId],
-            )
-            .catch(() => ({ rows: [] }))
-        ).rows[0]
-        if (allocMeta?.fulfillment_role) purchaseRole = allocMeta.fulfillment_role
-        if (allocMeta?.cost_source_mode) costSourceMode = allocMeta.cost_source_mode
-        if (allocMeta?.explicit_fx_rate != null) explicitFxRate = String(allocMeta.explicit_fx_rate)
-        if (allocMeta?.target_warehouse_folio_id) targetWhId = allocMeta.target_warehouse_folio_id
+        const allocMeta = allocMetaById.get(metaAllocId)
+        if (allocMeta?.fulfillmentRole) purchaseRole = allocMeta.fulfillmentRole
+        if (allocMeta?.costSourceMode) costSourceMode = allocMeta.costSourceMode
+        if (allocMeta?.explicitFxRate != null) explicitFxRate = allocMeta.explicitFxRate
+        if (allocMeta?.targetWarehouseFolioId) targetWhId = allocMeta.targetWarehouseFolioId
       }
 
       if (evaluated.missingQuoteDirection || evaluated.hasCurrencyConflict) {
@@ -887,7 +1206,12 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       const contractIds = [purchaseContract?.id, saleContract?.id].filter((id): id is string => Boolean(id))
-      if (await isExecutionSettlementLocked(client, existing?.id ?? null, contractIds, evaluated.executionDate)) {
+      const lockedBySettlementOrFinance =
+        isLockedInBatchSettlementIndex(batchSettlementLocks, existing?.id ?? null, contractIds, evaluated.executionDate)
+        || (existing !== null && isLockedInBatchSettlementIndex(batchSettlementLocks, existing.id, contractIds, existing.executionDate))
+        || (existing !== null && extraFinanceLocks.lockedExecutionIds.has(existing.id))
+        || extraFinanceLocks.lockedFulfillmentLineIds.has(item.fulfillmentLineId)
+      if (lockedBySettlementOrFinance) {
         skippedLockedCount++
         if (existing) executionIds.push(existing.id)
         continue
@@ -1215,6 +1539,43 @@ export async function syncPactaFulfillmentsWithClient(
         continue
       }
 
+      // Pre-write lock & liveness guard: validate monthly lock and row existence BEFORE mutating executions
+      const lockedExistingMonth = await isExecutionMonthLocked(client, {
+        executionId: existing.id,
+        dealId,
+        purchaseContractId: purchaseContract?.id ?? null,
+        saleContractId: saleContract?.id ?? null,
+        executionDate: existing.executionDate,
+        currency: execCurrency,
+      })
+      const lockedTargetMonth =
+        !lockedExistingMonth && evaluated.executionDate.slice(0, 7) !== existing.executionDate.slice(0, 7)
+          ? await isExecutionMonthLocked(client, {
+              executionId: existing.id,
+              dealId,
+              purchaseContractId: purchaseContract?.id ?? null,
+              saleContractId: saleContract?.id ?? null,
+              executionDate: evaluated.executionDate,
+              currency: execCurrency,
+            })
+          : false
+      if (lockedExistingMonth || lockedTargetMonth) {
+        skippedLockedCount++
+        executionIds.push(existing.id)
+        continue
+      }
+
+      const liveExecRes = await client.query(
+        execCols.has('deleted_at')
+          ? 'select id from executions where id = $1 and deleted_at is null for update'
+          : 'select id from executions where id = $1 for update',
+        [existing.id],
+      )
+      if (!liveExecRes.rowCount) {
+        skippedLockedCount++
+        continue
+      }
+
       await client.query(
         `update executions set
           deal_id = $2,
@@ -1299,17 +1660,7 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       if (!financialUnchanged || existing.settlementQtyStatus !== evaluated.settlementQtyStatus) {
-        const lockedMonth = await isExecutionMonthLocked(client, {
-          executionId: existing.id,
-          dealId,
-          purchaseContractId: purchaseContract?.id ?? null,
-          saleContractId: saleContract?.id ?? null,
-          executionDate: existing.executionDate,
-          currency: execCurrency,
-        })
-        if (!lockedMonth) {
-          await insertSnapshot(client, nextSnapshot)
-        }
+        await insertSnapshot(client, nextSnapshot)
       }
       await audit(client, actor, 'execution.pacta_resynced', 'execution', existing.id)
       updatedCount++
@@ -1336,10 +1687,7 @@ export async function updateContractQuotaDeductionBasis(
   if (!(QUOTA_DEDUCTION_BASES as readonly string[]).includes(basis)) {
     throw new HttpError(400, '合同扣量口径无效')
   }
-  const hasFolioContractProducts = await pool
-    .query('select 1 from folio.contract_products limit 0')
-    .then(() => true)
-    .catch(() => false)
+  const hasFolioContractProducts = await safeCoreTableExists(pool, 'folio', 'contract_products')
   const hasPacta = await hasPactaTables(pool)
   return withTransaction(pool, async (client) => {
     const ownerWhere =
@@ -1456,6 +1804,12 @@ export async function buildFulfillmentOverview(
     }
   }
 
+  const overviewExecutionIds = visibleExecutions
+    .filter((exec) => Boolean(exec.pactaSyncKey))
+    .map((exec) => exec.id)
+  const overviewContractIds = allContracts.map((c) => c.id)
+  const overviewSettlementLocks = await loadBatchSettlementLocks(pool, overviewExecutionIds, overviewContractIds)
+
   const items: RicherFulfillmentSyncItem[] = []
   const vehicleAccumulator = new Map<
     string,
@@ -1527,7 +1881,12 @@ export async function buildFulfillmentOverview(
         syncStatus = 'ready_to_sync'
       } else {
         const contractIds = [purchaseContract?.id, saleContract?.id].filter((id): id is string => Boolean(id))
-        const locked = await isExecutionSettlementLocked(pool, existing.id, contractIds, evaluated.executionDate)
+        const locked = isLockedInBatchSettlementIndex(
+          overviewSettlementLocks,
+          existing.id,
+          contractIds,
+          evaluated.executionDate,
+        )
         const changed =
           existing.profitSnapshot.revenueAmount !== expectedRevenue
           || existing.profitSnapshot.purchaseCostAmount !== expectedPurchaseCost

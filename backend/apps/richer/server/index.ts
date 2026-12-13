@@ -10,7 +10,6 @@ import { FileDocumentStorage } from './documentStorage.js'
 import { createContractVisionPreparer } from './contractVision.js'
 import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
-import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import { PostgresInputDraftRepository } from './inputDraftRepository.js'
 import { ensureArApSchema } from './arApSchemaBootstrap.js'
 
@@ -20,9 +19,6 @@ const pool = new pg.Pool({ connectionString: config.databaseUrl })
 await ensureCoreSchema(pool)
 await ensureArApSchema(pool).catch((error) => {
   console.warn('[richer-ar-ap-schema]', error instanceof Error ? error.message : String(error))
-})
-await syncFolioMasterDataToRicher(pool).catch((error) => {
-  console.warn('[richer-folio-master-sync]', error instanceof Error ? error.message : String(error))
 })
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)

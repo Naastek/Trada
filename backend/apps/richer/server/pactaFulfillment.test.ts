@@ -1503,4 +1503,144 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('executes ONLY 1 external watermark probe per GET /api/bootstrap and blocks pre-write mutation on monthly-locked executions', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-knife2-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+      const executedSql: string[] = []
+      const origQuery = pool.query.bind(pool)
+      pool.query = ((sql: unknown, ...rest: unknown[]) => {
+        const text = typeof sql === 'string' ? sql : (sql as { text?: string })?.text ?? ''
+        executedSql.push(text)
+        return origQuery(sql as never, ...(rest as never[]))
+      }) as typeof pool.query
+
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: {
+          platformAuthMode: 'required',
+          verifyPlatformAccess: async () => ({
+            moduleKey: 'richer',
+            accountId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            isPlatformAdmin: true,
+          }),
+        },
+      })
+
+      // Warm up initial sync first
+      await repo.ensureExternalDataSynced()
+
+      // 1. Single GET /api/bootstrap (200) must run ONLY 1 external watermark probe across getBootstrapWatermark + ensureExternalDataSynced + listBusinessPortfolios
+      executedSql.length = 0
+      const bootRes = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(bootRes.headers.etag).toBeTruthy()
+      const watermarkProbeQueries = executedSql.filter(
+        (s) => /from\s+folio\.records/i.test(s) && /count\(\*\)/i.test(s),
+      )
+      expect(watermarkProbeQueries).toHaveLength(1)
+
+      // 2. Single reportingSummary call must also run ONLY 1 external watermark probe despite nested listParties + listProducts
+      executedSql.length = 0
+      await repo.reportingSummary(admin)
+      const reportWatermarkQueries = executedSql.filter(
+        (s) => /from\s+folio\.records/i.test(s) && /count\(\*\)/i.test(s),
+      )
+      expect(reportWatermarkQueries).toHaveLength(1)
+
+      // 3. Pre-write monthly lock guard: create deal + contract + synced execution, lock month via verified_profit_declarations, then update Pacta receipt
+      await pool.query(`
+        ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS month date;
+        ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS currency text;
+      `)
+      const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+      clearCoreSchemaCache(pool)
+
+      const folioSale = await createFolioContract(pool, {
+        title: '月锁保护销售合同 ML-01',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['f-own-1'],
+        counterpartyEntityIds: ['f-cust-1'],
+        currency: 'CNY',
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          { productId: 'f-prod-1', agreedQuantity: 1000, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 100000, taxRate: 13 },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+      const deal = await repo.createDeal({ name: '月锁保护业务', customerGroupId: 'grp-1', customerPartyId: 'cust-1', productId: 'prod-1', ownerAuthUserId: admin.authUserId }, admin)
+      await repo.ensureExternalDataSynced()
+      const lcSale = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+      await pool.query(`UPDATE legal_contracts SET deal_id = $1, status = 'effective' WHERE id = $2`, [deal.id, lcSale.id])
+
+      const batch = await createPactaOrderBatch(pool, {
+        businessType: 'normal_trade',
+        orderDate: '2026-07-10',
+        actorAuthUserId: admin.authUserId,
+        lines: [
+          {
+            productId: 'f-prod-1',
+            packageUnit: '箱',
+            unitWeightKg: 10,
+            orderedBoxQty: 100,
+            allocations: [{ contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 }],
+          },
+        ],
+      })
+      await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+        pickupDate: '2026-07-10',
+        shippingDate: '2026-07-10',
+        arrivalDate: '2026-07-12',
+        vehicles: [
+          {
+            vehicleNumber: '沪A99999',
+            lineUpdates: [{ fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 100 }],
+          },
+        ],
+      })
+
+      const syncInitial = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+      expect(syncInitial.createdCount).toBe(1)
+      const execId = syncInitial.executionIds[0]!
+
+      // Lock 2026-07 CNY on this deal via verified_profit_declarations
+      await pool.query(
+        `INSERT INTO verified_profit_declarations (id, deal_id, month, currency) VALUES ('vpd-lock-2026-07', $1, '2026-07-01', 'CNY')`,
+        [deal.id],
+      )
+
+      // Update Pacta receipt to 80 boxes (would otherwise mutate executions.received_quantity & quantity)
+      await recordPactaReceipt(pool, batch.lineIds[0]!, {
+        receivedBoxQty: 80,
+        actualReceivedDate: '2026-07-15',
+      })
+
+      const syncAfterLock = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+      expect(syncAfterLock.updatedCount).toBe(0)
+      expect(syncAfterLock.skippedLockedCount).toBeGreaterThanOrEqual(1)
+
+      // Verify executions row was NEVER mutated before monthly lock check
+      const execRow = (
+        await pool.query<{ quantity: string; received_quantity: string | null; settlement_qty_status: string }>(
+          'select quantity, received_quantity, settlement_qty_status from executions where id = $1',
+          [execId],
+        )
+      ).rows[0]!
+      expect(Number(execRow.quantity)).toBe(100)
+      expect(execRow.received_quantity).toBeNull()
+      expect(execRow.settlement_qty_status).toBe('estimated_in_transit')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

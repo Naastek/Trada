@@ -23,7 +23,7 @@ import {
   folioProductDisplayName,
 } from './folioFields.js'
 import { ensureContractHierarchyAndM2mSchema, ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
-import { safeCoreTableColumns } from './businessCosts.js'
+import { safeCoreTableColumns, safeCoreTableExists } from './businessCosts.js'
 import { isMissingRelationOrSchemaError } from './allocationPairing.js'
 
 export type PactaSourceKind = 'pacta_native' | 'formdesk_sync' | 'historical_import'
@@ -2887,13 +2887,7 @@ export async function listRicherFulfillmentFeed(
     includeUnpickedOrders?: boolean
   } = {},
 ): Promise<RicherFulfillmentFeedItem[]> {
-  const hasPacta = await client
-    .query(`SELECT 1 FROM pacta.fulfillment_lines LIMIT 0`)
-    .then(() => true)
-    .catch((err) => {
-      if (isMissingRelationOrSchemaError(err)) return false
-      throw err
-    })
+  const hasPacta = await safeCoreTableExists(client, 'pacta', 'fulfillment_lines')
   if (!hasPacta) return []
 
   const conditions = [`db.fulfillment_status <> 'cancelled'`, `db.deleted_at IS NULL`, `fl.pickup_status <> 'cancelled'`]
@@ -2908,10 +2902,20 @@ export async function listRicherFulfillmentFeed(
     params.push(filters.vehicleGroupId)
   }
   if (filters.folioContractId) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM pacta.contract_allocations ca WHERE ca.fulfillment_line_id = fl.id AND ca.folio_contract_id = $${idx++} AND ca.allocation_status = 'confirmed')`,
-    )
-    params.push(filters.folioContractId)
+    const matchedLineRows = (
+      await client.query<QueryResultRow & { fulfillment_line_id: string }>(
+        `SELECT DISTINCT ca.fulfillment_line_id
+         FROM pacta.contract_allocations ca
+         WHERE ca.folio_contract_id = $1
+           AND ca.allocation_status = 'confirmed'`,
+        [filters.folioContractId],
+      )
+    ).rows
+    const matchedLineIds = matchedLineRows.map((r) => String(r.fulfillment_line_id)).filter(Boolean)
+    if (!matchedLineIds.length) return []
+    const placeholders = matchedLineIds.map(() => `$${idx++}`).join(', ')
+    conditions.push(`fl.id IN (${placeholders})`)
+    params.push(...matchedLineIds)
   }
 
   const rows = (

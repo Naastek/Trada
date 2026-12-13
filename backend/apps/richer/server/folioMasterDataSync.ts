@@ -16,6 +16,8 @@ import {
   isFolioOwnEntity,
   isFolioRecordActive,
   resolveLocalSourceId,
+  safeCoreTableColumns,
+  safeCoreTableExists,
 } from '@trada/core-db/folio-read'
 import type { Party } from './domain.js'
 import { withTransaction, type Queryable } from './postgresRepositoryHelpers.js'
@@ -28,6 +30,11 @@ type FolioMasterRow = QueryResultRow & {
   fields: Record<string, unknown> | null
   availability: string
   version: number
+  updated_at?: Date | string | null
+}
+
+export type SyncFolioMasterDataOptions = {
+  forceFullRepair?: boolean
 }
 
 type BindingRow = QueryResultRow & {
@@ -67,11 +74,15 @@ function recordedVersion(binding: BindingRow | undefined, folioId: string): numb
 }
 
 async function tableExists(client: Queryable, tableSql: string): Promise<boolean> {
-  return client.query(`select 1 from ${tableSql} limit 0`).then(() => true, () => false)
+  const dotIdx = tableSql.indexOf('.')
+  if (dotIdx > 0) {
+    return safeCoreTableExists(client, tableSql.slice(0, dotIdx), tableSql.slice(dotIdx + 1))
+  }
+  return safeCoreTableExists(client, 'public', tableSql)
 }
 
 async function hasAnyPartyReference(client: Queryable, partyId: string): Promise<boolean> {
-  const checks: Array<{ table: string; sql: string; params: unknown[] }> = [
+  const checks: Array<{ table: string; column?: string; sql: string; params: unknown[] }> = [
     { table: 'deal_leg_terms', sql: 'select 1 from deal_leg_terms where party_id=$1 limit 1', params: [partyId] },
     { table: 'trade_deals', sql: 'select 1 from trade_deals where customer_party_id=$1 limit 1', params: [partyId] },
     { table: 'legal_contracts', sql: 'select 1 from legal_contracts where party_id=$1 limit 1', params: [partyId] },
@@ -81,9 +92,18 @@ async function hasAnyPartyReference(client: Queryable, partyId: string): Promise
     { table: 'customer_titles', sql: 'select 1 from customer_titles where customer_party_id=$1 limit 1', params: [partyId] },
     { table: 'document_links', sql: "select 1 from document_links where linked_type='party' and linked_id=$1 limit 1", params: [partyId] },
     { table: 'folio_reference_snapshots', sql: "select 1 from folio_reference_snapshots where source_table='parties' and source_record_id=$1 limit 1", params: [partyId] },
+    { table: 'ar_ap_statements', column: 'party_id', sql: 'select 1 from ar_ap_statements where party_id=$1 limit 1', params: [partyId] },
+    { table: 'ar_ap_invoices', column: 'party_id', sql: 'select 1 from ar_ap_invoices where party_id=$1 limit 1', params: [partyId] },
+    { table: 'ar_ap_payments', column: 'party_id', sql: 'select 1 from ar_ap_payments where party_id=$1 limit 1', params: [partyId] },
+    { table: 'other_cost_items', column: 'payee_party_id', sql: 'select 1 from other_cost_items where payee_party_id=$1 limit 1', params: [partyId] },
   ]
   for (const check of checks) {
-    if (!(await tableExists(client, check.table))) continue
+    if (check.column) {
+      const cols = await safeCoreTableColumns(client, 'public', check.table)
+      if (!cols.has(check.column)) continue
+    } else if (!(await tableExists(client, check.table))) {
+      continue
+    }
     const res = await client.query(check.sql, check.params)
     if (res.rowCount) return true
   }
@@ -91,15 +111,22 @@ async function hasAnyPartyReference(client: Queryable, partyId: string): Promise
 }
 
 async function hasAnyProductReference(client: Queryable, productId: string): Promise<boolean> {
-  const checks: Array<{ table: string; sql: string; params: unknown[] }> = [
+  const checks: Array<{ table: string; column?: string; sql: string; params: unknown[] }> = [
     { table: 'trade_deals', sql: 'select 1 from trade_deals where product_id=$1 limit 1', params: [productId] },
     { table: 'legal_contract_products', sql: 'select 1 from legal_contract_products where product_id=$1 limit 1', params: [productId] },
     { table: 'legal_contract_revision_products', sql: 'select 1 from legal_contract_revision_products where product_id=$1 limit 1', params: [productId] },
     { table: 'contract_lines', sql: 'select 1 from contract_lines where product_id=$1 limit 1', params: [productId] },
+    { table: 'executions', column: 'product_id', sql: 'select 1 from executions where product_id=$1 limit 1', params: [productId] },
+    { table: 'warehouse_pool_cost_ledgers', column: 'product_id', sql: 'select 1 from warehouse_pool_cost_ledgers where product_id=$1 limit 1', params: [productId] },
     { table: 'folio_reference_snapshots', sql: "select 1 from folio_reference_snapshots where source_table='products' and source_record_id=$1 limit 1", params: [productId] },
   ]
   for (const check of checks) {
-    if (!(await tableExists(client, check.table))) continue
+    if (check.column) {
+      const cols = await safeCoreTableColumns(client, 'public', check.table)
+      if (!cols.has(check.column)) continue
+    } else if (!(await tableExists(client, check.table))) {
+      continue
+    }
     const res = await client.query(check.sql, check.params)
     if (res.rowCount) return true
   }
@@ -216,6 +243,33 @@ export async function ensureLocalProduct(client: PoolClient, folioProductId: str
 }
 
 const inFlightMasterSync = new WeakMap<Pool | PoolClient, Promise<void>>()
+const lastSyncedMasterDigests = new WeakMap<Pool | PoolClient, Map<string, string>>()
+
+function formatMasterRecordDigest(row: FolioMasterRow): string {
+  const updated =
+    row.updated_at instanceof Date
+      ? row.updated_at.toISOString()
+      : row.updated_at != null
+        ? String(row.updated_at)
+        : ''
+  return `${row.version ?? 0}:${updated}:${row.availability ?? ''}`
+}
+
+function bindingAlreadyUpToDate(
+  binding: BindingRow | undefined,
+  localId: string,
+  folioId: string,
+  version: number,
+  forceFullRepair: boolean,
+): boolean {
+  if (forceFullRepair || !binding) return false
+  return (
+    binding.source_id === localId &&
+    binding.folio_record_id === folioId &&
+    binding.status === 'active' &&
+    recordedVersion(binding, folioId) === version
+  )
+}
 
 /**
  * Idempotently aligns Richer's four local master-data tables (`customer_groups`,
@@ -228,32 +282,45 @@ const inFlightMasterSync = new WeakMap<Pool | PoolClient, Promise<void>>()
  *  - Safely removes 0-reference duplicate products and 0-reference ghost parties
  *    that mirror a Folio group name
  */
-export async function syncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<void> {
+export async function syncFolioMasterDataToRicher(
+  pool: Pool | PoolClient,
+  options?: SyncFolioMasterDataOptions,
+): Promise<void> {
+  const forceFullRepair = Boolean(options?.forceFullRepair)
   const existing = inFlightMasterSync.get(pool)
-  if (existing) return existing
-  const promise = runSyncFolioMasterDataToRicher(pool).finally(() => {
+  if (existing && !forceFullRepair) return existing
+  if (existing && forceFullRepair) {
+    await existing
+  }
+  const promise = runSyncFolioMasterDataToRicher(pool, { forceFullRepair }).finally(() => {
     if (inFlightMasterSync.get(pool) === promise) inFlightMasterSync.delete(pool)
   })
   inFlightMasterSync.set(pool, promise)
   return promise
 }
 
-async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<void> {
-  if (!(await tableExists(pool, 'folio.records'))) return
+async function runSyncFolioMasterDataToRicher(
+  pool: Pool | PoolClient,
+  options: { forceFullRepair: boolean },
+): Promise<void> {
+  const forceFullRepair = options.forceFullRepair
+  const folioRecordCols = await safeCoreTableColumns(pool, 'folio', 'records')
+  if (folioRecordCols.size === 0) return
   if (!(await tableExists(pool, 'customer_groups'))) return
   if (!(await tableExists(pool, 'own_entities'))) return
   if (!(await tableExists(pool, 'parties'))) return
   if (!(await tableExists(pool, 'products'))) return
 
+  const hasUpdatedAtCol = folioRecordCols.has('updated_at')
+  const folioSelectSql = `select id, kind, code, fields, availability, version${hasUpdatedAtCol ? ', updated_at' : ''}
+       from folio.records
+       where kind in ('groups', 'entities', 'products')
+       order by kind asc, code asc nulls last, id asc`
+
   const hasBindingsTable = await tableExists(pool, 'folio_source_bindings')
 
   const [folioRes, bindingsRes, groupsRes, ownRes, partiesRes, partyRolesRes, productsRes] = await Promise.all([
-    pool.query<FolioMasterRow>(
-      `select id, kind, code, fields, availability, version
-       from folio.records
-       where kind in ('groups', 'entities', 'products')
-       order by kind asc, code asc nulls last, id asc`,
-    ),
+    pool.query<FolioMasterRow>(folioSelectSql),
     hasBindingsTable
       ? pool.query<BindingRow>(
           `select id, source_table, source_id, folio_record_id, record_versions, status
@@ -495,20 +562,20 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
     }
   }
 
-  if (!needsWrite) return
+  if (!needsWrite && !forceFullRepair) {
+    lastSyncedMasterDigests.set(pool, new Map(folioRows.map((r) => [r.id, formatMasterRecordDigest(r)])))
+    return
+  }
+
+  const prevDigestMap = forceFullRepair ? undefined : lastSyncedMasterDigests.get(pool)
+  let committedDigestMap: Map<string, string> | null = null
 
   await withTransaction(pool, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('richer:folio-master-data-sync', 0))")
 
-    const txFolioRows = (
-      await client.query<FolioMasterRow>(
-        `select id, kind, code, fields, availability, version
-         from folio.records
-         where kind in ('groups', 'entities', 'products')
-         order by kind asc, code asc nulls last, id asc`,
-      )
-    ).rows
+    const txFolioRows = (await client.query<FolioMasterRow>(folioSelectSql)).rows
     const txFolioById = new Map(txFolioRows.map((r) => [r.id, r]))
+    const txDigestMap = new Map(txFolioRows.map((r) => [r.id, formatMasterRecordDigest(r)]))
 
     // 1. Self-heal dangling bindings
     if (hasBindingsTable) {
@@ -604,7 +671,12 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
         }
       }
 
-      await upsertBinding(client, 'customer_groups', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      if (
+        !bindingAlreadyUpToDate(binding, local.id, row.id, row.version ?? 1, forceFullRepair) ||
+        (prevDigestMap !== undefined && prevDigestMap.get(row.id) !== txDigestMap.get(row.id))
+      ) {
+        await upsertBinding(client, 'customer_groups', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      }
       groupByFolioId.set(row.id, local.id)
     }
 
@@ -673,7 +745,12 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
         }
       }
 
-      await upsertBinding(client, 'own_entities', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      if (
+        !bindingAlreadyUpToDate(binding, local.id, row.id, row.version ?? 1, forceFullRepair) ||
+        (prevDigestMap !== undefined && prevDigestMap.get(row.id) !== txDigestMap.get(row.id))
+      ) {
+        await upsertBinding(client, 'own_entities', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      }
     }
 
     // 4. Sync parties
@@ -776,7 +853,12 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
       }
       txRolesByParty.set(local.id, existingRoles)
 
-      await upsertBinding(client, 'parties', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      if (
+        !bindingAlreadyUpToDate(binding, local.id, row.id, row.version ?? 1, forceFullRepair) ||
+        (prevDigestMap !== undefined && prevDigestMap.get(row.id) !== txDigestMap.get(row.id))
+      ) {
+        await upsertBinding(client, 'parties', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      }
       boundPartyIds.add(local.id)
     }
 
@@ -880,7 +962,12 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
         }
       }
 
-      await upsertBinding(client, 'products', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      if (
+        !bindingAlreadyUpToDate(binding, local.id, row.id, row.version ?? 1, forceFullRepair) ||
+        (prevDigestMap !== undefined && prevDigestMap.get(row.id) !== txDigestMap.get(row.id))
+      ) {
+        await upsertBinding(client, 'products', local.id, row.id, row.version ?? 1, hasBindingsTable)
+      }
       boundProductIds.add(local.id)
       boundProductNames.add(local.name.trim())
     }
@@ -899,5 +986,10 @@ async function runSyncFolioMasterDataToRicher(pool: Pool | PoolClient): Promise<
       }
       await client.query('delete from products where id = $1', [product.id])
     }
+    committedDigestMap = txDigestMap
   })
+
+  if (committedDigestMap) {
+    lastSyncedMasterDigests.set(pool, committedDigestMap)
+  }
 }

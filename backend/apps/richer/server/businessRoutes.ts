@@ -5,6 +5,7 @@ import express from 'express'
 import type { RicherAuthenticatedRequest } from './auth.js'
 import { requireRicherActor } from './auth.js'
 import { etagMatchesHeader, sendConditionalJson } from './conditionalJson.js'
+import { runWithRicherRequestSyncContext } from './postgresBusinessRepository.js'
 import type {
   AllocateVehicleFreightInput,
   ConfirmSettlementInput,
@@ -572,6 +573,9 @@ async function recognitionIsConfigured(contractRecognizer?: ConfigurableContract
 
 export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore, loadDraftRecognitionFile?: DraftRecognitionFileLoader, folioReferences?: FolioReferenceResolver) {
   const router = express.Router()
+  router.use((_request, _response, next) => {
+    runWithRicherRequestSyncContext(() => next())
+  })
   async function resolveFolioReferences(sources: FolioSourceRequest[], mode: 'initial' | 'reselect') {
     return folioReferences ? folioReferences.resolve(sources, mode) : []
   }

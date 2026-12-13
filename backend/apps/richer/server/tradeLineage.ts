@@ -2000,51 +2000,118 @@ async function evaluateCompleteContainerOwnership(
 // Pre-Expansion Anchor Authorization Guard (blocks IDOR before graph build!)
 // =========================================================================
 
+type PreloadedAnchorRow =
+  | { anchorType: 'deal'; row: DealRow }
+  | { anchorType: 'contract'; row: ContractRow }
+  | { anchorType: 'execution'; row: ExecutionRow }
+  | { anchorType: 'business_cost'; row: OtherCostRow }
+  | { anchorType: 'contract_amount_item'; row: ContractAmountItemRow }
+  | { anchorType: 'statement'; row: StatementRow }
+  | { anchorType: 'invoice'; row: InvoiceRow }
+  | { anchorType: 'payment'; row: PaymentRow }
+
+function normalizeLineageAnchorParams(
+  rawAnchorType: string,
+  rawAnchorId: string,
+): { anchorType: LineageAnchorType; anchorId: string } {
+  if (!VALID_LINEAGE_ANCHOR_TYPES.has(rawAnchorType as LineageAnchorType)) {
+    throw new HttpError(400, 'anchorType 无效')
+  }
+  const anchorType = rawAnchorType as LineageAnchorType
+  const anchorId = rawAnchorId.trim()
+  if (!anchorId) throw new HttpError(400, 'anchorId 不能为空')
+  return { anchorType, anchorId }
+}
+
+async function loadAnchorRow(
+  pool: LineageQueryable,
+  caps: SchemaCapabilities,
+  anchorType: LineageAnchorType,
+  anchorId: string,
+): Promise<PreloadedAnchorRow | null> {
+  const execAlive = caps.execHasDeletedAt ? ' AND deleted_at IS NULL' : ''
+  const costAlive = caps.otherCostCols.has('deleted_at') ? ' AND deleted_at IS NULL' : ''
+  const amountAlive = caps.amountItemHasDeletedAt ? ' AND deleted_at IS NULL' : ''
+
+  if (anchorType === 'deal') {
+    const row = (await pool.query<DealRow>(`${dealSelectSql(caps.dealCols)} WHERE id = $1 LIMIT 1`, [anchorId])).rows[0]
+    return row ? { anchorType: 'deal', row } : null
+  }
+  if (anchorType === 'contract') {
+    const row = (await pool.query<ContractRow>(`${contractSelectSql(caps.contractCols)} WHERE id = $1 LIMIT 1`, [anchorId])).rows[0]
+    return row ? { anchorType: 'contract', row } : null
+  }
+  if (anchorType === 'execution') {
+    const row = (await pool.query<ExecutionRow>(`${executionSelectSql(caps.execCols)} WHERE id = $1${execAlive} LIMIT 1`, [anchorId])).rows[0]
+    return row ? { anchorType: 'execution', row } : null
+  }
+  if (anchorType === 'business_cost') {
+    if (!caps.hasOtherCostItems) return null
+    const row = (await pool.query<OtherCostRow>(`${otherCostSelectSql(caps.otherCostCols)} WHERE id = $1${costAlive} LIMIT 1`, [anchorId])).rows[0]
+    return row ? { anchorType: 'business_cost', row } : null
+  }
+  if (anchorType === 'contract_amount_item') {
+    if (!caps.hasContractAmountItems) return null
+    const row = (
+      await pool.query<ContractAmountItemRow>(
+        `SELECT id, contract_id, execution_id, amount_type, financial_effect, amount, currency, occurred_on, status, reason, created_by_auth_user_id
+         FROM contract_amount_items WHERE id = $1${amountAlive} LIMIT 1`,
+        [anchorId],
+      )
+    ).rows[0]
+    return row ? { anchorType: 'contract_amount_item', row } : null
+  }
+  if (anchorType === 'statement') {
+    if (!caps.hasArApStatements) return null
+    const row = (
+      await pool.query<StatementRow>(
+        `SELECT id, code, direction, own_entity_id, party_id, currency, period_start, period_end, due_date,
+                status, current_revision, confirmed_gross_amount, invoiced_amount, settled_amount, created_by_auth_user_id
+         FROM ar_ap_statements WHERE id = $1 LIMIT 1`,
+        [anchorId],
+      )
+    ).rows[0]
+    return row ? { anchorType: 'statement', row } : null
+  }
+  if (anchorType === 'invoice') {
+    if (!caps.hasArApInvoices) return null
+    const row = (
+      await pool.query<InvoiceRow>(
+        `SELECT id, code, direction, invoice_nature, original_invoice_id, invoice_kind, invoice_code, invoice_number,
+                issue_date, due_date, own_entity_id, party_id, currency, tax_exclusive_amount, tax_amount, tax_rate,
+                total_amount, allocated_amount, settled_amount, status, source_channel, pacta_submission_id, created_by_auth_user_id
+         FROM ar_ap_invoices WHERE id = $1 LIMIT 1`,
+        [anchorId],
+      )
+    ).rows[0]
+    return row ? { anchorType: 'invoice', row } : null
+  }
+  if (!caps.hasArApPayments) return null
+  const row = (
+    await pool.query<PaymentRow>(
+      `SELECT id, code, direction, payment_kind, original_payment_id, payment_date, own_entity_id, party_id,
+              currency, total_amount, allocated_amount, refunded_amount, prelinked_contract_id, payment_method,
+              bank_reference, status, created_by_auth_user_id
+       FROM ar_ap_payments WHERE id = $1 LIMIT 1`,
+      [anchorId],
+    )
+  ).rows[0]
+  return row ? { anchorType: 'payment', row } : null
+}
+
 async function assertAnchorVisibleBeforeExpand(
   pool: LineageQueryable,
   caps: SchemaCapabilities,
   actor: RicherActor,
   anchorType: LineageAnchorType,
   anchorId: string,
-): Promise<void> {
-  const execAlive = caps.execHasDeletedAt ? ' AND deleted_at IS NULL' : ''
-  const costAlive = caps.otherCostCols.has('deleted_at') ? ' AND deleted_at IS NULL' : ''
-  const amountAlive = caps.amountItemHasDeletedAt ? ' AND deleted_at IS NULL' : ''
-
-  // Step 1: Confirm anchor row exists in its table (cheap primary-key lookup)
-  let exists = false
-  if (anchorType === 'deal') {
-    exists = (await pool.query(`SELECT 1 FROM trade_deals WHERE id = $1 LIMIT 1`, [anchorId])).rows.length > 0
-  } else if (anchorType === 'contract') {
-    exists = (await pool.query(`SELECT 1 FROM legal_contracts WHERE id = $1 LIMIT 1`, [anchorId])).rows.length > 0
-  } else if (anchorType === 'execution') {
-    exists = (await pool.query(`SELECT 1 FROM executions WHERE id = $1${execAlive} LIMIT 1`, [anchorId])).rows.length > 0
-  } else if (anchorType === 'business_cost') {
-    exists = caps.hasOtherCostItems
-      ? (await pool.query(`SELECT 1 FROM other_cost_items WHERE id = $1${costAlive} LIMIT 1`, [anchorId])).rows.length > 0
-      : false
-  } else if (anchorType === 'contract_amount_item') {
-    exists = caps.hasContractAmountItems
-      ? (await pool.query(`SELECT 1 FROM contract_amount_items WHERE id = $1${amountAlive} LIMIT 1`, [anchorId])).rows.length > 0
-      : false
-  } else if (anchorType === 'statement') {
-    exists = caps.hasArApStatements
-      ? (await pool.query(`SELECT 1 FROM ar_ap_statements WHERE id = $1 LIMIT 1`, [anchorId])).rows.length > 0
-      : false
-  } else if (anchorType === 'invoice') {
-    exists = caps.hasArApInvoices
-      ? (await pool.query(`SELECT 1 FROM ar_ap_invoices WHERE id = $1 LIMIT 1`, [anchorId])).rows.length > 0
-      : false
-  } else if (anchorType === 'payment') {
-    exists = caps.hasArApPayments
-      ? (await pool.query(`SELECT 1 FROM ar_ap_payments WHERE id = $1 LIMIT 1`, [anchorId])).rows.length > 0
-      : false
-  }
-
-  if (!exists) {
+): Promise<{ anchorRow: PreloadedAnchorRow; anchorAudit: OwnershipAuditResult | null }> {
+  // Step 1: Load the anchor row once (cheap PK lookup reused directly by neighborhood/page builders)
+  const anchorRow = await loadAnchorRow(pool, caps, anchorType, anchorId)
+  if (!anchorRow) {
     throw new HttpError(404, '目标单据不存在或无权查看')
   }
-  if (isGlobalReader(actor)) return
+  if (isGlobalReader(actor)) return { anchorRow, anchorAudit: null }
 
   // Step 2: Check anchor visibility directly (without expanding full graph!)
   const aliases: SourceAliasIndex = {
@@ -2088,6 +2155,7 @@ async function assertAnchorVisibleBeforeExpand(
   if (!anchorVis || anchorVis === 'masked') {
     throw new HttpError(404, '目标单据不存在或无权查看')
   }
+  return { anchorRow, anchorAudit: audit }
 }
 
 // =========================================================================
@@ -2361,6 +2429,7 @@ async function fetchBoundedNeighborhood(
   caps: SchemaCapabilities,
   anchorType: LineageAnchorType,
   anchorId: string,
+  preloadedAnchor?: PreloadedAnchorRow,
 ): Promise<RawLineageBundle> {
   const bundle = emptyBundle()
   const execAlive = caps.execHasDeletedAt ? ' AND deleted_at IS NULL' : ''
@@ -2526,8 +2595,46 @@ async function fetchBoundedNeighborhood(
     else if (norm.kind === 'contract_amount_item') amountItemIds.add(norm.id)
   }
 
-  // Layer 0: Seed Anchor
-  if (anchorType === 'deal') await loadDealsByIds([anchorId])
+  // Layer 0: Seed Anchor (reuse preloaded anchor row from auth guard to save a duplicate PK lookup)
+  if (preloadedAnchor && preloadedAnchor.anchorType === anchorType && preloadedAnchor.row.id === anchorId) {
+    if (preloadedAnchor.anchorType === 'deal') {
+      bundle.deals.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      dealIds.add(preloadedAnchor.row.id)
+    } else if (preloadedAnchor.anchorType === 'contract') {
+      bundle.contracts.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      contractIds.add(preloadedAnchor.row.id)
+      if (preloadedAnchor.row.deal_id) dealIds.add(preloadedAnchor.row.deal_id)
+    } else if (preloadedAnchor.anchorType === 'execution') {
+      bundle.executions.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      executionIds.add(preloadedAnchor.row.id)
+      if (preloadedAnchor.row.deal_id) dealIds.add(preloadedAnchor.row.deal_id)
+      if (preloadedAnchor.row.purchase_contract_id) contractIds.add(preloadedAnchor.row.purchase_contract_id)
+      if (preloadedAnchor.row.sale_contract_id) contractIds.add(preloadedAnchor.row.sale_contract_id)
+    } else if (preloadedAnchor.anchorType === 'business_cost') {
+      bundle.otherCosts.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      costIds.add(preloadedAnchor.row.id)
+      if (preloadedAnchor.row.legacy_freight_order_id) {
+        bundle.aliases.costIdByLegacyFreightId.set(preloadedAnchor.row.legacy_freight_order_id, preloadedAnchor.row.id)
+      }
+      if (preloadedAnchor.row.deal_id) dealIds.add(preloadedAnchor.row.deal_id)
+      if (preloadedAnchor.row.contract_id) contractIds.add(preloadedAnchor.row.contract_id)
+    } else if (preloadedAnchor.anchorType === 'contract_amount_item') {
+      bundle.amountItems.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      amountItemIds.add(preloadedAnchor.row.id)
+      contractIds.add(preloadedAnchor.row.contract_id)
+      if (preloadedAnchor.row.execution_id) executionIds.add(preloadedAnchor.row.execution_id)
+    } else if (preloadedAnchor.anchorType === 'statement') {
+      bundle.statements.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      statementIds.add(preloadedAnchor.row.id)
+    } else if (preloadedAnchor.anchorType === 'invoice') {
+      bundle.invoices.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      invoiceIds.add(preloadedAnchor.row.id)
+    } else if (preloadedAnchor.anchorType === 'payment') {
+      bundle.payments.set(preloadedAnchor.row.id, preloadedAnchor.row)
+      paymentIds.add(preloadedAnchor.row.id)
+      if (preloadedAnchor.row.prelinked_contract_id) contractIds.add(preloadedAnchor.row.prelinked_contract_id)
+    }
+  } else if (anchorType === 'deal') await loadDealsByIds([anchorId])
   else if (anchorType === 'contract') await loadContractsByIds([anchorId])
   else if (anchorType === 'execution') await loadExecutionsByIds([anchorId])
   else if (anchorType === 'business_cost') await loadOtherCostsByIds([anchorId])
@@ -5517,6 +5624,7 @@ async function fetchDirectSqlGroupPage(
   targetKind: LineageEntityKind,
   offset: number,
   limit: number,
+  preloadedAnchor?: PreloadedAnchorRow,
 ): Promise<LineageGroupPageDto | null> {
   const execAlive = caps.execHasDeletedAt ? ' AND deleted_at IS NULL' : ''
   const costAlive = caps.otherCostCols.has('deleted_at') ? ' AND deleted_at IS NULL' : ''
@@ -5535,8 +5643,13 @@ async function fetchDirectSqlGroupPage(
   const bundle = emptyBundle()
   const pageRawIds: string[] = []
 
-  // Seed anchor row
-  if (anchorType === 'deal') {
+  // Seed anchor row (reuse preloaded anchor row from auth guard when present)
+  if (preloadedAnchor && preloadedAnchor.anchorType === anchorType && preloadedAnchor.row.id === anchorId) {
+    if (preloadedAnchor.anchorType === 'deal') bundle.deals.set(preloadedAnchor.row.id, preloadedAnchor.row)
+    else if (preloadedAnchor.anchorType === 'contract') bundle.contracts.set(preloadedAnchor.row.id, preloadedAnchor.row)
+    else if (preloadedAnchor.anchorType === 'statement') bundle.statements.set(preloadedAnchor.row.id, preloadedAnchor.row)
+    else if (preloadedAnchor.anchorType === 'invoice') bundle.invoices.set(preloadedAnchor.row.id, preloadedAnchor.row)
+  } else if (anchorType === 'deal') {
     const rows = (await pool.query<DealRow>(`${dealSelectSql(caps.dealCols)} WHERE id = $1`, [anchorId])).rows
     for (const r of rows) bundle.deals.set(r.id, r)
   } else if (anchorType === 'contract') {
@@ -5877,6 +5990,53 @@ async function fetchDirectSqlGroupPage(
 // Public Entrypoints
 // =========================================================================
 
+async function buildAuditedFullGraph(
+  pool: LineageQueryable,
+  caps: SchemaCapabilities,
+  actor: RicherActor,
+  anchorType: LineageAnchorType,
+  anchorId: string,
+  preloadedAnchor: PreloadedAnchorRow,
+  anchorAudit: OwnershipAuditResult | null,
+): Promise<BuiltGraphState> {
+  // Step 2: Bounded neighborhood fetch + latest snapshots (1 row/exec) + legacy aliases
+  const bundle = await fetchBoundedNeighborhood(pool, caps, anchorType, anchorId, preloadedAnchor)
+
+  const totalEntities =
+    bundle.deals.size +
+    bundle.contracts.size +
+    bundle.executions.size +
+    bundle.otherCosts.size +
+    bundle.amountItems.size +
+    bundle.statements.size +
+    bundle.invoices.size +
+    bundle.payments.size
+
+  // Step 3 (Issue 2): Complete DB-wide ownership & masking audit WITHOUT LIMIT 400!
+  // Reuse the pre-expansion anchor audit directly when the neighborhood only contains the anchor itself.
+  const audit =
+    anchorAudit && totalEntities === 1
+      ? anchorAudit
+      : await evaluateCompleteContainerOwnership(
+          pool,
+          caps,
+          actor,
+          {
+            dealIds: [...bundle.deals.keys()],
+            contractIds: [...bundle.contracts.keys()],
+            executionIds: [...bundle.executions.keys()],
+            costIds: [...bundle.otherCosts.keys()],
+            amountItemIds: [...bundle.amountItems.keys()],
+            statementIds: [...bundle.statements.keys()],
+            invoiceIds: [...bundle.invoices.keys()],
+            paymentIds: [...bundle.payments.keys()],
+          },
+          bundle.aliases,
+        )
+
+  return buildFullGraph(bundle, audit, actor, anchorType, anchorId)
+}
+
 export async function queryRicherTradeLineage(
   pool: LineageQueryable,
   actor: RicherActor,
@@ -5886,42 +6046,16 @@ export async function queryRicherTradeLineage(
     maxNodes?: number
   },
 ): Promise<TradeLineageGraphDto> {
-  if (!VALID_LINEAGE_ANCHOR_TYPES.has(params.anchorType as LineageAnchorType)) {
-    throw new HttpError(400, 'anchorType 无效')
-  }
-  const anchorType = params.anchorType as LineageAnchorType
-  const anchorId = params.anchorId.trim()
-  if (!anchorId) throw new HttpError(400, 'anchorId 不能为空')
+  const { anchorType, anchorId } = normalizeLineageAnchorParams(params.anchorType, params.anchorId)
 
   const requestedMax = Number.isFinite(params.maxNodes) ? Math.floor(params.maxNodes!) : DEFAULT_MAX_NODES
   const maxNodes = Math.max(10, Math.min(HARD_MAX_NODES, requestedMax))
 
   const caps = await detectSchemaCapabilities(pool)
   // Step 1 (Issue 2): Early authorization check BEFORE expanding full graph!
-  await assertAnchorVisibleBeforeExpand(pool, caps, actor, anchorType, anchorId)
+  const { anchorRow, anchorAudit } = await assertAnchorVisibleBeforeExpand(pool, caps, actor, anchorType, anchorId)
 
-  // Step 2: Bounded neighborhood fetch + latest snapshots (1 row/exec) + legacy aliases
-  const bundle = await fetchBoundedNeighborhood(pool, caps, anchorType, anchorId)
-
-  // Step 3 (Issue 2): Complete DB-wide ownership & masking audit WITHOUT LIMIT 400!
-  const audit = await evaluateCompleteContainerOwnership(
-    pool,
-    caps,
-    actor,
-    {
-      dealIds: [...bundle.deals.keys()],
-      contractIds: [...bundle.contracts.keys()],
-      executionIds: [...bundle.executions.keys()],
-      costIds: [...bundle.otherCosts.keys()],
-      amountItemIds: [...bundle.amountItems.keys()],
-      statementIds: [...bundle.statements.keys()],
-      invoiceIds: [...bundle.invoices.keys()],
-      paymentIds: [...bundle.payments.keys()],
-    },
-    bundle.aliases,
-  )
-
-  const state = buildFullGraph(bundle, audit, actor, anchorType, anchorId)
+  const state = await buildAuditedFullGraph(pool, caps, actor, anchorType, anchorId, anchorRow, anchorAudit)
   return applyCollapseAndCap(state, maxNodes)
 }
 
@@ -5936,13 +6070,9 @@ export async function queryRicherTradeLineageGroupPage(
     limit?: number
   },
 ): Promise<LineageGroupPageDto> {
-  if (!VALID_LINEAGE_ANCHOR_TYPES.has(params.anchorType as LineageAnchorType)) {
-    throw new HttpError(400, 'anchorType 无效')
-  }
-  const anchorType = params.anchorType as LineageAnchorType
-  const anchorId = params.anchorId.trim()
+  const { anchorType, anchorId } = normalizeLineageAnchorParams(params.anchorType, params.anchorId)
   const groupKey = params.groupKey.trim()
-  if (!anchorId || !groupKey) throw new HttpError(400, 'anchorId 与 groupKey 不能为空')
+  if (!groupKey) throw new HttpError(400, 'anchorId 与 groupKey 不能为空')
 
   const offset = Math.max(0, Number.isFinite(params.offset) ? Math.floor(params.offset!) : DEFAULT_GROUP_VISIBLE_LIMIT)
   const limit = Math.max(
@@ -5952,7 +6082,7 @@ export async function queryRicherTradeLineageGroupPage(
 
   const caps = await detectSchemaCapabilities(pool)
   // Step 1 (Issue 2): Early authorization check BEFORE any expansion!
-  await assertAnchorVisibleBeforeExpand(pool, caps, actor, anchorType, anchorId)
+  const { anchorRow, anchorAudit } = await assertAnchorVisibleBeforeExpand(pool, caps, actor, anchorType, anchorId)
 
   // Step 2 (Issue 6): DB-side stable count + LIMIT/OFFSET slice (no full graph rebuild, supports >400 items!)
   const match = /^([a-z_]+):all$/.exec(groupKey)
@@ -5967,29 +6097,13 @@ export async function queryRicherTradeLineageGroupPage(
       targetKind,
       offset,
       limit,
+      anchorRow,
     )
     if (directPage) return directPage
   }
 
-  // Fallback for multi-hop indirect group keys (still passes complete ownership audit & opaque IDs)
-  const bundle = await fetchBoundedNeighborhood(pool, caps, anchorType, anchorId)
-  const audit = await evaluateCompleteContainerOwnership(
-    pool,
-    caps,
-    actor,
-    {
-      dealIds: [...bundle.deals.keys()],
-      contractIds: [...bundle.contracts.keys()],
-      executionIds: [...bundle.executions.keys()],
-      costIds: [...bundle.otherCosts.keys()],
-      amountItemIds: [...bundle.amountItems.keys()],
-      statementIds: [...bundle.statements.keys()],
-      invoiceIds: [...bundle.invoices.keys()],
-      paymentIds: [...bundle.payments.keys()],
-    },
-    bundle.aliases,
-  )
-  const state = buildFullGraph(bundle, audit, actor, anchorType, anchorId)
+  // Fallback for multi-hop indirect group keys (reuses shared audited full-graph builder & preloaded anchor)
+  const state = await buildAuditedFullGraph(pool, caps, actor, anchorType, anchorId, anchorRow, anchorAudit)
   const bucket = state.collapsedBuckets.get(groupKey)
   if (!bucket) {
     return { groupKey, offset, limit, totalCount: 0, remainingCount: 0, nodes: [], edges: [] }

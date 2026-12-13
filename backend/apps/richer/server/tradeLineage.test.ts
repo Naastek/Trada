@@ -1016,4 +1016,46 @@ describe('Richer bounded full-lineage aggregation (/api/lineage)', () => {
       }
     }
   })
+
+  it('executes ZERO information_schema queries on warm trade lineage drawer opens and drops total SQL count vs cold run', async () => {
+    const pool = await createLineageTestPool()
+    await seedRichMultiGroupScenario(pool)
+
+    const executedSql: string[] = []
+    const origQuery = pool.query.bind(pool)
+    pool.query = ((sql: unknown, ...rest: unknown[]) => {
+      const text = typeof sql === 'string' ? sql : (sql as { text?: string })?.text ?? ''
+      executedSql.push(text)
+      return origQuery(sql as never, ...(rest as never[]))
+    }) as typeof pool.query
+
+    const countStats = () => {
+      const total = executedSql.length
+      const infoSchema = executedSql.filter((s) => /information_schema/i.test(s)).length
+      return { total, infoSchema }
+    }
+
+    // Cold open (populates positive-only WeakMap schema cache)
+    executedSql.length = 0
+    const coldGraph = await queryRicherTradeLineage(pool, financeGlobal, {
+      anchorType: 'statement',
+      anchorId: 'st-9',
+    })
+    const coldStats = countStats()
+    expect(coldGraph.anchor.nodeId).toBe('statement:st-9')
+    expect(coldStats.infoSchema).toBeGreaterThan(0)
+
+    // Warm open (same drawer / another anchor): ZERO information_schema queries!
+    executedSql.length = 0
+    const warmGraph = await queryRicherTradeLineage(pool, financeGlobal, {
+      anchorType: 'statement',
+      anchorId: 'st-9',
+    })
+    const warmStats = countStats()
+    expect(warmGraph.anchor.nodeId).toBe('statement:st-9')
+    expect(warmGraph.nodes.length).toBe(coldGraph.nodes.length)
+    expect(warmStats.infoSchema).toBe(0)
+    expect(warmStats.total).toBeLessThan(coldStats.total)
+    expect(coldStats.total - warmStats.total).toBeGreaterThanOrEqual(20)
+  })
 })

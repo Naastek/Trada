@@ -1,4 +1,5 @@
 import { isGlobalReader } from './domain.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
 import { isMissingRelationOrSchemaError, safeCoreTableExists } from '@trada/core-db/folio-read'
@@ -46,10 +47,26 @@ const SYSTEM_AUTO_SYNC_ACTOR: RicherActor = {
   isPlatformAdmin: true,
 }
 
+type ExternalSyncScope = 'master' | 'contracts' | 'all'
+
 type ExternalWatermarks = {
   master: string
   contracts: string
   pacta: string
+}
+
+type PartialExternalWatermarks = Partial<ExternalWatermarks>
+
+type RequestExternalSyncState = {
+  watermarks: PartialExternalWatermarks
+  syncedScopes: Set<ExternalSyncScope>
+}
+
+const requestExternalSyncStorage = new AsyncLocalStorage<WeakMap<PostgresRicherBusinessRepository, RequestExternalSyncState>>()
+
+export function runWithRicherRequestSyncContext<T>(fn: () => T): T {
+  if (requestExternalSyncStorage.getStore()) return fn()
+  return requestExternalSyncStorage.run(new WeakMap(), fn)
 }
 
 function isUndefinedColumnError(error: unknown): boolean {
@@ -81,8 +98,11 @@ function parseTimestampMs(value: Date | string | null | undefined): number {
 
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   private syncInFlight: Promise<void> | null = null
-  private watermarkProbeInFlight: Promise<ExternalWatermarks> | null = null
+  private watermarkProbeInFlightAll: Promise<ExternalWatermarks> | null = null
+  private watermarkProbeInFlightContracts: Promise<Pick<ExternalWatermarks, 'master' | 'contracts'>> | null = null
+  private watermarkProbeInFlightMaster: Promise<Pick<ExternalWatermarks, 'master'>> | null = null
   private combinedWatermarkProbeSupported = true
+  private combinedContractsWatermarkProbeSupported = true
   private reminderTableReady = false
   private pactaTablesConfirmed = false
   private lastMasterWatermark: string | null = null
@@ -91,15 +111,239 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   constructor(readonly pool: Pool | PoolClient) {}
 
-  private probeExternalWatermarks(): Promise<ExternalWatermarks> {
-    if (this.watermarkProbeInFlight) return this.watermarkProbeInFlight
-    const pending = this.executeExternalWatermarkProbe().finally(() => {
-      if (this.watermarkProbeInFlight === pending) {
-        this.watermarkProbeInFlight = null
+  private getRequestSyncState(): RequestExternalSyncState | undefined {
+    const store = requestExternalSyncStorage.getStore()
+    if (!store) return undefined
+    let state = store.get(this)
+    if (!state) {
+      state = { watermarks: {}, syncedScopes: new Set() }
+      store.set(this, state)
+    }
+    return state
+  }
+
+  private probeExternalWatermarks(
+    scope: 'all',
+    options?: { bypassRequestCache?: boolean },
+  ): Promise<ExternalWatermarks>
+  private probeExternalWatermarks(
+    scope: 'contracts',
+    options?: { bypassRequestCache?: boolean },
+  ): Promise<Pick<ExternalWatermarks, 'master' | 'contracts'>>
+  private probeExternalWatermarks(
+    scope: 'master',
+    options?: { bypassRequestCache?: boolean },
+  ): Promise<Pick<ExternalWatermarks, 'master'>>
+  private probeExternalWatermarks(
+    scope?: ExternalSyncScope,
+    options?: { bypassRequestCache?: boolean },
+  ): Promise<PartialExternalWatermarks>
+  private async probeExternalWatermarks(
+    scope: ExternalSyncScope = 'all',
+    options?: { bypassRequestCache?: boolean },
+  ): Promise<PartialExternalWatermarks> {
+    const requestState = this.getRequestSyncState()
+    if (!options?.bypassRequestCache && requestState) {
+      const cached = requestState.watermarks
+      if (scope === 'master' && cached.master !== undefined) {
+        return { master: cached.master }
+      }
+      if (scope === 'contracts' && cached.master !== undefined && cached.contracts !== undefined) {
+        return { master: cached.master, contracts: cached.contracts }
+      }
+      if (
+        scope === 'all' &&
+        cached.master !== undefined &&
+        cached.contracts !== undefined &&
+        cached.pacta !== undefined
+      ) {
+        return { master: cached.master, contracts: cached.contracts, pacta: cached.pacta }
+      }
+    }
+
+    if (scope === 'master') {
+      const pending =
+        this.watermarkProbeInFlightAll ??
+        this.watermarkProbeInFlightContracts ??
+        this.watermarkProbeInFlightMaster
+      if (pending) {
+        const res = await pending
+        if (requestState) Object.assign(requestState.watermarks, res)
+        return { master: res.master }
+      }
+      const created = this.executeMasterWatermarkProbe().finally(() => {
+        if (this.watermarkProbeInFlightMaster === created) {
+          this.watermarkProbeInFlightMaster = null
+        }
+      })
+      this.watermarkProbeInFlightMaster = created
+      const res = await created
+      if (requestState) requestState.watermarks.master = res.master
+      return res
+    }
+
+    if (scope === 'contracts') {
+      const pending = this.watermarkProbeInFlightAll ?? this.watermarkProbeInFlightContracts
+      if (pending) {
+        const res = await pending
+        if (requestState) Object.assign(requestState.watermarks, res)
+        return { master: res.master, contracts: res.contracts }
+      }
+      const created = this.executeContractsWatermarkProbe().finally(() => {
+        if (this.watermarkProbeInFlightContracts === created) {
+          this.watermarkProbeInFlightContracts = null
+        }
+      })
+      this.watermarkProbeInFlightContracts = created
+      const res = await created
+      if (requestState) {
+        requestState.watermarks.master = res.master
+        requestState.watermarks.contracts = res.contracts
+      }
+      return res
+    }
+
+    if (this.watermarkProbeInFlightAll) {
+      const res = await this.watermarkProbeInFlightAll
+      if (requestState) Object.assign(requestState.watermarks, res)
+      return res
+    }
+    const created = this.executeExternalWatermarkProbe().finally(() => {
+      if (this.watermarkProbeInFlightAll === created) {
+        this.watermarkProbeInFlightAll = null
       }
     })
-    this.watermarkProbeInFlight = pending
-    return pending
+    this.watermarkProbeInFlightAll = created
+    const res = await created
+    if (requestState) {
+      requestState.watermarks.master = res.master
+      requestState.watermarks.contracts = res.contracts
+      requestState.watermarks.pacta = res.pacta
+    }
+    return res
+  }
+
+  private async queryWatermarkOrAbsent<T extends QueryResultRow>(sql: string): Promise<T | 'absent'> {
+    try {
+      const res = await this.pool.query<T>(sql)
+      return (res.rows[0] ?? {}) as T
+    } catch (error) {
+      if (isMissingRelationOrSchemaError(error)) return 'absent'
+      throw error
+    }
+  }
+
+  private async queryContractProductsWatermark(): Promise<string> {
+    try {
+      const res = await this.pool.query<
+        QueryResultRow & {
+          cnt?: number | string
+          sum_qty?: number | string | null
+          sum_price?: number | string | null
+          sum_line_amt?: number | string | null
+        }
+      >(
+        'select count(*)::int as cnt, sum(agreed_quantity) as sum_qty, sum(unit_price) as sum_price, sum(line_total_amount) as sum_line_amt from folio.contract_products',
+      )
+      const r = res.rows[0]
+      return `${r?.cnt ?? 0}:${r?.sum_qty ?? 0}:${r?.sum_price ?? 0}:${r?.sum_line_amt ?? 0}`
+    } catch (error) {
+      if (isMissingRelationOrSchemaError(error)) return 'absent'
+      if (isUndefinedColumnError(error)) {
+        const fallback = await this.queryWatermarkOrAbsent<QueryResultRow & { cnt?: number | string }>(
+          'select count(*)::int as cnt from folio.contract_products',
+        )
+        return fallback === 'absent' ? 'absent' : `${fallback.cnt ?? 0}`
+      }
+      throw error
+    }
+  }
+
+  private async executeMasterWatermarkProbe(): Promise<Pick<ExternalWatermarks, 'master'>> {
+    const recordsRow = await this.queryWatermarkOrAbsent<
+      QueryResultRow & { cnt?: number | string; sum_ver?: number | string | null; max_updated?: Date | string | null }
+    >('select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records')
+    const master =
+      recordsRow === 'absent'
+        ? 'absent'
+        : `${recordsRow.cnt ?? 0}:${recordsRow.sum_ver ?? 0}:${formatWatermarkTimestamp(recordsRow.max_updated)}`
+    return { master }
+  }
+
+  private async executeContractsWatermarkProbe(): Promise<Pick<ExternalWatermarks, 'master' | 'contracts'>> {
+    if (this.combinedContractsWatermarkProbeSupported) {
+      try {
+        const res = await this.pool.query<
+          QueryResultRow & {
+            rec_cnt?: number | string
+            rec_sum_ver?: number | string | null
+            rec_max_updated?: Date | string | null
+            con_cnt?: number | string
+            con_sum_ver?: number | string | null
+            con_max_updated?: Date | string | null
+            con_sum_amt?: number | string | null
+            cp_cnt?: number | string
+            cp_sum_qty?: number | string | null
+            cp_sum_price?: number | string | null
+            cp_sum_line_amt?: number | string | null
+          }
+        >(
+          `select
+             r.cnt as rec_cnt,
+             r.sum_ver as rec_sum_ver,
+             r.max_updated as rec_max_updated,
+             c.cnt as con_cnt,
+             c.sum_ver as con_sum_ver,
+             c.max_updated as con_max_updated,
+             c.sum_amt as con_sum_amt,
+             cp.cnt as cp_cnt,
+             cp.sum_qty as cp_sum_qty,
+             cp.sum_price as cp_sum_price,
+             cp.sum_line_amt as cp_sum_line_amt
+           from
+             (select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records) r,
+             (select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts) c,
+             (select count(*)::int as cnt, sum(agreed_quantity) as sum_qty, sum(unit_price) as sum_price, sum(line_total_amount) as sum_line_amt from folio.contract_products) cp`,
+        )
+        const row = res.rows[0]
+        if (row) {
+          const master = `${row.rec_cnt ?? 0}:${row.rec_sum_ver ?? 0}:${formatWatermarkTimestamp(row.rec_max_updated)}`
+          const contractProductsPart = `${row.cp_cnt ?? 0}:${row.cp_sum_qty ?? 0}:${row.cp_sum_price ?? 0}:${row.cp_sum_line_amt ?? 0}`
+          const contracts = `${row.con_cnt ?? 0}:${row.con_sum_ver ?? 0}:${formatWatermarkTimestamp(row.con_max_updated)}:${row.con_sum_amt ?? 0}/${contractProductsPart}`
+          return { master, contracts }
+        }
+      } catch (error) {
+        if (isMissingRelationOrSchemaError(error) || isUndefinedColumnError(error)) {
+          this.combinedContractsWatermarkProbeSupported = false
+        } else {
+          throw error
+        }
+      }
+    }
+
+    const [recordsRow, contractsRow, contractProductsPart] = await Promise.all([
+      this.queryWatermarkOrAbsent<
+        QueryResultRow & { cnt?: number | string; sum_ver?: number | string | null; max_updated?: Date | string | null }
+      >('select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records'),
+      this.queryWatermarkOrAbsent<
+        QueryResultRow & {
+          cnt?: number | string
+          sum_ver?: number | string | null
+          max_updated?: Date | string | null
+          sum_amt?: number | string | null
+        }
+      >('select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts'),
+      this.queryContractProductsWatermark(),
+    ])
+    const master =
+      recordsRow === 'absent'
+        ? 'absent'
+        : `${recordsRow.cnt ?? 0}:${recordsRow.sum_ver ?? 0}:${formatWatermarkTimestamp(recordsRow.max_updated)}`
+    const contracts =
+      contractsRow === 'absent'
+        ? 'absent'
+        : `${contractsRow.cnt ?? 0}:${contractsRow.sum_ver ?? 0}:${formatWatermarkTimestamp(contractsRow.max_updated)}:${contractsRow.sum_amt ?? 0}/${contractProductsPart}`
+    return { master, contracts }
   }
 
   private async executeExternalWatermarkProbe(): Promise<ExternalWatermarks> {
@@ -169,64 +413,26 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       }
     }
 
-    const queryOrAbsent = async <T extends QueryResultRow>(sql: string): Promise<T | 'absent'> => {
-      try {
-        const res = await this.pool.query<T>(sql)
-        return (res.rows[0] ?? {}) as T
-      } catch (error) {
-        if (isMissingRelationOrSchemaError(error)) return 'absent'
-        throw error
-      }
-    }
-
-    const queryContractProducts = async (): Promise<string> => {
-      try {
-        const res = await this.pool.query<
-          QueryResultRow & {
-            cnt?: number | string
-            sum_qty?: number | string | null
-            sum_price?: number | string | null
-            sum_line_amt?: number | string | null
-          }
-        >(
-          'select count(*)::int as cnt, sum(agreed_quantity) as sum_qty, sum(unit_price) as sum_price, sum(line_total_amount) as sum_line_amt from folio.contract_products',
-        )
-        const r = res.rows[0]
-        return `${r?.cnt ?? 0}:${r?.sum_qty ?? 0}:${r?.sum_price ?? 0}:${r?.sum_line_amt ?? 0}`
-      } catch (error) {
-        if (isMissingRelationOrSchemaError(error)) return 'absent'
-        if (isUndefinedColumnError(error)) {
-          const fallback = await queryOrAbsent<QueryResultRow & { cnt?: number | string }>(
-            'select count(*)::int as cnt from folio.contract_products',
-          )
-          return fallback === 'absent' ? 'absent' : `${fallback.cnt ?? 0}`
-        }
-        throw error
-      }
-    }
-
     const [recordsRow, contractsRow, contractProductsPart, batchesRow, linesRow, allocsRow] = await Promise.all([
-      queryOrAbsent<QueryResultRow & { cnt?: number | string; sum_ver?: number | string | null; max_updated?: Date | string | null }>(
-        'select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records',
-      ),
-      queryOrAbsent<
+      this.queryWatermarkOrAbsent<
+        QueryResultRow & { cnt?: number | string; sum_ver?: number | string | null; max_updated?: Date | string | null }
+      >('select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records'),
+      this.queryWatermarkOrAbsent<
         QueryResultRow & {
           cnt?: number | string
           sum_ver?: number | string | null
           max_updated?: Date | string | null
           sum_amt?: number | string | null
         }
-      >(
-        'select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts',
-      ),
-      queryContractProducts(),
-      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+      >('select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts'),
+      this.queryContractProductsWatermark(),
+      this.queryWatermarkOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
         'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.dispatch_batches',
       ),
-      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+      this.queryWatermarkOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
         'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.fulfillment_lines',
       ),
-      queryOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
+      this.queryWatermarkOrAbsent<QueryResultRow & { cnt?: number | string; max_updated?: Date | string | null }>(
         'select count(*)::int as cnt, max(updated_at) as max_updated from pacta.contract_allocations',
       ),
     ])
@@ -464,23 +670,48 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (!('connect' in this.pool)) return
     const scope = options.scope ?? 'all'
     const force = Boolean(options.force)
+    const requestState = this.getRequestSyncState()
 
+    if (!force && requestState?.syncedScopes.has(scope)) {
+      return
+    }
+
+    let waitedForInFlight = false
     while (this.syncInFlight) {
+      waitedForInFlight = true
       await this.syncInFlight
     }
 
-    const current = await this.probeExternalWatermarks()
-    const needMaster = current.master !== 'absent' && (force || current.master !== this.lastMasterWatermark)
+    if (!force && requestState?.syncedScopes.has(scope)) {
+      return
+    }
+
+    const current = await this.probeExternalWatermarks(scope, {
+      bypassRequestCache: force || waitedForInFlight,
+    })
+    const needMaster = current.master !== undefined && current.master !== 'absent' && (force || current.master !== this.lastMasterWatermark)
     const needContracts =
       scope !== 'master' &&
+      current.contracts !== undefined &&
       current.contracts !== 'absent' &&
       (force || needMaster || current.contracts !== this.lastContractWatermark)
     const needPacta =
       scope === 'all' &&
+      current.pacta !== undefined &&
       current.pacta !== 'absent' &&
       (force || needContracts || current.pacta !== this.lastPactaWatermark)
 
-    if (!needMaster && !needContracts && !needPacta) return
+    const markRequestSynced = () => {
+      if (!requestState) return
+      requestState.syncedScopes.add('master')
+      if (scope === 'contracts' || scope === 'all') requestState.syncedScopes.add('contracts')
+      if (scope === 'all') requestState.syncedScopes.add('all')
+    }
+
+    if (!needMaster && !needContracts && !needPacta) {
+      markRequestSynced()
+      return
+    }
 
     const pool = this.pool as Pool
     const run = (async () => {
@@ -490,14 +721,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             if (isMissingRelationOrSchemaError(error)) return
             throw error
           })
-          this.lastMasterWatermark = current.master
+          this.lastMasterWatermark = current.master!
         }
         if (needContracts) {
           await syncFolioContractsToRicher(pool).catch((error) => {
             if (isMissingRelationOrSchemaError(error)) return
             throw error
           })
-          this.lastContractWatermark = current.contracts
+          this.lastContractWatermark = current.contracts!
         }
         if (needPacta) {
           const pactaPresent = this.pactaTablesConfirmed || (await hasPactaTables(pool))
@@ -510,8 +741,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
               throw error
             })
           }
-          this.lastPactaWatermark = current.pacta
+          this.lastPactaWatermark = current.pacta!
         }
+        markRequestSynced()
+      } catch (error) {
+        if (requestState) {
+          requestState.watermarks = {}
+        }
+        throw error
       } finally {
         this.syncInFlight = null
       }
@@ -943,7 +1180,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (options?.readonlyPreview) {
       const [contracts, wm] = await Promise.all([
         repo_listLegalContracts.call(this, actor, dealId),
-        this.probeExternalWatermarks(),
+        this.probeExternalWatermarks('contracts'),
       ])
       if (wm.contracts !== 'absent' && wm.contracts !== this.lastContractWatermark) {
         return this.overlayFolioContractPricesReadonly(contracts)
@@ -1082,14 +1319,19 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async createVerifiedProfitDeclaration(dealId: string, input: CreateVerifiedProfitDeclarationInput, actor: RicherActor) { return repo_createVerifiedProfitDeclaration.call(this, dealId, input, actor) }
 
-  async verifiedProfitReview(dealId: string, filters: { month: string; currency: Currency }, actor: RicherActor): Promise<VerifiedProfitReview> { return repo_verifiedProfitReview.call(this, dealId, filters, actor) }
+  async verifiedProfitReview(dealId: string, filters: { month: string; currency: Currency }, actor: RicherActor): Promise<VerifiedProfitReview> {
+    return runWithRicherRequestSyncContext(() => repo_verifiedProfitReview.call(this, dealId, filters, actor))
+  }
 
   async contributionReport(actor: RicherActor, filters: ContributionFilters, options?: ReadSyncOptions): Promise<ContributionReport> {
-    if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
-    return repo_contributionReport.call(this, actor, filters)
+    return runWithRicherRequestSyncContext(async () => {
+      if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
+      return repo_contributionReport.call(this, actor, filters)
+    })
   }
 
   async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}, options?: ReadSyncOptions): Promise<ReportingSummary> {
+    return runWithRicherRequestSyncContext(async () => {
     if (!options?.readonlyPreview) await this.ensureExternalDataSynced({ scope: 'all' })
     const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month } = normalizedReportingFilters(filters)
     const allContracts = await loadContracts(this.pool, actor)
@@ -1214,6 +1456,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders, analyticsOptions),
       generatedAt: new Date().toISOString()
     }
+    })
   }
   async rebuildReporting(actor: RicherActor) { return repo_rebuildReporting.call(this, actor) }
   async listCategories() { return repo_listCategories.call(this) }
@@ -1245,7 +1488,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           }
           throw error
         }),
-      this.probeExternalWatermarks(),
+      this.probeExternalWatermarks('all'),
     ])
     const fmt = (row?: { cnt?: number | string; max_updated?: Date | string | null; max_settled?: Date | string | null }) => {
       if (!row) return '0:'

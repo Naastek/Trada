@@ -156,7 +156,9 @@ export function registerRicherContractEditorRoutes(
         body: request.body,
         actor,
       })
-      await syncFolioContractsToRicher(pool as Pool).catch(() => {})
+      await syncFolioContractsToRicher(pool as Pool, {
+        targetFolioContractIds: [String(request.params.id)],
+      }).catch(() => {})
       response.json(result)
     } catch (error) {
       next(error)
@@ -177,7 +179,13 @@ export function registerRicherContractEditorRoutes(
     try {
       const actor = requireContractManageAccess(request)
       const result = await kernel.createContract({ body: request.body, actor })
-      await syncFolioContractsToRicher(pool as Pool).catch(logSyncFailure)
+      const createdTargets = [
+        result.contract.id,
+        result.overrideResult?.updatedParentId,
+      ].filter((id): id is string => Boolean(id))
+      await syncFolioContractsToRicher(pool as Pool, {
+        targetFolioContractIds: createdTargets,
+      }).catch(logSyncFailure)
       response.status(201).json(result)
     } catch (error) {
       next(error)
@@ -197,7 +205,9 @@ export function registerRicherContractEditorRoutes(
           if (!existing) throw new HttpError(404, '合同不存在')
         },
       })
-      await syncFolioContractsToRicher(pool as Pool).catch(logSyncFailure)
+      await syncFolioContractsToRicher(pool as Pool, {
+        targetFolioContractIds: [contractId],
+      }).catch(logSyncFailure)
       response.json(result)
     } catch (error) {
       next(error)

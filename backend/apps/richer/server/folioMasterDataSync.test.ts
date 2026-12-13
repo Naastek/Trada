@@ -261,4 +261,149 @@ describe('Richer <-> Folio four master data auto-sync & binding self-healing', (
     const syncedContract = (await pool.query<{ party_id: string }>('select party_id from legal_contracts where folio_contract_id = $1', [transportContract.id])).rows[0]
     expect(syncedContract?.party_id).toBe('fe-carrier-new')
   })
+
+  it('batches contract_parties/contract_products queries in O(1) across N contracts, protects FK-referenced contract_lines, and guards AR/AP & execution master-data FKs', async () => {
+    const { pool } = await createMasterDataFixture()
+    await pool.query(`
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS folio_contract_product_id text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tier_index integer NOT NULL DEFAULT 0;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tier_label text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS ratio_percent numeric(7,4);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS quantity numeric(18,3);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS quantity_unit text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS unit_weight_kg numeric(18,4);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS pricing_mode text NOT NULL DEFAULT 'unit_price';
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS unit_price numeric(18,6);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS total_amount numeric(18,2);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tax_rate numeric(5,2);
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS tax_basis text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS trade_term text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS price_basis text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS payment_days integer;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS valid_from date;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS valid_to date;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS source_file_id text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS change_reason text;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS sort_order integer NOT NULL DEFAULT 0;
+      ALTER TABLE contract_lines ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+      CREATE TABLE executions (
+        id text PRIMARY KEY,
+        product_id text REFERENCES products(id),
+        purchase_contract_line_id text REFERENCES contract_lines(id),
+        sale_contract_line_id text REFERENCES contract_lines(id)
+      );
+      CREATE TABLE ar_ap_statements (
+        id text PRIMARY KEY,
+        party_id text NOT NULL REFERENCES parties(id)
+      );
+
+      INSERT INTO categories (id, name) VALUES ('cat-default', '未分类');
+      INSERT INTO folio.records (id, kind, code, fields, availability, version) VALUES
+        ('fg-ghost', 'groups', 'FG-000201', '{"集团名称":"受AR/AP保护集团","资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fe-own-b', 'entities', 'FE-000201', '{"全名":"批量我方主体","角色":["我方"],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fe-sup-b', 'entities', 'FE-000202', '{"全名":"批量供应商","角色":["供应商"],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fp-b1', 'products', 'FP-000201', '{"产品名称":"批量豆油A","简称":"批量豆油A","规格":"20kg","资料状态":"正常"}'::jsonb, 'available', 1),
+        ('fp-b2', 'products', 'FP-000202', '{"产品名称":"批量豆油B","简称":"批量豆油B","规格":"20kg","资料状态":"正常"}'::jsonb, 'available', 1);
+    `)
+
+    // Seed a ghost party referenced by ar_ap_statements and a duplicate product referenced by executions
+    await pool.query(`
+      INSERT INTO parties (id, name, status) VALUES ('party-arap-protected', '受AR/AP保护集团', 'active');
+      INSERT INTO ar_ap_statements (id, party_id) VALUES ('stmt-fk-1', 'party-arap-protected');
+      INSERT INTO products (id, code, name, category_id, status) VALUES ('prod-exec-protected', 'PRD-8888', '批量豆油A', 'cat-default', 'active');
+      INSERT INTO executions (id, product_id) VALUES ('exec-prod-fk-1', 'prod-exec-protected');
+    `)
+
+    await syncFolioMasterDataToRicher(pool)
+
+    // Both FK-referenced rows MUST survive master-data cleanup without FK violation
+    const ghostSurvives = await pool.query('select id from parties where id = $1', ['party-arap-protected'])
+    expect(ghostSurvives.rowCount).toBe(1)
+    const dupProdSurvives = await pool.query('select id from products where id = $1', ['prod-exec-protected'])
+    expect(dupProdSurvives.rowCount).toBe(1)
+
+    // Create 5 Folio contracts and count contract_parties / contract_products queries during sync
+    const createdIds: string[] = []
+    for (let i = 1; i <= 5; i += 1) {
+      const c = await createFolioContract(pool, {
+        title: `批量同步采购合同-${i}`,
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['fe-own-b'],
+        counterpartyEntityIds: ['fe-sup-b'],
+        currency: 'CNY',
+        productQuotas: [
+          {
+            productId: 'fp-b1',
+            agreedQuantity: 100 * i,
+            agreedUnit: '箱',
+            pricingMode: 'unit_price',
+            unitPrice: 100 + i,
+            lineTotalAmount: 100 * i * (100 + i),
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+      createdIds.push(c.id)
+    }
+
+    const recordedSql: string[] = []
+    const origPoolQuery = pool.query.bind(pool)
+    pool.query = ((sql: unknown, ...rest: unknown[]) => {
+      const text = typeof sql === 'string' ? sql : (sql as { text?: string })?.text ?? ''
+      recordedSql.push(text)
+      return origPoolQuery(sql as never, ...(rest as never[]))
+    }) as typeof pool.query
+    const origConnect = pool.connect.bind(pool)
+    pool.connect = (async () => {
+      const client = await origConnect()
+      const origQ = client.query.bind(client)
+      client.query = ((sql: unknown, ...rest: unknown[]) => {
+        const text = typeof sql === 'string' ? sql : (sql as { text?: string })?.text ?? ''
+        recordedSql.push(text)
+        return origQ(sql as never, ...(rest as never[]))
+      }) as typeof client.query
+      return client
+    }) as typeof pool.connect
+
+    await syncFolioContractsToRicher(pool)
+
+    const partyQueries = recordedSql.filter((s) => /from\s+folio\.contract_parties/i.test(s))
+    const productQueries = recordedSql.filter((s) => /from\s+folio\.contract_products/i.test(s))
+    // Constant 1 batch query each for 5 contracts (instead of 2N = 10)
+    expect(partyQueries).toHaveLength(1)
+    expect(productQueries).toHaveLength(1)
+
+    // Now attach an execution FK referencing contract_lines of contract #1, then replace its product in Folio
+    const lc1 = (
+      await pool.query<{ id: string }>('select id from legal_contracts where folio_contract_id = $1', [createdIds[0]])
+    ).rows[0]!
+    const line1 = (
+      await pool.query<{ id: string }>('select id from contract_lines where contract_id = $1', [lc1.id])
+    ).rows[0]!
+    await pool.query(
+      `INSERT INTO executions (id, product_id, purchase_contract_line_id) VALUES ('exec-line-fk-1', 'prod-exec-protected', $1)`,
+      [line1.id],
+    )
+
+    // Replace product fp-b1 with fp-b2 on Folio contract #1 and bump updated_at
+    await pool.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [createdIds[0]])
+    await pool.query(
+      `INSERT INTO folio.contract_products (id, contract_id, product_id, agreed_quantity, agreed_unit, pricing_mode, unit_price, line_total_amount, sort_order)
+       VALUES ('fcp-replaced-1', $1, 'fp-b2', 200, '箱', 'unit_price', 150, 30000, 0)`,
+      [createdIds[0]],
+    )
+    await pool.query(
+      `UPDATE folio.contracts SET updated_at = now() + interval '10 seconds', version = version + 1 WHERE id = $1`,
+      [createdIds[0]],
+    )
+
+    // Targeted incremental sync MUST succeed without 23503 FK error and preserve the referenced contract_line
+    await syncFolioContractsToRicher(pool, { targetFolioContractIds: [createdIds[0]!] })
+    const preservedLine = await pool.query('select id from contract_lines where id = $1', [line1.id])
+    expect(preservedLine.rowCount).toBe(1)
+    const allLinesForLc1 = await pool.query<{ product_id: string }>('select product_id from contract_lines where contract_id = $1', [lc1.id])
+    expect(allLinesForLc1.rows.map((r) => r.product_id)).toContain('fp-b2')
+  })
 })
