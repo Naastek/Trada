@@ -56,12 +56,12 @@ button {
 }
 
 .eyebrow {
-  margin: 0 0 5px;
+  margin: 0 0 4px;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .muted,
@@ -133,17 +133,27 @@ button {
   box-shadow: inset 0 0 0 0.5px var(--color-border-hairline);
   color: var(--color-text);
   text-align: left;
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.feishu-batch-attachment:hover:not(:disabled),
-.feishu-batch-attachment--active {
-  border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border-panel));
-  background: color-mix(in srgb, var(--color-brand-soft) 68%, var(--color-surface));
+.feishu-batch-attachment:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .feishu-batch-attachment--active {
   border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand-soft) 68%, var(--color-surface));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 35%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .feishu-batch-attachment:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border-panel));
+    background: color-mix(in srgb, var(--color-brand-soft) 68%, var(--color-surface));
+  }
 }
 
 .feishu-batch-attachment:focus-visible {
@@ -182,7 +192,7 @@ button {
 .feishu-batch-attachment__title,
 .feishu-batch-attachment__status {
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .feishu-batch-attachment__file {
@@ -264,8 +274,8 @@ button {
 }
 
 .feishu-batch-output-list > div {
-  gap: 9px;
-  padding: 9px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--color-divider);
   border-radius: 8px;
   background: var(--color-surface-subtle);
@@ -311,7 +321,7 @@ button {
   gap: 6px;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .field-hint {
@@ -365,13 +375,21 @@ textarea {
 
 .case-row {
   display: grid;
-  gap: 3px;
-  padding: 10px;
+  gap: 4px;
+  padding: 8px 12px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--color-text);
   text-align: left;
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.case-row:active {
+  transform: scale(0.985);
 }
 
 .case-row span {
@@ -382,6 +400,16 @@ textarea {
 .case-row--active {
   border-color: var(--color-border-medium);
   background: var(--color-brand-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .case-row:hover {
+    background: var(--color-surface-subtle);
+  }
+
+  .case-row--active:hover {
+    background: var(--color-brand-soft);
+  }
 }
 
 .pdf-panel {

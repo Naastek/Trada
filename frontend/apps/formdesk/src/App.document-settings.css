@@ -22,7 +22,7 @@
   margin: 0;
   color: var(--color-heading);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.25;
 }
 
@@ -83,7 +83,7 @@
 .line-item__summary strong {
   color: var(--color-brand-strong);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .line-item__summary span {
@@ -91,14 +91,14 @@
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .line-item__summary-main {
   color: var(--color-heading);
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .line-item__toggle {
@@ -111,13 +111,29 @@
   background: var(--color-surface);
   color: var(--color-text-secondary);
   cursor: pointer;
+  transition:
+    border-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    box-shadow var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.line-item__toggle:hover,
+.line-item__toggle:active {
+  transform: scale(0.96);
+}
+
 .line-item__toggle:focus-visible {
   border-color: var(--color-border-medium);
   color: var(--color-brand-strong);
-  box-shadow: 0 0 0 3px rgba(16, 54, 44, 0.08);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 14%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .line-item__toggle:hover {
+    border-color: var(--color-border-medium);
+    color: var(--color-brand-strong);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 12%, transparent);
+  }
 }
 
 .line-item__toggle-icon {
@@ -233,7 +249,7 @@
 .line-item__field-label {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -286,12 +302,12 @@
 
 .line-item__section legend {
   position: absolute;
-  top: 7px;
+  top: 8px;
   left: 10px;
   padding: 0;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -456,7 +472,7 @@
 .signing-subpanel-heading h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .signing-subpanel-heading span {
@@ -488,8 +504,8 @@
 
 .signing-layer-row--active {
   padding-inline: 8px;
-  background: var(--color-surface-active);
-  box-shadow: inset 3px 0 0 var(--color-brand);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-brand-soft);
 }
 
 .signing-layer-select {
@@ -497,7 +513,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -509,7 +525,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .signing-layer-select small {
@@ -612,7 +628,7 @@
   padding: 0 4px;
   color: var(--color-text-secondary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .signing-empty-state {
@@ -708,7 +724,7 @@
 .data-table th {
   background: var(--color-surface-muted);
   color: var(--color-heading);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .paper footer,
@@ -791,7 +807,7 @@
   --form-field-min-width: 164px;
   --form-field-width: 180px;
   --form-field-max-width: 260px;
-  gap: 13px 14px;
+  gap: 12px 16px;
 }
 
 .form-checkbox-cluster {
@@ -811,7 +827,7 @@
   padding: 0;
   color: var(--color-text-secondary);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .form-checkbox-cluster__options {
@@ -840,18 +856,3 @@
   min-width: 0;
   max-width: none;
 }
-
-.trada-deletion-notice-popover { display: grid; gap: var(--panel-gap); }
-.trada-deletion-notice-popover__header { display: flex; align-items: center; justify-content: space-between; gap: var(--panel-gap); min-height: var(--trada-control-height); }
-.trada-deletion-notice-popover__header strong { font-size: 13px; line-height: 1.4; }
-.trada-deletion-notice-popover__header .secondary-button { min-height: var(--trada-control-height); }
-.trada-deletion-notice {
-  display: grid;
-  gap: 8px;
-  padding: var(--panel-gap);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-}
-.trada-deletion-notice[data-unread] { border-left: 3px solid var(--color-brand); }
-.trada-deletion-notice__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; color: var(--color-text-secondary); }
-.trada-deletion-notice__actions .secondary-button { min-height: var(--trada-control-height); }

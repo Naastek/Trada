@@ -2,14 +2,14 @@
 @import '@trada/ui/styles.css';
 
 :root {
-  --color-danger-strong: #9f2f2f;
-  --color-danger-border: rgba(177, 36, 36, 0.72);
-  --color-danger-surface: #fff1ee;
-  --color-optional: #0369a1;
-  --color-optional-border: rgba(3, 105, 161, 0.58);
-  --color-optional-surface: #eef8ff;
-  --color-warning-text: #4b341b;
-  --color-warning-border: rgba(117, 77, 36, 0.2);
+  --color-danger-strong: var(--color-danger);
+  --color-danger-border: color-mix(in srgb, var(--color-danger) 56%, transparent);
+  --color-danger-surface: var(--color-danger-soft);
+  --color-optional: var(--color-brand);
+  --color-optional-border: color-mix(in srgb, var(--color-brand) 48%, transparent);
+  --color-optional-surface: var(--color-brand-soft);
+  --color-warning-text: var(--color-warning);
+  --color-warning-border: color-mix(in srgb, var(--color-warning) 28%, transparent);
   --control-height: var(--trada-control-height);
   --font-serif: var(--font-display);
   color: var(--color-text);
@@ -82,7 +82,7 @@ button {
   border-radius: 6px;
   color: var(--color-text-secondary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -96,7 +96,7 @@ button {
   margin: 0 0 6px;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0;
 }
 
@@ -144,9 +144,7 @@ button {
 .line-item__control--missing {
   border-color: var(--color-danger-border);
   background: var(--color-danger-surface);
-  box-shadow:
-    0 0 0 2px rgba(177, 36, 36, 0.16),
-    inset 3px 0 0 var(--color-danger-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger) 16%, transparent);
 }
 
 .arrival-date-fields {
@@ -181,7 +179,7 @@ button {
 .arrival-offset-control__unit {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .field-action,
@@ -255,10 +253,8 @@ button {
   min-height: 46px;
   margin-top: auto;
   margin-inline: calc(var(--page-padding-x, 24px) * -1);
-  padding: 7px var(--page-padding-x, 24px);
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  padding: 8px var(--page-padding-x, 24px);
+  background: var(--color-surface);
   border-top: 1px solid var(--color-border-hairline);
 }
 
@@ -314,7 +310,7 @@ button {
 .draft-dock-action {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 28px;
   padding: 0 8px;
   border: 0;
@@ -326,12 +322,18 @@ button {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.draft-dock-action:hover:not(:disabled),
 .draft-dock-action.is-open {
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+.draft-dock-action:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .draft-dock-action:focus-visible {
@@ -348,7 +350,6 @@ button {
   color: var(--color-danger);
 }
 
-.draft-dock-action--danger:hover:not(:disabled),
 .draft-dock-action--danger.is-open {
   background: var(--color-danger-soft);
 }
@@ -357,9 +358,22 @@ button {
   color: var(--color-ok);
 }
 
-.draft-dock-action--ok:hover:not(:disabled),
 .draft-dock-action--ok.is-open {
   background: var(--color-ok-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .draft-dock-action:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  }
+
+  .draft-dock-action--danger:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+  }
+
+  .draft-dock-action--ok:hover:not(:disabled) {
+    background: var(--color-ok-soft);
+  }
 }
 
 .draft-dock-action__num {
@@ -598,7 +612,7 @@ button {
 .multi-recognition-card__header strong {
   color: var(--color-brand-strong);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .multi-recognition-card__header span {
@@ -606,7 +620,7 @@ button {
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -659,7 +673,7 @@ button {
 .recognition-cargo-input > span {
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .recognition-cargo-input__copy {

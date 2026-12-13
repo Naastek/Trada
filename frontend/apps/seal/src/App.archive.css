@@ -101,12 +101,12 @@
 
 .feishu-import-failure-card {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   padding: 12px;
   border: 0;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--color-danger, #a33a32) 6%, var(--color-surface));
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-danger, #a33a32) 22%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 6%, var(--color-surface));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-danger) 22%, transparent);
 }
 
 .feishu-import-failure-card p {
@@ -119,7 +119,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--color-danger, #a33a32);
+  color: var(--color-danger);
 }
 
 .feishu-import-failure-card__heading div {
@@ -210,11 +210,12 @@
 
 .inbox-column__header b {
   min-width: 24px;
-  padding: 3px 6px;
+  padding: 2px 6px;
   border-radius: 999px;
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -323,7 +324,7 @@
 }
 
 .feishu-binding-status--bound {
-  color: var(--color-success, #2f7d4a);
+  color: var(--color-ok);
 }
 
 .feishu-binding-actions {
@@ -335,20 +336,22 @@
 .feishu-connection-count {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 6px;
   min-width: 92px;
 }
 
 .feishu-connection-count strong {
   color: var(--color-heading);
   font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .feishu-connection-count span {
   color: var(--color-text-secondary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .feishu-empty-state {
@@ -400,7 +403,7 @@
 .feishu-connection-card dd {
   margin: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .feishu-connection-detail {
@@ -463,7 +466,7 @@
   gap: 6px;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .feishu-mapping-table input,
@@ -503,13 +506,13 @@
 
 .usage-pill {
   max-width: 190px;
-  padding: 3px 7px;
+  padding: 2px 8px;
   border: 1px solid var(--color-border-medium);
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-brand-soft) 62%, var(--color-surface));
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -550,16 +553,24 @@
   align-items: center;
   gap: 8px;
   min-height: var(--trada-control-height);
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
-  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.asset-folder-item:active {
+  transform: scale(0.98);
 }
 
 .asset-folder-item span {
@@ -573,10 +584,10 @@
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.asset-folder-item:hover,
 .asset-folder-item--active {
   border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
   background: var(--color-brand-soft);
@@ -592,17 +603,33 @@
   border: 1px solid transparent;
   border-left: 0;
   border-radius: 0 6px 6px 0;
-  background: color-mix(in srgb, var(--color-surface) 92%, white);
+  background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   cursor: pointer;
-  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.asset-folder-control:hover .asset-folder-edit-button,
+.asset-folder-edit-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
 .asset-folder-edit-button:focus-visible {
   border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
   background: var(--color-brand-soft);
   color: var(--color-heading);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .asset-folder-item:hover,
+  .asset-folder-control:hover .asset-folder-edit-button {
+    border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-medium));
+    background: var(--color-brand-soft);
+    color: var(--color-heading);
+  }
 }
 
 .asset-folder-edit-button:disabled {
