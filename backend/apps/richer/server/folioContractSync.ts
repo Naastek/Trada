@@ -63,6 +63,7 @@ type FolioSyncCandidateRow = QueryResultRow & {
   lc_status: LegalContract['status'] | null
   lc_current_revision: number | null
   lc_updated_at: Date | string | null
+  lc_missing_lines_backfill?: boolean
 }
 
 type FolioProductCommercialRow = QueryResultRow & {
@@ -122,6 +123,7 @@ function normalizePriceBasis(value: string | null | undefined): FolioPriceBasis 
 
 function needsSync(row: FolioSyncCandidateRow, hasFolioKindCol: boolean): boolean {
   if (!row.lc_id) return true
+  if (row.lc_missing_lines_backfill) return true
   if (toMs(row.fc_updated_at) > toMs(row.lc_updated_at)) return true
   if ((row.lc_folio_code ?? null) !== row.fc_code) return true
   if ((row.lc_title ?? null) !== row.fc_title) return true
@@ -724,15 +726,59 @@ async function insertSyncedContractLine(
  * while preserving Richer-owned business grouping (`deal_id`), stage-price-adjustment
  * history (`quote_update` intervals), and confirmed settlement locks.
  */
+async function annotateMissingLinesBackfill(
+  client: Pick<Pool, 'query'> | Pick<PoolClient, 'query'>,
+  rows: FolioSyncCandidateRow[],
+  hasContractLinesTable: boolean,
+): Promise<void> {
+  if (!hasContractLinesTable || !rows.length) return
+  const syncedRows = rows.filter((row) => Boolean(row.lc_id))
+  if (!syncedRows.length) return
+
+  const fcIds = syncedRows.map((row) => row.fc_id)
+  const lcIds = syncedRows.map((row) => row.lc_id!)
+  const [fpRes, clRes] = await Promise.all([
+    client.query<{ contract_id: string }>(
+      `select distinct contract_id from folio.contract_products where contract_id in (${inPlaceholders(fcIds.length)})`,
+      fcIds,
+    ),
+    client.query<{ contract_id: string }>(
+      `select distinct contract_id from contract_lines where contract_id in (${inPlaceholders(lcIds.length)})`,
+      lcIds,
+    ),
+  ])
+  const folioIdsWithProducts = new Set(fpRes.rows.map((r) => String(r.contract_id)))
+  const lcIdsWithLines = new Set(clRes.rows.map((r) => String(r.contract_id)))
+  for (const row of syncedRows) {
+    if (folioIdsWithProducts.has(row.fc_id) && !lcIdsWithLines.has(row.lc_id!)) {
+      row.lc_missing_lines_backfill = true
+    }
+  }
+}
+
 export async function syncFolioContractsToRicher(
   pool: Pool | PoolClient,
   options?: SyncFolioContractsOptions,
 ): Promise<boolean> {
-  const [folioContractCols, lcCols] = await Promise.all([
+  const [folioContractCols, lcCols, fpCols, clCols] = await Promise.all([
     safeCoreTableColumns(pool, 'folio', 'contracts'),
     safeCoreTableColumns(pool, 'public', 'legal_contracts'),
+    safeCoreTableColumns(pool, 'folio', 'contract_products'),
+    safeCoreTableColumns(pool, 'public', 'contract_lines'),
   ])
-  if (folioContractCols.size === 0 || lcCols.size === 0) return false
+  if (folioContractCols.size === 0 || lcCols.size === 0 || fpCols.size === 0) return false
+
+  const hasContractLinesTable =
+    clCols.has('quantity') &&
+    clCols.has('quantity_unit') &&
+    clCols.has('unit_weight_kg') &&
+    clCols.has('pricing_mode') &&
+    clCols.has('unit_price') &&
+    clCols.has('total_amount') &&
+    clCols.has('tax_rate') &&
+    clCols.has('valid_from') &&
+    clCols.has('valid_to') &&
+    clCols.has('sort_order')
 
   const hasFolioKindCol = lcCols.has('folio_contract_kind')
   const hasFolioCommercialCols =
@@ -769,8 +815,25 @@ export async function syncFolioContractsToRicher(
     hasFolioParentCol,
   }
   const preflight = await querySyncCandidates(pool, flags, targetFamilyIds)
+  await annotateMissingLinesBackfill(pool, preflight, hasContractLinesTable)
   const pendingCount = preflight.filter((row) => needsSync(row, hasFolioKindCol)).length
-  if (pendingCount === 0) return true
+  if (pendingCount === 0) {
+    if (!hasContractLinesTable && preflight.length > 0) {
+      const preflightFcIds = preflight.map((row) => row.fc_id)
+      const hasAnyProducts = Boolean(
+        (
+          await pool.query(
+            `select 1 from folio.contract_products where contract_id in (${inPlaceholders(preflightFcIds.length)}) limit 1`,
+            preflightFcIds,
+          )
+        ).rowCount,
+      )
+      if (hasAnyProducts) return false
+    }
+    return true
+  }
+
+  let skippedLineSyncDueToMissingTable = false
 
   await withTransaction(pool, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('richer:folio-contract-sync', 0))")
@@ -778,15 +841,27 @@ export async function syncFolioContractsToRicher(
       requestedTargets && requestedTargets.length > 0
         ? await expandTargetFolioContractFamily(client, requestedTargets)
         : undefined
-    const candidates = (await querySyncCandidates(client, flags, txTargetFamilyIds)).filter((row) =>
-      needsSync(row, hasFolioKindCol),
-    )
-    if (!candidates.length) return
+    const txAllRows = await querySyncCandidates(client, flags, txTargetFamilyIds)
+    await annotateMissingLinesBackfill(client, txAllRows, hasContractLinesTable)
+    const candidates = txAllRows.filter((row) => needsSync(row, hasFolioKindCol))
+    if (!candidates.length) {
+      if (!hasContractLinesTable && txAllRows.length > 0) {
+        const allFcIds = txAllRows.map((row) => row.fc_id)
+        const hasAnyProducts = Boolean(
+          (
+            await client.query(
+              `select 1 from folio.contract_products where contract_id in (${inPlaceholders(allFcIds.length)}) limit 1`,
+              allFcIds,
+            )
+          ).rowCount,
+        )
+        if (hasAnyProducts) skippedLineSyncDueToMissingTable = true
+      }
+      return
+    }
 
-    const [hasRecordChanges, fpCols, clCols, spCols] = await Promise.all([
+    const [hasRecordChanges, spCols] = await Promise.all([
       safeCoreTableExists(client, 'folio', 'record_changes'),
-      safeCoreTableColumns(client, 'folio', 'contract_products'),
-      safeCoreTableColumns(client, 'public', 'contract_lines'),
       safeCoreTableColumns(client, 'public', 'settlement_periods'),
     ])
     const hasQuotaCols = fpCols.has('agreed_quantity') && fpCols.has('agreed_unit') && fpCols.has('unit_weight_kg')
@@ -799,17 +874,6 @@ export async function syncFolioContractsToRicher(
       fpCols.has('trade_term') &&
       fpCols.has('price_basis') &&
       fpCols.has('payment_days')
-    const hasContractLinesTable =
-      clCols.has('quantity') &&
-      clCols.has('quantity_unit') &&
-      clCols.has('unit_weight_kg') &&
-      clCols.has('pricing_mode') &&
-      clCols.has('unit_price') &&
-      clCols.has('total_amount') &&
-      clCols.has('tax_rate') &&
-      clCols.has('valid_from') &&
-      clCols.has('valid_to') &&
-      clCols.has('sort_order')
     const hasSettlementTable = spCols.has('legal_contract_id') && spCols.has('status')
     const hasLineCommercialCols =
       hasContractLinesTable &&
@@ -980,12 +1044,20 @@ export async function syncFolioContractsToRicher(
       const headerUnitPrice = singleLine?.pricingMode === 'unit_price' ? singleLine.unitPrice : null
       const headerTaxRate = singleLine?.taxRate ?? null
 
+      const missingLinesTableForRow = !hasContractLinesTable && (folioProducts.length > 0 || syncedLines.length > 0)
+      if (missingLinesTableForRow) {
+        skippedLineSyncDueToMissingTable = true
+      }
+
       if (!row.lc_id) {
         const ownerAuthUserId = creatorByFolioId.get(row.fc_id) ?? 'system'
 
         const id = randomUUID()
         const revisionId = randomUUID()
         const status: LegalContract['status'] = row.fc_status === 'archived' ? 'archived' : 'draft'
+        const initialUpdatedAt = missingLinesTableForRow
+          ? new Date(Math.max(0, toMs(row.fc_updated_at) - 1))
+          : row.fc_updated_at
 
         const alreadyExists = await client.query('select 1 from legal_contracts where folio_contract_id = $1 limit 1', [row.fc_id])
         if (alreadyExists.rowCount) continue
@@ -1005,7 +1077,7 @@ export async function syncFolioContractsToRicher(
                 resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
                 headerTaxBasis, headerTaxRate, headerPriceBasis, headerTradeTerm, headerPaymentDays,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
-                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
+                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, initialUpdatedAt,
               ],
             )
           } else if (hasFolioKindCol) {
@@ -1022,7 +1094,7 @@ export async function syncFolioContractsToRicher(
                 resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
                 headerTaxBasis, headerTaxRate, headerPriceBasis, headerPaymentDays,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
-                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
+                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, initialUpdatedAt,
               ],
             )
           } else {
@@ -1039,7 +1111,7 @@ export async function syncFolioContractsToRicher(
                 resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
                 headerTaxBasis, headerTaxRate, headerPriceBasis, headerPaymentDays,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
-                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
+                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, initialUpdatedAt,
               ],
             )
           }
@@ -1079,10 +1151,12 @@ export async function syncFolioContractsToRicher(
         const folioNewer = toMs(row.fc_updated_at) > toMs(row.lc_updated_at)
         const isDraft = row.lc_status === 'draft'
         const hasConfirmedSettlement = confirmedSettlementContractIds.has(row.lc_id)
+        const canBackfillMissingLines =
+          Boolean(row.lc_missing_lines_backfill) && !hasConfirmedSettlement && row.lc_status !== 'terminated'
         const canSyncCommercial = folioNewer && !hasConfirmedSettlement && row.lc_status !== 'terminated'
 
-        const hasStagePriceHistory = canSyncCommercial && stagePriceHistoryContractIds.has(row.lc_id)
-        const canSyncHeaderLineSummary = canSyncCommercial && !hasStagePriceHistory
+        const hasStagePriceHistory = (canSyncCommercial || canBackfillMissingLines) && stagePriceHistoryContractIds.has(row.lc_id)
+        const canSyncHeaderLineSummary = (canSyncCommercial || canBackfillMissingLines) && !hasStagePriceHistory
 
         const nextStatus: LegalContract['status'] =
           row.fc_status === 'archived' && row.lc_status !== 'terminated'
@@ -1110,12 +1184,14 @@ export async function syncFolioContractsToRicher(
         const nextEffectiveDate = canSyncCommercial ? (effectiveDate ?? toDateOnly(row.lc_effective_date)) : toDateOnly(row.lc_effective_date)
         const nextExpiryDate = canSyncCommercial ? (expiryDate ?? toDateOnly(row.lc_expiry_date)) : toDateOnly(row.lc_expiry_date)
         const nextCurrency = canSyncCommercial ? (row.fc_currency ?? row.lc_currency) : (row.lc_currency ?? row.fc_currency)
-        const nextTotalAmount = canSyncCommercial ? (totalAmount ?? row.lc_total_amount) : row.lc_total_amount
+        const nextTotalAmount = canSyncCommercial ? totalAmount : row.lc_total_amount
         const nextTaxBasis = canSyncCommercial ? (headerTaxBasis ?? row.lc_tax_basis) : row.lc_tax_basis
         const nextTradeTerm = canSyncCommercial ? (headerTradeTerm ?? row.lc_trade_term) : row.lc_trade_term
         const nextPriceBasis = canSyncCommercial ? (headerPriceBasis ?? row.lc_price_basis) : row.lc_price_basis
         const nextPaymentDays = canSyncCommercial ? (headerPaymentDays ?? row.lc_payment_days) : row.lc_payment_days
-        const nextUpdatedAt = new Date(Math.max(toMs(row.lc_updated_at), toMs(row.fc_updated_at)))
+        const nextUpdatedAt = missingLinesTableForRow
+          ? (row.lc_updated_at ? new Date(toMs(row.lc_updated_at)) : new Date(Math.max(0, toMs(row.fc_updated_at) - 1)))
+          : new Date(Math.max(toMs(row.lc_updated_at), toMs(row.fc_updated_at)))
 
         if (hasFolioKindCol && hasLcTradeTermCol) {
           await client.query(
@@ -1212,7 +1288,7 @@ export async function syncFolioContractsToRicher(
           )
         }
 
-        if (canSyncHeaderLineSummary && singleLine) {
+        if (canSyncHeaderLineSummary) {
           await client.query(
             `update legal_contracts
              set quantity = $2,
@@ -1223,6 +1299,33 @@ export async function syncFolioContractsToRicher(
              where id = $1`,
             [row.lc_id, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, headerTaxRate],
           )
+          if ((row.lc_current_revision ?? 1) === 1) {
+            await client.query(
+              `update legal_contract_revisions
+               set quantity = $2,
+                   quantity_unit = $3,
+                   pricing_mode = $4,
+                   unit_price = $5,
+                   total_amount = $6,
+                   tax_basis = $7,
+                   tax_rate = $8,
+                   price_basis = $9,
+                   payment_days = $10
+               where contract_id = $1 and revision_number = 1`,
+              [
+                row.lc_id,
+                headerQuantity,
+                headerQuantityUnit,
+                headerPricingMode,
+                headerUnitPrice,
+                nextTotalAmount,
+                nextTaxBasis,
+                headerTaxRate,
+                nextPriceBasis,
+                nextPaymentDays,
+              ],
+            )
+          }
         }
 
         if (resolvedProductIds.length) {
@@ -1241,7 +1344,7 @@ export async function syncFolioContractsToRicher(
           }
         }
 
-        if (canSyncCommercial && hasContractLinesTable && syncedLines.length > 0) {
+        if ((canSyncCommercial || canBackfillMissingLines) && hasContractLinesTable) {
           await syncContractLinesFromFolio(client, row.lc_id, syncedLines, { isNew: false, hasLineCommercialCols, hasLineTierCols, hasFolioProductIdCol })
         }
 
@@ -1299,5 +1402,5 @@ export async function syncFolioContractsToRicher(
       }
     }
   })
-  return true
+  return !skippedLineSyncDueToMissingTable
 }

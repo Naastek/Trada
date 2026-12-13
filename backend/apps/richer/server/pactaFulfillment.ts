@@ -1102,8 +1102,10 @@ export async function syncPactaFulfillmentsWithClient(
 
   const existingExecutions = await loadExecutions(client, adminActor)
   const existingBySyncKey = new Map<string, Execution>()
+  const existingById = new Map<string, Execution>()
   const legacyPairedLineIds = new Set<string>()
   for (const exec of existingExecutions) {
+    existingById.set(exec.id, exec)
     if (exec.pactaSyncKey) existingBySyncKey.set(exec.pactaSyncKey, exec)
     if (exec.pactaFulfillmentLineId && exec.pactaPurchaseAllocationId && exec.pactaSaleAllocationId) {
       legacyPairedLineIds.add(exec.pactaFulfillmentLineId)
@@ -1129,10 +1131,16 @@ export async function syncPactaFulfillmentsWithClient(
   const syncedExecutionIds = existingExecutions
     .filter((e) => Boolean(e.pactaSyncKey))
     .map((e) => e.id)
+  const allRelevantFulfillmentLineIds = [
+    ...new Set([
+      ...feedLineIds,
+      ...existingExecutions.map((e) => e.pactaFulfillmentLineId).filter((id): id is string => Boolean(id)),
+    ]),
+  ]
   const [allocMetaById, batchSettlementLocks, extraFinanceLocks] = await Promise.all([
     loadBatchAllocationMetadata(client, allFeedAllocationIds),
     loadBatchSettlementLocks(client, syncedExecutionIds, allRelevantContractIds),
-    loadExecutionExtraFinanceLocks(client, syncedExecutionIds, feedLineIds),
+    loadExecutionExtraFinanceLocks(client, syncedExecutionIds, allRelevantFulfillmentLineIds),
   ])
 
   const productCache = new Map<string, string | null>()
@@ -1749,11 +1757,77 @@ export async function syncPactaFulfillmentsWithClient(
       }
 
       if (mwacExistingAction?.kind === 'update_ledger') {
-        await updateWarehousePoolOutboundConsumption(client, {
+        const downstreamUpdates = await updateWarehousePoolOutboundConsumption(client, {
           ledgerId: mwacExistingAction.ledgerId,
           newQtyOut: mwacExistingAction.newQtyOut,
           newTotalCost: mwacExistingAction.newTotalCost,
+          isExecutionLocked: async (downstreamExecId) => {
+            const dExec = existingById.get(downstreamExecId)
+            if (!dExec) return true
+            const dContractIds = [dExec.purchaseContractId, dExec.saleContractId].filter((id): id is string => Boolean(id))
+            if (isLockedInBatchSettlementIndex(batchSettlementLocks, dExec.id, dContractIds, dExec.executionDate)) {
+              return true
+            }
+            if (extraFinanceLocks.lockedExecutionIds.has(dExec.id)) return true
+            if (dExec.pactaFulfillmentLineId && extraFinanceLocks.lockedFulfillmentLineIds.has(dExec.pactaFulfillmentLineId)) {
+              return true
+            }
+            const dSale = dExec.saleContractId ? contractById.get(dExec.saleContractId) ?? null : null
+            const dPurchase = dExec.purchaseContractId ? contractById.get(dExec.purchaseContractId) ?? null : null
+            const dCurrency = dSale?.currency ?? dPurchase?.currency ?? execCurrency
+            return isExecutionMonthLocked(client, {
+              executionId: dExec.id,
+              dealId: dExec.dealId,
+              purchaseContractId: dExec.purchaseContractId,
+              saleContractId: dExec.saleContractId,
+              executionDate: dExec.executionDate,
+              currency: dCurrency,
+            })
+          },
         })
+        for (const ds of downstreamUpdates) {
+          const dExec = existingById.get(ds.executionId)
+          if (!dExec) continue
+          await client
+            .query(
+              `update executions set frozen_purchase_unit_price = $2 where id = $1`,
+              [ds.executionId, ds.unitCost.toFixed(6)],
+            )
+            .catch(() => {})
+          const dSale = dExec.saleContractId ? contractById.get(dExec.saleContractId) ?? null : null
+          const dPurchase = dExec.purchaseContractId ? contractById.get(dExec.purchaseContractId) ?? null : null
+          const dCurrency = dSale?.currency ?? dPurchase?.currency ?? execCurrency
+          const dOrderCosts = await computeSameCurrencyOrderCostsForExecution(client, {
+            id: dExec.id,
+            pactaFulfillmentLineId: dExec.pactaFulfillmentLineId ?? null,
+            quantity: dExec.quantity,
+            currency: dCurrency,
+          })
+          const dFreightAmounts =
+            dOrderCosts.sameCurrencyFreightFen > 0n ? [formatFenToMoney(dOrderCosts.sameCurrencyFreightFen)] : []
+          const dDirectCost =
+            dOrderCosts.sameCurrencyOtherDirectFen > 0n
+              ? formatFenToMoney(dOrderCosts.sameCurrencyOtherDirectFen)
+              : dExec.profitSnapshot.allocatedDirectCostAmount
+          const dNextSnapshot = businessProfitSnapshot({
+            executionId: dExec.id,
+            dealId: dExec.dealId,
+            termsVersion: dExec.termsVersion,
+            taxBasis: dExec.profitSnapshot.taxBasis,
+            quantity: dExec.quantity,
+            committedQuantity: dExec.quantity,
+            purchaseCostAmount: ds.totalCost,
+            revenueAmount: dExec.profitSnapshot.revenueAmount,
+            purchasePriceBasis: dPurchase?.priceBasis ?? 'delivered',
+            salePriceBasis: dSale?.priceBasis ?? 'delivered',
+            allocatedDirectCostAmount: dDirectCost,
+            companyFreightAmounts: dFreightAmounts,
+            revision: dExec.profitSnapshot.revision + 1,
+          })
+          await insertSnapshot(client, dNextSnapshot)
+          dExec.profitSnapshot = dNextSnapshot
+          dExec.frozenPurchaseUnitPrice = ds.unitCost.toFixed(6)
+        }
       } else if (mwacExistingAction?.kind === 'record_outbound') {
         await recordWarehousePoolOutbound(client, {
           warehouseFolioId: mwacExistingAction.warehouseFolioId,

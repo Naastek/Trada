@@ -409,16 +409,25 @@ export async function recordWarehousePoolOutbound(
   }
 }
 
+export interface WarehousePoolOutboundReplayUpdate {
+  ledgerId: string
+  executionId: string
+  unitCost: number
+  totalCost: string
+  quantity: string
+}
+
 export async function updateWarehousePoolOutboundConsumption(
   client: Queryable,
   input: {
     ledgerId: string
     newQtyOut: number
-    newTotalCost: string
+    newTotalCost?: string
+    isExecutionLocked?: (executionId: string) => Promise<boolean>
   },
-): Promise<void> {
-  if (!(await ensureLedgerTableExists(client))) return
-  if (!Number.isFinite(input.newQtyOut) || input.newQtyOut <= 0) return
+): Promise<WarehousePoolOutboundReplayUpdate[]> {
+  if (!(await ensureLedgerTableExists(client))) return []
+  if (!Number.isFinite(input.newQtyOut) || input.newQtyOut <= 0) return []
 
   const currentRes = await client.query<{
     id: string
@@ -426,54 +435,190 @@ export async function updateWarehousePoolOutboundConsumption(
     product_id: string
     currency: Currency
     tax_basis: 'tax_inclusive' | 'tax_exclusive'
-    quantity: string | number
-    running_pool_qty: string | number
-    occurred_on: string | Date
-    created_at: string | Date
   }>(
-    `select id, warehouse_folio_id, product_id, currency, tax_basis,
-            quantity, running_pool_qty, occurred_on, created_at
+    `select id, warehouse_folio_id, product_id, currency, tax_basis
      from public.warehouse_pool_cost_ledgers
      where id = $1
      limit 1`,
     [input.ledgerId],
   )
-  const row = currentRes.rows[0]
-  if (!row) return
+  const targetRow = currentRes.rows[0]
+  if (!targetRow) return []
 
-  const oldQtyOut = Math.abs(Number(row.quantity))
-  const deltaPoolQty = Number((oldQtyOut - input.newQtyOut).toFixed(3))
-  const nextRunningQty = Number(Math.max(0, Number(row.running_pool_qty) + deltaPoolQty).toFixed(3))
-
+  // Update the target outbound row's quantity first, then replay the entire pool chronologically
   await client.query(
     `update public.warehouse_pool_cost_ledgers
-     set quantity = $2,
-         total_cost = $3,
-         running_pool_qty = $4
+     set quantity = $2
      where id = $1`,
-    [input.ledgerId, (-input.newQtyOut).toFixed(3), input.newTotalCost, nextRunningQty.toFixed(3)],
+    [input.ledgerId, (-input.newQtyOut).toFixed(3)],
   )
 
-  if (deltaPoolQty !== 0) {
-    await client.query(
-      `update public.warehouse_pool_cost_ledgers
-       set running_pool_qty = greatest(0, running_pool_qty + $5::numeric)
+  const poolRows = (
+    await client.query<{
+      id: string
+      event_type: WarehousePoolLedgerEventType
+      source_execution_id: string | null
+      quantity: string | number
+      unit_cost: string | number | null
+      total_cost: string | number | null
+      running_pool_qty: string | number
+      running_mwac_unit_cost: string | number | null
+      occurred_on: string | Date
+      created_at: string | Date
+    }>(
+      `select id, event_type, source_execution_id, quantity, unit_cost, total_cost,
+              running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
+       from public.warehouse_pool_cost_ledgers
        where warehouse_folio_id = $1
          and product_id = $2
          and currency = $3
          and tax_basis = $4
-         and id <> $6
-         and (occurred_on > $7 or (occurred_on = $7 and created_at > $8))`,
-      [
-        row.warehouse_folio_id,
-        row.product_id,
-        row.currency,
-        row.tax_basis,
-        deltaPoolQty.toFixed(3),
-        row.id,
-        row.occurred_on,
-        row.created_at,
-      ],
+       order by occurred_on asc, created_at asc, id asc`,
+      [targetRow.warehouse_folio_id, targetRow.product_id, targetRow.currency, targetRow.tax_basis],
     )
+  ).rows
+
+  let runningQty = 0
+  let runningMwac: number | null = null
+  let seenTarget = false
+  const downstreamUpdates: WarehousePoolOutboundReplayUpdate[] = []
+
+  const numEqual = (a: string | number | null | undefined, b: number | null, digits: number): boolean => {
+    if (a === null || a === undefined) return b === null
+    if (b === null) return false
+    return Number(a).toFixed(digits) === b.toFixed(digits)
   }
+
+  for (const row of poolRows) {
+    const isTarget = row.id === input.ledgerId
+    if (isTarget) seenTarget = true
+
+    if (row.event_type === 'inbound_stockpile') {
+      const qtyIn = Number(row.quantity)
+      const unitCost =
+        row.unit_cost !== null && row.unit_cost !== undefined && Number.isFinite(Number(row.unit_cost))
+          ? Number(row.unit_cost)
+          : null
+      const prevQty = runningQty
+      const nextQty = Number((prevQty + qtyIn).toFixed(3))
+      let nextMwac: number | null = null
+      if (unitCost !== null) {
+        if (prevQty <= 0) {
+          nextMwac = Number(unitCost.toFixed(6))
+        } else if (runningMwac !== null) {
+          const weightedTotal = prevQty * runningMwac + qtyIn * unitCost
+          nextMwac = nextQty > 0 ? Number((weightedTotal / nextQty).toFixed(6)) : null
+        } else {
+          nextMwac = null
+        }
+      } else {
+        nextMwac = null
+      }
+
+      if (
+        !numEqual(row.running_pool_qty, nextQty, 3) ||
+        !numEqual(row.running_mwac_unit_cost, nextMwac, 6)
+      ) {
+        await client.query(
+          `update public.warehouse_pool_cost_ledgers
+           set running_pool_qty = $2,
+               running_mwac_unit_cost = $3
+           where id = $1`,
+          [row.id, nextQty.toFixed(3), nextMwac !== null ? nextMwac.toFixed(6) : null],
+        )
+      }
+
+      runningQty = nextQty
+      runningMwac = nextMwac
+      continue
+    }
+
+    if (row.event_type === 'outbound_consumption') {
+      const qtyOut = isTarget ? input.newQtyOut : Math.abs(Number(row.quantity))
+      const nextQty = Number(Math.max(0, runningQty - qtyOut).toFixed(3))
+      let shouldRecalcCost = isTarget
+      if (!isTarget && seenTarget) {
+        const locked =
+          row.source_execution_id && input.isExecutionLocked
+            ? await input.isExecutionLocked(row.source_execution_id)
+            : false
+        shouldRecalcCost = !locked
+      }
+
+      if (shouldRecalcCost) {
+        const nextUnitCost = runningMwac
+        const nextTotalCost =
+          nextUnitCost !== null ? Number((qtyOut * nextUnitCost).toFixed(2)) : null
+        const costChanged =
+          !numEqual(row.unit_cost, nextUnitCost, 6) ||
+          !numEqual(row.total_cost, nextTotalCost, 2)
+        const stateChanged =
+          isTarget ||
+          costChanged ||
+          !numEqual(row.running_pool_qty, nextQty, 3) ||
+          !numEqual(row.running_mwac_unit_cost, runningMwac, 6)
+        if (stateChanged) {
+          await client.query(
+            `update public.warehouse_pool_cost_ledgers
+             set quantity = $2,
+                 unit_cost = $3,
+                 total_cost = $4,
+                 running_pool_qty = $5,
+                 running_mwac_unit_cost = $6
+             where id = $1`,
+            [
+              row.id,
+              (-qtyOut).toFixed(3),
+              nextUnitCost !== null ? nextUnitCost.toFixed(6) : null,
+              nextTotalCost !== null ? nextTotalCost.toFixed(2) : null,
+              nextQty.toFixed(3),
+              runningMwac !== null ? runningMwac.toFixed(6) : null,
+            ],
+          )
+        }
+        if (!isTarget && costChanged && row.source_execution_id && nextUnitCost !== null && nextTotalCost !== null) {
+          downstreamUpdates.push({
+            ledgerId: row.id,
+            executionId: row.source_execution_id,
+            unitCost: nextUnitCost,
+            totalCost: nextTotalCost.toFixed(2),
+            quantity: qtyOut.toFixed(3),
+          })
+        }
+      } else if (
+        !numEqual(row.running_pool_qty, nextQty, 3) ||
+        !numEqual(row.running_mwac_unit_cost, runningMwac, 6)
+      ) {
+        await client.query(
+          `update public.warehouse_pool_cost_ledgers
+           set running_pool_qty = $2,
+               running_mwac_unit_cost = $3
+           where id = $1`,
+          [row.id, nextQty.toFixed(3), runningMwac !== null ? runningMwac.toFixed(6) : null],
+        )
+      }
+
+      runningQty = nextQty
+      continue
+    }
+
+    // Other adjustment events: preserve quantity delta and propagate running pool state
+    const delta = Number(row.quantity)
+    const nextQty = Number(Math.max(0, runningQty + (Number.isFinite(delta) ? delta : 0)).toFixed(3))
+    if (
+      !numEqual(row.running_pool_qty, nextQty, 3) ||
+      !numEqual(row.running_mwac_unit_cost, runningMwac, 6)
+    ) {
+      await client.query(
+        `update public.warehouse_pool_cost_ledgers
+         set running_pool_qty = $2,
+             running_mwac_unit_cost = $3
+         where id = $1`,
+        [row.id, nextQty.toFixed(3), runningMwac !== null ? runningMwac.toFixed(6) : null],
+      )
+    }
+    runningQty = nextQty
+  }
+
+  return downstreamUpdates
 }
