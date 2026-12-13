@@ -877,11 +877,11 @@ export function InventoryTimelinePage({
             rows={trendTableRows as unknown as Record<string, unknown>[]}
             columns={[
               { key: 'date', title: '日期/周期', width: 'date', render: (row) => String(row.label) },
-              { key: 'opening', title: '期初余量', width: 'quantity', render: (row) => String(row.openingBalanceQtyTon) },
-              { key: 'actual', title: '客户订单', width: 'quantity', render: (row) => String(row.customerOrderQtyTon) },
-              { key: 'plan', title: '客户计划', width: 'quantity', render: (row) => String(row.plannedQtyTon) },
-              { key: 'inbound', title: '入仓补充', width: 'quantity', render: (row) => String(row.inboundQtyTon) },
-              { key: 'balance', title: '期末余量', width: 'quantity', render: (row) => String(row.inventoryBalanceQtyTon) },
+              { key: 'opening', title: '期初余量', width: 'quantity', numeric: true, render: (row) => String(row.openingBalanceQtyTon) },
+              { key: 'actual', title: '客户订单', width: 'quantity', numeric: true, render: (row) => String(row.customerOrderQtyTon) },
+              { key: 'plan', title: '客户计划', width: 'quantity', numeric: true, render: (row) => String(row.plannedQtyTon) },
+              { key: 'inbound', title: '入仓补充', width: 'quantity', numeric: true, render: (row) => String(row.inboundQtyTon) },
+              { key: 'balance', title: '期末余量', width: 'quantity', numeric: true, render: (row) => String(row.inventoryBalanceQtyTon) },
             ]}
             rowClassName={(row) => (n(row.inventoryBalanceQtyTon) < 0 ? 'table-row--danger' : undefined)}
           />

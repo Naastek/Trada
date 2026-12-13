@@ -1,17 +1,19 @@
 :root {
-  --coverage-covered-bg: #d9f0df;
-  --coverage-covered-fg: #0d4a2b;
-  --coverage-warning-bg: #fff2b8;
-  --coverage-warning-fg: #684800;
-  --coverage-risk-bg: #ffd3a3;
-  --coverage-risk-fg: #7a2e00;
-  --coverage-critical-bg: #ffbcbc;
-  --coverage-critical-fg: #8a1111;
-  --coverage-missing-bg: #8a1414;
-  --coverage-missing-fg: #ffecec;
-  --coverage-covered-soft-bg: #f3faf5;
-  --coverage-warning-soft-bg: #fff9df;
-  --coverage-risk-soft-bg: #fff1e3;
-  --coverage-critical-soft-bg: #fff0f0;
-  --coverage-missing-soft-bg: #f8fafc;
+  --coverage-covered-bg: var(--color-ok-soft);
+  --coverage-covered-fg: var(--color-ok);
+  --coverage-warning-bg: var(--color-warning-soft);
+  --coverage-warning-fg: var(--color-warning);
+  --coverage-risk-bg: color-mix(in srgb, var(--color-warning) 10%, var(--color-warning-soft));
+  --coverage-risk-fg: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+  --coverage-critical-bg: color-mix(in srgb, var(--color-danger) 10%, var(--color-danger-soft));
+  --coverage-critical-fg: var(--color-danger);
+  --coverage-missing-bg: var(--color-danger-solid);
+  --coverage-missing-fg: var(--color-danger-contrast);
+  --coverage-covered-soft-bg: color-mix(in srgb, var(--color-ok-soft) 64%, var(--color-surface));
+  --coverage-warning-soft-bg: var(--color-warning-surface);
+  --coverage-risk-soft-bg: color-mix(in srgb, var(--color-warning) 6%, var(--color-warning-soft));
+  --coverage-critical-soft-bg: var(--color-danger-soft);
+  --coverage-missing-soft-bg: var(--color-danger-soft);
+  --stoka-color-plan-risk: var(--color-warning);
+  --stoka-color-plan-risk-ink: var(--color-brand-contrast);
 }

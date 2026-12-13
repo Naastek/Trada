@@ -469,7 +469,7 @@ export function BackupManagementPanels({
         {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable tableId="stoka.settings.backups" viewMode="full" resizable rows={backups as unknown as Record<string, unknown>[]} columns={[
           { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) },
           { key: 'type', title: '类型', width: 'content', render: (row) => String(row.backup_type) },
-          { key: 'size', title: '大小', width: 'quantity', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
+          { key: 'size', title: '大小', width: 'quantity', numeric: true, render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
           { key: 'status', title: '状态', width: 'status', render: (row) => <Badge value={String(row.status)} /> },
           { key: 'created', title: '创建时间', width: 'date', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
           {

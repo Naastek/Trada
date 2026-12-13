@@ -1,16 +1,5 @@
 /* modal base → shared @trada/ui/styles/components.css */
 
-.shipment-reminder-modal {
-  width: fit-content;
-  max-width: min(560px, calc(100vw - 40px));
-  border-color: color-mix(in srgb, var(--color-danger) 42%, transparent);
-  background: var(--color-danger-soft);
-}
-
-.shipment-reminder-modal .modal-heading__title {
-  color: var(--color-danger);
-}
-
 .session-expired-modal {
   width: fit-content;
   max-width: min(420px, calc(100vw - 40px));
@@ -33,56 +22,6 @@
   text-decoration: none;
 }
 
-.shipment-reminder-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  color: var(--color-danger);
-}
-
-.shipment-reminder-title h2 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.shipment-reminder-copy {
-  margin: 0;
-  color: var(--color-danger);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.shipment-reminder-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.shipment-reminder-meta span {
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent);
-  border-radius: 999px;
-  padding: 0 8px;
-  background: var(--color-brand-contrast);
-  color: var(--color-danger);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.shipment-reminder-actions {
-  margin-top: 14px;
-}
-
-.shipment-reminder-confirm {
-  background: var(--color-danger);
-  color: var(--color-brand-contrast);
-}
-
 @media (max-width: 1365px) {
   .settings-dashboard-group__body--split {
     grid-template-columns: minmax(0, 1fr);
@@ -100,10 +39,10 @@
     min-width: 0;
     min-height: 64px;
     padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 10px;
-    border-bottom: 1px solid var(--color-border-panel);
+    border-bottom: 1px solid var(--color-border-hairline);
     background: var(--color-surface);
     color: var(--color-text);
-    box-shadow: var(--shadow-panel);
+    box-shadow: var(--shadow-resting);
   }
 
   .mobile-header__brand {
@@ -139,11 +78,11 @@
     justify-content: flex-start;
     gap: 8px;
     padding: 0 10px;
-    border: 1px solid var(--color-border-panel);
+    border: 1px solid var(--color-border-hairline);
     border-radius: 6px;
     background: var(--color-surface-alt);
     color: var(--color-heading);
-    font-weight: 700;
+    font-weight: 600;
     text-align: left;
     text-decoration: none;
   }
@@ -163,13 +102,8 @@
     font-size: 12px;
   }
 
-  .two-column,
   .grid-2,
-  .subtables,
-  .stat-grid,
-  .settings-grid,
-  .customer-config-facts,
-  .line-item-row {
+  .stat-grid {
     grid-template-columns: 1fr;
   }
 
@@ -220,5 +154,4 @@
   .form-actions--inline {
     flex-basis: 100%;
   }
-
 }

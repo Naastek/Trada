@@ -1024,8 +1024,8 @@ export function FullMatrixPage({
               columns={[
                 { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productName) },
                 { key: 'warehouse', title: '大仓', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
-                { key: 'current', title: '当前库存', width: 'quantity', render: (row) => tonWithUnit((row as unknown as FullMatrixRow).currentInventoryQtyTon) },
-                { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${forecastBalanceLabel((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
+                { key: 'current', title: '当前库存', width: 'quantity', numeric: true, render: (row) => tonWithUnit((row as unknown as FullMatrixRow).currentInventoryQtyTon) },
+                { key: 'lowest', title: '最低期末', width: 'quantity', numeric: true, render: (row) => `${forecastBalanceLabel((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
                 { key: 'date', title: summaryDrawer.dateKind === 'stockout' ? '最早断货日' : '最早风险日', width: 'date', render: (row) => displayDate(summaryDrawer.dateKind === 'stockout' ? stockoutDate(row as unknown as FullMatrixRow) : (row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}
             />

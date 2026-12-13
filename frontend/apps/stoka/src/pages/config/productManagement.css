@@ -27,35 +27,50 @@
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border-hairline);
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 120ms var(--trada-motion-ease-standard), border-color 120ms var(--trada-motion-ease-standard);
+  transition:
+    background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.product-management-card:hover,
 .product-management-card:focus-visible {
-  border-color: var(--color-border-panel);
+  border-color: var(--color-border-medium);
   background: var(--color-surface-subtle);
-}
-
-.product-management-card:focus-visible {
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
 .product-management-card--active {
-  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-panel));
+  border-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-border-hairline));
   background: var(--color-brand-soft);
 }
 
-.product-management-card--active:hover,
 .product-management-card--active:focus-visible {
   background: color-mix(in srgb, var(--color-brand) 12%, var(--color-brand-soft));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .product-management-card:hover {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface-subtle);
+  }
+
+  .product-management-card--active:hover {
+    background: color-mix(in srgb, var(--color-brand) 12%, var(--color-brand-soft));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .product-management-card:active {
+    transform: scale(0.985);
+  }
 }
 
 .product-management-card__copy {
@@ -84,14 +99,13 @@
 .product-management-detail-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
   margin: 0;
 }
 
 .product-management-detail-grid > div {
   min-width: 0;
   padding: 12px;
-  border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
   background: var(--color-surface-subtle);
 }
@@ -110,6 +124,7 @@
   overflow-wrap: anywhere;
   color: var(--color-text);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .product-form-feedback,
@@ -130,7 +145,6 @@
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
   background: var(--color-surface-subtle);
 }

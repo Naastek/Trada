@@ -463,6 +463,7 @@ export function CustomerOrdersPage({
       key: 'periodOrdered',
       title: '期间订单总量',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
         return formatQtyPair(row.periodOrderedBoxQty, row.periodOrderedTon, row.packageUnit)
@@ -472,6 +473,7 @@ export function CustomerOrdersPage({
       key: 'periodPendingPickup',
       title: '未提货订单',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
         return row.periodPendingPickupBoxQty > 0
@@ -483,6 +485,7 @@ export function CustomerOrdersPage({
       key: 'periodInTransit',
       title: '已提货在途',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
         return row.periodPickedUpInTransitBoxQty > 0
@@ -494,6 +497,7 @@ export function CustomerOrdersPage({
       key: 'periodReceived',
       title: '期间已实收',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
         if (row.periodReceivedBoxQty <= 0) return '—'
@@ -511,6 +515,7 @@ export function CustomerOrdersPage({
       key: 'periodPlan',
       title: '同期计划量',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderContractSummaryRow
         return Number(row.periodPlanTon) > 0 ? tonWithUnit(row.periodPlanTon) : '—'
@@ -573,6 +578,7 @@ export function CustomerOrdersPage({
       key: 'agreed',
       title: '合同约定总量',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const c = raw as CustomerOrderContractSummaryRow['contracts'][number]
         return c.isFrameworkUnlimited ? '框架不限量' : c.agreedQtyTon != null ? tonWithUnit(c.agreedQtyTon) : '—'
@@ -582,24 +588,28 @@ export function CustomerOrdersPage({
       key: 'pending',
       title: '整单累计未提货',
       width: 'quantity',
+      numeric: true,
       render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeOrderedPendingPickupTon),
     },
     {
       key: 'pickedUp',
       title: '整单累计已提货',
       width: 'quantity',
+      numeric: true,
       render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeActualPickedUpTon),
     },
     {
       key: 'received',
       title: '整单累计已实收',
       width: 'quantity',
+      numeric: true,
       render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).cumulativeReceivedTon),
     },
     {
       key: 'remaining',
       title: '合同剩余可用',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const c = raw as CustomerOrderContractSummaryRow['contracts'][number]
         if (c.isFrameworkUnlimited) return '框架不限量'
@@ -614,6 +624,7 @@ export function CustomerOrdersPage({
       key: 'periodOrdered',
       title: '所选期间拿货',
       width: 'quantity',
+      numeric: true,
       render: (raw) => tonWithUnit((raw as CustomerOrderContractSummaryRow['contracts'][number]).periodOrderedTon),
     },
   ]
@@ -717,6 +728,7 @@ export function CustomerOrdersPage({
       key: 'outboundQty',
       title: '出库 / 订单量',
       width: 'quantity',
+      numeric: true,
       render: (raw) => {
         const row = raw as CustomerOrderOverviewRow
         return formatQtyPair(row.outboundBoxQty, row.outboundQtyTon, row.packageUnit)

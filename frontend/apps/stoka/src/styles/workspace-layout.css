@@ -1,33 +1,6 @@
-/* workspace, workspace-header, page-actions → shared @trada/ui/styles/components.css */
-
-.header-select {
-  min-width: 170px;
-  height: 34px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  padding: 0 10px;
-}
-
-/* panel, stack, stack--compact → shared @trada/ui/styles/components.css */
-
-.two-column {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(320px, 0.72fr) minmax(0, 1.28fr);
-  gap: var(--panel-gap);
-  align-items: start;
-}
+/* workspace, workspace-header, page-actions, panel, stack → shared @trada/ui/styles/components.css */
 
 .grid-2 {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--panel-gap);
-}
-
-.subtables {
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -56,11 +29,23 @@
 .stat-card--button {
   cursor: pointer;
   font: inherit;
+  transition:
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 
-.stat-card--button:hover {
-  border-color: var(--color-border-medium);
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .stat-card--button:hover {
+    border-color: var(--color-border-medium);
+    box-shadow: var(--shadow-raised);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stat-card--button:active {
+    transform: scale(0.985);
+  }
 }
 
 .stat-card__label {
@@ -77,6 +62,7 @@
 .stat-card strong {
   color: var(--color-heading);
   font-size: 20px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
 
@@ -98,14 +84,6 @@
 /* panel-heading, panel-tools, collapse-title, muted, form-grid, form-actions,
    form-summary → shared @trada/ui/styles/components.css */
 
-.customer-switch-row {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
 .customer-context-bar {
   min-width: 0;
   display: flex;
@@ -113,14 +91,8 @@
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 14px;
-  border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface-subtle);
-}
-
-.customer-context-bar__facts span {
-  color: var(--color-text-muted);
-  font-size: 12px;
 }
 
 .customer-context-bar > .trada-segmented-control {
@@ -141,14 +113,16 @@
   align-items: center;
   gap: 6px;
   padding: 0 9px;
-  border: 1px solid var(--color-border-panel);
   border-radius: 6px;
   background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 
 .customer-context-bar__facts strong {
   color: var(--color-heading);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .customer-context-bar__actions {
@@ -173,7 +147,7 @@
   width: 100%;
   min-height: 320px;
   display: block;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-hairline);
   border-radius: 8px;
   background: var(--color-surface);
 }
@@ -188,7 +162,7 @@
 }
 
 .trend-chart__grid-line {
-  stroke: var(--color-border-panel);
+  stroke: var(--color-border-hairline);
   stroke-width: 1;
 }
 
@@ -203,7 +177,7 @@
 .trend-chart__lane-label {
   fill: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .trend-chart__lane-label {
@@ -244,7 +218,7 @@
 .trend-chart__today-label {
   fill: var(--color-brand-strong);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .trend-chart__date-hit-area:focus {
@@ -265,27 +239,26 @@
   align-content: start;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface-subtle);
 }
 
 .trend-detail-card--danger {
-  border-color: color-mix(in srgb, var(--color-danger) 30%, var(--color-border-panel));
-  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-danger-soft) 60%, var(--color-surface-subtle));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-danger) 24%, transparent);
 }
 
 .trend-detail-card__header {
   display: grid;
   gap: 5px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border-panel);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 
 .trend-detail-card__header span {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .trend-detail-card__header strong {
@@ -293,6 +266,7 @@
   font-family: var(--font-body);
   font-size: 22px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
@@ -307,9 +281,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-bottom: 1px dashed var(--color-border-panel);
+  border-bottom: 1px dashed var(--color-border-hairline);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   line-height: 1.35;
 }
 
@@ -321,12 +296,13 @@
   display: grid;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid var(--color-border-panel);
+  border-top: 1px solid var(--color-border-hairline);
 }
 
 .trend-detail-card__contributors strong {
   color: var(--color-heading);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .trend-detail-card__contributors ul {
@@ -357,7 +333,8 @@
 
 .trend-detail-card__contributors b {
   color: var(--color-heading);
-  font-weight: 800;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -378,7 +355,7 @@
   .trend-detail-card__header {
     padding-bottom: 0;
     padding-right: 10px;
-    border-right: 1px solid var(--color-border-panel);
+    border-right: 1px solid var(--color-border-hairline);
     border-bottom: 0;
   }
 }
@@ -392,7 +369,7 @@
     padding-right: 0;
     padding-bottom: 8px;
     border-right: 0;
-    border-bottom: 1px solid var(--color-border-panel);
+    border-bottom: 1px solid var(--color-border-hairline);
   }
 }
 
@@ -428,9 +405,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border: 1px solid color-mix(in srgb, var(--color-danger) 26%, var(--color-border-panel));
   border-radius: 6px;
-  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-danger-soft) 60%, var(--color-surface-subtle));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-danger) 24%, transparent);
   color: var(--color-heading);
   padding: 8px 10px;
   font-size: 12px;
@@ -439,40 +416,9 @@
 
 .stockout-window-item span {
   color: var(--color-danger);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.line-items {
-  flex: 1 0 100%;
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
-}
-
-.line-items__header,
-.line-item-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  gap: 10px;
-}
-
-.line-items__header {
-  align-items: center;
-  color: var(--color-text-muted);
-  font-size: 13px;
-}
-
-.line-item-row {
-  grid-template-columns: minmax(180px, 1fr) minmax(120px, 160px) auto;
-}
-
-.line-remove {
-  min-height: 34px;
 }
 
 .toolbar {
@@ -480,10 +426,6 @@
   align-items: flex-end;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.toolbar--between {
-  justify-content: space-between;
 }
 
 .table-toolbar {
@@ -504,17 +446,7 @@
   gap: 6px;
   color: var(--color-heading);
   font-size: 12px;
-  font-weight: 700;
-}
-
-.filter-input {
-  width: min(320px, 100%);
-  min-height: 34px;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  padding: 0 11px;
+  font-weight: 600;
 }
 
 .inline-upload {

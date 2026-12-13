@@ -51,25 +51,6 @@
   background: var(--color-surface);
 }
 
-.trada-data-table tr.table-row--risk-critical td:first-child,
-.trada-data-table tr.table-row--risk-warning td:first-child,
-.trada-data-table tr.table-row--risk-covered td:first-child,
-.trada-data-table tr.table-row--risk-neutral td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-border-medium);
-}
-
-.trada-data-table tr.table-row--risk-critical td:first-child {
-  box-shadow: inset 3px 0 0 var(--coverage-critical-fg);
-}
-
-.trada-data-table tr.table-row--risk-warning td:first-child {
-  box-shadow: inset 3px 0 0 var(--coverage-warning-fg);
-}
-
-.trada-data-table tr.table-row--risk-covered td:first-child {
-  box-shadow: inset 3px 0 0 var(--coverage-covered-fg);
-}
-
 .trada-data-table tr.table-row--inbound-ready {
   --trada-table-row-bg: var(--color-warning-soft);
 }
@@ -77,51 +58,6 @@
 .trada-data-table tr.table-row--inbound-ready td {
   background: var(--color-warning-soft);
   color: var(--color-warning);
-}
-
-.trada-data-table tr.data-row--muted {
-  --trada-table-row-bg: var(--color-surface-muted);
-}
-
-.trada-data-table tr.data-row--muted td {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.trada-data-table tr.data-row--muted .badge {
-  opacity: 0.82;
-}
-
-.trada-data-table tr.data-row--editing {
-  --trada-table-row-bg: var(--color-surface-alt);
-}
-
-.trada-data-table tr.data-row--editing td {
-  background: var(--color-surface-alt);
-}
-
-.shipment-schedule-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.shipment-schedule-cell__days {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 0 6px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 6px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.shipment-schedule-cell__date {
-  color: var(--color-text);
-  font-weight: 700;
 }
 
 .table-filter-stack {
@@ -140,7 +76,7 @@
   color: var(--color-text);
   padding: 0 8px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .table-filter-number-values {
@@ -161,57 +97,10 @@
   width: 100%;
   min-width: 84px;
   height: 30px;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-medium));
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);
   padding: 0 8px;
-}
-
-.table-input--wide {
-  min-width: 150px;
-}
-
-.table-input--number {
-  min-width: 76px;
-}
-
-.cell-edit-button {
-  min-width: 64px;
-  min-height: 28px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-brand-strong);
-  font-weight: 700;
-  text-align: left;
-}
-
-.cell-edit-button:hover {
-  border-color: color-mix(in srgb, var(--color-brand) 22%, transparent);
-  background: var(--color-brand-soft);
-}
-
-.cell-editor {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 190px;
-}
-
-.mini-button {
-  height: 28px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-heading);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.action-buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

@@ -7,7 +7,7 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import {
   DataTable,
@@ -779,7 +779,7 @@ export function FolioSigningAssetsWorkspace({
                       return entityLabel ? (
                         <span>{entityLabel}</span>
                       ) : (
-                        <span className="folio-signing-badge folio-signing-badge--warn">未绑定主体</span>
+                        <StatusBadge indicator="icon" tone="warning">未绑定主体</StatusBadge>
                       )
                     },
                   },
@@ -801,9 +801,9 @@ export function FolioSigningAssetsWorkspace({
                     render: (asset) => {
                       const type = effectiveStampType(asset)
                       return (
-                        <span className={`folio-signing-badge ${type === 'shipping' ? 'folio-signing-badge--shipping' : ''}`}>
+                        <StatusBadge indicator="none" tone={type === 'shipping' ? 'ok' : 'neutral'}>
                           {stampTypeLabel(type)}
-                        </span>
+                        </StatusBadge>
                       )
                     },
                   },
@@ -963,9 +963,9 @@ export function FolioSigningAssetsWorkspace({
                       />
                     ),
                     render: (row) => row.asset ? (
-                      <span className="folio-signing-badge folio-signing-badge--shipping">已绑定</span>
+                      <StatusBadge indicator="icon" tone="ok">已绑定</StatusBadge>
                     ) : (
-                      <span className="folio-signing-badge folio-signing-badge--warn">未绑定</span>
+                      <StatusBadge indicator="icon" tone="warning">未绑定</StatusBadge>
                     ),
                   },
                   {
