@@ -3821,4 +3821,220 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(searchOwnOpt.batches.map((b) => b.batchId)).toEqual([ownCreatedBatch.dispatchBatchId])
     expect(searchOwnOpt.batches[0]?.shipToWarehouseName).toBe('二号自建正常仓')
   })
+
+  it('[Item #25 Cross-Line #1] excludes external-line-only vehicle V2 and redacts shared header/driver PII across multi-line mixed batches under customer_groups scope', async () => {
+    const { pool, saleA, saleB } = await createFixturePool()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-crossline-cg-wh', 'locations', 'FL-CL-CG', '{"仓库名称":"跨行混装共享头仓","所在地区":"无锡"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING
+    `)
+
+    // Single dispatch_batch headed by Alpha with 2 SEPARATE fulfillment_lines:
+    // - Line 1: ONLY Alpha saleA (0 masked allocs on Line 1 itself), bound to V1
+    // - Line 2: ONLY Beta saleB (completely hidden from Alpha), bound to V2 (external driver PII!)
+    const crossLineBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-crossline-cg-wh',
+      receivingCompanyName: '跨行混装共享收货公司',
+      receiverName: '跨行混装收货主管',
+      receiverPhone: '13855551111',
+      receiverAddress: '无锡市跨行混装园区66号',
+      notes: '跨行混装内部备注',
+      orderDate: '2026-05-20',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 200,
+          orderedQtyTon: 4,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 300,
+          orderedQtyTon: 6,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, created_at)
+       VALUES
+         ('vg-cl-v1', 'PV-CL-01', $1, '苏B10001', '13米高栏', '阿尔法司机甲', '13866661111', '2026-05-20T08:00:00Z'),
+         ('vg-cl-v2', 'PV-CL-02', $1, '京B20002', '17.5米挂车', '贝塔专属外部司机', '13977772222', '2026-05-20T09:00:00Z')`,
+      [crossLineBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-cl-v1' WHERE id = $1;
+       UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-cl-v2' WHERE id = $2;`,
+      [crossLineBatch.lineIds[0], crossLineBatch.lineIds[1]],
+    )
+
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const alphaLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'batch',
+      anchorId: crossLineBatch.dispatchBatchId,
+    })
+    expect(alphaLineage).not.toBeNull()
+    expect(alphaLineage!.fulfillmentHub.batches).toHaveLength(1)
+    const line1Node = alphaLineage!.fulfillmentHub.batches[0]!
+    expect(line1Node.fulfillmentLineId).toBe(crossLineBatch.lineIds[0])
+    expect(line1Node.maskedSaleAllocationCount).toBe(0)
+
+    // External-line-only V2 MUST be completely excluded from Line 1's vehicles list
+    expect(line1Node.vehicles.map((v) => v.id)).toEqual(['vg-cl-v1'])
+    expect(line1Node.vehicles[0]?.vehicleNumber).toBe('苏B10001')
+    expect(line1Node.vehicles[0]?.driverName).toBeNull()
+    expect(line1Node.vehicles[0]?.driverPhone).toBeNull()
+
+    // Shared batch-header warehouse/receiver info MUST be null (100% consistent with lineage-options!)
+    expect(line1Node.shipToWarehouseName).toBeNull()
+    expect(line1Node.receivingCompanyName).toBeNull()
+    expect(line1Node.receiverName).toBeNull()
+    expect(line1Node.receiverPhone).toBeNull()
+    expect(line1Node.receiverAddress).toBeNull()
+    expect(line1Node.notes).toBeNull()
+
+    const alphaJson = JSON.stringify(alphaLineage)
+    expect(alphaJson).not.toContain('京B20002')
+    expect(alphaJson).not.toContain('贝塔专属外部司机')
+    expect(alphaJson).not.toContain('13977772222')
+    expect(alphaJson).not.toContain('跨行混装共享头仓')
+    expect(alphaJson).not.toContain('13855551111')
+
+    // Directory & search options match canvas 100%
+    const alphaOptProbe = await queryCustomerBusinessLineageOptions(pool, alphaScope, {
+      query: '跨行混装共享头仓',
+    })
+    expect(alphaOptProbe.batches).toEqual([])
+    const alphaAllOpts = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    const alphaCrossOpt = alphaAllOpts.batches.find((b) => b.batchId === crossLineBatch.dispatchBatchId)
+    expect(alphaCrossOpt).toBeDefined()
+    expect(alphaCrossOpt!.shipToWarehouseName).toBeNull()
+    expect(alphaCrossOpt!.summaryLabel).not.toContain('京B20002')
+    expect(alphaCrossOpt!.summaryLabel).not.toContain('跨行混装共享头仓')
+
+    // Admin with scope.mode === 'all' sees BOTH lines, BOTH vehicles, and full header/driver info
+    const adminLineage = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'batch', anchorId: crossLineBatch.dispatchBatchId },
+    )
+    expect(adminLineage!.fulfillmentHub.batches).toHaveLength(2)
+    const adminLine1 = adminLineage!.fulfillmentHub.batches.find(
+      (b) => b.fulfillmentLineId === crossLineBatch.lineIds[0],
+    )!
+    expect(adminLine1.shipToWarehouseName).toBe('跨行混装共享头仓')
+    expect(adminLine1.vehicles.map((v) => v.id)).toEqual(['vg-cl-v1', 'vg-cl-v2'])
+    expect(adminLine1.vehicles[0]?.driverPhone).toBe('13866661111')
+    expect(adminLine1.vehicles[1]?.driverPhone).toBe('13977772222')
+  })
+
+  it('[Item #25 Cross-Line #2] excludes external-line-only vehicle V2 and redacts shared header/driver PII across multi-line mixed batches under owners scope', async () => {
+    const { pool, saleA, saleB } = await createFixturePool()
+
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-crossline-own-wh', 'locations', 'FL-CL-OWN', '{"仓库名称":"负责人跨行混装仓","所在地区":"杭州"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING
+    `)
+
+    // Single dispatch_batch created by user-1 with 2 lines:
+    // - Line 1: user-1's saleA, bound to V1
+    // - Line 2: user-2's saleB (hidden from user-1), bound to V2 (user-2 external driver PII!)
+    const ownerCrossBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-crossline-own-wh',
+      receivingCompanyName: '负责人跨行混装收货公司',
+      receiverName: '负责人跨行联系人',
+      receiverPhone: '13588881111',
+      receiverAddress: '杭州市滨江区跨行路99号',
+      notes: '负责人跨行内部备注',
+      orderDate: '2026-05-22',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 100,
+          orderedQtyTon: 2,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100, allocatedOrderedQtyTon: 2 },
+          ],
+        },
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 200,
+          orderedQtyTon: 4,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, created_at)
+       VALUES
+         ('vg-ocl-v1', 'PV-OCL-01', $1, '浙A30001', '9.6米厢车', '一号自有司机', '13611113333', '2026-05-22T08:00:00Z'),
+         ('vg-ocl-v2', 'PV-OCL-02', $1, '京C40002', '13米高栏', '二号外部司机', '13722224444', '2026-05-22T09:00:00Z')`,
+      [ownerCrossBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-ocl-v1' WHERE id = $1;
+       UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-ocl-v2' WHERE id = $2;`,
+      [ownerCrossBatch.lineIds[0], ownerCrossBatch.lineIds[1]],
+    )
+
+    const owner1Scope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
+    const owner1Lineage = await queryCustomerBusinessLineage(pool, owner1Scope, {
+      anchorKind: 'batch',
+      anchorId: ownerCrossBatch.dispatchBatchId,
+    })
+    expect(owner1Lineage).not.toBeNull()
+    expect(owner1Lineage!.fulfillmentHub.batches).toHaveLength(1)
+    const ownLine1 = owner1Lineage!.fulfillmentHub.batches[0]!
+    expect(ownLine1.fulfillmentLineId).toBe(ownerCrossBatch.lineIds[0])
+
+    // External-line-only V2 MUST NOT appear, and shared batch-header & driver PII MUST be null
+    expect(ownLine1.vehicles.map((v) => v.id)).toEqual(['vg-ocl-v1'])
+    expect(ownLine1.vehicles[0]?.driverName).toBeNull()
+    expect(ownLine1.vehicles[0]?.driverPhone).toBeNull()
+    expect(ownLine1.shipToWarehouseName).toBeNull()
+    expect(ownLine1.receivingCompanyName).toBeNull()
+    expect(ownLine1.receiverName).toBeNull()
+    expect(ownLine1.receiverPhone).toBeNull()
+    expect(ownLine1.receiverAddress).toBeNull()
+    expect(ownLine1.notes).toBeNull()
+
+    const owner1Json = JSON.stringify(owner1Lineage)
+    expect(owner1Json).not.toContain('京C40002')
+    expect(owner1Json).not.toContain('二号外部司机')
+    expect(owner1Json).not.toContain('13722224444')
+    expect(owner1Json).not.toContain('负责人跨行混装仓')
+    expect(owner1Json).not.toContain('13588881111')
+
+    const owner1OptProbe = await queryCustomerBusinessLineageOptions(pool, owner1Scope, {
+      query: '负责人跨行混装仓',
+    })
+    expect(owner1OptProbe.batches).toEqual([])
+  })
 })

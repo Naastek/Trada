@@ -1072,6 +1072,107 @@ export async function queryCustomerBusinessLineage(
     }
   }
 
+  const batchHasHiddenSaleIds = new Set<string>()
+  const batchHasAnyHiddenAllocIds = new Set<string>()
+  const visibleLineVehicleGroupIdsByBatch = new Map<string, Set<string>>()
+  const hiddenLineVehicleGroupIdsByBatch = new Map<string, Set<string>>()
+  const taintedVehicleGroupIds = new Set<string>()
+
+  if (
+    scope.mode !== 'all' &&
+    visibleBatchIds.length > 0 &&
+    (await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')) &&
+    (await safeCoreTableExists(pool, 'pacta', 'contract_allocations'))
+  ) {
+    const authGraph =
+      typeof reusableAuthAllGraph === 'function' ? await reusableAuthAllGraph() : reusableAuthAllGraph
+    const visibleContractFolioSet = new Set<string>([
+      ...mergedContractsByFolioId.keys(),
+      ...authGraph.contractsByFolioId.keys(),
+    ])
+    const flCols = await safeCoreTableColumns(pool, 'pacta', 'fulfillment_lines')
+    const hasFlPickupStatus = flCols.has('pickup_status')
+    const hasFlVehicleGroupId = flCols.has('vehicle_group_id')
+    const scanRes = await pool.query<QueryResultRow>(
+      `SELECT fl.id AS line_id,
+              fl.dispatch_batch_id,
+              ${hasFlVehicleGroupId ? 'fl.vehicle_group_id' : 'NULL::text AS vehicle_group_id'},
+              ca.contract_direction,
+              ca.folio_contract_id
+       FROM pacta.fulfillment_lines fl
+       LEFT JOIN pacta.contract_allocations ca
+         ON ca.fulfillment_line_id = fl.id
+        AND ca.allocation_status <> 'cancelled'
+       WHERE fl.dispatch_batch_id IN (${placeholders(visibleBatchIds.length)})
+         ${hasFlPickupStatus ? "AND COALESCE(fl.pickup_status, '') <> 'cancelled'" : ''}`,
+      visibleBatchIds,
+    )
+
+    interface ScannedLineState {
+      batchId: string
+      vehicleGroupId: string | null
+      hasVisibleAlloc: boolean
+      hasHiddenAlloc: boolean
+      hasHiddenSale: boolean
+    }
+    const lineStates = new Map<string, ScannedLineState>()
+    for (const r of scanRes.rows) {
+      const lineId = String(r.line_id)
+      const bid = String(r.dispatch_batch_id)
+      const vgId = r.vehicle_group_id ? String(r.vehicle_group_id) : null
+      let st = lineStates.get(lineId)
+      if (!st) {
+        st = {
+          batchId: bid,
+          vehicleGroupId: vgId,
+          hasVisibleAlloc: false,
+          hasHiddenAlloc: false,
+          hasHiddenSale: false,
+        }
+        lineStates.set(lineId, st)
+      }
+      if (r.folio_contract_id) {
+        const fid = String(r.folio_contract_id)
+        if (visibleContractFolioSet.has(fid)) {
+          st.hasVisibleAlloc = true
+        } else {
+          st.hasHiddenAlloc = true
+          if (r.contract_direction === 'sale') {
+            st.hasHiddenSale = true
+          }
+        }
+      }
+    }
+
+    for (const st of lineStates.values()) {
+      if (st.hasHiddenSale) batchHasHiddenSaleIds.add(st.batchId)
+      if (st.hasHiddenAlloc) batchHasAnyHiddenAllocIds.add(st.batchId)
+      if (st.vehicleGroupId) {
+        if (st.hasVisibleAlloc) {
+          const visSet = visibleLineVehicleGroupIdsByBatch.get(st.batchId) ?? new Set<string>()
+          visSet.add(st.vehicleGroupId)
+          visibleLineVehicleGroupIdsByBatch.set(st.batchId, visSet)
+        }
+        if (st.hasHiddenAlloc || !st.hasVisibleAlloc) {
+          const hidSet = hiddenLineVehicleGroupIdsByBatch.get(st.batchId) ?? new Set<string>()
+          hidSet.add(st.vehicleGroupId)
+          hiddenLineVehicleGroupIdsByBatch.set(st.batchId, hidSet)
+          taintedVehicleGroupIds.add(st.vehicleGroupId)
+        }
+      }
+    }
+
+    // Shared/unassigned vehicles on a batch that contains hidden allocations are also tainted
+    for (const bid of batchHasAnyHiddenAllocIds) {
+      const visSet = visibleLineVehicleGroupIdsByBatch.get(bid)
+      for (const v of vehiclesByBatchId.get(bid) ?? []) {
+        if (!visSet?.has(v.id)) {
+          taintedVehicleGroupIds.add(v.id)
+        }
+      }
+    }
+  }
+
   const resolveEntityGroupIds = (entityId: string): readonly string[] =>
     anchorGraph.catalog.entitiesById.get(entityId)?.groupIds ??
     customerGraph.catalog.entitiesById.get(entityId)?.groupIds ??
@@ -1104,16 +1205,19 @@ export async function queryCustomerBusinessLineage(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, fen]) => ({ currency, amount: formatFenToMoney(fen) }))
 
-    const wh = order.dispatchBatchId ? batchWarehouseByBatchId.get(order.dispatchBatchId) : undefined
-    const meta = order.dispatchBatchId ? batchMetaByBatchId.get(order.dispatchBatchId) : undefined
+    const batchId = order.dispatchBatchId
+    const wh = batchId ? batchWarehouseByBatchId.get(batchId) : undefined
+    const meta = batchId ? batchMetaByBatchId.get(batchId) : undefined
     const lineMeta = order.fulfillmentLineId ? lineDetailByLineId.get(order.fulfillmentLineId) : undefined
     // Redline: For restricted scopes (customer_groups or owners), redact batch-header delivery warehouse,
     // receiver contact details, notes, variance, and driver PII whenever the batch header belongs out-of-scope
-    // or contains any masked cross-scope allocation (including mixed-carpool batches!).
+    // or ANY line of the batch contains a masked cross-scope allocation (single-line or cross-line carpool!).
     const hasOnlyMaskedSales =
       order.saleAllocations.length === 0 && order.maskedSaleAllocationCount > 0
     const hasAnyMaskedAllocation =
       order.maskedSaleAllocationCount > 0 || order.maskedPurchaseAllocationCount > 0
+    const batchHasHiddenSale = Boolean(batchId && batchHasHiddenSaleIds.has(batchId))
+    const batchHasAnyHiddenAlloc = Boolean(batchId && batchHasAnyHiddenAllocIds.has(batchId))
     const batchHeaderOutOfScope = isBatchHeaderOutOfScope({
       scope,
       customerGroupId: meta?.customerGroupId ?? null,
@@ -1123,9 +1227,10 @@ export async function queryCustomerBusinessLineage(
     })
     const shouldRedactBatchReceiverHeader =
       scope.mode !== 'all' &&
-      (hasOnlyMaskedSales || order.maskedSaleAllocationCount > 0 || batchHeaderOutOfScope)
-    const shouldRedactDriverPii =
-      scope.mode !== 'all' && (hasAnyMaskedAllocation || batchHeaderOutOfScope)
+      (hasOnlyMaskedSales ||
+        order.maskedSaleAllocationCount > 0 ||
+        batchHasHiddenSale ||
+        batchHeaderOutOfScope)
 
     const fallbackSaleTargetWh =
       order.saleAllocations.find((a) => a.targetWarehouseName)?.targetWarehouseName ?? null
@@ -1133,17 +1238,35 @@ export async function queryCustomerBusinessLineage(
       ? (hasOnlyMaskedSales ? null : fallbackSaleTargetWh)
       : (meta?.shipToWarehouseName ?? wh?.shipToWarehouseName ?? fallbackSaleTargetWh)
 
-    const rawBatchVehicles = order.dispatchBatchId ? (vehiclesByBatchId.get(order.dispatchBatchId) ?? []) : []
-    const mappedVehicles: LineageBatchVehicleInfo[] = rawBatchVehicles.map((v) => ({
-      id: v.id,
-      code: v.code,
-      vehicleNumber: v.vehicleNumber,
-      vehicleType: v.vehicleType,
-      driverName: shouldRedactDriverPii ? null : v.driverName,
-      driverPhone: shouldRedactDriverPii ? null : v.driverPhone,
-      externalSharedTonnage: v.externalSharedTonnage,
-      isAssignedToLine: Boolean(order.vehicleGroupId && v.id === order.vehicleGroupId),
-    }))
+    const rawBatchVehicles = batchId ? (vehiclesByBatchId.get(batchId) ?? []) : []
+    const visVgSet = batchId ? visibleLineVehicleGroupIdsByBatch.get(batchId) : undefined
+    const hidVgSet = batchId ? hiddenLineVehicleGroupIdsByBatch.get(batchId) : undefined
+    const visibleBatchVehicles =
+      scope.mode === 'all'
+        ? rawBatchVehicles
+        : rawBatchVehicles.filter((v) => {
+            if (order.vehicleGroupId && v.id === order.vehicleGroupId) return true
+            if (hidVgSet?.has(v.id) && !visVgSet?.has(v.id)) return false
+            return true
+          })
+    const mappedVehicles: LineageBatchVehicleInfo[] = visibleBatchVehicles.map((v) => {
+      const shouldRedactThisVehicleDriver =
+        scope.mode !== 'all' &&
+        (batchHasAnyHiddenAlloc ||
+          hasAnyMaskedAllocation ||
+          batchHeaderOutOfScope ||
+          taintedVehicleGroupIds.has(v.id))
+      return {
+        id: v.id,
+        code: v.code,
+        vehicleNumber: v.vehicleNumber,
+        vehicleType: v.vehicleType,
+        driverName: shouldRedactThisVehicleDriver ? null : v.driverName,
+        driverPhone: shouldRedactThisVehicleDriver ? null : v.driverPhone,
+        externalSharedTonnage: v.externalSharedTonnage,
+        isAssignedToLine: Boolean(order.vehicleGroupId && v.id === order.vehicleGroupId),
+      }
+    })
     if (order.vehicleGroupId && mappedVehicles.length > 1) {
       const assignedIdx = mappedVehicles.findIndex((v) => v.isAssignedToLine)
       if (assignedIdx > 0) {
