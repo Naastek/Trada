@@ -25,6 +25,7 @@ import {
   queryCustomerBusinessOrders,
   resolveAnchorContracts,
   toNumberOrNull,
+  type CustomerBusinessRequestCache,
   type EnrichedContract,
   type LoadedCoreGraph,
 } from './customerBusiness.js'
@@ -256,12 +257,13 @@ export async function queryCustomerBusinessLineage(
     Math.max(1, Math.floor(options.batchLimit ?? DEFAULT_BATCH_LIMIT)),
   )
 
-  // Step 1: Load bounded anchor graph (with fulfillment & supply links) to validate anchor access
+  // Step 1: Load bounded anchor graph (with fulfillment & supply links; costs are loaded once by queryCustomerBusinessCosts)
   const anchorGraph = await loadScopedGraph(pool, scope, statusFilter, {
     anchorContractId: options.anchorKind === 'contract' ? anchorId : null,
     anchorDealId: options.anchorKind === 'deal' ? anchorId : null,
     anchorBatchId: options.anchorKind === 'batch' ? anchorId : null,
     targetCustomerKey: isCustomerAnchor ? normalizedCustomerAnchorId : (options.customerKey ?? null),
+    skipCosts: true,
   })
 
   if (isCustomerAnchor && !isCustomerKeyAllowedByScope(normalizedCustomerAnchorId, scope, anchorGraph)) {
@@ -269,6 +271,44 @@ export async function queryCustomerBusinessLineage(
   }
 
   const isBatchAnchor = options.anchorKind === 'batch'
+  let sharedAuthAllGraphPromise: Promise<LoadedCoreGraph> | null = null
+  const getSharedAuthAllGraph = (): Promise<LoadedCoreGraph> => {
+    if (statusFilter === 'all' && isAllCustomersAnchor) {
+      return Promise.resolve(anchorGraph)
+    }
+    if (!sharedAuthAllGraphPromise) {
+      sharedAuthAllGraphPromise =
+        scope.mode === 'all' &&
+        options.anchorKind === 'deal' &&
+        anchorId !== UNGROUPED_SUB_BUSINESS_ID
+          ? loadScopedGraph(pool, scope, 'all', {
+              anchorDealId: anchorId,
+              skipFulfillmentAndCosts: true,
+            })
+          : scope.mode === 'all' &&
+              isCustomerAnchor &&
+              !isAllCustomersAnchor &&
+              normalizedCustomerAnchorId
+            ? loadScopedGraph(pool, scope, 'all', {
+                targetCustomerKey: normalizedCustomerAnchorId,
+                skipFulfillmentAndCosts: true,
+              })
+            : loadScopedGraph(pool, scope, 'all', {
+                skipFulfillmentAndCosts: true,
+              })
+    }
+    return sharedAuthAllGraphPromise
+  }
+  const reusableAuthAllGraph: LoadedCoreGraph | (() => Promise<LoadedCoreGraph>) =
+    statusFilter === 'all' && isAllCustomersAnchor ? anchorGraph : getSharedAuthAllGraph
+  const sharedRequestCache: CustomerBusinessRequestCache = {
+    dealCoverage: new Map(),
+    targetLineIds: new Map(),
+    batchWarehouses: new Map(),
+    orderCostAllocs: new Map(),
+    executionRows: new Map(),
+  }
+
   let preloadedBatchOrders: Awaited<ReturnType<typeof queryCustomerBusinessOrders>> = null
   let anchorResolved: ReturnType<typeof resolveAnchorContracts>
 
@@ -278,6 +318,11 @@ export async function queryCustomerBusinessLineage(
       scopeId: anchorId,
       customerKey: options.customerKey,
       statusFilter,
+      preloadedGraph: anchorGraph,
+      preloadedAuthAllGraph: reusableAuthAllGraph,
+      requestCache: sharedRequestCache,
+      includeFinanceStatus: false,
+      includeOrderCostCount: false,
     })
     if (!preloadedBatchOrders || preloadedBatchOrders.orders.length === 0) return null
 
@@ -403,7 +448,10 @@ export async function queryCustomerBusinessLineage(
   const isConcreteCustomer = isConcreteKey(effectiveCustomerKey)
   const customerGraph: LoadedCoreGraph =
     isConcreteCustomer && !isCustomerAnchor
-      ? await loadScopedGraph(pool, scope, statusFilter, { targetCustomerKey: effectiveCustomerKey })
+      ? await loadScopedGraph(pool, scope, statusFilter, {
+          targetCustomerKey: effectiveCustomerKey,
+          skipCosts: true,
+        })
       : anchorGraph
 
   // Enforce strict scope check on explicitly requested customerKey or customer anchor (prevents cross-group / cross-owner name probing)
@@ -430,6 +478,10 @@ export async function queryCustomerBusinessLineage(
 
   // Step 3: Reuse queryCustomerBusinessOrders & queryCustomerBusinessCosts for 100% consistent splits & cost redaction
   const queryAnchorId = isCustomerAnchor ? effectiveCustomerKey : anchorId
+  const reusableAnchorGraph: LoadedCoreGraph =
+    options.anchorKind === 'deal' && anchorId === UNGROUPED_SUB_BUSINESS_ID && isConcreteCustomer
+      ? customerGraph
+      : anchorGraph
   const [ordersPayload, costsPayload] = await Promise.all([
     preloadedBatchOrders
       ? Promise.resolve(preloadedBatchOrders)
@@ -438,12 +490,21 @@ export async function queryCustomerBusinessLineage(
           scopeId: queryAnchorId,
           customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
           statusFilter,
+          preloadedGraph: reusableAnchorGraph,
+          preloadedAuthAllGraph: reusableAuthAllGraph,
+          requestCache: sharedRequestCache,
+          includeFinanceStatus: false,
+          includeOrderCostCount: false,
         }),
     queryCustomerBusinessCosts(pool, scope, {
       scopeKind: options.anchorKind,
       scopeId: queryAnchorId,
       customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
       statusFilter,
+      preloadedGraph: reusableAnchorGraph,
+      preloadedAuthAllGraph: reusableAuthAllGraph,
+      requestCache: sharedRequestCache,
+      includeFinanceStatus: false,
     }),
   ])
 
@@ -454,12 +515,12 @@ export async function queryCustomerBusinessLineage(
   const batchWarehouseByBatchId = new Map<
     string,
     { warehouseId: string | null; warehouseName: string | null; shipToWarehouseName: string | null }
-  >()
+  >(sharedRequestCache.batchWarehouses)
   const batchIds = [
     ...new Set(
       allOrders
         .map((o) => o.dispatchBatchId)
-        .filter((id): id is string => Boolean(id)),
+        .filter((id): id is string => Boolean(id && !batchWarehouseByBatchId.has(id))),
     ),
   ]
   if (batchIds.length > 0 && (await safeCoreTableExists(pool, 'pacta', 'dispatch_batches'))) {

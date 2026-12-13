@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
 import { acquireAdvisoryXactLock, acquireFulfillmentFinanceLocks, type Queryable } from './sequences.js'
+import { clearCoreSchemaCache, safeCoreTableColumns, safeCoreTableExists } from './schemaCache.js'
+
+export { clearCoreSchemaCache, safeCoreTableColumns, safeCoreTableExists }
 
 export const BUSINESS_COST_TYPES = [
   'freight',
@@ -143,63 +146,6 @@ export function summarizeBusinessCostEntries(
     totalActualFen,
     totalOffsetFen,
   }
-}
-
-/**
- * Transaction-safe table existence check compatible with PostgreSQL 16+ and pg-mem.
- * Never swallows real query errors on existing tables.
- */
-export async function safeCoreTableExists(
-  client: Queryable,
-  schema: string,
-  tableName: string,
-): Promise<boolean> {
-  const res = await client.query<QueryResultRow & { cnt: string | number }>(
-    `SELECT count(*) AS cnt
-     FROM information_schema.tables
-     WHERE table_schema = $1 AND table_name = $2`,
-    [schema, tableName],
-  )
-  if (Number(res.rows[0]?.cnt ?? 0) > 0) return true
-  if (schema !== 'public') {
-    // pg-mem registers non-public tables under public in information_schema.tables
-    const fallback = await client.query<QueryResultRow & { cnt: string | number }>(
-      `SELECT count(*) AS cnt
-       FROM information_schema.tables
-       WHERE table_name = $1`,
-      [tableName],
-    )
-    return Number(fallback.rows[0]?.cnt ?? 0) > 0
-  }
-  return false
-}
-
-export async function safeCoreTableColumns(
-  client: Queryable,
-  schema: string,
-  tableName: string,
-): Promise<Set<string>> {
-  const rows = (
-    await client.query<QueryResultRow & { column_name: string }>(
-      `SELECT column_name
-       FROM information_schema.columns
-       WHERE table_schema = $1 AND table_name = $2`,
-      [schema, tableName],
-    )
-  ).rows
-  if (rows.length > 0) return new Set(rows.map((r) => String(r.column_name)))
-  if (schema !== 'public') {
-    const fallback = (
-      await client.query<QueryResultRow & { column_name: string }>(
-        `SELECT column_name
-         FROM information_schema.columns
-         WHERE table_name = $1`,
-        [tableName],
-      )
-    ).rows
-    return new Set(fallback.map((r) => String(r.column_name)))
-  }
-  return new Set()
 }
 
 export function parseMoneyToFen(value: string | number | bigint): bigint {

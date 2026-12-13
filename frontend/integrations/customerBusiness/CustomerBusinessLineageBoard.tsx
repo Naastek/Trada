@@ -52,6 +52,7 @@ interface InitialBoardUrlState {
   customerKey: string
   statusFilter: CustomerBusinessStatusFilter
   anchor: CustomerBusinessLineageAnchor | null
+  hasExplicitUrlAnchor: boolean
   docSelectionKey: string
 }
 
@@ -63,12 +64,22 @@ function normalizeBoardCustomerKey(raw: string | null): string {
   return trimmed
 }
 
+function createAllCustomersAnchor(): CustomerBusinessLineageAnchor {
+  return {
+    anchorKind: 'customer',
+    anchorId: ALL_CUSTOMERS_KEY,
+    label: '全部客户',
+    customerKey: ALL_CUSTOMERS_KEY,
+  }
+}
+
 function readInitialBoardUrlState(): InitialBoardUrlState {
   if (typeof window === 'undefined') {
     return {
       customerKey: ALL_CUSTOMERS_KEY,
       statusFilter: 'active',
-      anchor: null,
+      anchor: createAllCustomersAnchor(),
+      hasExplicitUrlAnchor: false,
       docSelectionKey: '',
     }
   }
@@ -85,14 +96,16 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
   const effectiveCustomerKey =
     anchorKind === 'customer' && anchorId ? anchorId : customerKey
 
-  const anchor: CustomerBusinessLineageAnchor | null =
-    anchorKind && anchorId
-      ? {
-          anchorKind,
-          anchorId,
-          label: anchorKind === 'customer' && anchorId === ALL_CUSTOMERS_KEY ? '全部客户' : anchorId,
-          customerKey: effectiveCustomerKey !== ALL_CUSTOMERS_KEY ? effectiveCustomerKey : undefined,
-        }
+  const hasExplicitUrlAnchor = Boolean(anchorKind && anchorId)
+  const anchor: CustomerBusinessLineageAnchor | null = hasExplicitUrlAnchor
+    ? {
+        anchorKind: anchorKind!,
+        anchorId,
+        label: anchorKind === 'customer' && anchorId === ALL_CUSTOMERS_KEY ? '全部客户' : anchorId,
+        customerKey: effectiveCustomerKey !== ALL_CUSTOMERS_KEY ? effectiveCustomerKey : undefined,
+      }
+    : effectiveCustomerKey === ALL_CUSTOMERS_KEY
+      ? createAllCustomersAnchor()
       : null
 
   const docSelectionKey =
@@ -106,6 +119,7 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
     customerKey: effectiveCustomerKey,
     statusFilter,
     anchor,
+    hasExplicitUrlAnchor,
     docSelectionKey,
   }
 }
@@ -130,7 +144,7 @@ export function CustomerBusinessLineageBoard({
   const [optionsLoading, setOptionsLoading] = useState<boolean>(true)
   const [optionsError, setOptionsError] = useState<string | null>(null)
 
-  const autoPickNextRef = useRef<boolean>(initialState.anchor === null)
+  const autoPickNextRef = useRef<boolean>(!initialState.hasExplicitUrlAnchor)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -180,7 +194,7 @@ export function CustomerBusinessLineageBoard({
             }
           }
           if (res.defaultAnchor) {
-            setAnchor({
+            const nextAnchor: CustomerBusinessLineageAnchor = {
               anchorKind: res.defaultAnchor.anchorKind,
               anchorId: res.defaultAnchor.anchorId,
               label: res.defaultAnchor.label,
@@ -188,6 +202,17 @@ export function CustomerBusinessLineageBoard({
                 selectedCustomerKey !== ALL_CUSTOMERS_KEY
                   ? selectedCustomerKey
                   : res.defaultAnchor.customerKey,
+            }
+            setAnchor((prev) => {
+              if (
+                prev &&
+                prev.anchorKind === nextAnchor.anchorKind &&
+                prev.anchorId === nextAnchor.anchorId &&
+                (prev.customerKey ?? ALL_CUSTOMERS_KEY) === (nextAnchor.customerKey ?? ALL_CUSTOMERS_KEY)
+              ) {
+                return prev
+              }
+              return nextAnchor
             })
             if (res.defaultAnchor.anchorKind === 'contract') {
               setSelectedDocKey(`contract:${res.defaultAnchor.anchorId}`)

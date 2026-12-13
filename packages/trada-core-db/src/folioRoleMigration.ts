@@ -10,6 +10,7 @@ import {
   folioStringArray,
 } from './folioFields.js'
 import type { Queryable } from './sequences.js'
+import { clearCoreSchemaCache } from './schemaCache.js'
 
 const ROLE_MIGRATION_ADVISORY_LOCK_KEY = 4870202601
 
@@ -167,6 +168,7 @@ export async function ensureFolioFieldOptionsSchema(client: Queryable): Promise<
       [FOLIO_SUPPLIER_SUBTYPE_FIELD, entry.value, entry.value.toLocaleLowerCase(), entry.sortOrder],
     )
   }
+  clearCoreSchemaCache(client)
 }
 
 /**

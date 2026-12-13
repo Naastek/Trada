@@ -7,6 +7,7 @@ import {
   type FolioSettlementCycle,
 } from './reconciliationSchedule.js'
 import { acquireAdvisoryXactLock, ensureContractHierarchyAndM2mSchema, nextFolioCode, type Queryable } from './sequences.js'
+import { safeCoreTableExists } from './schemaCache.js'
 
 export const CONTRACT_HIERARCHY_MAX_DEPTH = 3
 
@@ -360,14 +361,7 @@ const FOLIO_BINDING_MATCH_SPEC: Record<FolioBindingSourceTable, { kind: 'groups'
 }
 
 async function hasPublicTable(client: Queryable, tableName: string): Promise<boolean> {
-  const res = await client.query<QueryResultRow & { exists: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = $1
-     ) AS exists`,
-    [tableName],
-  )
-  return Boolean(res.rows[0]?.exists)
+  return safeCoreTableExists(client, 'public', tableName)
 }
 
 /**

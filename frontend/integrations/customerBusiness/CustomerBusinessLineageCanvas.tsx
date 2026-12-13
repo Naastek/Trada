@@ -610,11 +610,25 @@ export function CustomerBusinessLineageCanvas({
       })
       .then((res) => {
         if (cancelled) return
+        if (!res) {
+          setPayload(null)
+          setError(null)
+          return
+        }
         setPayload(res)
         onPayloadLoaded?.(res)
       })
       .catch((err: unknown) => {
         if (cancelled) return
+        const status =
+          err && typeof err === 'object' && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : null
+        if (anchor.anchorKind === 'customer' && anchor.anchorId === ALL_CUSTOMERS_KEY && status === 404) {
+          setPayload(null)
+          setError(null)
+          return
+        }
         setError(err instanceof Error ? err.message : '加载业务链路失败')
       })
       .finally(() => {

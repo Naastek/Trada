@@ -562,9 +562,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[])`
   }
-  const hasFolioContracts = await queryable
-    .query('select 1 from folio.contracts limit 0')
-    .then(() => true, () => false)
+  const hasFolioContracts = await safeCoreTableExists(queryable, 'folio', 'contracts')
   const folioJoin = hasFolioContracts ? ' left join folio.contracts fc on fc.id=lc.folio_contract_id' : ''
   if (hasFolioContracts) {
     where += ` and (fc.id is null or fc.status <> 'deleted')`
@@ -586,9 +584,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     >('select id,contract_revision_id,label,amount from direct_costs where contract_revision_id=any($1::text[]) order by created_at,id', [revisions.map(revision => revision.id)])
   ).rows
   const contractIds = rows.map(row => row.id)
-  const hasContractLinesTable = (await queryable.query<{ exists: boolean }>(
-    `select exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'contract_lines') as exists`,
-  )).rows[0]?.exists === true
+  const hasContractLinesTable = await safeCoreTableExists(queryable, 'public', 'contract_lines')
   const lineRows = hasContractLinesTable
     ? (await queryable.query<QueryResultRow & {
         id: string; contract_id: string; product_id: string; quantity: string | null; quantity_unit: string | null
@@ -1256,11 +1252,8 @@ export async function insertSnapshot(client: Queryable, snapshot: ProfitSnapshot
 
 export async function hasDeletedAtColumn(queryable: Queryable, tableName: string): Promise<boolean> {
   try {
-    const res = await queryable.query<{ exists: number }>(
-      `select 1 as exists from information_schema.columns where table_schema='public' and table_name=$1 and column_name='deleted_at' limit 1`,
-      [tableName],
-    )
-    return Boolean(res.rowCount)
+    const cols = await safeCoreTableColumns(queryable, 'public', tableName)
+    return cols.has('deleted_at')
   } catch {
     return false
   }

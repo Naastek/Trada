@@ -725,6 +725,40 @@ test('AppSwitchMenu notifies onPrefetchApp and dispatches trada:prefetch-app-ent
   }
 })
 
+test('AppSwitchMenu and MobileAppSwitch preheat target app on hover with deduplication on hover-capable devices', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.example/trada/folio/', pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('', { status: 404 })
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'MouseEvent', 'Event']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const { MobileAppSwitch: IsolatedMobileAppSwitch } = await tsImport('../src/shell.tsx', import.meta.url)
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: true },
+      { key: 'stoka', href: '/trada/stoka/', label: 'Stoka', description: '库存', current: false },
+    ]
+    await act(async () => root.render(h(IsolatedMobileAppSwitch, { options, standalone: true })))
+    const stokaLink = document.querySelector('.mobile-app-switch a[href="/trada/stoka/"]')
+    assert.ok(stokaLink)
+    await act(async () => {
+      stokaLink.dispatchEvent(new dom.window.MouseEvent('pointerover', { bubbles: true }))
+      stokaLink.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }))
+    })
+    await act(async () => {
+      stokaLink.dispatchEvent(new dom.window.MouseEvent('pointerover', { bubbles: true }))
+      stokaLink.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }))
+    })
+    const links = [...document.head.querySelectorAll('link[rel="prefetch"][as="document"]')]
+      .map((link) => link.getAttribute('href'))
+    assert.deepEqual(links, ['https://trada.example/trada/stoka/'])
+  } finally {
+    globalThis.fetch = originalFetch
+    await act(async () => root.unmount())
+    dom.window.close()
+  }
+})
+
 test('AppSwitchMenu keeps single-row overview header and places Flow inside 基础服务 with accurate active state', async () => {
   const overviewGroupRule = rule(shellCss, '.sidebar-app-switch__overview-group')
   assert.equal(overviewGroupRule['grid-template-columns'], undefined)

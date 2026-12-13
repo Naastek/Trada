@@ -341,6 +341,7 @@ export interface LoadedCoreGraph {
   dealOnlyCostIdsByDealId: Map<string, Set<string>>
   hasOtherCostRefsByDealId: Map<string, boolean>
   hasExecRefsByDealId: Map<string, boolean>
+  hasFulfillmentLoaded: boolean
 }
 
 async function loadBindingMaps(pool: Queryable): Promise<BindingMaps> {
@@ -481,6 +482,7 @@ export interface LoadScopedGraphHints {
   anchorBatchId?: string | null
   targetCustomerKey?: string | null
   skipFulfillmentAndCosts?: boolean
+  skipCosts?: boolean
 }
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>()
@@ -624,6 +626,7 @@ export async function loadScopedGraph(
     dealOnlyCostIdsByDealId: new Map(),
     hasOtherCostRefsByDealId: new Map(),
     hasExecRefsByDealId: new Map(),
+    hasFulfillmentLoaded: false,
   }
 
   if (isScopeEmpty(scope)) return emptyGraph
@@ -684,30 +687,70 @@ export async function loadScopedGraph(
   ])
 
   const ownerNameMap = new Map<string, string>()
-  if (hasPactaProfiles) {
+  if (hasPactaProfiles && hasRicherProfiles) {
+    const r = await pool.query<QueryResultRow & { prio: number; auth_user_id: string; display_name: string }>(
+      `SELECT 1 AS prio, auth_user_id, display_name FROM pacta.user_profiles
+       UNION ALL
+       SELECT 2 AS prio, auth_user_id, display_name FROM public.richer_profiles`,
+    )
+    for (const row of r.rows) {
+      if (Number(row.prio) === 1 && row.auth_user_id && row.display_name?.trim()) {
+        ownerNameMap.set(String(row.auth_user_id), row.display_name.trim())
+      }
+    }
+    for (const row of r.rows) {
+      if (Number(row.prio) === 2 && row.auth_user_id && row.display_name?.trim() && !ownerNameMap.has(String(row.auth_user_id))) {
+        ownerNameMap.set(String(row.auth_user_id), row.display_name.trim())
+      }
+    }
+  } else if (hasPactaProfiles) {
     const r = await pool.query<QueryResultRow & { auth_user_id: string; display_name: string }>(
       `SELECT auth_user_id, display_name FROM pacta.user_profiles`,
     )
     for (const row of r.rows) {
       if (row.auth_user_id && row.display_name?.trim()) ownerNameMap.set(String(row.auth_user_id), row.display_name.trim())
     }
-  }
-  if (hasRicherProfiles) {
+  } else if (hasRicherProfiles) {
     const r = await pool.query<QueryResultRow & { auth_user_id: string; display_name: string }>(
       `SELECT auth_user_id, display_name FROM public.richer_profiles`,
     )
     for (const row of r.rows) {
-      if (row.auth_user_id && row.display_name?.trim() && !ownerNameMap.has(String(row.auth_user_id))) {
-        ownerNameMap.set(String(row.auth_user_id), row.display_name.trim())
-      }
+      if (row.auth_user_id && row.display_name?.trim()) ownerNameMap.set(String(row.auth_user_id), row.display_name.trim())
     }
   }
 
-  // Load Richer customer_groups names fallback
+  // Load Richer customer_groups, parties, and own_entities fallback dictionaries in one round-trip
   const richerGroupNameById = new Map<string, string>()
+  const partyNameById = new Map<string, { name: string; customerGroupId: string | null }>()
+  const ownEntityNameById = new Map<string, string>()
+  const dictUnions: string[] = []
   if (hasCustomerGroups) {
-    const r = await pool.query<QueryResultRow & { id: string; name: string }>(`SELECT id, name FROM public.customer_groups`)
-    for (const row of r.rows) richerGroupNameById.set(String(row.id), String(row.name))
+    dictUnions.push(`SELECT 'cg'::text AS src, id, name, NULL::text AS extra FROM public.customer_groups`)
+  }
+  if (hasParties) {
+    dictUnions.push(`SELECT 'party'::text AS src, id, name, customer_group_id AS extra FROM public.parties`)
+  }
+  if (hasOwnEntities) {
+    const oeCols = await safeCoreTableColumns(pool, 'public', 'own_entities')
+    const extraCol = oeCols.has('short_name') ? 'short_name AS extra' : 'NULL::text AS extra'
+    dictUnions.push(`SELECT 'own'::text AS src, id, name, ${extraCol} FROM public.own_entities`)
+  }
+  if (dictUnions.length > 0) {
+    const r = await pool.query<QueryResultRow & { src: string; id: string; name: string; extra: string | null }>(
+      dictUnions.join(' UNION ALL '),
+    )
+    for (const row of r.rows) {
+      if (row.src === 'cg') {
+        richerGroupNameById.set(String(row.id), String(row.name))
+      } else if (row.src === 'party') {
+        partyNameById.set(String(row.id), {
+          name: String(row.name),
+          customerGroupId: row.extra ? String(row.extra) : null,
+        })
+      } else if (row.src === 'own') {
+        ownEntityNameById.set(String(row.id), (row.extra ? String(row.extra).trim() : '') || String(row.name))
+      }
+    }
   }
 
   const statusClause =
@@ -1278,31 +1321,6 @@ export async function loadScopedGraph(
     for (const row of lcRes.rows) {
       if (row.folio_contract_id) legalByFolioId.set(String(row.folio_contract_id), row)
       legalById.set(String(row.id), row)
-    }
-  }
-
-  // Load Richer party/own_entity names for contracts missing folio parties
-  const partyNameById = new Map<string, { name: string; customerGroupId: string | null }>()
-  if (hasParties) {
-    const r = await pool.query<QueryResultRow & { id: string; name: string; customer_group_id: string | null }>(
-      `SELECT id, name, customer_group_id FROM public.parties`,
-    )
-    for (const row of r.rows) {
-      partyNameById.set(String(row.id), {
-        name: String(row.name),
-        customerGroupId: row.customer_group_id ? String(row.customer_group_id) : null,
-      })
-    }
-  }
-  const ownEntityNameById = new Map<string, string>()
-  if (hasOwnEntities) {
-    const oeCols = await safeCoreTableColumns(pool, 'public', 'own_entities')
-    const selectCols = oeCols.has('short_name') ? 'id, name, short_name' : 'id, name, NULL::text AS short_name'
-    const r = await pool.query<QueryResultRow & { id: string; name: string; short_name: string | null }>(
-      `SELECT ${selectCols} FROM public.own_entities`,
-    )
-    for (const row of r.rows) {
-      ownEntityNameById.set(String(row.id), (row.short_name ? String(row.short_name).trim() : '') || String(row.name))
     }
   }
 
@@ -1975,6 +1993,7 @@ export async function loadScopedGraph(
       dealOnlyCostIdsByDealId: new Map(),
       hasOtherCostRefsByDealId: new Map(),
       hasExecRefsByDealId: new Map(),
+      hasFulfillmentLoaded: false,
     }
   }
 
@@ -2125,8 +2144,15 @@ export async function loadScopedGraph(
 
     // Fetch TRUE total allocation counts per fulfillment_line (including out-of-scope allocations!)
     // so hidden peer allocations on a multi-purchase/multi-sale line never cause fabricated 1:1 supply tons.
+    // When scope='all', statusFilter='all', and no anchor/customer restriction was applied, visibleFolioIdList already
+    // holds every non-deleted contract so sides.purchases.length / sides.sales.length are already exact.
     const trueLineSideCounts = new Map<string, { purchaseCount: number; saleCount: number }>()
-    if (allVisibleLineIds.size > 0) {
+    const hasUnrestrictedFullContractSet =
+      scope.mode === 'all' &&
+      statusFilter === 'all' &&
+      !restrictedFolioIds &&
+      !restrictedDealIds
+    if (allVisibleLineIds.size > 0 && !hasUnrestrictedFullContractSet) {
       const lineIdListForCount = [...allVisibleLineIds]
       const cntRes = await pool.query<QueryResultRow & { fulfillment_line_id: string; contract_direction: string; alloc_cnt: number | string }>(
         `SELECT fulfillment_line_id, contract_direction, COUNT(*) AS alloc_cnt
@@ -2193,8 +2219,8 @@ export async function loadScopedGraph(
     }
   }
 
-  // Load finance micro-status projections for visible fulfillment lines
-  if (hasPactaProjections && allVisibleLineIds.size > 0) {
+  // Load finance micro-status projections for visible fulfillment lines (skipped when caller only needs lineage graph)
+  if (!hints.skipCosts && hasPactaProjections && allVisibleLineIds.size > 0) {
     const lineIdList = [...allVisibleLineIds]
     const projRes = await pool.query<QueryResultRow>(
       `SELECT target_id, reconciliation_status, invoice_status, settlement_status, is_locked
@@ -2318,7 +2344,7 @@ export async function loadScopedGraph(
     }
   }
 
-  if (hasOtherCosts && (visibleDealIdList.length > 0 || visibleLegalIdList.length > 0 || visibleFolioIdList.length > 0)) {
+  if (!hints.skipCosts && hasOtherCosts && (visibleDealIdList.length > 0 || visibleLegalIdList.length > 0 || visibleFolioIdList.length > 0)) {
     const ociCols = await safeCoreTableColumns(pool, 'public', 'other_cost_items')
     const hasOciDeleted = ociCols.has('deleted_at')
     const hasAllocScopeCol = ociCols.has('allocation_scope')
@@ -2491,6 +2517,7 @@ export async function loadScopedGraph(
     dealOnlyCostIdsByDealId,
     hasOtherCostRefsByDealId,
     hasExecRefsByDealId,
+    hasFulfillmentLoaded: true,
   }
 }
 
@@ -3448,6 +3475,61 @@ interface DealContractCoverage {
   authAllGraph: LoadedCoreGraph
 }
 
+export interface BatchWarehouseSnapshot {
+  warehouseId: string | null
+  warehouseName: string | null
+  shipToWarehouseName: string | null
+}
+
+export interface CustomerBusinessRequestCache {
+  dealCoverage?: Map<string, Promise<DealContractCoverage>>
+  targetLineIds?: Map<string, Promise<string[]>>
+  batchWarehouses?: Map<string, BatchWarehouseSnapshot>
+  orderCostAllocs?: Map<string, Promise<Array<{ cost_item_id: string; fulfillment_line_id: string | null; legacy_execution_id: string | null }>>>
+  executionRows?: Map<string, Promise<QueryResultRow[]>>
+}
+
+async function loadTargetFulfillmentLineIds(
+  pool: Queryable,
+  graph: LoadedCoreGraph,
+  targetFolioIds: string[],
+  hasDbDeleted: boolean,
+  cache?: Map<string, Promise<string[]>>,
+): Promise<string[]> {
+  if (targetFolioIds.length === 0) return []
+  if (graph.hasFulfillmentLoaded) {
+    const lineSet = new Set<string>()
+    for (const fid of targetFolioIds) {
+      for (const lid of graph.fulfillmentByFolioContractId.get(fid)?.lineIds ?? []) {
+        lineSet.add(lid)
+      }
+    }
+    return [...lineSet]
+  }
+  const cacheKey = cache ? `${hasDbDeleted ? '1' : '0'}:${[...targetFolioIds].sort().join('\0')}` : null
+  if (cache && cacheKey) {
+    const existing = cache.get(cacheKey)
+    if (existing) return existing
+  }
+  const pending = pool
+    .query<QueryResultRow & { fulfillment_line_id: string }>(
+      `SELECT DISTINCT ca.fulfillment_line_id
+       FROM pacta.contract_allocations ca
+       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+       WHERE ca.folio_contract_id IN (${placeholders(targetFolioIds.length)})
+         AND ca.allocation_status <> 'cancelled'
+         AND db.fulfillment_status <> 'cancelled'
+         ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+      targetFolioIds,
+    )
+    .then((res) => res.rows.map((r) => String(r.fulfillment_line_id)))
+  if (cache && cacheKey) {
+    cache.set(cacheKey, pending)
+  }
+  return pending
+}
+
 /**
  * Status-independent contract coverage check over a bounded list of deal IDs.
  * Reuses `loadScopedGraph(pool, scope, 'all', { skipFulfillmentAndCosts: true })` so `owners` and
@@ -3463,10 +3545,22 @@ async function inspectDealContractCoverage(
     scopeKind: 'customer' | 'deal' | 'contract' | 'batch'
     scopeId: string
     cachedAuthAllGraph?: LoadedCoreGraph | null
+    loadAuthAllGraph?: () => Promise<LoadedCoreGraph>
+    dealCoverageCache?: Map<string, Promise<DealContractCoverage>>
     existing?: DealContractCoverage | null
   },
 ): Promise<DealContractCoverage> {
   const uniqueDealIds = [...new Set([...dealIds].filter(Boolean))]
+  const coverageCacheKey =
+    options.dealCoverageCache && !options.existing && uniqueDealIds.length > 0
+      ? `${options.statusFilter}:${options.scopeKind}:${options.scopeId}:${[...uniqueDealIds].sort().join('\0')}`
+      : null
+  if (coverageCacheKey && options.dealCoverageCache) {
+    const cached = options.dealCoverageCache.get(coverageCacheKey)
+    if (cached) return cached
+  }
+
+  const run = async (): Promise<DealContractCoverage> => {
   const dealsWithUnauthorizedContracts = new Set<string>(
     options.existing?.dealsWithUnauthorizedContracts ?? [],
   )
@@ -3502,6 +3596,8 @@ async function inspectDealContractCoverage(
   if (!authAllGraph) {
     if (canReuseGraphAsAuthAll) {
       authAllGraph = graph
+    } else if (options.loadAuthAllGraph) {
+      authAllGraph = await options.loadAuthAllGraph()
     } else if (scope.mode === 'all' && options.scopeKind === 'deal' && options.scopeId !== UNGROUPED_SUB_BUSINESS_ID) {
       authAllGraph = await loadScopedGraph(pool, scope, 'all', {
         anchorDealId: options.scopeId,
@@ -3519,11 +3615,11 @@ async function inspectDealContractCoverage(
     }
   }
 
-  // Global mode with statusFilter === 'all' on contract/batch cannot have unauthorized or status-filtered contracts
+  // Global mode with statusFilter === 'all' on all-customers/contract/batch cannot have unauthorized or status-filtered contracts
   const skipDbCheck =
     scope.mode === 'all' &&
     options.statusFilter === 'all' &&
-    (options.scopeKind === 'contract' || options.scopeKind === 'batch')
+    (isAllCustomersScope || options.scopeKind === 'contract' || options.scopeKind === 'batch')
 
   if (!skipDbCheck && (await safeCoreTableExists(pool, 'public', 'legal_contracts'))) {
     const hasFolioTable = await safeCoreTableExists(pool, 'folio', 'contracts')
@@ -3574,6 +3670,13 @@ async function inspectDealContractCoverage(
     authDealCustomerCount: (did) => authAllGraph.dealCustomerKeys.get(did)?.size ?? 0,
     authAllGraph,
   }
+  }
+
+  const promise = run()
+  if (coverageCacheKey && options.dealCoverageCache) {
+    options.dealCoverageCache.set(coverageCacheKey, promise)
+  }
+  return promise
 }
 
 /**
@@ -3587,6 +3690,16 @@ export async function queryCustomerBusinessOrders(
     scopeId: string
     customerKey?: string | null
     statusFilter?: CustomerBusinessStatusFilter
+    /** Internal single-request reuse hint: skips reloading the scoped graph when caller already loaded it. */
+    preloadedGraph?: LoadedCoreGraph
+    /** Internal single-request reuse hint for status-independent deal coverage checks. */
+    preloadedAuthAllGraph?: LoadedCoreGraph | (() => Promise<LoadedCoreGraph>)
+    /** Internal single-request coalescing cache shared across orders & costs within one lineage query. */
+    requestCache?: CustomerBusinessRequestCache
+    /** Optional internal flag: skip order finance micro-status projection query when caller does not expose financeStatus. */
+    includeFinanceStatus?: boolean
+    /** Optional internal flag: skip order-level costCount query when caller computes costCount from costsPayload. */
+    includeOrderCostCount?: boolean
   },
 ): Promise<CustomerBusinessOrdersPayload | null> {
   if (isScopeEmpty(scope)) return null
@@ -3599,13 +3712,15 @@ export async function queryCustomerBusinessOrders(
   const statusFilter: CustomerBusinessStatusFilter = options.statusFilter ?? 'all'
   const effectiveTargetCustKey =
     options.scopeKind === 'customer' ? normalizeCustomerKey(options.scopeId) : (options.customerKey ?? null)
-  const graph = await loadScopedGraph(pool, scope, statusFilter, {
-    anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
-    anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
-    anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
-    targetCustomerKey: effectiveTargetCustKey,
-    skipFulfillmentAndCosts: true,
-  })
+  const graph =
+    options.preloadedGraph ??
+    (await loadScopedGraph(pool, scope, statusFilter, {
+      anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
+      anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
+      anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
+      targetCustomerKey: effectiveTargetCustKey,
+      skipFulfillmentAndCosts: true,
+    }))
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
   if (options.scopeKind === 'customer' && !isCustomerKeyAllowedByScope(effectiveTargetCustKey, scope, graph)) {
     return null
@@ -3703,19 +3818,20 @@ export async function queryCustomerBusinessOrders(
     if (batchRestrictedLineIds) {
       matchedLineIds = batchRestrictedLineIds
     } else {
-      const matchedLineRes = await pool.query<QueryResultRow & { fulfillment_line_id: string }>(
-        `SELECT DISTINCT ca.fulfillment_line_id
-         FROM pacta.contract_allocations ca
-         JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
-         JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
-         WHERE ca.folio_contract_id IN (${placeholders(targetFolioIds.length)})
-           AND ca.allocation_status <> 'cancelled'
-           AND db.fulfillment_status <> 'cancelled'
-           ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+      matchedLineIds = await loadTargetFulfillmentLineIds(
+        pool,
+        graph,
         targetFolioIds,
+        hasDbDeleted,
+        options.requestCache?.targetLineIds,
       )
-      matchedLineIds = matchedLineRes.rows.map((r) => String(r.fulfillment_line_id))
     }
+
+    const hasWhId = dbCols.has('ship_from_warehouse_id')
+    const hasWhRaw = dbCols.has('ship_from_warehouse_raw')
+    const hasShipToId = dbCols.has('ship_to_location_id')
+    const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
+    const hasDestCity = dbCols.has('destination_city')
 
     // Step 1b: Load ALL non-cancelled allocations on those matched lines (so multi-contract splits are never truncated)
     const allocRows =
@@ -3736,6 +3852,11 @@ export async function queryCustomerBusinessOrders(
                       fl.received_box_qty, fl.received_qty_ton, fl.pickup_status, fl.receipt_status,
                       db.code AS batch_code, db.fulfillment_status, db.order_date, db.pickup_date,
                       db.shipping_date, db.actual_received_date,
+                      ${hasWhId ? 'db.ship_from_warehouse_id' : 'NULL::text AS ship_from_warehouse_id'},
+                      ${hasWhRaw ? 'db.ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'},
+                      ${hasShipToId ? 'db.ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
+                      ${hasShipToRaw ? 'db.ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
+                      ${hasDestCity ? 'db.destination_city' : 'NULL::text AS destination_city'},
                       ${hasPactaVehicles ? 'vg.code AS vehicle_group_code, vg.vehicle_number' : 'NULL::text AS vehicle_group_code, NULL::text AS vehicle_number'}
                FROM pacta.contract_allocations ca
                JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
@@ -3749,6 +3870,26 @@ export async function queryCustomerBusinessOrders(
               matchedLineIds,
             )
           ).rows
+
+    if (options.requestCache?.batchWarehouses) {
+      for (const r of allocRows) {
+        const bid = r.dispatch_batch_id ? String(r.dispatch_batch_id) : null
+        if (!bid || options.requestCache.batchWarehouses.has(bid)) continue
+        const whId = r.ship_from_warehouse_id ? String(r.ship_from_warehouse_id) : null
+        const whRaw = r.ship_from_warehouse_raw ? String(r.ship_from_warehouse_raw).trim() || null : null
+        const whName = (whId ? (graph.catalog.locationsById.get(whId)?.name ?? null) : null) ?? whRaw
+        const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
+        const shipToRaw = r.ship_to_warehouse_raw ? String(r.ship_to_warehouse_raw).trim() || null : null
+        const destCity = r.destination_city ? String(r.destination_city).trim() || null : null
+        const shipToName =
+          (shipToId ? (graph.catalog.locationsById.get(shipToId)?.name ?? null) : null) ?? shipToRaw ?? destCity
+        options.requestCache.batchWarehouses.set(bid, {
+          warehouseId: whId,
+          warehouseName: whName,
+          shipToWarehouseName: shipToName,
+        })
+      }
+    }
 
     // Group ALL allocations by fulfillment_line_id
     const byLine = new Map<string, QueryResultRow[]>()
@@ -3995,10 +4136,17 @@ export async function queryCustomerBusinessOrders(
       : options.scopeKind === 'deal' && anchor.targetDealId
         ? [anchor.targetDealId]
         : []
+  const preloadedAuthAllGraphObj =
+    typeof options.preloadedAuthAllGraph === 'function' ? undefined : options.preloadedAuthAllGraph
+  const preloadedAuthAllGraphLoader =
+    typeof options.preloadedAuthAllGraph === 'function' ? options.preloadedAuthAllGraph : undefined
   const execDealCoverage = await inspectDealContractCoverage(pool, scope, graph, execDealIdsToInspect, {
     statusFilter,
     scopeKind: options.scopeKind,
     scopeId: options.scopeId,
+    cachedAuthAllGraph: preloadedAuthAllGraphObj,
+    loadAuthAllGraph: preloadedAuthAllGraphLoader,
+    dealCoverageCache: options.requestCache?.dealCoverage,
   })
   const customerScopedDealIdsForExec =
     options.scopeKind === 'customer'
@@ -4054,30 +4202,51 @@ export async function queryCustomerBusinessOrders(
     }
 
     if (conds.length > 0) {
-      const execRows = (
-        await pool.query<QueryResultRow>(
-          `SELECT id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity,
-                  ${hasPactaLineCol ? 'pacta_fulfillment_line_id' : 'NULL::text AS pacta_fulfillment_line_id'},
-                  ${execCols.has('pacta_batch_code') ? 'pacta_batch_code' : 'NULL::text AS pacta_batch_code'},
-                  ${execCols.has('pacta_vehicle_group_code') ? 'pacta_vehicle_group_code' : 'NULL::text AS pacta_vehicle_group_code'},
-                  ${execCols.has('product_id') ? 'product_id' : 'NULL::text AS product_id'},
-                  ${execCols.has('sale_contract_line_id') ? 'sale_contract_line_id' : 'NULL::text AS sale_contract_line_id'},
-                  ${execCols.has('purchase_contract_line_id') ? 'purchase_contract_line_id' : 'NULL::text AS purchase_contract_line_id'},
-                  ${execCols.has('ordered_quantity') ? 'ordered_quantity' : 'NULL::numeric AS ordered_quantity'},
-                  ${execCols.has('pickup_quantity') ? 'pickup_quantity' : 'NULL::numeric AS pickup_quantity'},
-                  ${execCols.has('received_quantity') ? 'received_quantity' : 'NULL::numeric AS received_quantity'},
-                  ${execCols.has('quantity_unit') ? 'quantity_unit' : 'NULL::text AS quantity_unit'},
-                  ${execCols.has('unit_weight_kg') ? 'unit_weight_kg' : 'NULL::numeric AS unit_weight_kg'},
-                  ${execCols.has('actual_received_date') ? 'actual_received_date' : 'NULL::date AS actual_received_date'},
-                  ${execCols.has('frozen_sale_unit_price') ? 'frozen_sale_unit_price' : 'NULL::numeric AS frozen_sale_unit_price'},
-                  ${execCols.has('frozen_purchase_unit_price') ? 'frozen_purchase_unit_price' : 'NULL::numeric AS frozen_purchase_unit_price'}
-           FROM public.executions
-           WHERE (${conds.join(' OR ')})
-             ${hasExecDeleted ? 'AND deleted_at IS NULL' : ''}
-           ORDER BY execution_date DESC, id DESC`,
-          params,
-        )
-      ).rows
+      const execCacheKey = options.requestCache?.executionRows
+        ? [
+            hasExecDeleted ? '1' : '0',
+            hasPactaLineCol ? '1' : '0',
+            options.scopeKind !== 'batch' ? [...targetLegalIds].sort().join(',') : '',
+            options.scopeKind === 'deal' && anchor.targetDealId
+              ? anchor.targetDealId
+              : [...customerScopedDealIdsForExec].sort().join(','),
+            hasPactaLineCol ? [...seenLineIds].sort().join(',') : '',
+          ].join('|')
+        : null
+      const cachedExec =
+        execCacheKey && options.requestCache?.executionRows
+          ? options.requestCache.executionRows.get(execCacheKey)
+          : undefined
+      const execPromise =
+        cachedExec ??
+        pool
+          .query<QueryResultRow>(
+            `SELECT id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity,
+                    ${hasPactaLineCol ? 'pacta_fulfillment_line_id' : 'NULL::text AS pacta_fulfillment_line_id'},
+                    ${execCols.has('pacta_batch_code') ? 'pacta_batch_code' : 'NULL::text AS pacta_batch_code'},
+                    ${execCols.has('pacta_vehicle_group_code') ? 'pacta_vehicle_group_code' : 'NULL::text AS pacta_vehicle_group_code'},
+                    ${execCols.has('product_id') ? 'product_id' : 'NULL::text AS product_id'},
+                    ${execCols.has('sale_contract_line_id') ? 'sale_contract_line_id' : 'NULL::text AS sale_contract_line_id'},
+                    ${execCols.has('purchase_contract_line_id') ? 'purchase_contract_line_id' : 'NULL::text AS purchase_contract_line_id'},
+                    ${execCols.has('ordered_quantity') ? 'ordered_quantity' : 'NULL::numeric AS ordered_quantity'},
+                    ${execCols.has('pickup_quantity') ? 'pickup_quantity' : 'NULL::numeric AS pickup_quantity'},
+                    ${execCols.has('received_quantity') ? 'received_quantity' : 'NULL::numeric AS received_quantity'},
+                    ${execCols.has('quantity_unit') ? 'quantity_unit' : 'NULL::text AS quantity_unit'},
+                    ${execCols.has('unit_weight_kg') ? 'unit_weight_kg' : 'NULL::numeric AS unit_weight_kg'},
+                    ${execCols.has('actual_received_date') ? 'actual_received_date' : 'NULL::date AS actual_received_date'},
+                    ${execCols.has('frozen_sale_unit_price') ? 'frozen_sale_unit_price' : 'NULL::numeric AS frozen_sale_unit_price'},
+                    ${execCols.has('frozen_purchase_unit_price') ? 'frozen_purchase_unit_price' : 'NULL::numeric AS frozen_purchase_unit_price'}
+             FROM public.executions
+             WHERE (${conds.join(' OR ')})
+               ${hasExecDeleted ? 'AND deleted_at IS NULL' : ''}
+             ORDER BY execution_date DESC, id DESC`,
+            params,
+          )
+          .then((r) => r.rows)
+      if (!cachedExec && execCacheKey && options.requestCache?.executionRows) {
+        options.requestCache.executionRows.set(execCacheKey, execPromise)
+      }
+      const execRows = await execPromise
 
       for (const r of execRows) {
         const eid = String(r.id)
@@ -4359,7 +4528,7 @@ export async function queryCustomerBusinessOrders(
   }
 
   // 3. Attach finance micro-status & associated cost counts to orders
-  if (hasPactaProjections && seenLineIds.size > 0) {
+  if (options.includeFinanceStatus !== false && hasPactaProjections && seenLineIds.size > 0) {
     const lineList = [...seenLineIds]
     const projRows = (
       await pool.query<QueryResultRow>(
@@ -4383,7 +4552,7 @@ export async function queryCustomerBusinessOrders(
     }
   }
 
-  if (hasOtherCostAllocs && hasOtherCosts && (seenLineIds.size > 0 || seenExecIds.size > 0)) {
+  if (options.includeOrderCostCount !== false && hasOtherCostAllocs && hasOtherCosts && (seenLineIds.size > 0 || seenExecIds.size > 0)) {
     const ociCols = await safeCoreTableColumns(pool, 'public', 'other_cost_items')
     const ocaCols = await safeCoreTableColumns(pool, 'public', 'other_cost_order_allocations')
     const hasOciDeleted = ociCols.has('deleted_at')
@@ -4498,6 +4667,14 @@ export async function queryCustomerBusinessCosts(
     scopeId: string
     customerKey?: string | null
     statusFilter?: CustomerBusinessStatusFilter
+    /** Internal single-request reuse hint: skips reloading the scoped graph when caller already loaded it. */
+    preloadedGraph?: LoadedCoreGraph
+    /** Internal single-request reuse hint for status-independent deal coverage checks. */
+    preloadedAuthAllGraph?: LoadedCoreGraph | (() => Promise<LoadedCoreGraph>)
+    /** Internal single-request coalescing cache shared across orders & costs within one lineage query. */
+    requestCache?: CustomerBusinessRequestCache
+    /** Optional internal flag: skip cost finance micro-status projection query when caller does not expose financeStatus. */
+    includeFinanceStatus?: boolean
   },
 ): Promise<CustomerBusinessCostsPayload | null> {
   if (isScopeEmpty(scope)) return null
@@ -4510,13 +4687,15 @@ export async function queryCustomerBusinessCosts(
   const statusFilter: CustomerBusinessStatusFilter = options.statusFilter ?? 'all'
   const effectiveTargetCustKey =
     options.scopeKind === 'customer' ? normalizeCustomerKey(options.scopeId) : (options.customerKey ?? null)
-  const graph = await loadScopedGraph(pool, scope, statusFilter, {
-    anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
-    anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
-    anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
-    targetCustomerKey: effectiveTargetCustKey,
-    skipFulfillmentAndCosts: true,
-  })
+  const graph =
+    options.preloadedGraph ??
+    (await loadScopedGraph(pool, scope, statusFilter, {
+      anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
+      anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
+      anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
+      targetCustomerKey: effectiveTargetCustKey,
+      skipFulfillmentAndCosts: true,
+    }))
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
   if (options.scopeKind === 'customer' && !isCustomerKeyAllowedByScope(effectiveTargetCustKey, scope, graph)) {
     return null
@@ -4606,18 +4785,14 @@ export async function queryCustomerBusinessCosts(
     const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
     const hasDbDeleted = dbCols.has('deleted_at')
     const fArr = [...targetFolioIds]
-    const r = await pool.query<QueryResultRow & { fulfillment_line_id: string }>(
-      `SELECT DISTINCT ca.fulfillment_line_id
-       FROM pacta.contract_allocations ca
-       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
-       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
-       WHERE ca.folio_contract_id IN (${placeholders(fArr.length)})
-         AND ca.allocation_status <> 'cancelled'
-         AND db.fulfillment_status <> 'cancelled'
-         ${hasDbDeleted ? 'AND db.deleted_at IS NULL' : ''}`,
+    const matchedLineIds = await loadTargetFulfillmentLineIds(
+      pool,
+      graph,
       fArr,
+      hasDbDeleted,
+      options.requestCache?.targetLineIds,
     )
-    for (const row of r.rows) targetLineIds.add(String(row.fulfillment_line_id))
+    for (const lineId of matchedLineIds) targetLineIds.add(lineId)
   }
 
   const customerScopedDealIdsForCost =
@@ -4631,10 +4806,17 @@ export async function queryCustomerBusinessCosts(
       : options.scopeKind === 'deal' && anchor.targetDealId
         ? [anchor.targetDealId]
         : []
+  const preloadedAuthAllGraphObj =
+    typeof options.preloadedAuthAllGraph === 'function' ? undefined : options.preloadedAuthAllGraph
+  const preloadedAuthAllGraphLoader =
+    typeof options.preloadedAuthAllGraph === 'function' ? options.preloadedAuthAllGraph : undefined
   let costDealCoverage = await inspectDealContractCoverage(pool, scope, graph, initialCostDealIds, {
     statusFilter,
     scopeKind: options.scopeKind,
     scopeId: options.scopeId,
+    cachedAuthAllGraph: preloadedAuthAllGraphObj,
+    loadAuthAllGraph: preloadedAuthAllGraphLoader,
+    dealCoverageCache: options.requestCache?.dealCoverage,
   })
   const inspectedCostDealIds = new Set<string>(initialCostDealIds)
 
@@ -4658,12 +4840,14 @@ export async function queryCustomerBusinessCosts(
       const ph = placeholders(arr.length, start)
       conds.push(`sale_contract_id IN (${ph}) OR purchase_contract_id IN (${ph})`)
     }
+    let costExecDealIds: string[] = []
     if (
       options.scopeKind === 'deal' &&
       anchor.targetDealId &&
       !costDealCoverage.dealsWithUnauthorizedContracts.has(anchor.targetDealId) &&
       !costDealCoverage.dealsWithStatusFilteredContracts.has(anchor.targetDealId)
     ) {
+      costExecDealIds = [anchor.targetDealId]
       params.push(anchor.targetDealId)
       conds.push(`deal_id = $${params.length}`)
     } else if (customerScopedDealIdsForCost.length > 0) {
@@ -4674,6 +4858,7 @@ export async function queryCustomerBusinessCosts(
         return true
       })
       if (unslicedDealIds.length > 0) {
+        costExecDealIds = unslicedDealIds
         const start = params.length + 1
         params.push(...unslicedDealIds)
         conds.push(`deal_id IN (${placeholders(unslicedDealIds.length, start)})`)
@@ -4686,12 +4871,49 @@ export async function queryCustomerBusinessCosts(
       conds.push(`pacta_fulfillment_line_id IN (${placeholders(arr.length, start)})`)
     }
     if (conds.length > 0) {
-      const res = await pool.query<QueryResultRow & { id: string }>(
-        `SELECT id FROM public.executions
-         WHERE (${conds.join(' OR ')}) ${hasExecDeleted ? 'AND deleted_at IS NULL' : ''}`,
-        params,
-      )
-      for (const r of res.rows) targetExecIds.add(String(r.id))
+      const execCacheKey = options.requestCache?.executionRows
+        ? [
+            hasExecDeleted ? '1' : '0',
+            hasPactaLineCol ? '1' : '0',
+            options.scopeKind !== 'batch' ? [...targetLegalIds].sort().join(',') : '',
+            [...costExecDealIds].sort().join(','),
+            hasPactaLineCol ? [...targetLineIds].sort().join(',') : '',
+          ].join('|')
+        : null
+      const cachedExec =
+        execCacheKey && options.requestCache?.executionRows
+          ? options.requestCache.executionRows.get(execCacheKey)
+          : undefined
+      const execPromise =
+        cachedExec ??
+        pool
+          .query<QueryResultRow>(
+            `SELECT id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity,
+                    ${hasPactaLineCol ? 'pacta_fulfillment_line_id' : 'NULL::text AS pacta_fulfillment_line_id'},
+                    ${execCols.has('pacta_batch_code') ? 'pacta_batch_code' : 'NULL::text AS pacta_batch_code'},
+                    ${execCols.has('pacta_vehicle_group_code') ? 'pacta_vehicle_group_code' : 'NULL::text AS pacta_vehicle_group_code'},
+                    ${execCols.has('product_id') ? 'product_id' : 'NULL::text AS product_id'},
+                    ${execCols.has('sale_contract_line_id') ? 'sale_contract_line_id' : 'NULL::text AS sale_contract_line_id'},
+                    ${execCols.has('purchase_contract_line_id') ? 'purchase_contract_line_id' : 'NULL::text AS purchase_contract_line_id'},
+                    ${execCols.has('ordered_quantity') ? 'ordered_quantity' : 'NULL::numeric AS ordered_quantity'},
+                    ${execCols.has('pickup_quantity') ? 'pickup_quantity' : 'NULL::numeric AS pickup_quantity'},
+                    ${execCols.has('received_quantity') ? 'received_quantity' : 'NULL::numeric AS received_quantity'},
+                    ${execCols.has('quantity_unit') ? 'quantity_unit' : 'NULL::text AS quantity_unit'},
+                    ${execCols.has('unit_weight_kg') ? 'unit_weight_kg' : 'NULL::numeric AS unit_weight_kg'},
+                    ${execCols.has('actual_received_date') ? 'actual_received_date' : 'NULL::date AS actual_received_date'},
+                    ${execCols.has('frozen_sale_unit_price') ? 'frozen_sale_unit_price' : 'NULL::numeric AS frozen_sale_unit_price'},
+                    ${execCols.has('frozen_purchase_unit_price') ? 'frozen_purchase_unit_price' : 'NULL::numeric AS frozen_purchase_unit_price'}
+             FROM public.executions
+             WHERE (${conds.join(' OR ')})
+               ${hasExecDeleted ? 'AND deleted_at IS NULL' : ''}
+             ORDER BY execution_date DESC, id DESC`,
+            params,
+          )
+          .then((r) => r.rows)
+      if (!cachedExec && execCacheKey && options.requestCache?.executionRows) {
+        options.requestCache.executionRows.set(execCacheKey, execPromise)
+      }
+      for (const r of await execPromise) targetExecIds.add(String(r.id))
     }
   }
 
@@ -4704,64 +4926,57 @@ export async function queryCustomerBusinessCosts(
   const hasOwnEntities = await safeCoreTableExists(pool, 'public', 'own_entities')
   const hasPactaProjections = await safeCoreTableExists(pool, 'pacta', 'order_finance_status_projections')
 
-  // Collect deduplicated candidate cost item IDs from all 4 sources
+  // Collect deduplicated candidate cost item IDs from all 4 sources in a single UNION round-trip
   const matchedCostIds = new Set<string>()
+  const costUnionSqls: string[] = []
+  const costUnionParams: unknown[] = []
 
-  // Source 1 (deal_id) — included for deal view and customer-wide view (never guesses contract split for single contract!)
+  // Source 1 (deal_id) + Source 2 (direct contract_id)
+  const source12Conds: string[] = []
   if (options.scopeKind === 'deal' && anchor.targetDealId) {
-    const r = await pool.query<QueryResultRow & { id: string }>(
-      `SELECT id FROM public.other_cost_items
-       WHERE deal_id = $1 ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
-      [anchor.targetDealId],
-    )
-    for (const row of r.rows) matchedCostIds.add(String(row.id))
+    costUnionParams.push(anchor.targetDealId)
+    source12Conds.push(`deal_id = $${costUnionParams.length}`)
   } else if (options.scopeKind === 'customer' && customerScopedDealIdsForCost.length > 0) {
-    const r = await pool.query<QueryResultRow & { id: string }>(
-      `SELECT id FROM public.other_cost_items
-       WHERE deal_id IN (${placeholders(customerScopedDealIdsForCost.length)})
-         ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
-      customerScopedDealIdsForCost,
-    )
-    for (const row of r.rows) matchedCostIds.add(String(row.id))
+    const start = costUnionParams.length + 1
+    costUnionParams.push(...customerScopedDealIdsForCost)
+    source12Conds.push(`deal_id IN (${placeholders(customerScopedDealIdsForCost.length, start)})`)
   }
-
-  // Source 2 (direct contract_id)
   if (options.scopeKind !== 'batch' && targetLegalIds.size > 0) {
     const arr = [...targetLegalIds]
-    const r = await pool.query<QueryResultRow & { id: string }>(
-      `SELECT id FROM public.other_cost_items
-       WHERE contract_id IN (${placeholders(arr.length)})
+    const start = costUnionParams.length + 1
+    costUnionParams.push(...arr)
+    source12Conds.push(`contract_id IN (${placeholders(arr.length, start)})`)
+  }
+  if (source12Conds.length > 0) {
+    costUnionSqls.push(
+      `SELECT id AS cost_item_id FROM public.other_cost_items
+       WHERE (${source12Conds.join(' OR ')})
          ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
-      arr,
     )
-    for (const row of r.rows) matchedCostIds.add(String(row.id))
   }
 
   // Source 3 (other_cost_contracts)
   if (options.scopeKind !== 'batch' && hasOtherCostContracts && (targetLegalIds.size > 0 || targetFolioIds.size > 0)) {
     const conds: string[] = []
-    const params: unknown[] = []
     if (targetLegalIds.size > 0) {
       const arr = [...targetLegalIds]
-      const start = params.length + 1
-      params.push(...arr)
+      const start = costUnionParams.length + 1
+      costUnionParams.push(...arr)
       conds.push(`occ.legal_contract_id IN (${placeholders(arr.length, start)})`)
     }
     if (targetFolioIds.size > 0) {
       const arr = [...targetFolioIds]
-      const start = params.length + 1
-      params.push(...arr)
+      const start = costUnionParams.length + 1
+      costUnionParams.push(...arr)
       conds.push(`occ.folio_contract_id IN (${placeholders(arr.length, start)})`)
     }
-    const r = await pool.query<QueryResultRow & { cost_item_id: string }>(
-      `SELECT DISTINCT occ.cost_item_id
+    costUnionSqls.push(
+      `SELECT occ.cost_item_id
        FROM public.other_cost_contracts occ
        JOIN public.other_cost_items oci ON oci.id = occ.cost_item_id
        WHERE (${conds.join(' OR ')})
          ${hasOciDeleted ? 'AND oci.deleted_at IS NULL' : ''}`,
-      params,
     )
-    for (const row of r.rows) matchedCostIds.add(String(row.cost_item_id))
   }
 
   // Source 4 (other_cost_order_allocations — BOTH fulfillment_line_id AND legacy_execution_id!)
@@ -4769,34 +4984,39 @@ export async function queryCustomerBusinessCosts(
     const ocaCols = await safeCoreTableColumns(pool, 'public', 'other_cost_order_allocations')
     const hasLegacyExecCol = ocaCols.has('legacy_execution_id')
     const conds: string[] = []
-    const params: unknown[] = []
     if (targetLineIds.size > 0) {
       const arr = [...targetLineIds]
-      const start = params.length + 1
-      params.push(...arr)
+      const start = costUnionParams.length + 1
+      costUnionParams.push(...arr)
       conds.push(`oca.fulfillment_line_id IN (${placeholders(arr.length, start)})`)
     }
     if (options.scopeKind === 'batch') {
-      params.push(options.scopeId)
-      conds.push(`oca.dispatch_batch_id = $${params.length}`)
+      costUnionParams.push(options.scopeId)
+      conds.push(`oca.dispatch_batch_id = $${costUnionParams.length}`)
     }
     if (hasLegacyExecCol && targetExecIds.size > 0) {
       const arr = [...targetExecIds]
-      const start = params.length + 1
-      params.push(...arr)
+      const start = costUnionParams.length + 1
+      costUnionParams.push(...arr)
       conds.push(`oca.legacy_execution_id IN (${placeholders(arr.length, start)})`)
     }
     if (conds.length > 0) {
-      const r = await pool.query<QueryResultRow & { cost_item_id: string }>(
-        `SELECT DISTINCT oca.cost_item_id
+      costUnionSqls.push(
+        `SELECT oca.cost_item_id
          FROM public.other_cost_order_allocations oca
          JOIN public.other_cost_items oci ON oci.id = oca.cost_item_id
          WHERE (${conds.join(' OR ')})
            ${hasOciDeleted ? 'AND oci.deleted_at IS NULL' : ''}`,
-        params,
       )
-      for (const row of r.rows) matchedCostIds.add(String(row.cost_item_id))
     }
+  }
+
+  if (costUnionSqls.length > 0) {
+    const r = await pool.query<QueryResultRow & { cost_item_id: string }>(
+      costUnionSqls.join(' UNION '),
+      costUnionParams,
+    )
+    for (const row of r.rows) matchedCostIds.add(String(row.cost_item_id))
   }
 
   let dealBundleCostCount = 0
@@ -4930,7 +5150,7 @@ export async function queryCustomerBusinessCosts(
     ]),
   ]
   const projRows =
-    hasPactaProjections && projTargetIds.length > 0
+    options.includeFinanceStatus !== false && hasPactaProjections && projTargetIds.length > 0
       ? (
           await pool.query<QueryResultRow>(
             `SELECT target_kind, target_id, reconciliation_status, invoice_status, settlement_status, is_locked
@@ -4992,7 +5212,9 @@ export async function queryCustomerBusinessCosts(
       statusFilter,
       scopeKind: options.scopeKind,
       scopeId: options.scopeId,
-      cachedAuthAllGraph: costDealCoverage.authAllGraph,
+      cachedAuthAllGraph:
+        preloadedAuthAllGraphObj ?? (initialCostDealIds.length > 0 ? costDealCoverage.authAllGraph : undefined),
+      loadAuthAllGraph: preloadedAuthAllGraphLoader,
       existing: costDealCoverage,
     })
   }

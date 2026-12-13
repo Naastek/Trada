@@ -10,6 +10,7 @@ export {
   type FolioBindingSourceTable,
 } from './contracts.js'
 export {
+  clearCoreSchemaCache,
   safeCoreTableColumns,
   safeCoreTableExists,
 } from './businessCosts.js'

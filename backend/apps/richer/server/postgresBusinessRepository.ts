@@ -81,6 +81,8 @@ function parseTimestampMs(value: Date | string | null | undefined): number {
 
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   private syncInFlight: Promise<void> | null = null
+  private watermarkProbeInFlight: Promise<ExternalWatermarks> | null = null
+  private combinedWatermarkProbeSupported = true
   private reminderTableReady = false
   private pactaTablesConfirmed = false
   private lastMasterWatermark: string | null = null
@@ -89,7 +91,84 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   constructor(readonly pool: Pool | PoolClient) {}
 
-  private async probeExternalWatermarks(): Promise<ExternalWatermarks> {
+  private probeExternalWatermarks(): Promise<ExternalWatermarks> {
+    if (this.watermarkProbeInFlight) return this.watermarkProbeInFlight
+    const pending = this.executeExternalWatermarkProbe().finally(() => {
+      if (this.watermarkProbeInFlight === pending) {
+        this.watermarkProbeInFlight = null
+      }
+    })
+    this.watermarkProbeInFlight = pending
+    return pending
+  }
+
+  private async executeExternalWatermarkProbe(): Promise<ExternalWatermarks> {
+    if (this.combinedWatermarkProbeSupported) {
+      try {
+        const res = await this.pool.query<
+          QueryResultRow & {
+            rec_cnt?: number | string
+            rec_sum_ver?: number | string | null
+            rec_max_updated?: Date | string | null
+            con_cnt?: number | string
+            con_sum_ver?: number | string | null
+            con_max_updated?: Date | string | null
+            con_sum_amt?: number | string | null
+            cp_cnt?: number | string
+            cp_sum_qty?: number | string | null
+            cp_sum_price?: number | string | null
+            cp_sum_line_amt?: number | string | null
+            bat_cnt?: number | string
+            bat_max_updated?: Date | string | null
+            fl_cnt?: number | string
+            fl_max_updated?: Date | string | null
+            ca_cnt?: number | string
+            ca_max_updated?: Date | string | null
+          }
+        >(
+          `select
+             r.cnt as rec_cnt,
+             r.sum_ver as rec_sum_ver,
+             r.max_updated as rec_max_updated,
+             c.cnt as con_cnt,
+             c.sum_ver as con_sum_ver,
+             c.max_updated as con_max_updated,
+             c.sum_amt as con_sum_amt,
+             cp.cnt as cp_cnt,
+             cp.sum_qty as cp_sum_qty,
+             cp.sum_price as cp_sum_price,
+             cp.sum_line_amt as cp_sum_line_amt,
+             b.cnt as bat_cnt,
+             b.max_updated as bat_max_updated,
+             fl.cnt as fl_cnt,
+             fl.max_updated as fl_max_updated,
+             ca.cnt as ca_cnt,
+             ca.max_updated as ca_max_updated
+           from
+             (select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated from folio.records) r,
+             (select count(*)::int as cnt, sum(version) as sum_ver, max(updated_at) as max_updated, sum(total_amount) as sum_amt from folio.contracts) c,
+             (select count(*)::int as cnt, sum(agreed_quantity) as sum_qty, sum(unit_price) as sum_price, sum(line_total_amount) as sum_line_amt from folio.contract_products) cp,
+             (select count(*)::int as cnt, max(updated_at) as max_updated from pacta.dispatch_batches) b,
+             (select count(*)::int as cnt, max(updated_at) as max_updated from pacta.fulfillment_lines) fl,
+             (select count(*)::int as cnt, max(updated_at) as max_updated from pacta.contract_allocations) ca`,
+        )
+        const row = res.rows[0]
+        if (row) {
+          const master = `${row.rec_cnt ?? 0}:${row.rec_sum_ver ?? 0}:${formatWatermarkTimestamp(row.rec_max_updated)}`
+          const contractProductsPart = `${row.cp_cnt ?? 0}:${row.cp_sum_qty ?? 0}:${row.cp_sum_price ?? 0}:${row.cp_sum_line_amt ?? 0}`
+          const contracts = `${row.con_cnt ?? 0}:${row.con_sum_ver ?? 0}:${formatWatermarkTimestamp(row.con_max_updated)}:${row.con_sum_amt ?? 0}/${contractProductsPart}`
+          const pacta = `${row.bat_cnt ?? 0}:${formatWatermarkTimestamp(row.bat_max_updated)}/${row.fl_cnt ?? 0}:${formatWatermarkTimestamp(row.fl_max_updated)}/${row.ca_cnt ?? 0}:${formatWatermarkTimestamp(row.ca_max_updated)}`
+          return { master, contracts, pacta }
+        }
+      } catch (error) {
+        if (isMissingRelationOrSchemaError(error) || isUndefinedColumnError(error)) {
+          this.combinedWatermarkProbeSupported = false
+        } else {
+          throw error
+        }
+      }
+    }
+
     const queryOrAbsent = async <T extends QueryResultRow>(sql: string): Promise<T | 'absent'> => {
       try {
         const res = await this.pool.query<T>(sql)

@@ -379,6 +379,7 @@ export function AppSwitchMenu({
 
   const scheduleOptionPrefetch = (href: string, isCurrent: boolean) => {
     if (isCurrent) return
+    if (isNoHoverTouchDevice() || lastPointerTypeRef.current === 'touch') return
     cancelOptionPrefetch()
     prefetchTimerRef.current = window.setTimeout(() => {
       prefetchTimerRef.current = null
@@ -654,6 +655,7 @@ export function MobileAppSwitch({
       className={`mobile-menu__item mobile-app-switch__option mobile-app-switch__overview${overviewCurrent ? ' mobile-menu__item--active' : ''}${overviewPending ? ' mobile-app-switch__option--pending' : ''}`}
       data-navigating={overviewPending || undefined}
       href={overviewHref}
+      onMouseEnter={() => { if (!overviewCurrent && !isNoHoverTouchDevice()) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
       onFocus={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
       onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
       onClick={(event) => handleNavigationClick(event, '__overview__', overviewHref, overviewCurrent)}
@@ -670,6 +672,7 @@ export function MobileAppSwitch({
             <a aria-busy={isPending || undefined} aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
               className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}${isPending ? ' mobile-app-switch__option--pending' : ''}`}
               data-navigating={isPending || undefined} href={option.href} key={option.key}
+              onMouseEnter={() => { if (option.prefetchable && !option.current && !isNoHoverTouchDevice()) void prefetchAppEntry(option.href, onPrefetchApp) }}
               onFocus={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
               onPointerDown={() => { if (option.prefetchable && !option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
               onClick={(event) => handleNavigationClick(event, option.key, option.href, option.current)}>

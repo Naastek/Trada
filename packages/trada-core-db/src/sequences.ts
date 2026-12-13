@@ -1,6 +1,7 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { ensureFolioFieldOptionsSchema, ensureFolioRoleModelMigrated } from './folioRoleMigration.js'
 import { ensureOriginalContractNumberMerged } from './originalContractNumberMerge.js'
+import { clearCoreSchemaCache } from './schemaCache.js'
 
 export type Queryable = Pick<Pool | PoolClient, 'query'>
 
@@ -294,6 +295,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   await ensureFolioFieldOptionsSchema(client)
   await ensureFolioRoleModelMigrated(client)
   await ensureUnifiedBusinessCostSchema(client)
+  clearCoreSchemaCache(client)
 }
 
 export const PACTA_SEQUENCE_MAP = {
@@ -414,6 +416,7 @@ export async function ensureContractProductQuotaColumns(client: Queryable): Prom
   await client
     .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_id ON folio.contract_products (id) WHERE id IS NOT NULL`)
     .catch(() => {})
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -468,6 +471,7 @@ export async function ensureContractCommercialColumns(client: Queryable): Promis
   if (!(await hasColumn('folio.contract_products', 'payment_days'))) {
     await client.query(`ALTER TABLE folio.contract_products ADD COLUMN payment_days integer`)
   }
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -499,6 +503,7 @@ export async function ensureContractDraftsSchema(client: Queryable): Promise<voi
   await client.query(
     `CREATE INDEX IF NOT EXISTS idx_folio_contract_drafts_owner_status ON folio.contract_drafts (owner_auth_user_id, status, updated_at)`,
   )
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -754,6 +759,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   await ensureOrderDeletionSchema(client)
   await ensurePactaReceiptAdjustmentSchema(client)
   await ensurePactaArApBridgeSchema(client)
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -1006,6 +1012,7 @@ export async function ensureContractHierarchyAndM2mSchema(client: Queryable): Pr
       `CREATE INDEX IF NOT EXISTS idx_override_grants_parent ON folio.override_retroactive_grants (parent_contract_id)`,
     )
   }
+  clearCoreSchemaCache(client)
 }
 
 export interface CoreHierarchyRollbackConflict {
@@ -1207,6 +1214,7 @@ async function runAtomicDdl(client: Queryable, fn: (execClient: Queryable) => Pr
       throw error
     }
   }
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -1227,6 +1235,7 @@ export async function ensurePactaReceiptAdjustmentSchema(client: Queryable): Pro
         const msg = error instanceof Error ? error.message : String(error)
         if (!msg.includes('already exists')) throw error
       })
+    clearCoreSchemaCache(client)
   }
 
   // Probe pg_constraint catalog (read-only); skip ONLY for recognized pg-mem capability gaps.
@@ -1347,6 +1356,7 @@ export async function ensurePactaReceiptAdjustmentSchema(client: Queryable): Pro
       )
     }
   })
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -1510,6 +1520,7 @@ async function ensurePactaReceiptFilesTable(client: Queryable): Promise<void> {
   await client.query(
     `CREATE INDEX IF NOT EXISTS idx_pacta_receipt_files_batch ON pacta.fulfillment_line_receipt_files (dispatch_batch_id)`,
   )
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -1528,6 +1539,7 @@ export async function ensureFolioFilePurposeSchema(client: Queryable): Promise<v
         const msg = error instanceof Error ? error.message : String(error)
         if (!msg.includes('already exists')) throw error
       })
+    clearCoreSchemaCache(client)
   }
 }
 
@@ -1687,6 +1699,7 @@ export async function ensurePactaArApBridgeSchema(client: Queryable): Promise<vo
       // pg-mem does not support pg_constraint inspection
     }
   }
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -1946,6 +1959,7 @@ export async function ensureUnifiedBusinessCostSchema(client: Queryable): Promis
     await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_legal ON public.other_cost_contracts (legal_contract_id)`).catch(() => {})
     await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_folio ON public.other_cost_contracts (folio_contract_id)`).catch(() => {})
   }
+  clearCoreSchemaCache(client)
 }
 
 export async function ensureSigningAssetSchema(client: Queryable): Promise<void> {
@@ -1960,6 +1974,7 @@ export async function ensureSigningAssetSchema(client: Queryable): Promise<void>
       .catch(() => false)
     if (!hasStampType) {
       await client.query(`ALTER TABLE folio.signing_assets ADD COLUMN stamp_type text NOT NULL DEFAULT ''`)
+      clearCoreSchemaCache(client)
     }
     return
   }
@@ -2019,6 +2034,7 @@ export async function ensureSigningAssetSchema(client: Queryable): Promise<void>
   await client.query(
     `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_folder ON folio.signing_assets (folder_id)`,
   )
+  clearCoreSchemaCache(client)
 }
 
 /**
@@ -2130,6 +2146,7 @@ export async function ensureContractDeletionSchema(client: Queryable): Promise<v
         .catch(() => {})
     }
   }
+  clearCoreSchemaCache(client)
 }
 
 /**

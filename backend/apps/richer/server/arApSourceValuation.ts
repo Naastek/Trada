@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { safeCoreTableColumns } from '@trada/core-db/folio-read'
 import { DecimalValue } from './decimal.js'
 import {
   computeTaxInclusiveBillableAmount,
@@ -70,31 +71,7 @@ export async function getTableColumns(
   schema: string,
   table: string,
 ): Promise<Set<string>> {
-  const rows = (
-    await client.query<QueryResultRow & { column_name: string }>(
-      `SELECT column_name
-       FROM information_schema.columns
-       WHERE table_schema = $1 AND table_name = $2`,
-      [schema, table],
-    )
-  ).rows
-  if (rows.length > 0) {
-    return new Set(rows.map((r) => String(r.column_name)))
-  }
-  if (schema !== 'public') {
-    // Fallback for pg-mem, which reports non-public schema tables under table_schema = 'public' in information_schema.columns.
-    // Safe on real PostgreSQL (zero errors, never aborts transactions) since pacta/folio table names do not collide with public tables.
-    const fallbackRows = (
-      await client.query<QueryResultRow & { column_name: string }>(
-        `SELECT column_name
-         FROM information_schema.columns
-         WHERE table_name = $1`,
-        [table],
-      )
-    ).rows
-    return new Set(fallbackRows.map((r) => String(r.column_name)))
-  }
-  return new Set()
+  return safeCoreTableColumns(client, schema, table)
 }
 
 function toDateStr(value: Date | string | null | undefined): string | null {

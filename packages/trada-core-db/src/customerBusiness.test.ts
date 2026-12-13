@@ -2,6 +2,11 @@ import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 import type { Pool } from 'pg'
 import { ensureCoreSchema, ensurePactaCoreSchema } from './sequences.js'
+import {
+  clearCoreSchemaCache,
+  safeCoreTableColumns,
+  safeCoreTableExists,
+} from './businessCosts.js'
 import { createFolioContract } from './contracts.js'
 import { createFolioContractSupplyLink } from './supplyLinks.js'
 import { createPactaOrderBatch } from './pacta.js'
@@ -3191,5 +3196,94 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     ])
     expect(JSON.stringify(owner1LineageActive!.fulfillmentHub.costs)).not.toContain('999.00')
     expect(JSON.stringify(owner1LineageActive!.fulfillmentHub.costs)).not.toContain('222.00')
+  })
+
+  it('[Item #24] eliminates repeated information_schema queries and bounds total SQL count on warm ALL_CUSTOMERS_KEY lineage queries', async () => {
+    const { pool } = await createFixturePool()
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.contract_lines (
+        id text PRIMARY KEY, contract_id text NOT NULL, product_id text NOT NULL,
+        quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
+        pricing_mode text, unit_price numeric(18,6), total_amount numeric(18,2),
+        tax_basis text, tax_rate numeric(5,2), sort_order integer DEFAULT 0, created_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.contract_links (
+        id text PRIMARY KEY, purchase_contract_id text NOT NULL, sale_contract_id text NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS public.richer_profiles (auth_user_id text PRIMARY KEY, display_name text);
+      CREATE TABLE IF NOT EXISTS pacta.user_profiles (auth_user_id text PRIMARY KEY, display_name text);
+    `)
+
+    const saleA = await createFolioContract(pool, {
+      title: '热点提速测试销售合同',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      productIds: ['fp-oil'],
+      productQuotas: [{ productId: 'fp-oil', agreedQuantity: 100, agreedUnit: '吨', unitPrice: 10000 }],
+      currency: 'CNY',
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.trade_deals (id, code, name, customer_group_id, owner_auth_user_id)
+       VALUES ('deal-perf-1', 'D-PERF-1', '性能回归业务', 'fg-alpha', 'user-1');
+       INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id)
+       VALUES ('lc-perf-1', 'deal-perf-1', 'sale', $1, $2, $3, 'user-1');`,
+      [saleA.code, saleA.title, saleA.id],
+    )
+
+    // Positive-only cache safety: false must NOT be cached across dynamic CREATE TABLE, and column Set copies stay isolated
+    expect(await safeCoreTableExists(pool, 'public', 'temp_dynamic_probe_tbl')).toBe(false)
+    await pool.query(`CREATE TABLE public.temp_dynamic_probe_tbl (id text PRIMARY KEY)`)
+    expect(await safeCoreTableExists(pool, 'public', 'temp_dynamic_probe_tbl')).toBe(true)
+    const cols1 = await safeCoreTableColumns(pool, 'public', 'temp_dynamic_probe_tbl')
+    expect(cols1.has('id')).toBe(true)
+    cols1.add('mutated_by_caller')
+    const cols2 = await safeCoreTableColumns(pool, 'public', 'temp_dynamic_probe_tbl')
+    expect(cols2.has('mutated_by_caller')).toBe(false)
+    await pool.query(`ALTER TABLE public.temp_dynamic_probe_tbl ADD COLUMN extra_note text`)
+    clearCoreSchemaCache(pool)
+    const cols3 = await safeCoreTableColumns(pool, 'public', 'temp_dynamic_probe_tbl')
+    expect(cols3.has('extra_note')).toBe(true)
+
+    let totalQueryCount = 0
+    let infoSchemaCount = 0
+    const origQuery = pool.query.bind(pool)
+    const countingPool = new Proxy(pool, {
+      get(target, prop, receiver) {
+        if (prop === 'query') {
+          return (sql: unknown, params?: unknown[]) => {
+            totalQueryCount += 1
+            const text = typeof sql === 'string' ? sql : String((sql as { text?: unknown })?.text ?? '')
+            if (/information_schema/i.test(text)) infoSchemaCount += 1
+            return origQuery(sql as Parameters<Pool['query']>[0], params as never)
+          }
+        }
+        return Reflect.get(target, prop, receiver)
+      },
+    }) as unknown as Pool
+
+    // Warm up 1st query (populates WeakMap metadata cache on countingPool)
+    const warmup = await queryCustomerBusinessLineage(
+      countingPool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY },
+    )
+    expect(warmup).not.toBeNull()
+
+    // Measure 2nd (warm) query
+    totalQueryCount = 0
+    infoSchemaCount = 0
+    const warmResult = await queryCustomerBusinessLineage(
+      countingPool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: ALL_CUSTOMERS_KEY },
+    )
+    expect(warmResult).not.toBeNull()
+    expect(warmResult!.downstreamSales.some((s) => s.folioContractId === saleA.id)).toBe(true)
+    expect(infoSchemaCount).toBe(0)
+    expect(totalQueryCount).toBeLessThan(25)
   })
 })

@@ -17,6 +17,7 @@ import {
   dec,
   effectiveContractUnitPrice,
   folioReferencesByOwner,
+  hasDeletedAtColumn,
   idempotencyReplay,
   insertSnapshot,
   loadContracts,
@@ -562,14 +563,10 @@ export async function repo_loadFreight(this: PostgresRicherBusinessRepository, q
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and ${SALES_EXECUTION_OWNER_EXPR}=any($${params.length}::text[])`
   }
-  const hasFreightDeletedAt = await queryable
-    .query(`select 1 from information_schema.columns where table_schema='public' and table_name='freight_orders' and column_name='deleted_at' limit 1`)
-    .then((r) => Boolean(r.rowCount))
-    .catch(() => false)
-  const hasExecDeletedAt = await queryable
-    .query(`select 1 from information_schema.columns where table_schema='public' and table_name='executions' and column_name='deleted_at' limit 1`)
-    .then((r) => Boolean(r.rowCount))
-    .catch(() => false)
+  const [hasFreightDeletedAt, hasExecDeletedAt] = await Promise.all([
+    hasDeletedAtColumn(queryable, 'freight_orders'),
+    hasDeletedAtColumn(queryable, 'executions'),
+  ])
   const rows = (
     await queryable.query<FreightOrderRow>(
       `select distinct fo.* from freight_orders fo

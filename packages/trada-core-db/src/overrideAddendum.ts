@@ -8,6 +8,7 @@ import {
   type FolioContractProductQuotaInput,
 } from './contracts.js'
 import type { Queryable } from './sequences.js'
+import { safeCoreTableColumns, safeCoreTableExists } from './schemaCache.js'
 
 export interface OverrideInTransitBatchItem {
   fulfillmentLineId: string
@@ -50,62 +51,13 @@ export interface OverrideRetroactiveGrant {
   consumedAt: string | null
 }
 
-function isRelationMissingError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false
-  const e = err as { code?: string; message?: string }
-  if (e.code === '42P01' || e.code === '3F000') return true
-  const msg = String(e.message ?? '').toLowerCase()
-  return (
-    (msg.includes('relation') && msg.includes('does not exist')) ||
-    (msg.includes('schema') && msg.includes('does not exist'))
-  )
-}
-
-function isColumnMissingError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false
-  const e = err as { code?: string; message?: string }
-  if (e.code === '42703') return true
-  const msg = String(e.message ?? '').toLowerCase()
-  return msg.includes('column') && msg.includes('does not exist')
-}
-
 async function tableExists(client: Queryable, schema: string, table: string): Promise<boolean> {
-  const res = await client.query<QueryResultRow & { table_schema: string }>(
-    `SELECT table_schema FROM information_schema.tables WHERE table_name = $1`,
-    [table],
-  )
-  if (res.rows.some((r) => String(r.table_schema) === schema)) return true
-  if (res.rows.length === 0) return false
-  // pg-mem reports non-public tables under table_schema = 'public'; verify exact schema only in that case.
-  if (schema !== 'public' && res.rows.some((r) => String(r.table_schema) === 'public')) {
-    try {
-      await client.query(`SELECT 1 FROM ${schema}.${table} LIMIT 0`)
-      return true
-    } catch (err) {
-      if (isRelationMissingError(err)) return false
-      throw err
-    }
-  }
-  return false
+  return safeCoreTableExists(client, schema, table)
 }
 
 async function columnExists(client: Queryable, schema: string, table: string, column: string): Promise<boolean> {
-  const res = await client.query<QueryResultRow & { table_schema: string }>(
-    `SELECT table_schema FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`,
-    [table, column],
-  )
-  if (res.rows.some((r) => String(r.table_schema) === schema)) return true
-  if (res.rows.length === 0) return false
-  if (schema !== 'public' && res.rows.some((r) => String(r.table_schema) === 'public')) {
-    try {
-      await client.query(`SELECT ${column} FROM ${schema}.${table} LIMIT 0`)
-      return true
-    } catch (err) {
-      if (isColumnMissingError(err) || isRelationMissingError(err)) return false
-      throw err
-    }
-  }
-  return false
+  const cols = await safeCoreTableColumns(client, schema, table)
+  return cols.has(column)
 }
 
 function wrapLockCheckError(err: unknown): never {

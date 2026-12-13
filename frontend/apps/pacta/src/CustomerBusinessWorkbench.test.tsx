@@ -1751,4 +1751,45 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     await user.click(await screen.findByRole('option', { name: /PO-STOCK/ }))
     expect(await within(board).findByTestId('cbp-ln-stockpile-hint')).toHaveTextContent('备货采购（暂未关联下游客户）')
   })
+
+  it('[Item #24] fires lineage-options and ALL_CUSTOMERS lineage in parallel on mount and degrades cleanly on empty/404 scope', async () => {
+    const baseApi = buildMockApi()
+    let resolveOptions!: (payload: CustomerBusinessLineageOptionsPayload) => void
+    const optionsPromise = new Promise<CustomerBusinessLineageOptionsPayload>((resolve) => {
+      resolveOptions = resolve
+    })
+    const fetchLineageMock = vi.fn().mockRejectedValue(Object.assign(new Error('上下游链路不存在或无权查看'), { status: 404 }))
+    const fetchOptionsMock = vi.fn().mockReturnValue(optionsPromise)
+
+    const api: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: fetchLineageMock,
+      fetchLineageOptions: fetchOptionsMock,
+    }
+
+    render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
+
+    // Both endpoints fire immediately in parallel BEFORE lineage-options resolves
+    expect(fetchOptionsMock).toHaveBeenCalledTimes(1)
+    expect(fetchLineageMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        anchorKind: 'customer',
+        anchorId: ALL_CUSTOMERS_KEY,
+        status: 'active',
+      }),
+    )
+
+    // Resolve options with empty scope (defaultAnchor: null) -> friendly EmptyState, never a red ErrorState
+    resolveOptions({
+      customers: [],
+      deals: [],
+      contracts: [],
+      batches: [],
+      defaultAnchor: null,
+    })
+
+    const board = await screen.findByTestId('customer-business-lineage-board')
+    expect(await within(board).findByText('当前筛选下暂无关联单据')).toBeInTheDocument()
+    expect(within(board).queryByText('上下游链路不存在或无权查看')).toBeNull()
+  })
 })
