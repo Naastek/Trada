@@ -545,7 +545,7 @@ export async function updateWarehousePoolOutboundConsumption(
         if (prevQty <= 0) {
           nextMwac = Number(unitCost.toFixed(6))
         } else if (runningMwac !== null) {
-          const weightedTotal = prevQty * runningMwac + qtyIn * unitCost
+          const weightedTotal: number = prevQty * runningMwac + qtyIn * unitCost
           nextMwac = nextQty > 0 ? Number((weightedTotal / nextQty).toFixed(6)) : null
         } else {
           nextMwac = null

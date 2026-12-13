@@ -2105,7 +2105,7 @@ async function assertAnchorVisibleBeforeExpand(
   actor: RicherActor,
   anchorType: LineageAnchorType,
   anchorId: string,
-): Promise<{ anchorRow: PreloadedAnchorRow; anchorAudit: OwnershipAuditResult | null }> {
+): Promise<{ anchorRow: PreloadedAnchorRow; anchorAudit: CompleteOwnershipAudit | null }> {
   // Step 1: Load the anchor row once (cheap PK lookup reused directly by neighborhood/page builders)
   const anchorRow = await loadAnchorRow(pool, caps, anchorType, anchorId)
   if (!anchorRow) {
@@ -5997,8 +5997,8 @@ async function buildAuditedFullGraph(
   anchorType: LineageAnchorType,
   anchorId: string,
   preloadedAnchor: PreloadedAnchorRow,
-  anchorAudit: OwnershipAuditResult | null,
-): Promise<BuiltGraphState> {
+  anchorAudit: CompleteOwnershipAudit | null,
+): Promise<FullGraphState> {
   // Step 2: Bounded neighborhood fetch + latest snapshots (1 row/exec) + legacy aliases
   const bundle = await fetchBoundedNeighborhood(pool, caps, anchorType, anchorId, preloadedAnchor)
 
