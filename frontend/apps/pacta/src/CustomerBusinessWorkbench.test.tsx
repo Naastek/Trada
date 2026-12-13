@@ -1280,22 +1280,26 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
 
     render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
 
-    // 1. Renders top attribution switcher + 3-column borderless ledger with contract titles & delivery warehouse as primary titles
+    // 1. Renders top attribution switcher + 3-column borderless ledger with contract titles & V3 modular route order cards
     const board = await screen.findByTestId('customer-business-lineage-board')
     expect(await within(board).findByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveTextContent('采购合同2026112003')
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toHaveTextContent('正新松江中心仓 · 17.6 吨')
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toHaveTextContent('正新嘉兴冷链仓 · 32 吨')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toHaveTextContent('正新松江中心仓')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toHaveTextContent('17.6 吨')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toHaveTextContent('正新嘉兴冷链仓')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toHaveTextContent('32 吨')
     expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveTextContent('正新起酥油报价单148-20261120')
     expect(within(board).getByTestId('cbp-ln-customer-ledger')).toBeInTheDocument()
     expect(within(board).queryByTestId('cbp-lineage-svg')).toBeNull()
-    expect(within(board).getByText('买进合同 / 现货仓')).toBeInTheDocument()
-    expect(within(board).getByText('发货订单（按送货仓库）与费用')).toBeInTheDocument()
+    expect(within(board).getByText('买进合同 / 现货备库池')).toBeInTheDocument()
+    expect(within(board).getByText('履约订单（分模式 · 数量 · 司机 · 费用）')).toBeInTheDocument()
     expect(within(board).getByText('卖出合同（客户交付）')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-ln-reanchor-purchase:fc-p2')).toHaveTextContent('查看此单链路')
 
-    // Unshipped framework sale displays "待排车 · 框架协议" and NEVER displays "同业务采购"
+    // Unshipped framework sale displays "待排车 · 框架协议" & "尚无排车记录 · 框架不限量" and NEVER fakes "0%" or "同业务采购"
     const fwSaleCard = within(board).getByTestId('cbp-lineage-node-sale:fc-s-fw')
     expect(fwSaleCard).toHaveTextContent('待排车 · 框架协议')
-    expect(fwSaleCard).toHaveTextContent('尚无排车发货记录（框架待排车）')
+    expect(fwSaleCard).toHaveTextContent('尚无排车记录 · 框架不限量')
+    expect(within(fwSaleCard).getByTestId('cbp-ln-wide-progress-sale:fc-s-fw').textContent).not.toContain('0%')
     expect(board.textContent).not.toContain('同业务采购')
     expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|聚焦主干/)
 
@@ -1791,5 +1795,384 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     const board = await screen.findByTestId('customer-business-lineage-board')
     expect(await within(board).findByText('当前筛选下暂无关联单据')).toBeInTheDocument()
     expect(within(board).queryByText('上下游链路不存在或无权查看')).toBeNull()
+  })
+
+  it('[Item #25] renders V3 wide inline-text progress bars, 4-mode modular order cards, driver/plate/phone zone, mode filter, and interactive Order Detail Modal with draft workbench handoff', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+    const onOpenDispatchBatch = vi.fn()
+
+    const fetchLineageMock = vi.fn(async (params): Promise<CustomerBusinessLineagePayload> => {
+      const base = await baseApi.fetchLineage!(params)
+      return {
+        ...base,
+        anchor: {
+          ...base.anchor,
+          anchorKind: 'customer',
+          anchorId: ALL_CUSTOMERS_KEY,
+          title: '全部客户',
+          customerKey: ALL_CUSTOMERS_KEY,
+          customerName: '全部客户',
+        },
+        upstreamPurchases: [
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p1',
+            isAnchor: false,
+            folioContractId: 'fc-p1',
+            code: 'FC-000014',
+            title: '采购合同2026112003',
+            supplierNames: ['星双耀食品供应链有限公司'],
+            productNames: ['紫维艺起酥油 16kg/箱'],
+            agreedTon: 5000,
+            isFrameworkUnlimited: false,
+            pendingPickupTon: 0,
+            inTransitTon: 179.2,
+            receivedTon: 320,
+            linkedFulfilledTon: 499.2,
+          },
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p-fw',
+            isAnchor: false,
+            folioContractId: 'fc-p-fw',
+            code: 'FC-000011',
+            title: '长期框架采买协议2026',
+            documentNature: 'framework',
+            supplierNames: ['益海嘉里（太仓）粮油工业有限公司'],
+            productNames: ['黄维艺起酥油'],
+            agreedTon: null,
+            isFrameworkUnlimited: true,
+            pendingPickupTon: 0,
+            inTransitTon: 0,
+            receivedTon: 0,
+            linkedFulfilledTon: null,
+            totalTaxInclusiveAmount: null,
+          },
+        ],
+        fulfillmentHub: {
+          ...base.fulfillmentHub,
+          batches: [
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-stk',
+              dispatchBatchId: 'batch-stk',
+              fulfillmentLineId: 'line-stk',
+              batchCode: 'PD-000478',
+              fulfillmentMode: 'stockpile_inbound',
+              businessType: 'stockpile',
+              shipFromWarehouseName: '星双耀太仓厂',
+              shipToWarehouseName: '济南备库仓',
+              productName: '紫维艺起酥油',
+              packageUnit: '箱',
+              orderedBoxQty: 2600,
+              pickupBoxQty: 2600,
+              receivedBoxQty: null,
+              orderedQtyTon: 41.6,
+              pickupQtyTon: 41.6,
+              receivedQtyTon: null,
+              pickupStatus: 'picked_up',
+              receiptStatus: 'pending_receipt',
+              fulfillmentStatus: 'dispatched',
+              vehicles: [
+                {
+                  id: 'vg-1',
+                  code: 'PV-000610',
+                  vehicleNumber: '鲁AL2516',
+                  vehicleType: '17.5米挂车',
+                  driverName: '孙海涛',
+                  driverPhone: '15064021198',
+                  externalSharedTonnage: null,
+                  isAssignedToLine: true,
+                },
+                {
+                  id: 'vg-2',
+                  code: 'PV-000611',
+                  vehicleNumber: '鲁VY7260',
+                  vehicleType: '13米高栏',
+                  driverName: '刘振华',
+                  driverPhone: '18653694402',
+                  externalSharedTonnage: null,
+                  isAssignedToLine: false,
+                },
+              ],
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  allocationId: 'pa-stk',
+                  folioContractId: 'fc-p1',
+                  contractCode: 'FC-000014',
+                  contractTitle: '采购合同2026112003',
+                  orderedQtyTon: 41.6,
+                  pickupQtyTon: 41.6,
+                  receivedQtyTon: null,
+                },
+              ],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [],
+              maskedSaleAllocationCount: 0,
+              costCount: 0,
+              costsByCurrency: [],
+              costItems: [],
+            },
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-out',
+              dispatchBatchId: 'batch-out',
+              fulfillmentLineId: 'line-out',
+              batchCode: 'PD-000460',
+              fulfillmentMode: 'warehouse_outbound',
+              businessType: 'normal_trade',
+              shipFromWarehouseKind: 'xsy_port_warehouse',
+              shipFromWarehouseName: '合肥备库仓',
+              shipToWarehouseName: '正新温州DC仓',
+              receivingCompanyName: '浙江正新供应链',
+              receiverName: '林主管',
+              receiverPhone: '15857726012',
+              receiverAddress: '温州市瓯海经济开发区',
+              productName: '紫维艺起酥油',
+              packageUnit: '箱',
+              orderedBoxQty: 1100,
+              pickupBoxQty: 1100,
+              receivedBoxQty: 1095,
+              orderedQtyTon: 17.6,
+              pickupQtyTon: 17.6,
+              receivedQtyTon: 17.52,
+              varianceBoxQty: -5,
+              varianceReason: '外箱破损退回5箱',
+              pickupStatus: 'picked_up',
+              receiptStatus: 'received_with_variance',
+              fulfillmentStatus: 'received',
+              vehicles: [
+                {
+                  id: 'vg-out',
+                  code: 'PV-000625',
+                  vehicleNumber: '皖S66968',
+                  vehicleType: '13米高栏',
+                  driverName: '王志强',
+                  driverPhone: '13966213409',
+                  externalSharedTonnage: null,
+                  isAssignedToLine: true,
+                },
+              ],
+              purchaseAllocations: [],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                  allocationId: 'sa-out',
+                  folioContractId: 'fc-s1',
+                  contractCode: 'FC-000018',
+                  contractTitle: '正新起酥油报价单148-20261120',
+                  orderedQtyTon: 17.6,
+                  pickupQtyTon: 17.6,
+                  receivedQtyTon: 17.52,
+                },
+              ],
+              maskedSaleAllocationCount: 0,
+            },
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-dir',
+              dispatchBatchId: 'batch-dir',
+              fulfillmentLineId: 'line-dir',
+              batchCode: 'PD-000455',
+              fulfillmentMode: 'direct_ship',
+              businessType: 'normal_trade',
+              shipFromWarehouseKind: 'supplier_factory',
+              shipFromWarehouseName: '星双耀上海港',
+              shipToWarehouseName: '正新郑州DC仓',
+              productName: '紫维艺起酥油',
+              packageUnit: '箱',
+              orderedBoxQty: 2000,
+              pickupBoxQty: 2000,
+              receivedBoxQty: 2000,
+              orderedQtyTon: 32,
+              pickupQtyTon: 32,
+              receivedQtyTon: 32,
+              vehicles: [
+                {
+                  id: 'vg-dir',
+                  code: 'PV-000598',
+                  vehicleNumber: '豫J27921',
+                  vehicleType: '17.5米平板',
+                  driverName: '赵德柱',
+                  driverPhone: null,
+                  externalSharedTonnage: null,
+                  isAssignedToLine: true,
+                },
+              ],
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  allocationId: 'pa-dir',
+                  folioContractId: 'fc-p1',
+                  contractCode: 'FC-000014',
+                  contractTitle: '采购合同2026112003',
+                  orderedQtyTon: 32,
+                  pickupQtyTon: 32,
+                  receivedQtyTon: 32,
+                },
+              ],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                  allocationId: 'sa-dir',
+                  folioContractId: 'fc-s1',
+                  contractCode: 'FC-000018',
+                  contractTitle: '正新起酥油报价单148-20261120',
+                  orderedQtyTon: 32,
+                  pickupQtyTon: 32,
+                  receivedQtyTon: 32,
+                },
+              ],
+              maskedSaleAllocationCount: 0,
+            },
+          ],
+          totalBatchCount: 3,
+          supplyPlans: [],
+        },
+        downstreamSales: [
+          {
+            ...base.downstreamSales[0]!,
+            nodeId: 'sale:fc-s1',
+            isAnchor: false,
+            folioContractId: 'fc-s1',
+            code: 'FC-000018',
+            title: '正新起酥油报价单148-20261120',
+            customerEntityNames: ['上海正新食品集团有限公司'],
+            agreedTon: 4000,
+            isFrameworkUnlimited: false,
+            receivedTon: 320,
+            inTransitTon: 49.52,
+          },
+          {
+            ...base.downstreamSales[0]!,
+            nodeId: 'sale:fc-s-fw',
+            isAnchor: false,
+            folioContractId: 'fc-s-fw',
+            code: 'FC-000017',
+            title: '正新年度框架主协议2026',
+            documentNature: 'framework',
+            isFrameworkUnlimited: true,
+            agreedTon: null,
+            receivedTon: 0,
+            inTransitTon: 0,
+            pendingPickupTon: 0,
+            orderCount: 0,
+            totalTaxInclusiveAmount: null,
+          },
+        ],
+        attribution: {
+          ...base.attribution,
+          customerKey: ALL_CUSTOMERS_KEY,
+          kind: 'all',
+          name: '全部客户',
+        },
+      }
+    })
+
+    const api: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: fetchLineageMock,
+      fetchLineageOptions: vi.fn().mockResolvedValue({
+        customers: [],
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: {
+          anchorKind: 'customer',
+          anchorId: ALL_CUSTOMERS_KEY,
+          label: '全部客户',
+          customerKey: ALL_CUSTOMERS_KEY,
+        },
+      }),
+    }
+
+    render(
+      <CustomerBusinessLineageBoard
+        host="pacta"
+        api={api}
+        active
+        onOpenDispatchBatch={onOpenDispatchBatch}
+      />,
+    )
+
+    const board = await screen.findByTestId('customer-business-lineage-board')
+
+    // 1. Wide inline-text progress bars: finite shows exact percentage (499.2/5000 = 10.0%), framework NEVER fakes 0%
+    const buyProg = await within(board).findByTestId('cbp-ln-wide-progress-purchase:fc-p1')
+    expect(buyProg).toHaveTextContent('已提 499.2 吨 / 总量 5,000 吨')
+    expect(buyProg).toHaveTextContent('10.0%')
+    const buyFwProg = within(board).getByTestId('cbp-ln-wide-progress-purchase:fc-p-fw')
+    expect(buyFwProg).toHaveTextContent('尚未提货 · 框架不限量')
+    expect(buyFwProg.textContent).not.toContain('0%')
+
+    const saleProg = within(board).getByTestId('cbp-ln-wide-progress-sale:fc-s1')
+    expect(saleProg).toHaveTextContent('实收 320 · 在途 49.52 / 总量 4,000 吨')
+    expect(saleProg).toHaveTextContent('9.2%')
+    const saleFwProg = within(board).getByTestId('cbp-ln-wide-progress-sale:fc-s-fw')
+    expect(saleFwProg).toHaveTextContent('尚无排车记录 · 框架不限量')
+    expect(saleFwProg.textContent).not.toContain('0%')
+
+    // 2. Three distinct modes rendered accurately on middle-column modular order cards
+    const stkCard = within(board).getByTestId('cbp-lineage-node-batch:line-stk')
+    expect(within(stkCard).getByTestId('cbp-ln-mode-tag-batch:line-stk')).toHaveTextContent('提货入仓')
+    expect(stkCard).toHaveTextContent('星双耀太仓厂 → 入济南备库仓')
+    expect(stkCard).toHaveTextContent('暂未绑定销售单（备库入仓）')
+    expect(stkCard).toHaveTextContent('鲁AL2516')
+    expect(stkCard).toHaveTextContent('孙海涛')
+    expect(stkCard).toHaveTextContent('+另 1 车')
+    expect(within(stkCard).getByTestId('cbp-ln-copy-phone-batch:line-stk')).toBeInTheDocument()
+
+    const outCard = within(board).getByTestId('cbp-lineage-node-batch:line-out')
+    expect(within(outCard).getByTestId('cbp-ln-mode-tag-batch:line-out')).toHaveTextContent('备库出仓送货')
+    expect(outCard).toHaveTextContent('合肥备库仓 → 送正新温州DC仓')
+    expect(outCard).toHaveTextContent('差 -5 箱')
+    expect(outCard).toHaveTextContent('皖S66968')
+    expect(outCard).toHaveTextContent('王志强')
+    expect(outCard).toHaveTextContent('13966213409')
+
+    const dirCard = within(board).getByTestId('cbp-lineage-node-batch:line-dir')
+    expect(within(dirCard).getByTestId('cbp-ln-mode-tag-batch:line-dir')).toHaveTextContent('采销同车直发')
+    expect(dirCard).toHaveTextContent('星双耀上海港 → 直发正新郑州DC仓')
+    // Null/redacted phone displays — and renders NO copy button
+    expect(within(dirCard).queryByTestId('cbp-ln-copy-phone-batch:line-dir')).toBeNull()
+
+    // 3. Mode filter dropdown filters middle-column orders cleanly
+    await user.click(screen.getByRole('combobox', { name: '按履约模式筛选' }))
+    await user.click(await screen.findByRole('option', { name: '提货入仓（备库）' }))
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-stk')).toBeInTheDocument()
+    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-out')).toBeNull()
+    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-dir')).toBeNull()
+
+    // Reset filter to show all orders again
+    await user.click(screen.getByTestId('lineage-filter-reset'))
+    expect(await within(board).findByTestId('cbp-lineage-node-batch:line-out')).toBeInTheDocument()
+
+    // 4. Open Order Detail Modal on multi-vehicle stockpile order -> shows BOTH vehicles
+    await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk'))
+    const stkModal = await screen.findByTestId('cbp-ln-order-detail-modal')
+    expect(stkModal).toHaveTextContent('共 2 辆车')
+    expect(stkModal).toHaveTextContent('鲁AL2516')
+    expect(stkModal).toHaveTextContent('鲁VY7260')
+    expect(stkModal).toHaveTextContent('15064021198')
+    expect(stkModal).toHaveTextContent('18653694402')
+    await user.click(screen.getByRole('button', { name: '关闭' }))
+
+    // 5. Open Order Detail Modal on outbound order -> shows handover, variance, and triggers onOpenDispatchBatch callback!
+    await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-out'))
+    const outModal = await screen.findByTestId('cbp-ln-order-detail-modal')
+    expect(outModal).toHaveTextContent('浙江正新供应链')
+    expect(outModal).toHaveTextContent('林主管')
+    expect(outModal).toHaveTextContent('外箱破损退回5箱')
+
+    await user.click(screen.getByTestId('cbp-ln-order-modal-edit-draft'))
+    expect(onOpenDispatchBatch).toHaveBeenCalledTimes(1)
+    expect(onOpenDispatchBatch).toHaveBeenCalledWith('batch-out')
+    await waitFor(() => {
+      expect(screen.queryByTestId('cbp-ln-order-detail-modal')).toBeNull()
+    })
   })
 })

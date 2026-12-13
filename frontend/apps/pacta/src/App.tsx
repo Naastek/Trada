@@ -1093,6 +1093,7 @@ export default function App() {
                     host="pacta"
                     api={pactaCustomerBusinessApi}
                     active={view === 'business-lineage'}
+                    onOpenDispatchBatch={openDispatchBatch}
                   />
                 </Suspense>
               </div>

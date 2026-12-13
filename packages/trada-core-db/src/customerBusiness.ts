@@ -3479,12 +3479,31 @@ export interface BatchWarehouseSnapshot {
   warehouseId: string | null
   warehouseName: string | null
   shipToWarehouseName: string | null
+  businessType?: string | null
+  shipFromWarehouseKind?: string | null
+  customerGroupId?: string | null
+  pickupDate?: string | null
+  shippingDate?: string | null
+  arrivalDate?: string | null
+  receivingCompanyName?: string | null
+  receiverName?: string | null
+  receiverPhone?: string | null
+  receiverAddress?: string | null
+  notes?: string | null
+}
+
+export interface LineDetailSnapshot {
+  pickupStatus: string | null
+  receiptStatus: string | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
 }
 
 export interface CustomerBusinessRequestCache {
   dealCoverage?: Map<string, Promise<DealContractCoverage>>
   targetLineIds?: Map<string, Promise<string[]>>
   batchWarehouses?: Map<string, BatchWarehouseSnapshot>
+  lineDetails?: Map<string, LineDetailSnapshot>
   orderCostAllocs?: Map<string, Promise<Array<{ cost_item_id: string; fulfillment_line_id: string | null; legacy_execution_id: string | null }>>>
   executionRows?: Map<string, Promise<QueryResultRow[]>>
 }
@@ -3827,11 +3846,23 @@ export async function queryCustomerBusinessOrders(
       )
     }
 
+    const flCols = await safeCoreTableColumns(pool, 'pacta', 'fulfillment_lines')
     const hasWhId = dbCols.has('ship_from_warehouse_id')
     const hasWhRaw = dbCols.has('ship_from_warehouse_raw')
     const hasShipToId = dbCols.has('ship_to_location_id')
     const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
     const hasDestCity = dbCols.has('destination_city')
+    const hasBusinessType = dbCols.has('business_type')
+    const hasWhKind = dbCols.has('ship_from_warehouse_kind')
+    const hasCustGroupId = dbCols.has('customer_group_id')
+    const hasArrivalDate = dbCols.has('arrival_date')
+    const hasReceivingCo = dbCols.has('receiving_company_name')
+    const hasReceiverName = dbCols.has('receiver_name')
+    const hasReceiverPhone = dbCols.has('receiver_phone')
+    const hasReceiverAddr = dbCols.has('receiver_address')
+    const hasNotes = dbCols.has('notes')
+    const hasFlVarBox = flCols.has('variance_box_qty')
+    const hasFlVarReason = flCols.has('variance_reason')
 
     // Step 1b: Load ALL non-cancelled allocations on those matched lines (so multi-contract splits are never truncated)
     const allocRows =
@@ -3850,8 +3881,19 @@ export async function queryCustomerBusinessOrders(
                       fl.dispatch_batch_id, fl.vehicle_group_id, fl.product_id, fl.package_unit,
                       fl.ordered_box_qty, fl.ordered_qty_ton, fl.pickup_box_qty, fl.pickup_qty_ton,
                       fl.received_box_qty, fl.received_qty_ton, fl.pickup_status, fl.receipt_status,
+                      ${hasFlVarBox ? 'fl.variance_box_qty' : 'NULL::integer AS variance_box_qty'},
+                      ${hasFlVarReason ? 'fl.variance_reason' : 'NULL::text AS variance_reason'},
                       db.code AS batch_code, db.fulfillment_status, db.order_date, db.pickup_date,
                       db.shipping_date, db.actual_received_date,
+                      ${hasArrivalDate ? 'db.arrival_date' : 'NULL::text AS arrival_date'},
+                      ${hasBusinessType ? 'db.business_type' : 'NULL::text AS business_type'},
+                      ${hasWhKind ? 'db.ship_from_warehouse_kind' : 'NULL::text AS ship_from_warehouse_kind'},
+                      ${hasCustGroupId ? 'db.customer_group_id' : 'NULL::text AS customer_group_id'},
+                      ${hasReceivingCo ? 'db.receiving_company_name' : 'NULL::text AS receiving_company_name'},
+                      ${hasReceiverName ? 'db.receiver_name' : 'NULL::text AS receiver_name'},
+                      ${hasReceiverPhone ? 'db.receiver_phone' : 'NULL::text AS receiver_phone'},
+                      ${hasReceiverAddr ? 'db.receiver_address' : 'NULL::text AS receiver_address'},
+                      ${hasNotes ? 'db.notes' : 'NULL::text AS notes'},
                       ${hasWhId ? 'db.ship_from_warehouse_id' : 'NULL::text AS ship_from_warehouse_id'},
                       ${hasWhRaw ? 'db.ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'},
                       ${hasShipToId ? 'db.ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
@@ -3871,22 +3913,49 @@ export async function queryCustomerBusinessOrders(
             )
           ).rows
 
+    const trimStr = (val: unknown): string | null =>
+      typeof val === 'string' && val.trim().length > 0 ? val.trim() : null
+
     if (options.requestCache?.batchWarehouses) {
       for (const r of allocRows) {
         const bid = r.dispatch_batch_id ? String(r.dispatch_batch_id) : null
         if (!bid || options.requestCache.batchWarehouses.has(bid)) continue
         const whId = r.ship_from_warehouse_id ? String(r.ship_from_warehouse_id) : null
-        const whRaw = r.ship_from_warehouse_raw ? String(r.ship_from_warehouse_raw).trim() || null : null
+        const whRaw = trimStr(r.ship_from_warehouse_raw)
         const whName = (whId ? (graph.catalog.locationsById.get(whId)?.name ?? null) : null) ?? whRaw
         const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
-        const shipToRaw = r.ship_to_warehouse_raw ? String(r.ship_to_warehouse_raw).trim() || null : null
-        const destCity = r.destination_city ? String(r.destination_city).trim() || null : null
+        const shipToRaw = trimStr(r.ship_to_warehouse_raw)
+        const destCity = trimStr(r.destination_city)
         const shipToName =
           (shipToId ? (graph.catalog.locationsById.get(shipToId)?.name ?? null) : null) ?? shipToRaw ?? destCity
         options.requestCache.batchWarehouses.set(bid, {
           warehouseId: whId,
           warehouseName: whName,
           shipToWarehouseName: shipToName,
+          businessType: trimStr(r.business_type),
+          shipFromWarehouseKind: trimStr(r.ship_from_warehouse_kind),
+          customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+          pickupDate: toDateOnly(r.pickup_date),
+          shippingDate: toDateOnly(r.shipping_date),
+          arrivalDate: toDateOnly(r.arrival_date),
+          receivingCompanyName: trimStr(r.receiving_company_name),
+          receiverName: trimStr(r.receiver_name),
+          receiverPhone: trimStr(r.receiver_phone),
+          receiverAddress: trimStr(r.receiver_address),
+          notes: trimStr(r.notes),
+        })
+      }
+    }
+
+    if (options.requestCache?.lineDetails) {
+      for (const r of allocRows) {
+        const lid = r.fulfillment_line_id ? String(r.fulfillment_line_id) : null
+        if (!lid || options.requestCache.lineDetails.has(lid)) continue
+        options.requestCache.lineDetails.set(lid, {
+          pickupStatus: trimStr(r.pickup_status),
+          receiptStatus: trimStr(r.receipt_status),
+          varianceBoxQty: toNumberOrNull(r.variance_box_qty),
+          varianceReason: trimStr(r.variance_reason),
         })
       }
     }

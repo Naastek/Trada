@@ -440,6 +440,10 @@ export interface LineageUpstreamPurchaseNode {
   agreedTon: number | null
   agreedQuantity: number | null
   agreedUnit: string | null
+  isFrameworkUnlimited?: boolean
+  pendingPickupTon?: number
+  inTransitTon?: number
+  receivedTon?: number
   currency: string | null
   totalTaxInclusiveAmount: string | null
   amountMissingReason: string | null
@@ -467,6 +471,23 @@ export interface LineageCostBrief {
   maskedAllocationCount: number
 }
 
+export type LineageOrderFulfillmentMode =
+  | 'stockpile_inbound'
+  | 'warehouse_outbound'
+  | 'direct_ship'
+  | 'transfer_or_sample'
+
+export interface LineageBatchVehicleInfo {
+  id: string
+  code: string | null
+  vehicleNumber: string | null
+  vehicleType: string | null
+  driverName: string | null
+  driverPhone: string | null
+  externalSharedTonnage: number | null
+  isAssignedToLine: boolean
+}
+
 export interface LineageFulfillmentBatchNode {
   nodeId: string
   isAnchor?: boolean
@@ -475,19 +496,37 @@ export interface LineageFulfillmentBatchNode {
   fulfillmentLineId: string | null
   executionId: string | null
   batchCode: string
+  fulfillmentMode?: LineageOrderFulfillmentMode
+  businessType?: string | null
+  shipFromWarehouseKind?: string | null
   vehicleGroupCode: string | null
   vehicleNumber: string | null
   dispatchDate: string | null
+  pickupDate?: string | null
+  shippingDate?: string | null
+  arrivalDate?: string | null
   actualReceivedDate: string | null
   productName: string
   packageUnit: string
   orderedBoxQty: number | null
+  pickupBoxQty?: number | null
+  receivedBoxQty?: number | null
   orderedQtyTon: number | null
   pickupQtyTon: number | null
   receivedQtyTon: number | null
+  pickupStatus?: string | null
+  receiptStatus?: string | null
+  varianceBoxQty?: number | null
+  varianceReason?: string | null
   fulfillmentStatus: string
   shipFromWarehouseName: string | null
   shipToWarehouseName?: string | null
+  receivingCompanyName?: string | null
+  receiverName?: string | null
+  receiverPhone?: string | null
+  receiverAddress?: string | null
+  notes?: string | null
+  vehicles?: LineageBatchVehicleInfo[]
   purchaseAllocations: PanoramaOrderContractAllocation[]
   maskedPurchaseAllocationCount: number
   saleAllocations: PanoramaOrderContractAllocation[]

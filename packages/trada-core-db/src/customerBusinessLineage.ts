@@ -40,6 +40,7 @@ import {
   type CustomerBusinessScope,
   type CustomerBusinessStatusFilter,
   type LineageAnchorKind,
+  type LineageBatchVehicleInfo,
   type LineageContractAddendumRef,
   type LineageContractLinkBridgeNode,
   type LineageCostBrief,
@@ -53,11 +54,13 @@ import {
   type LineageOptionContract,
   type LineageOptionCustomer,
   type LineageOptionDeal,
+  type LineageOrderFulfillmentMode,
   type LineagePurchaseDestinationRef,
   type LineageSubBusinessNode,
   type LineageSupplyPlanNode,
   type LineageUpstreamPurchaseNode,
   type PanoramaCostRow,
+  type PanoramaOrderContractAllocation,
   type SupplyEvidenceKind,
 } from './customerBusinessTypes.js'
 import type { Queryable } from './sequences.js'
@@ -75,6 +78,45 @@ const EVIDENCE_PRIORITY: Record<LineageEvidenceKind, number> = {
 function upgradeEvidence(prev: LineageEvidenceKind | undefined, next: LineageEvidenceKind): LineageEvidenceKind {
   if (!prev) return next
   return EVIDENCE_PRIORITY[next] > EVIDENCE_PRIORITY[prev] ? next : prev
+}
+
+function toTrimmedOrNull(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+function deriveLineageOrderFulfillmentMode(params: {
+  businessType: string | null
+  shipFromWarehouseKind: string | null
+  purchaseAllocations: PanoramaOrderContractAllocation[]
+  maskedPurchaseAllocationCount: number
+  saleAllocations: PanoramaOrderContractAllocation[]
+  maskedSaleAllocationCount: number
+}): LineageOrderFulfillmentMode {
+  const {
+    businessType,
+    shipFromWarehouseKind,
+    purchaseAllocations,
+    maskedPurchaseAllocationCount,
+    saleAllocations,
+    maskedSaleAllocationCount,
+  } = params
+  if (businessType === 'transfer' || businessType === 'sample') {
+    return 'transfer_or_sample'
+  }
+  const hasPurchase = purchaseAllocations.length > 0 || maskedPurchaseAllocationCount > 0
+  const hasSale = saleAllocations.length > 0 || maskedSaleAllocationCount > 0
+  if (businessType === 'stockpile' || (hasPurchase && !hasSale)) {
+    return 'stockpile_inbound'
+  }
+  const hasWarehousePoolMwac =
+    purchaseAllocations.some((a) => a.costSourceMode === 'warehouse_pool_mwac') ||
+    saleAllocations.some((a) => a.costSourceMode === 'warehouse_pool_mwac')
+  if ((shipFromWarehouseKind === 'xsy_port_warehouse' && !hasPurchase) || hasWarehousePoolMwac) {
+    return 'warehouse_outbound'
+  }
+  return 'direct_ship'
 }
 
 function formatTonEdgeLabel(ton: number | null, boxQty: number | null, unit: string): string | null {
@@ -305,6 +347,7 @@ export async function queryCustomerBusinessLineage(
     dealCoverage: new Map(),
     targetLineIds: new Map(),
     batchWarehouses: new Map(),
+    lineDetails: new Map(),
     orderCostAllocs: new Map(),
     executionRows: new Map(),
   }
@@ -511,60 +554,132 @@ export async function queryCustomerBusinessLineage(
   const allOrders = ordersPayload?.orders ?? []
   const allCosts = costsPayload?.costs ?? []
 
-  // Fetch ship_from_warehouse & ship_to_location metadata for batches in one bounded query
+  // Fetch ship_from_warehouse, ship_to_location, mode, schedule & receiver metadata for batches in one bounded query
+  interface DispatchBatchLineageMeta {
+    warehouseId: string | null
+    warehouseName: string | null
+    shipToWarehouseName: string | null
+    businessType: string | null
+    shipFromWarehouseKind: string | null
+    customerGroupId: string | null
+    pickupDate: string | null
+    shippingDate: string | null
+    arrivalDate: string | null
+    receivingCompanyName: string | null
+    receiverName: string | null
+    receiverPhone: string | null
+    receiverAddress: string | null
+    notes: string | null
+  }
   const batchWarehouseByBatchId = new Map<
     string,
     { warehouseId: string | null; warehouseName: string | null; shipToWarehouseName: string | null }
   >(sharedRequestCache.batchWarehouses)
-  const batchIds = [
+  const batchMetaByBatchId = new Map<string, DispatchBatchLineageMeta>()
+  for (const [bid, snap] of sharedRequestCache.batchWarehouses?.entries() ?? []) {
+    batchMetaByBatchId.set(bid, {
+      warehouseId: snap.warehouseId,
+      warehouseName: snap.warehouseName,
+      shipToWarehouseName: snap.shipToWarehouseName,
+      businessType: snap.businessType ?? null,
+      shipFromWarehouseKind: snap.shipFromWarehouseKind ?? null,
+      customerGroupId: snap.customerGroupId ?? null,
+      pickupDate: snap.pickupDate ?? null,
+      shippingDate: snap.shippingDate ?? null,
+      arrivalDate: snap.arrivalDate ?? null,
+      receivingCompanyName: snap.receivingCompanyName ?? null,
+      receiverName: snap.receiverName ?? null,
+      receiverPhone: snap.receiverPhone ?? null,
+      receiverAddress: snap.receiverAddress ?? null,
+      notes: snap.notes ?? null,
+    })
+  }
+  const allBatchIds = [
     ...new Set(
       allOrders
         .map((o) => o.dispatchBatchId)
-        .filter((id): id is string => Boolean(id && !batchWarehouseByBatchId.has(id))),
+        .filter((id): id is string => Boolean(id && !batchMetaByBatchId.has(id))),
     ),
   ]
-  if (batchIds.length > 0 && (await safeCoreTableExists(pool, 'pacta', 'dispatch_batches'))) {
+  if (allBatchIds.length > 0 && (await safeCoreTableExists(pool, 'pacta', 'dispatch_batches'))) {
     const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
     const hasWhId = dbCols.has('ship_from_warehouse_id')
     const hasWhRaw = dbCols.has('ship_from_warehouse_raw')
     const hasShipToId = dbCols.has('ship_to_location_id')
     const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
     const hasDestCity = dbCols.has('destination_city')
-    if (hasWhId || hasWhRaw || hasShipToId || hasShipToRaw || hasDestCity) {
-      const whRes = await pool.query<QueryResultRow>(
-        `SELECT id,
-                ${hasWhId ? 'ship_from_warehouse_id' : 'NULL::text AS ship_from_warehouse_id'},
-                ${hasWhRaw ? 'ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'},
-                ${hasShipToId ? 'ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
-                ${hasShipToRaw ? 'ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
-                ${hasDestCity ? 'destination_city' : 'NULL::text AS destination_city'}
-         FROM pacta.dispatch_batches
-         WHERE id IN (${placeholders(batchIds.length)})`,
-        batchIds,
-      )
-      for (const r of whRes.rows) {
-        const whId = r.ship_from_warehouse_id ? String(r.ship_from_warehouse_id) : null
-        const whRaw = r.ship_from_warehouse_raw ? String(r.ship_from_warehouse_raw).trim() || null : null
-        const whName =
-          (whId ? (anchorGraph.catalog.locationsById.get(whId)?.name ?? customerGraph.catalog.locationsById.get(whId)?.name ?? null) : null) ??
-          whRaw
-        const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
-        const shipToRaw = r.ship_to_warehouse_raw ? String(r.ship_to_warehouse_raw).trim() || null : null
-        const destCity = r.destination_city ? String(r.destination_city).trim() || null : null
-        const shipToName =
-          (shipToId
-            ? (anchorGraph.catalog.locationsById.get(shipToId)?.name ??
-              customerGraph.catalog.locationsById.get(shipToId)?.name ??
-              null)
-            : null) ??
-          shipToRaw ??
-          destCity
-        batchWarehouseByBatchId.set(String(r.id), {
-          warehouseId: whId,
-          warehouseName: whName,
-          shipToWarehouseName: shipToName,
-        })
-      }
+    const hasBusinessType = dbCols.has('business_type')
+    const hasWhKind = dbCols.has('ship_from_warehouse_kind')
+    const hasCustGroupId = dbCols.has('customer_group_id')
+    const hasPickupDate = dbCols.has('pickup_date')
+    const hasShippingDate = dbCols.has('shipping_date')
+    const hasArrivalDate = dbCols.has('arrival_date')
+    const hasReceivingCo = dbCols.has('receiving_company_name')
+    const hasReceiverName = dbCols.has('receiver_name')
+    const hasReceiverPhone = dbCols.has('receiver_phone')
+    const hasReceiverAddr = dbCols.has('receiver_address')
+    const hasNotes = dbCols.has('notes')
+    const whRes = await pool.query<QueryResultRow>(
+      `SELECT id,
+              ${hasWhId ? 'ship_from_warehouse_id' : 'NULL::text AS ship_from_warehouse_id'},
+              ${hasWhRaw ? 'ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'},
+              ${hasShipToId ? 'ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
+              ${hasShipToRaw ? 'ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
+              ${hasDestCity ? 'destination_city' : 'NULL::text AS destination_city'},
+              ${hasBusinessType ? 'business_type' : 'NULL::text AS business_type'},
+              ${hasWhKind ? 'ship_from_warehouse_kind' : 'NULL::text AS ship_from_warehouse_kind'},
+              ${hasCustGroupId ? 'customer_group_id' : 'NULL::text AS customer_group_id'},
+              ${hasPickupDate ? 'pickup_date' : 'NULL::text AS pickup_date'},
+              ${hasShippingDate ? 'shipping_date' : 'NULL::text AS shipping_date'},
+              ${hasArrivalDate ? 'arrival_date' : 'NULL::text AS arrival_date'},
+              ${hasReceivingCo ? 'receiving_company_name' : 'NULL::text AS receiving_company_name'},
+              ${hasReceiverName ? 'receiver_name' : 'NULL::text AS receiver_name'},
+              ${hasReceiverPhone ? 'receiver_phone' : 'NULL::text AS receiver_phone'},
+              ${hasReceiverAddr ? 'receiver_address' : 'NULL::text AS receiver_address'},
+              ${hasNotes ? 'notes' : 'NULL::text AS notes'}
+       FROM pacta.dispatch_batches
+       WHERE id IN (${placeholders(allBatchIds.length)})`,
+      allBatchIds,
+    )
+    for (const r of whRes.rows) {
+      const bid = String(r.id)
+      const whId = r.ship_from_warehouse_id ? String(r.ship_from_warehouse_id) : null
+      const whRaw = toTrimmedOrNull(r.ship_from_warehouse_raw)
+      const whName =
+        (whId ? (anchorGraph.catalog.locationsById.get(whId)?.name ?? customerGraph.catalog.locationsById.get(whId)?.name ?? null) : null) ??
+        whRaw
+      const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
+      const shipToRaw = toTrimmedOrNull(r.ship_to_warehouse_raw)
+      const destCity = toTrimmedOrNull(r.destination_city)
+      const shipToName =
+        (shipToId
+          ? (anchorGraph.catalog.locationsById.get(shipToId)?.name ??
+            customerGraph.catalog.locationsById.get(shipToId)?.name ??
+            null)
+          : null) ??
+        shipToRaw ??
+        destCity
+      batchWarehouseByBatchId.set(bid, {
+        warehouseId: whId,
+        warehouseName: whName,
+        shipToWarehouseName: shipToName,
+      })
+      batchMetaByBatchId.set(bid, {
+        warehouseId: whId,
+        warehouseName: whName,
+        shipToWarehouseName: shipToName,
+        businessType: toTrimmedOrNull(r.business_type),
+        shipFromWarehouseKind: toTrimmedOrNull(r.ship_from_warehouse_kind),
+        customerGroupId: r.customer_group_id ? String(r.customer_group_id) : null,
+        pickupDate: toDateOnly(r.pickup_date),
+        shippingDate: toDateOnly(r.shipping_date),
+        arrivalDate: toDateOnly(r.arrival_date),
+        receivingCompanyName: toTrimmedOrNull(r.receiving_company_name),
+        receiverName: toTrimmedOrNull(r.receiver_name),
+        receiverPhone: toTrimmedOrNull(r.receiver_phone),
+        receiverAddress: toTrimmedOrNull(r.receiver_address),
+        notes: toTrimmedOrNull(r.notes),
+      })
     }
   }
 
@@ -817,6 +932,112 @@ export async function queryCustomerBusinessLineage(
     }
   }
 
+  const visibleBatchIds = [
+    ...new Set(
+      visibleBatchesRaw
+        .map((o) => o.dispatchBatchId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  const visibleLineIds = [
+    ...new Set(
+      visibleBatchesRaw
+        .map((o) => o.fulfillmentLineId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+
+  interface RawVehicleRow {
+    id: string
+    dispatchBatchId: string
+    code: string | null
+    vehicleNumber: string | null
+    vehicleType: string | null
+    driverName: string | null
+    driverPhone: string | null
+    externalSharedTonnage: number | null
+  }
+  const vehiclesByBatchId = new Map<string, RawVehicleRow[]>()
+  if (visibleBatchIds.length > 0 && (await safeCoreTableExists(pool, 'pacta', 'vehicle_groups'))) {
+    const vgCols = await safeCoreTableColumns(pool, 'pacta', 'vehicle_groups')
+    const hasVgCode = vgCols.has('code')
+    const hasVgNumber = vgCols.has('vehicle_number')
+    const hasVgType = vgCols.has('vehicle_type')
+    const hasVgDriverName = vgCols.has('driver_name')
+    const hasVgDriverPhone = vgCols.has('driver_phone')
+    const hasVgExtTon = vgCols.has('external_shared_tonnage')
+    const hasVgCreatedAt = vgCols.has('created_at')
+    // Security redline: NEVER query driver_id_card!
+    const vgRes = await pool.query<QueryResultRow>(
+      `SELECT id,
+              dispatch_batch_id,
+              ${hasVgCode ? 'code' : 'NULL::text AS code'},
+              ${hasVgNumber ? 'vehicle_number' : 'NULL::text AS vehicle_number'},
+              ${hasVgType ? 'vehicle_type' : 'NULL::text AS vehicle_type'},
+              ${hasVgDriverName ? 'driver_name' : 'NULL::text AS driver_name'},
+              ${hasVgDriverPhone ? 'driver_phone' : 'NULL::text AS driver_phone'},
+              ${hasVgExtTon ? 'external_shared_tonnage' : 'NULL::numeric AS external_shared_tonnage'}
+       FROM pacta.vehicle_groups
+       WHERE dispatch_batch_id IN (${placeholders(visibleBatchIds.length)})
+       ORDER BY ${hasVgCreatedAt ? 'created_at ASC, id ASC' : 'id ASC'}`,
+      visibleBatchIds,
+    )
+    for (const r of vgRes.rows) {
+      const bid = String(r.dispatch_batch_id)
+      const list = vehiclesByBatchId.get(bid) ?? []
+      list.push({
+        id: String(r.id),
+        dispatchBatchId: bid,
+        code: toTrimmedOrNull(r.code),
+        vehicleNumber: toTrimmedOrNull(r.vehicle_number),
+        vehicleType: toTrimmedOrNull(r.vehicle_type),
+        driverName: toTrimmedOrNull(r.driver_name),
+        driverPhone: toTrimmedOrNull(r.driver_phone),
+        externalSharedTonnage: toNumberOrNull(r.external_shared_tonnage),
+      })
+      vehiclesByBatchId.set(bid, list)
+    }
+  }
+
+  interface LineDetailMeta {
+    pickupStatus: string | null
+    receiptStatus: string | null
+    varianceBoxQty: number | null
+    varianceReason: string | null
+  }
+  const lineDetailByLineId = new Map<string, LineDetailMeta>(sharedRequestCache.lineDetails)
+  const missingLineIds = visibleLineIds.filter((id) => !lineDetailByLineId.has(id))
+  if (missingLineIds.length > 0 && (await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines'))) {
+    const flCols = await safeCoreTableColumns(pool, 'pacta', 'fulfillment_lines')
+    const hasPickupStatus = flCols.has('pickup_status')
+    const hasReceiptStatus = flCols.has('receipt_status')
+    const hasVarBox = flCols.has('variance_box_qty')
+    const hasVarReason = flCols.has('variance_reason')
+    if (hasPickupStatus || hasReceiptStatus || hasVarBox || hasVarReason) {
+      const flRes = await pool.query<QueryResultRow>(
+        `SELECT id,
+                ${hasPickupStatus ? 'pickup_status' : 'NULL::text AS pickup_status'},
+                ${hasReceiptStatus ? 'receipt_status' : 'NULL::text AS receipt_status'},
+                ${hasVarBox ? 'variance_box_qty' : 'NULL::integer AS variance_box_qty'},
+                ${hasVarReason ? 'variance_reason' : 'NULL::text AS variance_reason'}
+         FROM pacta.fulfillment_lines
+         WHERE id IN (${placeholders(missingLineIds.length)})`,
+        missingLineIds,
+      )
+      for (const r of flRes.rows) {
+        lineDetailByLineId.set(String(r.id), {
+          pickupStatus: toTrimmedOrNull(r.pickup_status),
+          receiptStatus: toTrimmedOrNull(r.receipt_status),
+          varianceBoxQty: toNumberOrNull(r.variance_box_qty),
+          varianceReason: toTrimmedOrNull(r.variance_reason),
+        })
+      }
+    }
+  }
+
+  const allowedScopeGroupSet =
+    scope.mode === 'customer_groups' ? new Set(scope.allowedFolioGroupIds) : null
+
   const batches: LineageFulfillmentBatchNode[] = visibleBatchesRaw.map((order) => {
     const matchedCosts = [
       ...(order.fulfillmentLineId ? (costsByLineId.get(order.fulfillmentLineId) ?? []) : []),
@@ -845,15 +1066,60 @@ export async function queryCustomerBusinessLineage(
       .map(([currency, fen]) => ({ currency, amount: formatFenToMoney(fen) }))
 
     const wh = order.dispatchBatchId ? batchWarehouseByBatchId.get(order.dispatchBatchId) : undefined
+    const meta = order.dispatchBatchId ? batchMetaByBatchId.get(order.dispatchBatchId) : undefined
+    const lineMeta = order.fulfillmentLineId ? lineDetailByLineId.get(order.fulfillmentLineId) : undefined
     // Redline: When this actor has ZERO visible sale allocations and >=1 masked out-of-scope sale allocation,
-    // strictly redact shipToWarehouseName to null so downstream out-of-scope customer delivery warehouses never leak.
+    // strictly redact downstream delivery warehouse & receiver contact info to null.
     const hasOnlyMaskedSales =
       order.saleAllocations.length === 0 && order.maskedSaleAllocationCount > 0
+    const hasOnlyMaskedPurchases =
+      order.purchaseAllocations.length === 0 && order.maskedPurchaseAllocationCount > 0
+    const hasAnyMaskedCounterparty =
+      order.maskedSaleAllocationCount > 0 || order.maskedPurchaseAllocationCount > 0
+    const isBatchExternalGroup =
+      allowedScopeGroupSet !== null &&
+      Boolean(meta?.customerGroupId) &&
+      !allowedScopeGroupSet.has(meta!.customerGroupId!)
+    const shouldRedactDriverPhone =
+      scope.mode !== 'all' &&
+      (hasOnlyMaskedSales || hasOnlyMaskedPurchases || (isBatchExternalGroup && hasAnyMaskedCounterparty))
+    const shouldRedactDriverName =
+      scope.mode !== 'all' &&
+      (hasOnlyMaskedSales || (isBatchExternalGroup && hasAnyMaskedCounterparty))
+
     const fallbackSaleTargetWh =
       order.saleAllocations.find((a) => a.targetWarehouseName)?.targetWarehouseName ?? null
     const shipToWarehouseName = hasOnlyMaskedSales
       ? null
-      : (wh?.shipToWarehouseName ?? fallbackSaleTargetWh)
+      : (meta?.shipToWarehouseName ?? wh?.shipToWarehouseName ?? fallbackSaleTargetWh)
+
+    const rawBatchVehicles = order.dispatchBatchId ? (vehiclesByBatchId.get(order.dispatchBatchId) ?? []) : []
+    const mappedVehicles: LineageBatchVehicleInfo[] = rawBatchVehicles.map((v) => ({
+      id: v.id,
+      code: v.code,
+      vehicleNumber: v.vehicleNumber,
+      vehicleType: v.vehicleType,
+      driverName: shouldRedactDriverName ? null : v.driverName,
+      driverPhone: shouldRedactDriverPhone ? null : v.driverPhone,
+      externalSharedTonnage: v.externalSharedTonnage,
+      isAssignedToLine: Boolean(order.vehicleGroupId && v.id === order.vehicleGroupId),
+    }))
+    if (order.vehicleGroupId && mappedVehicles.length > 1) {
+      const assignedIdx = mappedVehicles.findIndex((v) => v.isAssignedToLine)
+      if (assignedIdx > 0) {
+        const [assigned] = mappedVehicles.splice(assignedIdx, 1)
+        mappedVehicles.unshift(assigned!)
+      }
+    }
+
+    const fulfillmentMode = deriveLineageOrderFulfillmentMode({
+      businessType: meta?.businessType ?? null,
+      shipFromWarehouseKind: meta?.shipFromWarehouseKind ?? null,
+      purchaseAllocations: order.purchaseAllocations,
+      maskedPurchaseAllocationCount: order.maskedPurchaseAllocationCount,
+      saleAllocations: order.saleAllocations,
+      maskedSaleAllocationCount: order.maskedSaleAllocationCount,
+    })
 
     return {
       nodeId: order.fulfillmentLineId ? `batch:${order.fulfillmentLineId}` : `exec:${order.executionId ?? order.id}`,
@@ -863,19 +1129,37 @@ export async function queryCustomerBusinessLineage(
       fulfillmentLineId: order.fulfillmentLineId,
       executionId: order.executionId,
       batchCode: order.batchCode,
+      fulfillmentMode,
+      businessType: meta?.businessType ?? null,
+      shipFromWarehouseKind: meta?.shipFromWarehouseKind ?? null,
       vehicleGroupCode: order.vehicleGroupCode,
       vehicleNumber: order.vehicleNumber,
       dispatchDate: order.dispatchDate,
+      pickupDate: meta?.pickupDate ?? null,
+      shippingDate: meta?.shippingDate ?? null,
+      arrivalDate: meta?.arrivalDate ?? null,
       actualReceivedDate: order.actualReceivedDate,
       productName: order.productName,
       packageUnit: order.packageUnit,
       orderedBoxQty: order.orderedBoxQty,
+      pickupBoxQty: order.pickupBoxQty,
+      receivedBoxQty: order.receivedBoxQty,
       orderedQtyTon: order.orderedQtyTon,
       pickupQtyTon: order.pickupQtyTon,
       receivedQtyTon: order.receivedQtyTon,
+      pickupStatus: lineMeta?.pickupStatus ?? null,
+      receiptStatus: order.receiptStatus || lineMeta?.receiptStatus || null,
+      varianceBoxQty: hasOnlyMaskedSales ? null : (lineMeta?.varianceBoxQty ?? null),
+      varianceReason: hasOnlyMaskedSales ? null : (lineMeta?.varianceReason ?? null),
       fulfillmentStatus: order.fulfillmentStatus,
-      shipFromWarehouseName: wh?.warehouseName ?? null,
+      shipFromWarehouseName: meta?.warehouseName ?? wh?.warehouseName ?? null,
       shipToWarehouseName,
+      receivingCompanyName: hasOnlyMaskedSales ? null : (meta?.receivingCompanyName ?? null),
+      receiverName: hasOnlyMaskedSales ? null : (meta?.receiverName ?? null),
+      receiverPhone: hasOnlyMaskedSales ? null : (meta?.receiverPhone ?? null),
+      receiverAddress: hasOnlyMaskedSales ? null : (meta?.receiverAddress ?? null),
+      notes: hasOnlyMaskedSales ? null : (meta?.notes ?? null),
+      vehicles: mappedVehicles,
       purchaseAllocations: order.purchaseAllocations,
       maskedPurchaseAllocationCount: order.maskedPurchaseAllocationCount,
       saleAllocations: order.saleAllocations,
@@ -976,6 +1260,10 @@ export async function queryCustomerBusinessLineage(
       })
     }
 
+    const purchaseFulfillment =
+      anchorGraph.fulfillmentByFolioContractId.get(c.folioContractId) ??
+      customerGraph.fulfillmentByFolioContractId.get(c.folioContractId)
+
     upstreamPurchases.push({
       nodeId: `purchase:${c.folioContractId}`,
       kind: 'purchase_contract',
@@ -994,6 +1282,10 @@ export async function queryCustomerBusinessLineage(
       agreedTon: c.agreedTon,
       agreedQuantity: c.agreedQuantity,
       agreedUnit: c.agreedUnit,
+      isFrameworkUnlimited: c.isFrameworkUnlimited,
+      pendingPickupTon: purchaseFulfillment?.pendingPickupTon ?? 0,
+      inTransitTon: purchaseFulfillment?.inTransitTon ?? 0,
+      receivedTon: purchaseFulfillment?.receivedTon ?? 0,
       currency: c.currency,
       totalTaxInclusiveAmount: c.totalTaxInclusiveAmount,
       amountMissingReason: c.amountMissingReason,
@@ -1032,6 +1324,10 @@ export async function queryCustomerBusinessLineage(
       agreedTon: null,
       agreedQuantity: null,
       agreedUnit: null,
+      isFrameworkUnlimited: false,
+      pendingPickupTon: 0,
+      inTransitTon: 0,
+      receivedTon: 0,
       currency: null,
       totalTaxInclusiveAmount: null,
       amountMissingReason: null,

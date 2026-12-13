@@ -14,6 +14,7 @@ export interface CustomerBusinessLineageModalProps {
   anchor: CustomerBusinessLineageAnchor | null
   onClose: () => void
   onSwitchAnchor: (next: CustomerBusinessLineageAnchor) => void
+  onOpenDispatchBatch?: (dispatchBatchId: string) => void
 }
 
 export function CustomerBusinessLineageModal({
@@ -21,6 +22,7 @@ export function CustomerBusinessLineageModal({
   anchor,
   onClose,
   onSwitchAnchor,
+  onOpenDispatchBatch,
 }: CustomerBusinessLineageModalProps) {
   const [loadedTitle, setLoadedTitle] = useState<string | null>(null)
 
@@ -51,6 +53,7 @@ export function CustomerBusinessLineageModal({
         api={api}
         anchor={anchor}
         onSwitchAnchor={onSwitchAnchor}
+        onOpenDispatchBatch={onOpenDispatchBatch}
         onPayloadLoaded={handlePayloadLoaded}
         variant="modal"
         active={Boolean(anchor)}

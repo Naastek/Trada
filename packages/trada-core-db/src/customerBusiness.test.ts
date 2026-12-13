@@ -3286,4 +3286,294 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(infoSchemaCount).toBe(0)
     expect(totalQueryCount).toBeLessThan(25)
   })
+
+  it('[Item #25] derives 4 fulfillmentModes, loads whole-contract purchase progress & multi-vehicle driver info without driver_id_card, and strictly redacts receiver/driver PII on cross-group masked orders', async () => {
+    const { pool, saleA, saleB, buyShared } = await createFixturePool()
+
+    // Ensure Beta secret warehouse exists in folio.records
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-beta-secret-25', 'locations', 'FL-BETA-25', '{"仓库名称":"贝塔绝密冷库25","所在地区":"北京"}'::jsonb),
+        ('fl-stockpile-wh-25', 'locations', 'FL-STK-25', '{"仓库名称":"合肥备库中转仓","所在地区":"合肥"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING
+    `)
+
+    // 1. Stockpile inbound batch (purchase-only, 0 sales -> stockpile_inbound), 2 vehicles on batch
+    const stockpileBatch = await createPactaOrderBatch(pool, {
+      businessType: 'stockpile',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'supplier_factory',
+      shipToLocationId: 'fl-stockpile-wh-25',
+      orderDate: '2026-05-01',
+      pickupDate: '2026-05-02',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 500,
+          orderedQtyTon: 10,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 500, allocatedOrderedQtyTon: 10 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, driver_id_card, created_at)
+       VALUES
+         ('vg-25-1', 'PV-250001', $1, '苏A11111', '17.5米挂车', '张师傅', '13811112222', '320101198001019999', '2026-05-01T08:00:00Z'),
+         ('vg-25-2', 'PV-250002', $1, '苏A22222', '13米高栏', '李师傅', '13933334444', '320101198502028888', '2026-05-01T09:00:00Z')`,
+      [stockpileBatch.dispatchBatchId],
+    )
+    // Assign the 2nd vehicle to the line -> must be promoted to vehicles[0] with isAssignedToLine = true
+    await pool.query(
+      `UPDATE pacta.dispatch_batches SET pickup_date = '2026-05-02' WHERE id = $1`,
+      [stockpileBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines
+       SET vehicle_group_id = 'vg-25-2', pickup_box_qty = 500, pickup_qty_ton = 10, pickup_status = 'picked_up'
+       WHERE id = $1`,
+      [stockpileBatch.lineIds[0]],
+    )
+
+    // 2. Warehouse outbound batch (from xsy_port_warehouse, 0 purchase allocs, saleA -> warehouse_outbound) with variance
+    const outboundBatch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-dc',
+      receivingCompanyName: '阿尔法华东物流中心',
+      receiverName: '陈仓管',
+      receiverPhone: '13700009999',
+      receiverAddress: '上海市松江区物流大道88号',
+      notes: '请提前两小时联系预约卸货',
+      orderDate: '2026-05-03',
+      shippingDate: '2026-05-04',
+      arrivalDate: '2026-05-05',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 200,
+          orderedQtyTon: 4,
+          allocations: [
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 200, allocatedOrderedQtyTon: 4 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, driver_id_card)
+       VALUES ('vg-25-out', 'PV-250003', $1, '皖S66968', '13米高栏', '王志强', '13966213409', '340101198803037777')`,
+      [outboundBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines
+       SET vehicle_group_id = 'vg-25-out',
+           pickup_box_qty = 200, pickup_qty_ton = 4, pickup_status = 'picked_up',
+           received_box_qty = 195, received_qty_ton = 3.9,
+           variance_box_qty = -5, variance_reason = '外箱破损退回5箱',
+           receipt_status = 'received_with_variance'
+       WHERE id = $1`,
+      [outboundBatch.lineIds[0]],
+    )
+
+    // 3. Direct ship batch (supplier_factory + purchase + saleA -> direct_ship)
+    const directBatch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'supplier_factory',
+      shipToLocationId: 'fl-dc',
+      orderDate: '2026-05-06',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 300,
+          orderedQtyTon: 6,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+            { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 300, allocatedOrderedQtyTon: 6 },
+          ],
+        },
+      ],
+    })
+
+    // 4. Transfer batch (businessType = 'transfer' -> transfer_or_sample)
+    const transferBatch = await createPactaOrderBatch(pool, {
+      businessType: 'transfer',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-stockpile-wh-25',
+      orderDate: '2026-05-07',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 100,
+          orderedQtyTon: 2,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 100, allocatedOrderedQtyTon: 2 },
+          ],
+        },
+      ],
+    })
+
+    // 5. Cross-group Beta-only batch using buyShared (Alpha has 0 visible sales & 1 masked sale -> MUST redact warehouse, receiver & driver PII!)
+    const betaMaskedBatch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      customerGroupId: 'fg-beta',
+      customerEntityId: 'fe-beta-bj',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'supplier_factory',
+      shipToLocationId: 'fl-beta-secret-25',
+      receivingCompanyName: '贝塔绝密收货公司',
+      receiverName: '贝塔收货总监',
+      receiverPhone: '13699998888',
+      receiverAddress: '北京市密云区绝密库房1号',
+      notes: '贝塔内部机密交接备注',
+      orderDate: '2026-05-08',
+      actorAuthUserId: 'user-2',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 150,
+          orderedQtyTon: 3,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+          ],
+        },
+      ],
+    })
+    await pool.query(
+      `INSERT INTO pacta.vehicle_groups (id, code, dispatch_batch_id, vehicle_number, vehicle_type, driver_name, driver_phone, driver_id_card)
+       VALUES ('vg-25-beta', 'PV-250099', $1, '京B88888', '冷链车', '贝塔专属司机', '13577776666', '110101199001016666')`,
+      [betaMaskedBatch.dispatchBatchId],
+    )
+    await pool.query(
+      `UPDATE pacta.fulfillment_lines SET vehicle_group_id = 'vg-25-beta' WHERE id = $1`,
+      [betaMaskedBatch.lineIds[0]],
+    )
+
+    // Verify full-scope admin view
+    const adminLineage = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'contract', anchorId: buyShared.id, batchLimit: 30 },
+    )
+    expect(adminLineage).not.toBeNull()
+    // Security redline: ZERO driver_id_card values or key anywhere in payload!
+    const adminJson = JSON.stringify(adminLineage)
+    expect(adminJson).not.toContain('driver_id_card')
+    expect(adminJson).not.toContain('driverIdCard')
+    expect(adminJson).not.toContain('320101198001019999')
+    expect(adminJson).not.toContain('320101198502028888')
+    expect(adminJson).not.toContain('110101199001016666')
+
+    // Verify whole-contract purchase progress fields exist on upstream purchase node
+    const buyNode = adminLineage!.upstreamPurchases.find((u) => u.folioContractId === buyShared.id)!
+    expect(buyNode.isFrameworkUnlimited).toBe(false)
+    expect(buyNode.inTransitTon).toBeGreaterThanOrEqual(10)
+    expect(typeof buyNode.pendingPickupTon).toBe('number')
+    expect(typeof buyNode.receivedTon).toBe('number')
+
+    // Verify fulfillment modes & assigned vehicle sorting
+    const stkNode = adminLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === stockpileBatch.dispatchBatchId)!
+    expect(stkNode.fulfillmentMode).toBe('stockpile_inbound')
+    expect(stkNode.pickupDate).toBe('2026-05-02')
+    expect(stkNode.pickupBoxQty).toBe(500)
+    expect(stkNode.pickupStatus).toBe('picked_up')
+    expect(stkNode.vehicles).toHaveLength(2)
+    // Assigned vehicle vg-25-2 must be placed first!
+    expect(stkNode.vehicles[0]).toMatchObject({
+      id: 'vg-25-2',
+      code: 'PV-250002',
+      vehicleNumber: '苏A22222',
+      driverName: '李师傅',
+      driverPhone: '13933334444',
+      isAssignedToLine: true,
+    })
+    expect(stkNode.vehicles[1]).toMatchObject({
+      id: 'vg-25-1',
+      vehicleNumber: '苏A11111',
+      driverName: '张师傅',
+      driverPhone: '13811112222',
+      isAssignedToLine: false,
+    })
+
+    const directNode = adminLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === directBatch.dispatchBatchId)!
+    expect(directNode.fulfillmentMode).toBe('direct_ship')
+
+    const transferNode = adminLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === transferBatch.dispatchBatchId)!
+    expect(transferNode.fulfillmentMode).toBe('transfer_or_sample')
+
+    const adminBetaNode = adminLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === betaMaskedBatch.dispatchBatchId)!
+    expect(adminBetaNode.shipToWarehouseName).toBe('贝塔绝密冷库25')
+    expect(adminBetaNode.receivingCompanyName).toBe('贝塔绝密收货公司')
+    expect(adminBetaNode.receiverPhone).toBe('13699998888')
+    expect(adminBetaNode.vehicles[0]?.driverName).toBe('贝塔专属司机')
+    expect(adminBetaNode.vehicles[0]?.driverPhone).toBe('13577776666')
+
+    // Verify warehouse_outbound + variance + receiver fields on Alpha's own outboundBatch
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const alphaSaleLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'contract',
+      anchorId: saleA.id,
+      batchLimit: 30,
+    })
+    const outNode = alphaSaleLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === outboundBatch.dispatchBatchId)!
+    expect(outNode.fulfillmentMode).toBe('warehouse_outbound')
+    expect(outNode.receivingCompanyName).toBe('阿尔法华东物流中心')
+    expect(outNode.receiverName).toBe('陈仓管')
+    expect(outNode.receiverPhone).toBe('13700009999')
+    expect(outNode.receiverAddress).toBe('上海市松江区物流大道88号')
+    expect(outNode.varianceBoxQty).toBe(-5)
+    expect(outNode.varianceReason).toBe('外箱破损退回5箱')
+    expect(outNode.vehicles[0]?.driverName).toBe('王志强')
+    expect(outNode.vehicles[0]?.driverPhone).toBe('13966213409')
+
+    // Verify cross-group redaction redline: Alpha viewing buyShared sees betaMaskedBatch with ALL downstream & driver PII redacted!
+    const alphaBuyLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'contract',
+      anchorId: buyShared.id,
+      batchLimit: 30,
+    })
+    const redactedBetaNode = alphaBuyLineage!.fulfillmentHub.batches.find(
+      (b) => b.dispatchBatchId === betaMaskedBatch.dispatchBatchId,
+    )!
+    expect(redactedBetaNode).toBeDefined()
+    expect(redactedBetaNode.saleAllocations).toHaveLength(0)
+    expect(redactedBetaNode.maskedSaleAllocationCount).toBe(1)
+    expect(redactedBetaNode.shipToWarehouseName).toBeNull()
+    expect(redactedBetaNode.receivingCompanyName).toBeNull()
+    expect(redactedBetaNode.receiverName).toBeNull()
+    expect(redactedBetaNode.receiverPhone).toBeNull()
+    expect(redactedBetaNode.receiverAddress).toBeNull()
+    expect(redactedBetaNode.notes).toBeNull()
+    expect(redactedBetaNode.vehicles[0]?.vehicleNumber).toBe('京B88888')
+    expect(redactedBetaNode.vehicles[0]?.driverName).toBeNull()
+    expect(redactedBetaNode.vehicles[0]?.driverPhone).toBeNull()
+    const alphaJson = JSON.stringify(alphaBuyLineage)
+    expect(alphaJson).not.toContain('贝塔绝密')
+    expect(alphaJson).not.toContain('13699998888')
+    expect(alphaJson).not.toContain('13577776666')
+    expect(alphaJson).not.toContain('贝塔专属司机')
+    expect(alphaJson).not.toContain('110101199001016666')
+  })
 })

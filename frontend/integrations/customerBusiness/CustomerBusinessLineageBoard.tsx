@@ -17,6 +17,7 @@ import {
   type CustomerBusinessLineageOptionsPayload,
   type CustomerBusinessStatusFilter,
   type LineageAnchorKind,
+  type LineageOrderFulfillmentMode,
 } from './types'
 import './styles.css'
 
@@ -27,7 +28,19 @@ export interface CustomerBusinessLineageBoardProps {
   pageNotices?: ReactNode
   /** True when this keep-alive page is visible; gates URL sync */
   active?: boolean
+  /** Pacta host callback: jump to the draft workbench to edit a dispatch batch */
+  onOpenDispatchBatch?: (dispatchBatchId: string) => void
 }
+
+type LineageModeFilterValue = 'all' | LineageOrderFulfillmentMode
+
+const FULFILLMENT_MODE_OPTIONS: Array<{ value: LineageModeFilterValue; label: string }> = [
+  { value: 'all', label: '全部履约模式' },
+  { value: 'stockpile_inbound', label: '提货入仓（备库）' },
+  { value: 'warehouse_outbound', label: '备库出仓送货' },
+  { value: 'direct_ship', label: '采销同车直发' },
+  { value: 'transfer_or_sample', label: '移库调拨 / 样品' },
+]
 
 const STATUS_OPTIONS: Array<{ value: CustomerBusinessStatusFilter; label: string }> = [
   { value: 'active', label: '执行中' },
@@ -130,11 +143,13 @@ export function CustomerBusinessLineageBoard({
   pageActions,
   pageNotices,
   active = true,
+  onOpenDispatchBatch,
 }: CustomerBusinessLineageBoardProps) {
   const initialState = useMemo(() => readInitialBoardUrlState(), [])
 
   const [statusFilter, setStatusFilter] = useState<CustomerBusinessStatusFilter>(initialState.statusFilter)
   const [selectedCustomerKey, setSelectedCustomerKey] = useState<string>(initialState.customerKey)
+  const [fulfillmentModeFilter, setFulfillmentModeFilter] = useState<LineageModeFilterValue>('all')
   const [selectedDocKey, setSelectedDocKey] = useState<string>(initialState.docSelectionKey)
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
@@ -307,7 +322,7 @@ export function CustomerBusinessLineageBoard({
       const meta = [whOrSummary, tonStr, dateStr, b.batchCode].filter(Boolean).join(' · ')
       base.push({
         value: `batch:${b.batchId}`,
-        label: `[送] ${meta}`,
+        label: `[订单] ${meta}`,
       })
     }
     return base
@@ -385,6 +400,11 @@ export function CustomerBusinessLineageBoard({
     [optionsPayload, selectedCustomerKey],
   )
 
+  const handleModeFilterChange = useCallback((vals: string[]) => {
+    const next = (vals[0] ?? 'all') as LineageModeFilterValue
+    setFulfillmentModeFilter(next)
+  }, [])
+
   const handleStatusChange = useCallback((next: CustomerBusinessStatusFilter) => {
     setStatusFilter(next)
     setSelectedDocKey('')
@@ -415,6 +435,7 @@ export function CustomerBusinessLineageBoard({
       debouncedQuery !== '' ||
       statusFilter !== 'active'
     setSelectedCustomerKey(ALL_CUSTOMERS_KEY)
+    setFulfillmentModeFilter('all')
     setSelectedDocKey('')
     setSearchInput('')
     setDebouncedQuery('')
@@ -437,6 +458,7 @@ export function CustomerBusinessLineageBoard({
 
   const hasActiveFilters =
     selectedCustomerKey !== ALL_CUSTOMERS_KEY ||
+    fulfillmentModeFilter !== 'all' ||
     Boolean(selectedDocKey) ||
     Boolean(searchInput.trim()) ||
     statusFilter !== 'active'
@@ -463,6 +485,17 @@ export function CustomerBusinessLineageBoard({
               />
             </div>
 
+            <div className="cbp-ln-rail-toolbar__mode" data-testid="lineage-filter-mode">
+              <ChoiceSelectControl
+                label="履约模式"
+                ariaLabel="按履约模式筛选"
+                options={FULFILLMENT_MODE_OPTIONS}
+                selectedValues={[fulfillmentModeFilter]}
+                onSelectedValuesChange={handleModeFilterChange}
+                sortOptions={false}
+              />
+            </div>
+
             <div className="cbp-ln-rail-toolbar__doc" data-testid="lineage-filter-doc">
               <ChoiceSelectControl
                 label="单据定位"
@@ -476,8 +509,8 @@ export function CustomerBusinessLineageBoard({
 
             <div className="cbp-ln-rail-toolbar__search">
               <SearchField
-                ariaLabel="搜索合同名、送货仓、车牌或单号"
-                placeholder="搜合同名 / 送货仓 / 车牌 / 单号"
+                ariaLabel="搜索合同名、供应商、仓库、车牌或司机"
+                placeholder="搜合同名 / 供应商 / 仓库 / 车牌 / 司机…"
                 value={searchInput}
                 onValueChange={setSearchInput}
               />
@@ -520,9 +553,11 @@ export function CustomerBusinessLineageBoard({
               api={api}
               anchor={anchor}
               onSwitchAnchor={handleSwitchAnchorFromCanvas}
+              onOpenDispatchBatch={onOpenDispatchBatch}
               variant="board"
               active={active}
               statusFilter={statusFilter}
+              fulfillmentModeFilter={fulfillmentModeFilter}
               searchQuery={searchInput}
               emptyTitle="当前筛选下暂无关联单据"
               emptyMessage="请选择客户、子业务、合同或发货订单查看采销与发货往来。"

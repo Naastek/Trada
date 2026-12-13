@@ -1077,19 +1077,25 @@
 }
 
 .cbp-ln-rail-toolbar__customer {
-  width: 224px;
+  width: 212px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.cbp-ln-rail-toolbar__mode {
+  width: 168px;
   max-width: 100%;
   min-width: 0;
 }
 
 .cbp-ln-rail-toolbar__doc {
-  width: 210px;
+  width: 196px;
   max-width: 100%;
   min-width: 0;
 }
 
 .cbp-ln-rail-toolbar__search {
-  width: 272px;
+  width: 268px;
   max-width: 100%;
   min-width: 0;
 }
@@ -1518,9 +1524,10 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-resting), inset 0 0 0 0.5px var(--color-border-hairline);
   display: grid;
-  grid-template-columns: 1fr 1.15fr 1.05fr;
+  grid-template-columns: minmax(280px, 0.96fr) minmax(360px, 1.32fr) minmax(280px, 0.96fr);
   min-height: 440px;
   overflow: hidden;
+  align-items: stretch;
 }
 
 .cbp-ln-ledger-col {
@@ -1535,8 +1542,8 @@
 }
 
 .cbp-ln-ledger-col__head {
-  height: 38px;
-  padding: 0 16px;
+  height: 40px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--color-border-hairline);
   background: var(--color-surface-subtle);
   display: flex;
@@ -1574,10 +1581,13 @@
   line-height: 1.5;
 }
 
-/* Zero-Layout-Shift Flat Ledger Row */
+/* Zero-Layout-Shift Flat Ledger Row (Zero nested borders, zero one-sided stripe) */
 .cbp-ln-item {
-  padding: 13px 16px;
+  padding: 13px 14px;
   border-bottom: 1px solid var(--color-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
   cursor: pointer;
   position: relative;
   min-width: 0;
@@ -1587,9 +1597,13 @@
     box-shadow 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
+.cbp-ln-item:last-child {
+  border-bottom: 0;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .cbp-ln-item:hover {
-    background: var(--color-surface-subtle);
+    background: color-mix(in srgb, var(--color-surface-subtle) 68%, transparent);
   }
 }
 
@@ -1599,17 +1613,16 @@
 }
 
 .cbp-ln-item.is-selected {
-  background: color-mix(in srgb, var(--color-brand-soft) 62%, var(--color-surface));
-  box-shadow: inset 3px 0 0 var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand-soft) 55%, var(--color-surface));
+  box-shadow: inset 0 0 0 1.5px var(--color-brand);
 }
 
 .cbp-ln-item.is-linked {
   background: color-mix(in srgb, var(--color-brand-soft) 28%, var(--color-surface));
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--color-brand) 55%, transparent);
 }
 
 .cbp-ln-item.is-dimmed {
-  opacity: 0.3;
+  opacity: 0.34;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1621,19 +1634,21 @@
 .cbp-ln-item__top {
   min-height: 22px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .cbp-ln-item__title {
   min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--color-heading);
+  line-height: 1.35;
 }
 
 .cbp-ln-item__title-text {
@@ -1649,69 +1664,408 @@
   align-items: center;
 }
 
-.cbp-ln-item__sub {
-  margin-top: 4px;
-  padding-left: 27px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  display: flex;
-  flex-wrap: wrap;
+/* Kind & Fulfillment Mode Badges (100% Semantic Tokens) */
+.cbp-kind-tag {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  line-height: 1.45;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1;
 }
 
-.cbp-ln-item__metrics {
-  margin-top: 8px;
-  padding-left: 27px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12.5px;
+.cbp-kind-tag--buy,
+.cbp-kind-tag--pickup {
+  background: var(--trada-ref-indigo-100);
+  color: var(--trada-ref-indigo-700);
+}
+
+:root[data-theme-scheme="dark"] .cbp-kind-tag--buy,
+:root[data-theme-scheme="dark"] .cbp-kind-tag--pickup {
+  background: var(--trada-ref-dark-indigo-brand-soft);
+  color: var(--trada-ref-dark-indigo-brand);
+}
+
+.cbp-kind-tag--sell {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cbp-kind-tag--direct {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.cbp-kind-tag--outbound {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.cbp-kind-tag--transfer {
+  background: var(--color-surface-muted);
   color: var(--color-text-secondary);
 }
 
-.cbp-ln-item__metric-left {
+/* Prominent Supplier / Buyer Spotlight Strip */
+.cbp-party-spotlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
   min-width: 0;
 }
 
-.cbp-ln-item__metrics strong {
-  color: var(--color-heading);
+.cbp-party-spotlight__main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.cbp-party-role {
+  font-size: 11px;
   font-weight: 600;
+  color: var(--color-brand);
+  background: var(--color-brand-soft);
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cbp-party-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-party-code {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Wide 25px Inline-Text Progress Bar (High Contrast >= 7:1 in Light & Dark across all 4 Themes) */
+.cbp-wide-progress {
+  position: relative;
+  height: 25px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  overflow: clip;
+  display: flex;
+  align-items: center;
+}
+
+.cbp-wide-progress--unlimited {
+  background: var(--color-surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.cbp-wide-progress__fills {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.cbp-wide-progress__fill-main {
+  height: 100%;
+  background: color-mix(in srgb, var(--color-brand) 26%, var(--color-surface));
+  transition: width 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.cbp-wide-progress__fill-transit {
+  height: 100%;
+  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+  transition: width 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+:root[data-theme-scheme="dark"] .cbp-wide-progress__fill-main {
+  background: color-mix(in srgb, var(--color-brand) 30%, var(--color-surface));
+}
+
+:root[data-theme-scheme="dark"] .cbp-wide-progress__fill-transit {
+  background: color-mix(in srgb, var(--color-brand) 16%, var(--color-surface));
+}
+
+.cbp-wide-progress__label {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+:root[data-theme-scheme="dark"] .cbp-wide-progress__label {
+  color: var(--color-text);
+}
+
+.cbp-wide-progress--unlimited .cbp-wide-progress__label {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.cbp-wide-progress__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cbp-wide-progress__pct {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.cbp-contract-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  min-width: 0;
+}
+
+.cbp-contract-meta-row__left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cbp-ln-item__amount {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-heading);
   white-space: nowrap;
   text-align: right;
   flex: 0 0 auto;
 }
 
-.cbp-ln-item__bar {
-  margin-top: 7px;
-  margin-left: 27px;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--color-surface-muted);
+/* Column 2: Modular Order Card Sections */
+.cbp-order-route-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-order-product-tag {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Module 1: Buy & Sell Pairing Grid */
+.cbp-order-mod-contracts {
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cbp-alloc-line {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.cbp-alloc-line__tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.cbp-alloc-line__name {
+  color: var(--color-text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-alloc-line__name--empty {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.cbp-alloc-line__qty {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* Module 2: 3-Cell Quantity Strip (Ordered / Picked Up / Received) */
+.cbp-order-mod-qtys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
-.cbp-ln-item__bar > i {
-  display: block;
-  height: 100%;
-  background: var(--color-brand);
-  border-radius: 99px;
-}
-
-.cbp-ln-inline-route {
-  margin-top: 7px;
-  padding-left: 27px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
+.cbp-qty-cell {
+  padding: 6px 9px;
+  border-right: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  line-height: 1.5;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cbp-qty-cell:last-child {
+  border-right: 0;
+}
+
+.cbp-qty-cell__label {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.cbp-qty-cell__val {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-qty-cell__sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-qty-cell__sub--warn {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+/* Module 3: Dedicated Driver, License Plate & Contact Zone */
+.cbp-order-mod-driver {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface-alt) 72%, var(--color-surface));
+}
+
+.cbp-driver-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cbp-driver-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cbp-leg-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.cbp-plate-badge {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--color-surface-control);
+  box-shadow: inset 0 0 0 1px var(--color-border-medium);
+  color: var(--color-heading);
+  white-space: nowrap;
+}
+
+.cbp-driver-person {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.cbp-driver-phone-text {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.cbp-driver-copy-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
+
+/* Module 4: Other Expenses Zone */
+.cbp-order-mod-costs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 0 2px;
+}
+
+.cbp-costs-label {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.cbp-costs-items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.cbp-cost-chip {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--color-surface-subtle);
+  font-size: 11.5px;
+  color: var(--color-text);
+  white-space: nowrap;
 }
 
 /* Status & In-Place Relation Tags (Fixed 22px Height) */
@@ -1720,10 +2074,11 @@
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border-radius: 4px;
-  font-size: 11.5px;
-  font-weight: 500;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1737,6 +2092,16 @@
   color: var(--color-brand);
 }
 
+.cbp-ln-tag--pickup {
+  background: var(--trada-ref-indigo-100);
+  color: var(--trada-ref-indigo-700);
+}
+
+:root[data-theme-scheme="dark"] .cbp-ln-tag--pickup {
+  background: var(--trada-ref-dark-indigo-brand-soft);
+  color: var(--trada-ref-dark-indigo-brand);
+}
+
 .cbp-ln-tag--warning {
   background: var(--color-warning-soft);
   color: var(--color-warning);
@@ -1744,7 +2109,7 @@
 
 .cbp-ln-tag--muted {
   background: var(--color-surface-muted);
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .cbp-ln-tag--focus {
@@ -1760,14 +2125,101 @@
   font-weight: 600;
 }
 
-/* Lightweight Text Actions & Borderless Hairline Inline Expands */
-.cbp-ln-item__actions {
-  margin-top: 7px;
-  padding-left: 27px;
+.cbp-ln-item__sub {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.45;
+}
+
+/* Card Footer Actions ("打开订单详情" + "查看此单链路 ↗") */
+.cbp-ln-item__foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border-hairline);
+}
+
+.cbp-ln-item__foot-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cbp-ln-link-action {
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-link-action:hover {
+    background: var(--color-brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cbp-ln-link-action:active {
+    transform: scale(0.97);
+  }
+}
+
+.cbp-btn-modal-trigger {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-btn-modal-trigger:hover {
+    border-color: var(--color-brand);
+    color: var(--color-brand);
+    background: var(--color-brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cbp-btn-modal-trigger:active {
+    transform: scale(0.97);
+  }
 }
 
 .cbp-ln-text-action {
@@ -1785,6 +2237,7 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition:
     background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
     color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
@@ -1802,14 +2255,259 @@
 }
 
 .cbp-ln-inline-expand {
-  margin-top: 8px;
-  margin-left: 27px;
-  padding-top: 6px;
+  margin-top: 2px;
+  padding-top: 7px;
   border-top: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 11.5px;
+}
+
+/* ---------- Order Detail Modal (Zero Nested Bordered Boxes) ---------- */
+.modal-panel.cbp-order-detail-modal {
+  width: min(780px, calc(100vw - 28px));
+  max-width: 780px;
+}
+
+.cbp-od-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cbp-od-head-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-od-head-meta__sep {
+  color: var(--color-text-muted);
+}
+
+.cbp-od-head-meta__text {
+  color: var(--color-text-secondary);
+}
+
+.cbp-od-sec {
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cbp-od-sec__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-od-route-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.cbp-od-route-stop {
+  background: var(--color-surface);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cbp-od-route-stop__role {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-brand);
+}
+
+.cbp-od-route-stop__place {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  word-break: break-word;
+}
+
+.cbp-od-route-stop__meta {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.cbp-od-route-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+
+.cbp-od-vehicle-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.cbp-od-vehicle-card {
+  background: var(--color-surface);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cbp-od-vehicle-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-od-vehicle-card__ident {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cbp-od-vehicle-card__meta {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-od-vehicle-card__phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cbp-od-empty {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+}
+
+.cbp-od-qty-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cbp-od-qty-box {
+  background: var(--color-surface);
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cbp-od-qty-box span {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.cbp-od-qty-box strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-od-qty-box .cbp-qty-cell__sub--warn {
+  color: var(--color-danger);
+}
+
+.cbp-od-qty-box small {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.cbp-od-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.cbp-od-table th,
+.cbp-od-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-od-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.cbp-od-table th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.cbp-od-table__num {
+  text-align: right;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.cbp-od-table__code {
+  margin-left: 6px;
+}
+
+.cbp-od-notes {
+  background: var(--color-surface);
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--color-text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.cbp-od-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cbp-od-footer__left,
+.cbp-od-footer__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .cbp-ln-inline-expand__head {
@@ -1860,6 +2558,21 @@
   justify-content: center;
 }
 
+@media (max-width: 1160px) {
+  .cbp-ln-ledger-sheet {
+    grid-template-columns: 1fr;
+  }
+
+  .cbp-ln-ledger-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-hairline);
+  }
+
+  .cbp-ln-ledger-col:last-child {
+    border-bottom: 0;
+  }
+}
+
 @media (max-width: 1024px) {
   .modal-panel.cbp-lineage-modal {
     width: 100vw;
@@ -1877,19 +2590,6 @@
     white-space: normal;
   }
 
-  .cbp-ln-ledger-sheet {
-    grid-template-columns: 1fr;
-  }
-
-  .cbp-ln-ledger-col {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border-hairline);
-  }
-
-  .cbp-ln-ledger-col:last-child {
-    border-bottom: 0;
-  }
-
   .cbp-ln-cost-drawer__row {
     grid-template-columns: 1fr 1fr;
     gap: 4px 10px;
@@ -1898,9 +2598,22 @@
 
 @media (max-width: 640px) {
   .cbp-ln-rail-toolbar__customer,
+  .cbp-ln-rail-toolbar__mode,
   .cbp-ln-rail-toolbar__doc,
   .cbp-ln-rail-toolbar__search {
     width: 100%;
     flex: 1 1 100%;
+  }
+
+  .cbp-od-route-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cbp-od-route-arrow {
+    display: none;
+  }
+
+  .cbp-od-qty-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
