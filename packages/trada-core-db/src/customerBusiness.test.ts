@@ -3044,10 +3044,14 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
       `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency) VALUES
          ('lc-mix-a', 'deal-mixed-ab', 'sale', $1, $2, $3, 'user-1', 'CNY'),
          ('lc-mix-b', 'deal-mixed-ab', 'sale', $4, $5, $6, 'user-2', 'CNY');
-       INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by)
-       VALUES ('cost-mixed-999', 'BC-MIX-999', 'deal-mixed-ab', NULL, 'warehousing', '混合业务整包仓储费', 'CNY', 'contract_only', 'company');
-       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount)
-       VALUES ('ce-mixed-999', 'cost-mixed-999', 'actual', 999.00);
+       INSERT INTO public.other_cost_items (id, code, deal_id, contract_id, cost_type, label, currency, allocation_scope, borne_by) VALUES
+         ('cost-mixed-999', 'BC-MIX-999', 'deal-mixed-ab', NULL, 'warehousing', '混合业务整包仓储费', 'CNY', 'contract_only', 'company'),
+         ('cost-direct-mix-a', 'BC-MIX-A-100', 'deal-mixed-ab', 'lc-mix-a', 'sample', '混合业务阿尔法直挂合同费', 'CNY', 'contract_only', 'company'),
+         ('cost-direct-mix-b', 'BC-MIX-B-222', 'deal-mixed-ab', 'lc-mix-b', 'sample', '混合业务贝塔直挂合同费', 'CNY', 'contract_only', 'company');
+       INSERT INTO public.other_cost_entries (id, cost_item_id, entry_type, amount) VALUES
+         ('ce-mixed-999', 'cost-mixed-999', 'actual', 999.00),
+         ('ce-direct-mix-a', 'cost-direct-mix-a', 'actual', 100.00),
+         ('ce-direct-mix-b', 'cost-direct-mix-b', 'actual', 222.00);
        INSERT INTO public.executions (id, deal_id, sale_contract_id, purchase_contract_id, reference, execution_date, quantity, quantity_unit)
        VALUES ('ex-mixed-beta-only', 'deal-mixed-ab', 'lc-mix-b', NULL, 'BETA-LEGACY-777', '2026-04-29', 12.5, '吨');`,
       [saleMixedA.code, saleMixedA.title, saleMixedA.id, saleMixedB.code, saleMixedB.title, saleMixedB.id],
@@ -3056,7 +3060,10 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
     const owner1Scope = { mode: 'owners' as const, visibleOwnerAuthUserIds: ['user-1'] }
 
-    // Blocker #1: Alpha customer_groups querying ALL_CUSTOMERS_KEY must get scopedAmount=null AND effectiveAmount=null (zero '999.00' leak!)
+    // Blocker #1 + Direct-contract precision: Alpha customer_groups querying ALL_CUSTOMERS_KEY & group:fg-alpha:
+    // - Pure deal bundle 999.00 has isScopeTruncated=true, scopedAmount=null, effectiveAmount=null
+    // - Direct cost on visible Alpha contract lc-mix-a (100.00) stays untruncated and IS counted in summary
+    // - Direct cost on hidden Beta contract lc-mix-b (222.00) is completely excluded (zero shell leak)
     const alphaCostsAll = await queryCustomerBusinessCosts(pool, alphaScope, {
       scopeKind: 'customer',
       scopeId: ALL_CUSTOMERS_KEY,
@@ -3071,8 +3078,30 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(alphaBundleRow!.estimatedAmount).toBeNull()
     expect(alphaBundleRow!.actualAmount).toBeNull()
     expect(alphaBundleRow!.offsetAmount).toBeNull()
-    expect(alphaCostsAll!.summaryByBorneAndCurrency).toEqual([])
+    const alphaDirectRow = alphaCostsAll!.costs.find((c) => c.id === 'cost-direct-mix-a')
+    expect(alphaDirectRow).toBeDefined()
+    expect(alphaDirectRow!.isScopeTruncated).toBe(false)
+    expect(alphaDirectRow!.scopedAmount).toBe('100.00')
+    expect(alphaDirectRow!.effectiveAmount).toBe('100.00')
+    expect(alphaCostsAll!.costs.find((c) => c.id === 'cost-direct-mix-b')).toBeUndefined()
+    expect(alphaCostsAll!.summaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '100.00', itemCount: 1 },
+    ])
     expect(JSON.stringify(alphaCostsAll)).not.toContain('999.00')
+    expect(JSON.stringify(alphaCostsAll)).not.toContain('222.00')
+
+    const alphaCostsSingle = await queryCustomerBusinessCosts(pool, alphaScope, {
+      scopeKind: 'customer',
+      scopeId: 'group:fg-alpha',
+      statusFilter: 'active',
+    })
+    expect(alphaCostsSingle).not.toBeNull()
+    expect(alphaCostsSingle!.costs.find((c) => c.id === 'cost-direct-mix-a')?.scopedAmount).toBe('100.00')
+    expect(alphaCostsSingle!.costs.find((c) => c.id === 'cost-direct-mix-a')?.isScopeTruncated).toBe(false)
+    expect(alphaCostsSingle!.costs.find((c) => c.id === 'cost-direct-mix-b')).toBeUndefined()
+    expect(alphaCostsSingle!.summaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '100.00', itemCount: 1 },
+    ])
 
     const alphaLineageAll = await queryCustomerBusinessLineage(pool, alphaScope, {
       anchorKind: 'customer',
@@ -3086,8 +3115,13 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(alphaLineageBundle!.isScopeTruncated).toBe(true)
     expect(alphaLineageBundle!.scopedAmount).toBeNull()
     expect(alphaLineageBundle!.effectiveAmount).toBeNull()
-    expect(alphaLineageAll!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(alphaLineageAll!.fulfillmentHub.costs.find((c) => c.id === 'cost-direct-mix-a')?.scopedAmount).toBe('100.00')
+    expect(alphaLineageAll!.fulfillmentHub.costs.find((c) => c.id === 'cost-direct-mix-b')).toBeUndefined()
+    expect(alphaLineageAll!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '100.00', itemCount: 1 },
+    ])
     expect(JSON.stringify(alphaLineageAll!.fulfillmentHub.costs)).not.toContain('999.00')
+    expect(JSON.stringify(alphaLineageAll!.fulfillmentHub.costs)).not.toContain('222.00')
 
     // Blocker #3: Beta-only legacy execution on deal-mixed-ab must NEVER leak to Alpha (all-customers, single-customer, or deal view),
     // while global admin querying ALL_CUSTOMERS_KEY CAN see it normally.
@@ -3122,7 +3156,8 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(betaLegacyBatch!.orderedQtyTon).toBe(12.5)
 
     // Blocker #2: Archive user-2's saleMixedB; user-1 (owners mode) with statusFilter='active' MUST still detect the unauthorized
-    // archived contract on deal-mixed-ab -> scopedAmount=null, effectiveAmount=null, summary=[] (never count 999.00 into user-1!)
+    // archived contract on deal-mixed-ab -> 999.00 bundle has scopedAmount=null & effectiveAmount=null,
+    // while user-1's own lc-mix-a direct cost (100.00) stays intact and Beta's 222.00 stays excluded!
     await pool.query(`UPDATE folio.contracts SET status = 'archived' WHERE id = $1`, [saleMixedB.id])
 
     const owner1CostsActive = await queryCustomerBusinessCosts(pool, owner1Scope, {
@@ -3136,8 +3171,13 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(owner1BundleRow!.isScopeTruncated).toBe(true)
     expect(owner1BundleRow!.scopedAmount).toBeNull()
     expect(owner1BundleRow!.effectiveAmount).toBeNull()
-    expect(owner1CostsActive!.summaryByBorneAndCurrency).toEqual([])
+    expect(owner1CostsActive!.costs.find((c) => c.id === 'cost-direct-mix-a')?.scopedAmount).toBe('100.00')
+    expect(owner1CostsActive!.costs.find((c) => c.id === 'cost-direct-mix-b')).toBeUndefined()
+    expect(owner1CostsActive!.summaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '100.00', itemCount: 1 },
+    ])
     expect(JSON.stringify(owner1CostsActive)).not.toContain('999.00')
+    expect(JSON.stringify(owner1CostsActive)).not.toContain('222.00')
 
     const owner1LineageActive = await queryCustomerBusinessLineage(pool, owner1Scope, {
       anchorKind: 'customer',
@@ -3146,7 +3186,10 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
       statusFilter: 'active',
     })
     expect(owner1LineageActive).not.toBeNull()
-    expect(owner1LineageActive!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([])
+    expect(owner1LineageActive!.fulfillmentHub.costSummaryByBorneAndCurrency).toEqual([
+      { borneBy: 'company', currency: 'CNY', totalScopedAmount: '100.00', itemCount: 1 },
+    ])
     expect(JSON.stringify(owner1LineageActive!.fulfillmentHub.costs)).not.toContain('999.00')
+    expect(JSON.stringify(owner1LineageActive!.fulfillmentHub.costs)).not.toContain('222.00')
   })
 })

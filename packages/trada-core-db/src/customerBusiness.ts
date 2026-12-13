@@ -5100,11 +5100,18 @@ export async function queryCustomerBusinessCosts(
       if (graph.contractsByLegalId.has(String(item.contract_id))) authorizedCount += 1
       else unauthorizedCount += 1
     }
-    if (item.deal_id) {
+    const hasExplicitTargetLink =
+      allAllocs.length > 0 || allOcc.length > 0 || Boolean(item.contract_id)
+    const isPureDealBundle =
+      !hasExplicitTargetLink && item.allocation_scope !== 'order_allocated'
+
+    if (item.deal_id && !hasExplicitTargetLink) {
       const did = String(item.deal_id)
       if (graph.dealsById.has(did)) authorizedCount += 1
       else unauthorizedCount += 1
-      if (dealsWithUnauthorizedContracts.has(did)) unauthorizedCount += 1
+      if (isPureDealBundle && dealsWithUnauthorizedContracts.has(did)) {
+        unauthorizedCount += 1
+      }
     }
 
     if (scope.mode !== 'all' && authorizedCount === 0) continue
