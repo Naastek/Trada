@@ -286,11 +286,12 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
               viewMode="compact"
               columns={[
                 { key: "product", title: "产品", width: "identity", getValue: (line) => labelOfProduct(boot.products, line.productId) ?? line.productId, render: (line) => <strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong> },
-                { key: "quantity", title: "数量", width: "quantity", filterType: "number", getValue: (line) => line.quantity, render: (line) => line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—" },
+                { key: "quantity", title: "数量", width: "quantity", numeric: true, filterType: "number", getValue: (line) => line.quantity, render: (line) => line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—" },
                 {
                   key: "price",
                   title: "单价 / 总价",
                   width: "amount",
+                  numeric: true,
                   filterType: "number",
                   getValue: (line) => line.pricingMode === "total_amount" ? line.totalAmount : line.unitPrice,
                   render: (line) => line.pricingMode === "total_amount"
@@ -301,6 +302,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                   key: "tax",
                   title: "含税 / 税率",
                   width: "status",
+                  numeric: true,
                   render: (line) => {
                     const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis;
                     const effectiveTaxRate = line.taxRate ?? contract.taxRate;

@@ -376,6 +376,7 @@ export function ArApOpeningImportModal({
                           title: '已核销 / 未核销 / 开票 / 未开票',
                           width: 'wide-content',
                           minWidth: '17rem',
+                          numeric: true,
                           render: (r) => (
                             <span>
                               {r.settledPaidRaw ?? '—'} / {r.unsettledRaw ?? '—'} / {r.invoicedRaw ?? '—'} / {r.uninvoicedRaw ?? '—'}

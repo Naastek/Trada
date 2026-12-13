@@ -3,7 +3,7 @@ import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
 import { Button, SegmentedControl, TextAction } from "@trada/ui/controls"
-import { Field } from "@trada/ui/form"
+import { MonthInput } from "@trada/ui/form"
 import { RowActions, Stack } from "@trada/ui/layout"
 import { Modal, Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
@@ -449,9 +449,8 @@ export function Reports({
             title="月度已核实利润申报与对比"
             actions={
               <div className="richer-analysis-tools">
-                <Field
-                  label="业务月份"
-                  type="month"
+                <MonthInput
+                  ariaLabel="业务月份"
                   value={verifiedMonth}
                   onChange={setVerifiedMonth}
                 />
@@ -934,6 +933,7 @@ export function Reports({
                         title: "整体毛利 / 毛利率",
                         width: "amount",
                         minWidth: "10.5rem",
+                        numeric: true,
                         filterType: "number",
                         getValue: (row) => row.contributionMarginAmount,
                         render: (row) => (
@@ -953,6 +953,7 @@ export function Reports({
                         title: "所需资金（峰值）",
                         width: "amount",
                         minWidth: "10.5rem",
+                        numeric: true,
                         filterType: "number",
                         getValue: (row) => row.peakCashOccupationAmount,
                         render: (row) => (
@@ -1070,6 +1071,7 @@ export function Reports({
                       key: "amount",
                       title: "合同金额 / 税率",
                       width: "amount",
+                      numeric: true,
                       render: (row) => (
                         <>
                           <div>{formatAmount(row.contractAmount, row.currency)}</div>
@@ -1167,6 +1169,7 @@ export function Reports({
                     key: "margin",
                     title: "预计毛利 / 毛利率",
                     width: "amount",
+                    numeric: true,
                     render: (row) => (
                       <>
                         <div><strong>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "待配齐采销"}</strong></div>
@@ -1183,6 +1186,7 @@ export function Reports({
                     key: "peak",
                     title: "预计最大资金占用",
                     width: "amount",
+                    numeric: true,
                     render: (row) => (
                       <>
                         <div><strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong></div>
@@ -1255,6 +1259,7 @@ export function Reports({
                     key: "cost",
                     title: "采购成本 / 其他费用",
                     width: "amount",
+                    numeric: true,
                     render: (row) => (
                       <>
                         <div>{formatAmount(row.estimatedPurchaseCostAmount, row.currency)}</div>
@@ -1266,6 +1271,7 @@ export function Reports({
                     key: "margin",
                     title: "整体毛利 / 毛利率",
                     width: "amount",
+                    numeric: true,
                     render: (row) => (
                       <>
                         <div><strong>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "待配齐采销"}</strong></div>
@@ -1282,6 +1288,7 @@ export function Reports({
                     key: "peak",
                     title: "所需资金（峰值）",
                     width: "amount",
+                    numeric: true,
                     render: (row) => (
                       <>
                         <div><strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong></div>

@@ -296,7 +296,7 @@ export function AllocationMatrixView() {
                         <td style={{ padding: "10px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                           {fmtPct(row.matchedCoverageRatio)}
                         </td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>
+                        <td style={{ padding: "10px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                           {renderMarginCell(row)}
                         </td>
                       </tr>
@@ -358,7 +358,7 @@ export function AllocationMatrixView() {
                                     <td style={{ padding: "6px 6px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                                       {fmtMoneyVal(child.estimatedPurchaseCostAmount, child.purchaseCurrency)}
                                     </td>
-                                    <td style={{ padding: "6px 6px", textAlign: "right" }}>
+                                    <td style={{ padding: "6px 6px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                                       {renderMarginCell(child)}
                                     </td>
                                   </tr>

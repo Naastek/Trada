@@ -674,6 +674,7 @@ export function ArApPaymentDrawer({
                       title: '本次核销额',
                       width: 'amount',
                       minWidth: '10.5rem',
+                      numeric: true,
                       render: (inv) => (
                         <Field
                           label={`发票 ${inv.invoiceNumber} 本次核销额`}

@@ -116,7 +116,7 @@ export function AllocationMatrixPage() {
                 style={{
                   fontSize: 18,
                   fontVariantNumeric: 'tabular-nums',
-                  color: summary && summary.overAllocatedRowCount > 0 ? 'var(--color-critical, #b91c1c)' : undefined,
+                  color: summary && summary.overAllocatedRowCount > 0 ? 'var(--color-danger)' : undefined,
                 }}
               >
                 {summary ? summary.totalUnallocatedBalanceQty.toLocaleString('zh-CN') : '—'}

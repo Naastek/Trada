@@ -131,11 +131,19 @@
   border: 1px solid var(--color-border-subtle);
   border-top-width: 2px;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.richer-lineage__node:hover {
-  border-color: var(--color-border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .richer-lineage__node:hover {
+    border-color: var(--color-border-strong);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .richer-lineage__node:active {
+    transform: scale(0.985);
+  }
 }
 
 .richer-lineage__node--selected {
@@ -160,7 +168,7 @@
 }
 
 .richer-lineage__node--dim-invoice {
-  border-top-color: var(--color-info);
+  border-top-color: var(--color-brand-strong);
 }
 
 .richer-lineage__node--dim-settlement {
@@ -180,7 +188,7 @@
 
 .richer-lineage__node--collapsed {
   border-style: dashed;
-  background: color-mix(in srgb, var(--color-info) 6%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface));
 }
 
 .richer-lineage__node-top {
@@ -404,8 +412,10 @@
   text-align: left;
 }
 
-.richer-lineage__edge-btn:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .richer-lineage__edge-btn:hover {
+    text-decoration: underline;
+  }
 }
 
 .richer-lineage__edge-meta {

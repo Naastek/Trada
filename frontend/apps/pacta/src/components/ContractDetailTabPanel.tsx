@@ -695,7 +695,7 @@ export function ContractDetailTabPanel({
                             子单已签承诺：<strong>{formatBoxQty(bp.committedByChildrenQty, unit)}</strong> ·
                             实际已履约：<strong>{formatBoxQty(bp.fulfilledViaChildrenQty, unit)}</strong>
                             {bp.isOverCommitted ? (
-                              <strong style={{ color: 'var(--color-critical, #b91c1c)', marginLeft: 8 }}>
+                              <strong style={{ color: 'var(--color-danger)', marginLeft: 8 }}>
                                 已超签 {formatBoxQty(Math.abs(bp.remainingCapQty ?? 0), unit)}
                               </strong>
                             ) : bp.remainingCapQty != null ? (

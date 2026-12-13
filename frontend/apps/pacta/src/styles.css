@@ -6,34 +6,6 @@
   max-width: 340px;
 }
 
-.pacta-centered-header-table > thead > tr > th,
-.pacta-centered-header-table > thead > tr > th.trada-data-table__cell--numeric,
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td,
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td.trada-data-table__cell--numeric {
-  text-align: center;
-}
-
-.pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner,
-.pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner--right {
-  justify-content: center;
-}
-
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-cell-stack,
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-quota-bar {
-  justify-items: center;
-}
-
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-code-inline,
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-contract-cell,
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-group-contract-chips {
-  justify-content: center;
-}
-
-.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-quota-track {
-  width: 100%;
-  max-width: 132px;
-}
-
 .pacta-contract-cell {
   display: flex;
   align-items: center;
@@ -54,17 +26,31 @@
   color: var(--color-text-muted);
   cursor: pointer;
   flex: 0 0 auto;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-expand-toggle:hover,
+@media (hover: hover) and (pointer: fine) {
+  .pacta-expand-toggle:hover {
+    background: var(--color-surface-alt);
+    color: var(--color-heading);
+  }
+}
+
 .pacta-expand-toggle:focus-visible {
   background: var(--color-surface-alt);
   color: var(--color-heading);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-expand-toggle:active {
+    transform: scale(0.95);
+  }
+}
+
 .pacta-row-code {
   font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
 }
 
@@ -105,18 +91,21 @@
 }
 
 .pacta-kind-label--purchase {
-  color: var(--color-info, var(--color-brand-strong));
+  color: var(--color-brand-strong);
 }
 
 .pacta-quota-bar {
   display: grid;
   gap: 4px;
   min-width: 128px;
+  font-variant-numeric: tabular-nums;
 }
 
 .pacta-quota-track {
   position: relative;
-  height: 5px;
+  width: 100%;
+  max-width: 132px;
+  height: 4px;
   border-radius: 999px;
   background: var(--color-surface-alt);
   overflow: hidden;
@@ -140,12 +129,14 @@
 
 .pacta-remaining-over {
   color: var(--color-danger);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pacta-remaining-warn {
   color: var(--color-warning);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pacta-row-actions {
@@ -214,7 +205,7 @@
 
 .pacta-split-preview__title {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--color-heading);
 }
 
@@ -266,7 +257,7 @@
 .pacta-studio__section-head h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--color-heading);
 }
 
@@ -405,6 +396,7 @@
   color: var(--color-text);
   font-size: 12px;
   cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .pacta-contract-chip > svg {
@@ -417,8 +409,16 @@
   white-space: nowrap;
 }
 
-.pacta-contract-chip:hover {
-  background: var(--color-surface-alt);
+@media (hover: hover) and (pointer: fine) {
+  .pacta-contract-chip:hover {
+    background: var(--color-surface-alt);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-contract-chip:active {
+    transform: scale(0.97);
+  }
 }
 
 .pacta-dir-badge {
@@ -622,7 +622,7 @@
 
 .pacta-contract-detail__grid > div {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -671,7 +671,7 @@
 .pacta-contract-detail__subhead h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--color-heading);
 }
 
@@ -737,13 +737,11 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  min-height: 46px;
+  min-height: 44px;
   margin-top: auto;
   margin-inline: calc(var(--page-padding-x, 24px) * -1);
-  padding: 7px var(--page-padding-x, 24px);
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  padding: 8px var(--page-padding-x, 24px);
+  background: var(--color-surface);
   border-top: 1px solid var(--color-border-hairline);
 }
 
@@ -770,7 +768,7 @@
 .draft-delivery-dock__progress {
   flex: 0 0 auto;
   width: 64px;
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-text) 10%, transparent);
   overflow: hidden;
@@ -781,7 +779,6 @@
   height: 100%;
   border-radius: inherit;
   background: var(--color-brand);
-  transition: width 220ms ease;
 }
 
 .draft-delivery-dock__progress--warn > span {
@@ -800,7 +797,7 @@
 .draft-dock-action {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
   padding: 0 8px;
   border: 0;
@@ -812,12 +809,23 @@
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.draft-dock-action:hover:not(:disabled),
 .draft-dock-action.is-open {
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .draft-dock-action:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draft-dock-action:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 
 .draft-dock-action:focus-visible {
@@ -834,18 +842,28 @@
   color: var(--color-danger);
 }
 
-.draft-dock-action--danger:hover:not(:disabled),
 .draft-dock-action--danger.is-open {
   background: var(--color-danger-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .draft-dock-action--danger:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+  }
 }
 
 .draft-dock-action--ok {
   color: var(--color-ok);
 }
 
-.draft-dock-action--ok:hover:not(:disabled),
 .draft-dock-action--ok.is-open {
   background: var(--color-ok-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .draft-dock-action--ok:hover:not(:disabled) {
+    background: var(--color-ok-soft);
+  }
 }
 
 .draft-dock-action__num {
@@ -1128,7 +1146,7 @@
   width: 244px;
   flex: 0 0 auto;
   background: var(--color-surface);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius, 8px);
   border: 1px solid var(--color-border-hairline);
   box-shadow: var(--shadow-resting);
   display: flex;
@@ -1137,7 +1155,6 @@
   position: sticky;
   top: 8px;
   max-height: calc(100dvh - 156px);
-  transition: width 160ms ease;
 }
 
 .pacta-deal-tree-pane.is-collapsed {
@@ -1148,21 +1165,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 9px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--color-divider-row, var(--color-border-hairline));
   min-height: 40px;
 }
 
 .pacta-deal-tree-pane.is-collapsed .pacta-deal-tree-pane__head {
   justify-content: center;
-  padding: 9px 6px;
+  padding: 8px 6px;
   border-bottom: 0;
 }
 
 .pacta-deal-tree-pane__title {
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--color-heading);
   white-space: nowrap;
   overflow: hidden;
@@ -1180,27 +1197,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm, 6px);
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-deal-tree-icon-btn:hover,
+@media (hover: hover) and (pointer: fine) {
+  .pacta-deal-tree-icon-btn:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-heading);
+  }
+}
+
 .pacta-deal-tree-icon-btn:focus-visible {
   background: var(--color-surface-subtle);
   color: var(--color-heading);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-deal-tree-icon-btn:active {
+    transform: scale(0.95);
+  }
+}
+
 .pacta-deal-tree-pane__body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1210,12 +1239,11 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--color-text-muted);
-  padding: 9px 8px 3px;
-  letter-spacing: 0.02em;
+  padding: 12px 8px 4px;
 }
 
 .pacta-tree-empty {
-  padding: 6px 8px;
+  padding: 8px;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -1226,11 +1254,13 @@
   gap: 2px;
   border-radius: var(--radius-sm, 6px);
   border: 1px solid transparent;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.pacta-tree-node-row:hover {
-  background: var(--color-surface-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .pacta-tree-node-row:hover {
+    background: var(--color-surface-subtle);
+  }
 }
 
 .pacta-tree-node-row.is-active {
@@ -1245,7 +1275,7 @@
 .pacta-tree-node {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex: 1 1 0%;
   min-width: 0;
   padding: 6px 8px;
@@ -1254,13 +1284,22 @@
   background: transparent;
   text-align: left;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-text-secondary);
   cursor: pointer;
+  transition: color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-tree-node-row:hover .pacta-tree-node {
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .pacta-tree-node-row:hover .pacta-tree-node {
+    color: var(--color-text);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-tree-node:active {
+    transform: scale(0.985);
+  }
 }
 
 .pacta-tree-node-row.is-active .pacta-tree-node {
@@ -1325,20 +1364,36 @@
   cursor: pointer;
   flex-shrink: 0;
   opacity: 0.48;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-tree-node-row:hover .pacta-tree-node__settings,
 .pacta-tree-node-row:focus-within .pacta-tree-node__settings,
 .pacta-tree-node-row.is-active .pacta-tree-node__settings {
   opacity: 1;
 }
 
-.pacta-tree-node__settings:hover,
+@media (hover: hover) and (pointer: fine) {
+  .pacta-tree-node-row:hover .pacta-tree-node__settings {
+    opacity: 1;
+  }
+
+  .pacta-tree-node__settings:hover {
+    background: var(--color-surface-alt);
+    color: var(--color-brand);
+    opacity: 1;
+  }
+}
+
 .pacta-tree-node__settings:focus-visible {
   background: var(--color-surface-alt);
   color: var(--color-brand);
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-tree-node__settings:active {
+    transform: scale(0.95);
+  }
 }
 
 @media (max-width: 1023px) {
@@ -1484,15 +1539,15 @@
 }
 
 .pacta-receipt-banner--danger {
-  background: color-mix(in srgb, var(--color-danger, #c4314b) 10%, transparent);
-  color: var(--color-danger, #c4314b);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .pacta-reason-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .pacta-reason-chip {
@@ -1501,27 +1556,41 @@
   background: var(--color-surface-subtle);
   color: var(--color-text);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-reason-chip:hover,
 .pacta-reason-chip--active {
-  border-color: var(--color-accent, #2563eb);
-  color: var(--color-accent, #2563eb);
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pacta-reason-chip:hover {
+    border-color: var(--color-brand);
+    color: var(--color-brand-strong);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-reason-chip:active {
+    transform: scale(0.97);
+  }
 }
 
 .pacta-receipt-dropzone {
   border: 1px dashed var(--color-border-hairline);
   border-radius: 6px;
-  padding: 10px 12px;
-  transition: border-color 120ms ease, background 120ms ease;
+  padding: 12px;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .pacta-receipt-dropzone--active {
-  border-color: var(--color-accent, #2563eb);
-  background: color-mix(in srgb, var(--color-accent, #2563eb) 6%, transparent);
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
 }
 
 .pacta-return-disposition {
@@ -1551,11 +1620,18 @@
   cursor: pointer;
   background: var(--color-surface);
   font-size: 13px;
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .pacta-return-disposition__card--selected {
-  border-color: var(--color-accent, #2563eb);
-  background: color-mix(in srgb, var(--color-accent, #2563eb) 6%, transparent);
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-return-disposition__card:active {
+    transform: scale(0.985);
+  }
 }
 
 .pacta-return-disposition__card-desc {
@@ -1666,11 +1742,20 @@
   color: var(--color-text-muted);
   cursor: pointer;
   border-radius: 4px;
+  transition: color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pacta-invoice-chip__remove:hover {
-  color: var(--color-danger);
-  background: var(--color-surface-alt);
+@media (hover: hover) and (pointer: fine) {
+  .pacta-invoice-chip__remove:hover {
+    color: var(--color-danger);
+    background: var(--color-surface-alt);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-invoice-chip__remove:active {
+    transform: scale(0.92);
+  }
 }
 
 .pacta-invoice-link-scroll {
@@ -1771,11 +1856,11 @@
 }
 
 .pacta-invoice-draft-card--submitted {
-  background: color-mix(in srgb, var(--color-success, #107c10) 6%, var(--color-surface-subtle));
+  background: color-mix(in srgb, var(--color-ok-soft) 72%, var(--color-surface-subtle));
 }
 
 .pacta-invoice-draft-card--failed {
-  background: color-mix(in srgb, var(--color-danger, #c4314b) 6%, var(--color-surface-subtle));
+  background: color-mix(in srgb, var(--color-danger-soft) 72%, var(--color-surface-subtle));
 }
 
 .pacta-invoice-draft-card__head {
@@ -1863,12 +1948,12 @@
 .pacta-invoice-deal-tag {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 4px;
   font-size: 11px;
   font-weight: 500;
   background: var(--color-surface);
-  color: var(--color-accent-text, var(--color-heading));
+  color: var(--color-heading);
 }
 
 .pacta-invoice-deal-tag--muted {
@@ -1922,7 +2007,7 @@
   padding: 6px 8px;
   border-radius: 6px;
   background: var(--color-surface);
-  box-shadow: var(--shadow-popover, 0 6px 20px rgba(0, 0, 0, 0.08));
+  box-shadow: var(--shadow-floating);
 }
 
 .pacta-invoice-dropdown__head {
@@ -2391,12 +2476,20 @@
   background: var(--color-surface);
   color: var(--color-text);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
   font: inherit;
 }
 
-.pacta-lineage-card:hover {
-  border-color: var(--color-border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .pacta-lineage-card:hover {
+    border-color: var(--color-border-strong);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pacta-lineage-card:active {
+    transform: scale(0.985);
+  }
 }
 
 .pacta-lineage-card:focus-visible {
@@ -2430,7 +2523,7 @@
 }
 
 .pacta-lineage-card--invoice {
-  border-top-color: var(--color-info, var(--color-brand));
+  border-top-color: var(--color-brand-strong);
 }
 
 .pacta-lineage-card__head {

@@ -26,7 +26,7 @@
   background: transparent;
   color: var(--color-heading);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .trada-contract-entry__section > legend + * {
@@ -76,7 +76,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 11px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 6px;
   background: var(--color-surface);
@@ -337,7 +337,7 @@
 .trada-contract-entry__footer-warn {
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-critical, #b91c1c);
+  color: var(--color-danger);
 }
 
 .trada-contract-entry__lines {
@@ -393,7 +393,7 @@
   gap: 4px;
   min-width: 0;
   text-align: right;
-  padding-bottom: 7px;
+  padding-bottom: 8px;
 }
 
 .trada-contract-entry__line-subtotal > span {
@@ -515,7 +515,12 @@
   opacity: 0.78;
 }
 
-.trada-contract-entry__reset-btn:hover,
+@media (hover: hover) and (pointer: fine) {
+  .trada-contract-entry__reset-btn:hover {
+    opacity: 1;
+  }
+}
+
 .trada-contract-entry__reset-btn:focus-visible {
   opacity: 1;
 }

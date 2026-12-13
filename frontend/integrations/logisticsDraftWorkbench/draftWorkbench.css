@@ -78,7 +78,7 @@
 .arrival-offset-control__unit {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .draft-completion {
@@ -95,9 +95,10 @@
   justify-content: center;
   border-radius: 999px;
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-danger-contrast);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -189,15 +190,15 @@
 }
 
 .panel--needs-attention {
-  border-color: rgba(177, 36, 36, 0.48);
-  background: rgba(255, 248, 246, 0.96);
-  box-shadow: 0 0 0 2px rgba(177, 36, 36, 0.08);
+  border-color: color-mix(in srgb, var(--color-danger) 48%, transparent);
+  background: var(--color-danger-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger) 10%, transparent);
 }
 
 .panel--optional-attention {
-  border-color: rgba(3, 105, 161, 0.36);
-  background: rgba(240, 249, 255, 0.96);
-  box-shadow: 0 0 0 2px rgba(3, 105, 161, 0.08);
+  border-color: color-mix(in srgb, var(--color-brand) 36%, transparent);
+  background: var(--color-brand-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 10%, transparent);
 }
 
 .draft-raw-panel .panel-heading {
@@ -264,7 +265,7 @@
   gap: 2px;
   width: 180px;
   min-width: 0;
-  padding: 3px;
+  padding: 4px;
   border: 0;
   border-radius: 8px;
   background: var(--color-surface-alt);
@@ -277,15 +278,27 @@
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  padding: 0 9px;
+  padding: 0 10px;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
   white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.recognition-mode-switch__button:hover,
+@media (hover: hover) and (pointer: fine) {
+  .recognition-mode-switch__button:hover {
+    color: var(--color-brand-strong);
+  }
+}
+
 .recognition-mode-switch__button:focus-visible {
   color: var(--color-brand-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recognition-mode-switch__button:active {
+    transform: scale(0.97);
+  }
 }
 
 .recognition-mode-switch__button--active {
@@ -337,7 +350,7 @@
 .multi-recognition-card__header strong {
   color: var(--color-brand-strong);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .multi-recognition-card__header span {
@@ -345,7 +358,7 @@
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -398,7 +411,7 @@
 .recognition-cargo-input > span {
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .recognition-cargo-input__copy {
@@ -462,7 +475,7 @@
 .line-item__summary strong {
   color: var(--color-brand-strong);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .line-item__summary span {
@@ -470,7 +483,7 @@
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -485,13 +498,27 @@
   background: var(--color-surface);
   color: var(--color-text-secondary);
   cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.line-item__toggle:hover,
+@media (hover: hover) and (pointer: fine) {
+  .line-item__toggle:hover {
+    border-color: var(--color-border-medium);
+    color: var(--color-brand-strong);
+    box-shadow: 0 0 0 3px var(--color-brand-soft);
+  }
+}
+
 .line-item__toggle:focus-visible {
   border-color: var(--color-border-medium);
   color: var(--color-brand-strong);
-  box-shadow: 0 0 0 3px rgba(16, 54, 44, 0.08);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .line-item__toggle:active {
+    transform: scale(0.95);
+  }
 }
 
 .line-item__toggle-icon {
@@ -630,12 +657,12 @@
 
 .line-item__section legend {
   position: absolute;
-  top: 7px;
+  top: 8px;
   left: 10px;
   padding: 0;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -792,7 +819,7 @@
 .signing-subpanel-heading h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .signing-subpanel-heading span {
@@ -824,8 +851,8 @@
 
 .signing-layer-row--active {
   padding-inline: 8px;
-  background: var(--color-surface-active);
-  box-shadow: inset 3px 0 0 var(--color-brand);
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-soft);
 }
 
 .signing-layer-select {
@@ -839,13 +866,14 @@
   background: transparent;
   color: var(--color-heading);
   text-align: left;
+  cursor: pointer;
 }
 
 .signing-layer-select span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .signing-layer-select small {
@@ -892,12 +920,14 @@
 
 .draft-quota-strip strong {
   color: var(--color-heading);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .draft-quota-strip__warn {
   color: var(--color-danger);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .draft-batch-banner {
@@ -910,7 +940,7 @@
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .signing-empty-state {
@@ -922,13 +952,20 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 8px;
-  border: 1px solid rgba(159, 47, 47, 0.14);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 24%, transparent);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--color-danger-surface) 72%, var(--color-surface));
+  background: var(--color-danger-soft);
   color: var(--color-danger);
   cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draft-signing-modal .table-action:active {
+    transform: scale(0.97);
+  }
 }
 
 .unrecognized-info-dialog {

@@ -567,6 +567,7 @@ export function FulfillmentCostingView({
                 key: "costRevenue",
                 title: "采购成本 / 销售收入",
                 width: "amount",
+                numeric: true,
                 render: (item) => (
                   <>
                     <div>采 {item.purchaseCostAmount ? formatAmount(item.purchaseCostAmount, item.currency) : "—"}</div>
@@ -578,6 +579,7 @@ export function FulfillmentCostingView({
                 key: "freightMargin",
                 title: "业务费用 / 毛利",
                 width: "amount",
+                numeric: true,
                 render: (item) => {
                   const relatedForeignCosts = boot.otherCosts.filter((c) => {
                     if (c.borneBy === "supplier" || c.borneBy === "customer") return false
@@ -694,6 +696,7 @@ export function FulfillmentCostingView({
                 key: "tonnage",
                 title: "业务吨数（发 / 实收）",
                 width: "content",
+                numeric: true,
                 render: (vg) => (
                   <>
                     <div>发货 {formatTon(vg.businessDispatchedTonnage)}</div>
@@ -705,6 +708,7 @@ export function FulfillmentCostingView({
                 key: "external",
                 title: "表外拼车共摊",
                 width: "content",
+                numeric: true,
                 render: (vg) => Number(vg.externalSharedTonnage) > 0 ? (
                   <>
                     <strong>{formatTon(vg.externalSharedTonnage)}</strong>
@@ -716,6 +720,7 @@ export function FulfillmentCostingView({
                 key: "freight",
                 title: "已分摊运费",
                 width: "wide-content",
+                numeric: true,
                 render: (vg) => vg.existingFreightOrder ? (
                   <>
                     <div>

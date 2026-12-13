@@ -22,8 +22,9 @@
 
 .richer-arap-currency-card__code {
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-heading);
 }
 
@@ -98,7 +99,7 @@
 .richer-arap-section-block__head h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-heading);
 }
 
@@ -123,20 +124,20 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border-left: 3px solid var(--color-danger);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 28%, var(--color-border-hairline));
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--color-danger) 9%, var(--color-surface));
+  background: var(--color-danger-soft);
   color: var(--color-text);
   font-size: 13px;
 }
 
 .richer-arap-inline-alert--warning {
-  border-left-color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 30%, var(--color-border-hairline));
   background: var(--color-warning-soft);
 }
 
 .richer-arap-inline-alert--info {
-  border-left-color: var(--color-brand);
+  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-border-hairline));
   background: var(--color-brand-soft);
 }
 
@@ -162,6 +163,7 @@
 
 .richer-arap-summary-bar strong {
   font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   color: var(--color-heading);
 }
 
