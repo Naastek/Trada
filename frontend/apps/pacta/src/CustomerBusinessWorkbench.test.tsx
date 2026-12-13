@@ -920,7 +920,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(costDetail).toHaveTextContent('4,500.00 CNY')
     expect(costDetail).toHaveTextContent('范围外拼车分摊（已脱敏')
 
-    // 3. Open 4-column Finder Lineage Modal -> shows all 4 columns immediately with plain business labels & zero SVG web
+    // 3. Open Scheme 01 Lineage Modal -> shows top attribution banner + 3-column borderless ledger with plain business labels
     await user.click(screen.getByTestId('cbp-contract-lineage-fc-s1'))
     const modalBody = await screen.findByTestId('cbp-lineage-modal-body')
     expect(within(modalBody).queryByTestId('cbp-lineage-svg')).toBeNull()
@@ -928,7 +928,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(modalBody).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
     expect(within(modalBody).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
     expect(within(modalBody).getByTestId('cbp-ln-customer-ledger')).toHaveTextContent('120 吨')
-    expect(within(modalBody).getByTestId('cbp-lineage-node-sub:deal-1')).toHaveTextContent('占该客户 75.0%')
+    expect(within(modalBody).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveTextContent('占 75.0%')
 
     // Plain language check: zero technical jargon leaks
     expect(modalBody.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对/)
@@ -948,11 +948,11 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     })
   })
 
-  it('[Item #17/#18] CustomerBusinessLineageBoard renders 4-column Finder view (zero SVG web), cascades filters, and cross-filters other 3 columns with plain-language quantity badges on card click', async () => {
+  it('[Item #17/#18/#22] CustomerBusinessLineageBoard renders Scheme 01 attribution top bar + 3-column zero-layout-shift ledger, supports switching sub-businesses, and accumulates multi-batch tonnage accurately', async () => {
     const user = userEvent.setup()
     const baseApi = buildMockApi()
     const multiBranchPayload = async (params: {
-      anchorKind: 'deal' | 'contract' | 'batch'
+      anchorKind: 'customer' | 'deal' | 'contract' | 'batch'
       anchorId: string
       customerKey?: string
       batchLimit?: number
@@ -960,34 +960,34 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
       const base = await baseApi.fetchLineage!(params)
       return {
         ...base,
+        anchor: {
+          ...base.anchor,
+          anchorKind: params.anchorKind,
+          anchorId: params.anchorId,
+        },
         upstreamPurchases: [
-          ...base.upstreamPurchases,
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p1',
+            folioContractId: 'fc-p1',
+            code: 'FC-000014',
+            title: '采购合同2026112003',
+            supplierNames: ['星双耀食品供应链有限公司'],
+            agreedTon: 5000,
+            linkedFulfilledTon: 49.6,
+            evidenceKind: 'fulfilled',
+          },
           {
             ...base.upstreamPurchases[0]!,
             nodeId: 'purchase:fc-p2',
             isAnchor: false,
             folioContractId: 'fc-p2',
-            code: 'PO-2026-02',
-            title: '奶酪备货采购合同',
-            supplierNames: ['澳洲乳业'],
-            agreedTon: 50,
+            code: 'FC-000019',
+            title: '张家港四级棕榈油12月现货采购单',
+            supplierNames: ['中粮东海粮油工业'],
+            agreedTon: 150,
             evidenceKind: 'fulfilled',
-            linkedFulfilledTon: 15,
-            linkedPlannedQty: null,
-            otherDestinations: [],
-            outOfScopeDestinationCount: 0,
-          },
-          {
-            ...base.upstreamPurchases[0]!,
-            nodeId: 'purchase:fc-p3',
-            isAnchor: false,
-            folioContractId: 'fc-p3',
-            code: 'PO-2026-03',
-            title: '同业务待排车采购合同',
-            supplierNames: ['本地冷链商'],
-            agreedTon: 30,
-            evidenceKind: 'same_deal',
-            linkedFulfilledTon: null,
+            linkedFulfilledTon: 30,
             linkedPlannedQty: null,
             otherDestinations: [],
             outOfScopeDestinationCount: 0,
@@ -996,59 +996,215 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
         fulfillmentHub: {
           ...base.fulfillmentHub,
           batches: [
-            ...base.fulfillmentHub.batches,
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-1',
+              dispatchBatchId: 'batch-1',
+              fulfillmentLineId: 'line-1',
+              batchCode: 'PD-000460',
+              shipToWarehouseName: '正新松江中心仓',
+              productName: '紫维艺起酥油',
+              vehicleNumber: '皖S66968',
+              orderedQtyTon: 17.6,
+              pickupQtyTon: 17.6,
+              receivedQtyTon: null,
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  allocationId: 'pa-1',
+                  folioContractId: 'fc-p1',
+                  contractCode: 'FC-000014',
+                  contractTitle: '采购合同2026112003',
+                  orderedQtyTon: 17.6,
+                  pickupQtyTon: 17.6,
+                  receivedQtyTon: null,
+                },
+              ],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                  allocationId: 'sa-1',
+                  folioContractId: 'fc-s1',
+                  contractCode: 'FC-000018',
+                  contractTitle: '正新起酥油报价单148-20261120',
+                  orderedQtyTon: 17.6,
+                  pickupQtyTon: 17.6,
+                  receivedQtyTon: null,
+                },
+              ],
+              maskedSaleAllocationCount: 0,
+            },
             {
               ...base.fulfillmentHub.batches[0]!,
               nodeId: 'batch:line-2',
               dispatchBatchId: 'batch-2',
               fulfillmentLineId: 'line-2',
-              batchCode: 'PD-000102',
-              productName: '马苏里拉奶酪',
-              orderedQtyTon: 15,
-              receivedQtyTon: 15,
+              batchCode: 'PD-000455',
+              shipToWarehouseName: '正新嘉兴冷链仓',
+              productName: '紫维艺起酥油',
+              vehicleNumber: '豫J27921',
+              orderedQtyTon: 32,
+              pickupQtyTon: 32,
+              receivedQtyTon: null,
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  allocationId: 'pa-2',
+                  folioContractId: 'fc-p1',
+                  contractCode: 'FC-000014',
+                  contractTitle: '采购合同2026112003',
+                  orderedQtyTon: 32,
+                  pickupQtyTon: 32,
+                  receivedQtyTon: null,
+                },
+              ],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                  allocationId: 'sa-2',
+                  folioContractId: 'fc-s1',
+                  contractCode: 'FC-000018',
+                  contractTitle: '正新起酥油报价单148-20261120',
+                  orderedQtyTon: 32,
+                  pickupQtyTon: 32,
+                  receivedQtyTon: null,
+                },
+              ],
+              maskedSaleAllocationCount: 0,
+            },
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-3',
+              dispatchBatchId: 'batch-3',
+              fulfillmentLineId: 'line-3',
+              batchCode: 'PD-000488',
+              shipToWarehouseName: '正新奉贤中转仓',
+              productName: '18度精炼棕榈油',
+              vehicleNumber: '沪F91208',
+              orderedQtyTon: 30,
+              pickupQtyTon: 30,
+              receivedQtyTon: 30,
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  allocationId: 'pa-3',
+                  folioContractId: 'fc-p2',
+                  contractCode: 'FC-000019',
+                  contractTitle: '张家港四级棕榈油12月现货采购单',
+                  orderedQtyTon: 30,
+                  pickupQtyTon: 30,
+                  receivedQtyTon: 30,
+                },
+              ],
+              maskedPurchaseAllocationCount: 0,
+              saleAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                  allocationId: 'sa-3',
+                  folioContractId: 'fc-s2',
+                  contractCode: 'FC-000022',
+                  contractTitle: '正新裹粉棕榈油12月执行单',
+                  orderedQtyTon: 30,
+                  pickupQtyTon: 30,
+                  receivedQtyTon: 30,
+                },
+              ],
+              maskedSaleAllocationCount: 0,
             },
           ],
-          totalBatchCount: 2,
+          totalBatchCount: 3,
           supplyPlans: [],
         },
         downstreamSales: [
-          ...base.downstreamSales,
+          {
+            ...base.downstreamSales[0]!,
+            nodeId: 'sale:fc-s1',
+            folioContractId: 'fc-s1',
+            code: 'FC-000018',
+            title: '正新起酥油报价单148-20261120',
+            dealId: 'deal-1',
+            dealName: '正新-起酥油',
+            subBusinessId: 'deal-1',
+            agreedTon: 4000,
+            inTransitTon: 49.6,
+            receivedTon: 0,
+            orderCount: 2,
+            evidenceKind: 'fulfilled',
+          },
+          {
+            ...base.downstreamSales[0]!,
+            nodeId: 'sale:fc-s-fw',
+            isAnchor: false,
+            folioContractId: 'fc-s-fw',
+            code: 'FC-000017',
+            title: '正新-恒伟实创合作协议2026',
+            documentNature: 'framework',
+            isFrameworkUnlimited: true,
+            dealId: 'deal-1',
+            dealName: '正新-起酥油',
+            subBusinessId: 'deal-1',
+            agreedTon: null,
+            totalTaxInclusiveAmount: null,
+            inTransitTon: 0,
+            receivedTon: 0,
+            pendingPickupTon: 0,
+            orderCount: 0,
+            relatedAddendums: [],
+            evidenceKind: 'same_deal',
+          },
           {
             ...base.downstreamSales[0]!,
             nodeId: 'sale:fc-s2',
             isAnchor: false,
             folioContractId: 'fc-s2',
-            code: 'SA-2026-02',
-            title: '华东奶酪销售合同',
+            code: 'FC-000022',
+            title: '正新裹粉棕榈油12月执行单',
             dealId: 'deal-2',
-            dealName: '华东奶酪专线',
+            dealName: '正新-裹粉专用棕榈油',
             subBusinessId: 'deal-2',
-            agreedTon: 30,
+            agreedTon: 120,
+            inTransitTon: 0,
+            receivedTon: 30,
+            orderCount: 1,
             relatedAddendums: [],
+            evidenceKind: 'fulfilled',
           },
         ],
         attribution: {
           ...base.attribution,
           subBusinesses: [
-            ...base.attribution.subBusinesses,
+            {
+              ...base.attribution.subBusinesses[0]!,
+              nodeId: 'sub:deal-1',
+              subBusinessId: 'deal-1',
+              isAnchor: params.anchorKind === 'deal' && params.anchorId === 'deal-1',
+              name: '正新-起酥油',
+              saleTon: 4000,
+              saleTonSharePercent: 97.1,
+              saleNodeIds: ['sale:fc-s1', 'sale:fc-s-fw'],
+            },
             {
               ...base.attribution.subBusinesses[0]!,
               nodeId: 'sub:deal-2',
               subBusinessId: 'deal-2',
-              isAnchor: false,
-              code: '20260402-HDHB-002',
-              name: '华东奶酪专线',
-              saleTon: 30,
-              saleTonSharePercent: 25,
+              isAnchor: params.anchorKind === 'deal' && params.anchorId === 'deal-2',
+              code: '20261211-ZXJT-002',
+              name: '正新-裹粉专用棕榈油',
+              saleTon: 120,
+              saleTonSharePercent: 2.9,
               saleNodeIds: ['sale:fc-s2'],
             },
           ],
         },
         edges: [
-          ...base.edges,
-          { id: 'e:p2->b2', fromNodeId: 'purchase:fc-p2', toNodeId: 'batch:line-2', kind: 'fulfilled', label: '15吨' },
-          { id: 'e:b2->s2', fromNodeId: 'batch:line-2', toNodeId: 'sale:fc-s2', kind: 'fulfilled', label: '15吨' },
-          { id: 'e:s2->sub2', fromNodeId: 'sale:fc-s2', toNodeId: 'sub:deal-2', kind: 'attribution', label: '30吨' },
+          { id: 'e:p1->b1', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-1', kind: 'fulfilled', label: '17.6吨' },
+          { id: 'e:b1->s1', fromNodeId: 'batch:line-1', toNodeId: 'sale:fc-s1', kind: 'fulfilled', label: '17.6吨' },
+          { id: 'e:p1->b2', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-2', kind: 'fulfilled', label: '32吨' },
+          { id: 'e:b2->s1', fromNodeId: 'batch:line-2', toNodeId: 'sale:fc-s1', kind: 'fulfilled', label: '32吨' },
+          { id: 'e:p2->b3', fromNodeId: 'purchase:fc-p2', toNodeId: 'batch:line-3', kind: 'fulfilled', label: '30吨' },
+          { id: 'e:b3->s2', fromNodeId: 'batch:line-3', toNodeId: 'sale:fc-s2', kind: 'fulfilled', label: '30吨' },
         ],
       }
     }
@@ -1059,9 +1215,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
           key: 'group:grp-hd',
           kind: 'group',
           code: 'FG-HD',
-          name: '华东烘焙集团',
+          name: '正新集团',
           dealCount: 2,
-          saleContractCount: 2,
+          saleContractCount: 3,
           purchaseContractCount: 2,
         },
       ],
@@ -1069,56 +1225,45 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
         {
           id: 'deal-1',
           code: 'D-001',
-          name: '黄油直供业务',
+          name: '正新-起酥油',
           customerKey: 'group:grp-hd',
-          customerName: '华东烘焙集团',
-          saleContractCount: 1,
+          customerName: '正新集团',
+          saleContractCount: 2,
           purchaseContractCount: 1,
-          orderCount: 1,
+          orderCount: 2,
         },
       ],
       contracts: [
         {
           folioContractId: 'fc-s1',
-          code: 'SA-2026-01',
-          contractNumber: 'SA-2026-01',
-          title: '华东黄油年度销售协议',
+          code: 'FC-000018',
+          contractNumber: 'FC-000018',
+          title: '正新起酥油报价单148-20261120',
           kind: 'sale',
-          counterpartyName: '华东食品厂',
+          counterpartyName: '上海正新食品',
           dealId: 'deal-1',
-          dealName: '黄油直供业务',
+          dealName: '正新-起酥油',
           customerKey: 'group:grp-hd',
-          quantityTon: 90,
-        },
-        {
-          folioContractId: 'fc-p1',
-          code: 'PO-2026-01',
-          contractNumber: 'PO-2026-01',
-          title: '新西兰黄油采购协议',
-          kind: 'purchase',
-          counterpartyName: '恒天然',
-          dealId: 'deal-1',
-          dealName: '黄油直供业务',
-          customerKey: 'group:grp-hd',
-          quantityTon: 100,
+          quantityTon: 4000,
         },
       ],
       batches: [
         {
           batchId: 'batch-1',
-          batchCode: 'PD-000101',
-          dispatchDate: '2026-04-12',
-          status: 'received',
-          summaryLabel: '无盐黄油 · 沪A88888',
-          saleContractNumbers: ['SA-2026-01'],
-          purchaseContractNumbers: ['PO-2026-01'],
-          quantityTon: 20,
+          batchCode: 'PD-000460',
+          dispatchDate: '2026-12-10',
+          status: 'dispatched',
+          shipToWarehouseName: '正新松江中心仓',
+          summaryLabel: '正新松江中心仓 · 紫维艺起酥油 · 皖S66968',
+          saleContractNumbers: ['FC-000018'],
+          purchaseContractNumbers: ['FC-000014'],
+          quantityTon: 17.6,
         },
       ],
       defaultAnchor: {
-        anchorKind: 'deal',
-        anchorId: 'deal-1',
-        label: '黄油直供业务',
+        anchorKind: 'customer',
+        anchorId: 'group:grp-hd',
+        label: '正新集团',
         customerKey: 'group:grp-hd',
       },
     }
@@ -1130,79 +1275,195 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
 
     render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
 
-    // 1. Auto-picks defaultAnchor and renders all 4 plain-language Finder columns without SVG connectors
+    // 1. Renders top attribution switcher + 3-column borderless ledger with contract titles & delivery warehouse as primary titles
     const board = await screen.findByTestId('customer-business-lineage-board')
-    expect(await within(board).findByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s2')).toBeInTheDocument()
+    expect(await within(board).findByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveTextContent('采购合同2026112003')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toHaveTextContent('正新松江中心仓 · 17.6 吨')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toHaveTextContent('正新嘉兴冷链仓 · 32 吨')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveTextContent('正新起酥油报价单148-20261120')
     expect(within(board).getByTestId('cbp-ln-customer-ledger')).toBeInTheDocument()
     expect(within(board).queryByTestId('cbp-lineage-svg')).toBeNull()
-    expect(within(board).getByText('从哪买进（采购）')).toBeInTheDocument()
-    expect(within(board).getByText('发货订单与费用')).toBeInTheDocument()
-    expect(within(board).getByText('卖给哪家（销售）')).toBeInTheDocument()
-    expect(within(board).getByText('归属哪块业务与客户')).toBeInTheDocument()
-    expect(within(board).queryByText('全景四环展开')).toBeNull()
-    expect(within(board).getByTestId('cbp-ln-guide')).toHaveTextContent('点击下方任意采购单、发货订单或销售合同')
+    expect(within(board).getByText('买进合同 / 现货仓')).toBeInTheDocument()
+    expect(within(board).getByText('发货订单（按送货仓库）与费用')).toBeInTheDocument()
+    expect(within(board).getByText('卖出合同（客户交付）')).toBeInTheDocument()
+
+    // Unshipped framework sale displays "待排车 · 框架协议" and NEVER displays "同业务采购"
+    const fwSaleCard = within(board).getByTestId('cbp-lineage-node-sale:fc-s-fw')
+    expect(fwSaleCard).toHaveTextContent('待排车 · 框架协议')
+    expect(fwSaleCard).toHaveTextContent('尚无排车发货记录（框架待排车）')
+    expect(board.textContent).not.toContain('同业务采购')
     expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|聚焦主干/)
 
-    // 2. Click left-column purchase PO-2026-01 -> keeps sibling purchases visible, filters other 3 columns & shows quantity badge
+    // 2. Click sale FC-000018 -> ZERO DOM removal (dimmed in place), multi-batch tonnage accurately sums 17.6 + 32 = 49.6 吨!
+    await user.click(within(board).getByTestId('cbp-lineage-node-sale:fc-s1'))
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveClass('is-selected')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveTextContent('当前聚焦 ×')
+    // Unrelated items remain in DOM with .is-dimmed (0.0px layout shift!)
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).toHaveClass('is-dimmed')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-3')).toHaveClass('is-dimmed')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s2')).toHaveClass('is-dimmed')
+    // Linked batches & accumulated purchase tonnage badge
+    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-1')).toHaveTextContent('送达 17.6 吨')
+    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-2')).toHaveTextContent('送达 32 吨')
+    expect(within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')).toHaveTextContent('源头供货 49.6 吨')
+    // Top sub-business attribution tab reverse-highlights "← 归属此业务"
+    expect(within(board).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveClass('is-linked-deal')
+    expect(within(board).getByTestId('cbp-ln-sub-tab-deal-1')).toHaveTextContent('← 归属此业务')
+
+    // 3. Reverse direction: click purchase FC-000014 -> sale FC-000018 accumulates 17.6 + 32 = 49.6 吨!
     await user.click(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1'))
-    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveAttribute('aria-pressed', 'true')
-    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-1')).toBeInTheDocument()
-    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-2')).toBeNull()
-    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-1')).toHaveTextContent('从该采购单提货 12.5吨')
-    expect(within(board).getByTestId('cbp-ln-col-count-2')).toHaveTextContent('关联 1 项（共 2 项）')
-    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
-    expect(within(board).queryByTestId('cbp-lineage-node-sale:fc-s2')).toBeNull()
-    expect(within(board).getByTestId('cbp-lineage-node-sub:deal-1')).toBeInTheDocument()
-    expect(within(board).queryByTestId('cbp-lineage-node-sub:deal-2')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-1')).toHaveTextContent('提货 17.6 吨')
+    expect(within(board).getByTestId('cbp-ln-rel-badge-batch:line-2')).toHaveTextContent('提货 32 吨')
+    expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('供货 49.6 吨')
 
-    // 3. Click same_deal purchase PO-2026-03 -> keeps same-deal sale & displays "同业务未指定车次"
-    await user.click(within(board).getByTestId('cbp-lineage-node-purchase:fc-p3'))
-    expect(within(board).queryByTestId('cbp-lineage-node-batch:line-1')).toBeNull()
-    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
-    expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('同业务未指定车次')
-
-    // 4. Reset selection via "显示全部单据", then click middle-column batch PD-000101 -> filters left & right with badges
+    // 4. Clear focus via constant-height button -> restores full brightness
     await user.click(within(board).getByTestId('cbp-ln-clear-selection'))
-    expect(within(board).getByTestId('cbp-lineage-node-batch:line-2')).toBeInTheDocument()
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p2')).not.toHaveClass('is-dimmed')
 
-    await user.click(within(board).getByTestId('cbp-lineage-node-batch:line-1'))
-    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toBeInTheDocument()
-    expect(within(board).queryByTestId('cbp-lineage-node-purchase:fc-p2')).toBeNull()
-    expect(within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')).toHaveTextContent('供本车 12.5吨')
-    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toBeInTheDocument()
-    expect(within(board).queryByTestId('cbp-lineage-node-sale:fc-s2')).toBeNull()
-    expect(within(board).getByTestId('cbp-ln-rel-badge-sale:fc-s1')).toHaveTextContent('本车送达 20吨')
+    // 5. Switch sub-business via top attribution bar -> queries deal anchor, then click 全部子业务 -> queries customer anchor
+    await user.click(within(board).getByTestId('cbp-ln-sub-tab-deal-2'))
+    await waitFor(() => {
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-2' }),
+      )
+    })
+    await user.click(within(board).getByTestId('cbp-ln-sub-tab-all'))
+    await waitFor(() => {
+      expect(fetchLineageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anchorKind: 'customer', anchorId: 'group:grp-hd' }),
+      )
+    })
 
-    // 5. Select contract from filter dropdown -> queries contract anchor
-    await user.click(screen.getByRole('combobox', { name: '按合同筛选' }))
-    await user.click(await screen.findByRole('option', { name: /SA-2026-01/ }))
+    // 6. Quick doc jump from single-row toolbar -> queries contract & batch anchors
+    await user.click(screen.getByRole('combobox', { name: '按合同或发货订单快速定位' }))
+    await user.click(await screen.findByRole('option', { name: /FC-000018/ }))
     await waitFor(() => {
       expect(fetchLineageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'contract', anchorId: 'fc-s1' }),
       )
     })
 
-    // 6. Select dispatch order from filter dropdown -> queries batch anchor
-    await user.click(screen.getByRole('combobox', { name: '按发货订单筛选' }))
-    await user.click(await screen.findByRole('option', { name: /PD-000101/ }))
+    await user.click(screen.getByRole('combobox', { name: '按合同或发货订单快速定位' }))
+    await user.click(await screen.findByRole('option', { name: /正新松江中心仓/ }))
     await waitFor(() => {
       expect(fetchLineageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ anchorKind: 'batch', anchorId: 'batch-1' }),
       )
     })
 
-    // 7. Click 清除筛选 -> restores default deal anchor
+    // 7. Click 清除筛选 -> restores default customer anchor
     await user.click(screen.getByTestId('lineage-filter-reset'))
     await waitFor(() => {
       expect(fetchLineageMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ anchorKind: 'deal', anchorId: 'deal-1' }),
+        expect.objectContaining({ anchorKind: 'customer', anchorId: 'group:grp-hd' }),
       )
     })
+  })
+
+  it('[Item #22] suppresses partial fake sum on relation badges when any connecting batch has unknown (null) tonnage', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+    const partialNullApi: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: vi.fn(async (params): Promise<CustomerBusinessLineagePayload> => {
+        const base = await baseApi.fetchLineage!(params)
+        return {
+          ...base,
+          fulfillmentHub: {
+            ...base.fulfillmentHub,
+            batches: [
+              {
+                ...base.fulfillmentHub.batches[0]!,
+                nodeId: 'batch:line-1',
+                batchCode: 'PD-000501',
+                shipToWarehouseName: '松江仓',
+                orderedQtyTon: 17.6,
+                receivedQtyTon: null,
+                purchaseAllocations: [
+                  {
+                    ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                    allocationId: 'pa-1',
+                    folioContractId: 'fc-p1',
+                    orderedQtyTon: 17.6,
+                    pickupQtyTon: null,
+                    receivedQtyTon: null,
+                  },
+                ],
+                maskedPurchaseAllocationCount: 0,
+                saleAllocations: [
+                  {
+                    ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                    allocationId: 'sa-1',
+                    folioContractId: 'fc-s1',
+                    orderedQtyTon: 17.6,
+                    pickupQtyTon: null,
+                    receivedQtyTon: null,
+                  },
+                ],
+                maskedSaleAllocationCount: 0,
+              },
+              {
+                ...base.fulfillmentHub.batches[0]!,
+                nodeId: 'batch:line-2',
+                batchCode: 'PD-000502',
+                shipToWarehouseName: '嘉兴仓',
+                orderedQtyTon: null,
+                pickupQtyTon: null,
+                receivedQtyTon: null,
+                purchaseAllocations: [
+                  {
+                    ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                    allocationId: 'pa-2',
+                    folioContractId: 'fc-p1',
+                    orderedQtyTon: null,
+                    pickupQtyTon: null,
+                    receivedQtyTon: null,
+                  },
+                ],
+                maskedPurchaseAllocationCount: 0,
+                saleAllocations: [
+                  {
+                    ...base.fulfillmentHub.batches[0]!.saleAllocations[0]!,
+                    allocationId: 'sa-2',
+                    folioContractId: 'fc-s1',
+                    orderedQtyTon: null,
+                    pickupQtyTon: null,
+                    receivedQtyTon: null,
+                  },
+                ],
+                maskedSaleAllocationCount: 0,
+              },
+            ],
+            totalBatchCount: 2,
+          },
+          edges: [
+            { id: 'e:p1->b1', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-1', kind: 'fulfilled', label: '17.6吨' },
+            { id: 'e:b1->s1', fromNodeId: 'batch:line-1', toNodeId: 'sale:fc-s1', kind: 'fulfilled', label: '17.6吨' },
+            { id: 'e:p1->b2', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-2', kind: 'fulfilled', label: null },
+            { id: 'e:b2->s1', fromNodeId: 'batch:line-2', toNodeId: 'sale:fc-s1', kind: 'fulfilled', label: null },
+          ],
+        }
+      }),
+      fetchLineageOptions: vi.fn().mockResolvedValue({
+        customers: [],
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: {
+          anchorKind: 'deal',
+          anchorId: 'deal-1',
+          label: '黄油直供业务',
+          customerKey: 'group:grp-hd',
+        },
+      }),
+    }
+
+    render(<CustomerBusinessLineageBoard host="pacta" api={partialNullApi} active />)
+    const board = await screen.findByTestId('customer-business-lineage-board')
+    await user.click(await within(board).findByTestId('cbp-lineage-node-sale:fc-s1'))
+
+    // Must NOT show "源头供货 17.6 吨" (silently dropping the null batch!)
+    const purBadge = within(board).getByTestId('cbp-ln-rel-badge-purchase:fc-p1')
+    expect(purBadge.textContent?.trim()).toBe('源头供货')
   })
 })

@@ -382,7 +382,7 @@ export interface CustomerBusinessCostsPayload {
 
 export type LineageEvidenceKind = 'fulfilled' | 'supply_link' | 'contract_link' | 'same_deal'
 
-export type LineageAnchorKind = 'deal' | 'contract' | 'batch'
+export type LineageAnchorKind = 'customer' | 'deal' | 'contract' | 'batch'
 
 export interface LineageAnchorInfo {
   anchorKind: LineageAnchorKind
@@ -487,6 +487,7 @@ export interface LineageFulfillmentBatchNode {
   receivedQtyTon: number | null
   fulfillmentStatus: string
   shipFromWarehouseName: string | null
+  shipToWarehouseName?: string | null
   purchaseAllocations: PanoramaOrderContractAllocation[]
   maskedPurchaseAllocationCount: number
   saleAllocations: PanoramaOrderContractAllocation[]
@@ -654,6 +655,7 @@ export interface LineageOptionBatch {
   batchCode: string
   dispatchDate: string | null
   status: string
+  shipToWarehouseName?: string | null
   summaryLabel: string
   saleContractNumbers: string[]
   purchaseContractNumbers: string[]

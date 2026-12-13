@@ -896,10 +896,11 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   }
 
   const parseLineageAnchorKind = (raw: unknown): LineageAnchorKind => {
+    if (raw === 'customer') return 'customer'
     if (raw === 'deal' || raw === 'sub_business') return 'deal'
     if (raw === 'contract') return 'contract'
     if (raw === 'batch' || raw === 'order' || raw === 'dispatch_batch') return 'batch'
-    throw new HttpError(400, 'anchorKind 必须是 deal、sub_business、contract 或 batch')
+    throw new HttpError(400, 'anchorKind 必须是 customer、deal、sub_business、contract 或 batch')
   }
 
   // --- 客户业务全景 (Customer Business Panorama — bounded scoped queries) ---

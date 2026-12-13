@@ -1036,149 +1036,18 @@
   font-size: 11px;
 }
 
-/* ---------- Wide Centered 4-Column Finder Customer Business Lineage Modal & Board ---------- */
+/* ---------- Scheme 01: Selectable Attribution Banner + 3-Column Borderless Hairline Ledger ---------- */
 .modal-panel.cbp-lineage-modal {
   width: min(1400px, calc(100vw - 32px));
   max-width: 1400px;
   max-height: calc(100vh - 32px);
 }
 
-.cbp-ln-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 460px;
-}
-
-.cbp-ln-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.cbp-ln-toolbar__left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.cbp-ln-toolbar__right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cbp-ln-anchor-pill {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--color-surface-subtle);
-}
-
-.cbp-ln-anchor-pill strong {
-  color: var(--color-heading);
-}
-
-.cbp-ln-guide {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  line-height: 1.4;
-}
-
-.cbp-ln-selection-bar {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cbp-ln-selection-bar__text {
-  font-size: 12px;
-  color: var(--color-brand);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--color-brand-soft);
-}
-
-.cbp-ln-selection-bar__text strong {
-  font-weight: 600;
-}
-
-.cbp-ln-canvas-scroll {
-  overflow-x: auto;
-  overflow-y: auto;
-  max-height: calc(100vh - 210px);
-  padding: 2px 2px 12px;
-}
-
-.cbp-ln-shell--board {
-  min-height: 0;
-}
-
-.cbp-ln-canvas-scroll--board {
-  max-height: none;
-  overflow-y: visible;
-  padding: 2px 2px 16px;
-}
-
-/* ---------- Standalone Full-Width Business Lineage Board ---------- */
 .cbp-ln-board {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
-}
-
-.cbp-ln-board__filters {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius);
-  background: var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.cbp-ln-board__filter-row {
-  display: grid;
-  grid-template-columns: minmax(170px, 1fr) minmax(170px, 1fr) minmax(220px, 1.35fr) minmax(220px, 1.35fr);
-  gap: 10px;
-  align-items: center;
-}
-
-.cbp-ln-board__select {
-  min-width: 0;
-}
-
-.cbp-ln-board__control-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cbp-ln-board__search {
-  flex: 1 1 240px;
-  max-width: 340px;
-  min-width: 180px;
-}
-
-.cbp-ln-board__controls-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .cbp-ln-board__body {
@@ -1187,491 +1056,699 @@
   min-width: 0;
 }
 
-@media (max-width: 1120px) {
-  .cbp-ln-board__filter-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+/* Single-Row 32px Constant-Height Top Filter Rail (Zero nested white cards!) */
+.cbp-ln-rail-toolbar {
+  min-height: var(--trada-rail-height, 32px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-@media (max-width: 640px) {
-  .cbp-ln-board__filter-row {
-    grid-template-columns: 1fr;
-  }
-
-  .cbp-ln-board__search {
-    max-width: none;
-    width: 100%;
-  }
+.cbp-ln-rail-toolbar__left,
+.cbp-ln-rail-toolbar__right {
+  min-height: var(--trada-rail-height, 32px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
-/* ---------- Finder 4-Column Interactive Grid (Zero SVG Web) ---------- */
-.cbp-ln-canvas {
-  position: relative;
-  min-width: 960px;
-  padding: 2px 0 12px;
+.cbp-ln-rail-toolbar__customer {
+  width: 224px;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.cbp-ln-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(224px, 1fr));
-  gap: 14px;
-  align-items: stretch;
+.cbp-ln-rail-toolbar__doc {
+  width: 210px;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.cbp-ln-lane {
+.cbp-ln-rail-toolbar__search {
+  width: 272px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.cbp-ln-shell {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius);
-  background: var(--color-surface-subtle);
+  min-height: 440px;
   min-width: 0;
-  transition: background-color 140ms ease;
 }
 
-.cbp-ln-lane--source {
-  background: color-mix(in srgb, var(--color-brand-soft) 24%, var(--color-surface-subtle));
+.cbp-ln-shell--board {
+  min-height: 0;
 }
 
-.cbp-ln-lane__head {
+.cbp-ln-canvas-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - 180px);
+  padding: 1px 1px 12px;
+}
+
+.cbp-ln-canvas-scroll--board {
+  max-height: none;
+  overflow-y: visible;
+  padding: 1px 1px 16px;
+}
+
+.cbp-ln-stage {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.cbp-ln-lane__title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.cbp-ln-lane__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-heading);
+  gap: 10px;
   min-width: 0;
 }
 
-.cbp-ln-lane__step {
+/* Role Micro-Marks */
+.cbp-ln-role {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  color: var(--color-brand);
-  flex: 0 0 auto;
-}
-
-.cbp-ln-lane__flow-arrow {
-  color: var(--color-text-faint);
-  flex: 0 0 auto;
-}
-
-.cbp-ln-lane__count {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-}
-
-.cbp-ln-lane__count--filtered {
-  color: var(--color-brand);
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 11px;
   font-weight: 600;
+  flex: 0 0 20px;
+  line-height: 1;
 }
 
-.cbp-ln-lane__filter-meta {
+.cbp-ln-role--pur {
+  background: var(--trada-ref-indigo-100);
+  color: var(--trada-ref-indigo-700);
+}
+
+:root[data-theme-scheme="dark"] .cbp-ln-role--pur {
+  background: var(--trada-ref-dark-indigo-brand-soft);
+  color: var(--trada-ref-dark-indigo-brand);
+}
+
+.cbp-ln-role--wh,
+.cbp-ln-role--bat {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.cbp-ln-role--sal {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cbp-ln-role--deal {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.cbp-ln-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Interactive Customer & Sub-Business Attribution Banner */
+.cbp-ln-attr-panel {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-resting), inset 0 0 0 0.5px var(--color-border-hairline);
+  overflow: hidden;
+}
+
+.cbp-ln-attr-panel__top {
+  padding: 10px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 10px 18px;
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 
-.cbp-ln-lane__reset {
+.cbp-ln-attr-customer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cbp-ln-attr-customer__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-ln-attr-customer__meta {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-attr-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-attr-totals strong {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+.cbp-ln-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: 5px;
   background: transparent;
   color: var(--color-brand);
-  font-size: 11px;
+  font: inherit;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  white-space: nowrap;
+  transition: background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .cbp-ln-lane__reset:hover {
+  .cbp-ln-ghost-btn:hover {
     background: var(--color-brand-soft);
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .cbp-ln-lane__reset:active {
-    transform: scale(0.97);
+/* Constant 116px x 28px Focus Slot (0.0px layout shift!) */
+.cbp-ln-clear-focus-btn {
+  width: 116px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 30%, transparent);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex: 0 0 116px;
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-clear-focus-btn:not(.is-idle):hover {
+    background: color-mix(in srgb, var(--color-brand) 16%, var(--color-brand-soft));
   }
 }
 
-.cbp-ln-lane__body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.cbp-ln-clear-focus-btn.is-idle {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  cursor: default;
+  pointer-events: none;
 }
 
-.cbp-ln-lane__empty {
-  padding: 20px 10px;
+/* Sub-Business Attribution Switcher Strip */
+.cbp-ln-deal-tabs {
+  padding: 8px 16px;
+  background: var(--color-surface-subtle);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cbp-ln-deal-tabs__label {
   font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  margin-right: 2px;
+}
+
+.cbp-ln-deal-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 110ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-deal-chip:hover {
+    border-color: var(--color-brand);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cbp-ln-deal-chip:active {
+    transform: scale(0.985);
+  }
+}
+
+.cbp-ln-deal-chip:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.cbp-ln-deal-chip.is-active {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-weight: 600;
+}
+
+.cbp-ln-deal-chip__ton {
+  font-size: 11.5px;
+  opacity: 0.84;
+}
+
+.cbp-ln-deal-chip__share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 76px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.cbp-ln-deal-chip.is-active .cbp-ln-deal-chip__share {
+  background: color-mix(in srgb, var(--color-brand-contrast) 18%, transparent);
+  color: var(--color-brand-contrast);
+}
+
+.cbp-ln-deal-chip.is-linked-deal:not(.is-active) {
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.cbp-ln-deal-chip.is-linked-deal:not(.is-active) .cbp-ln-deal-chip__share {
+  background: var(--color-surface-control);
+  color: var(--color-brand);
+}
+
+/* Inline Expandable Cost Drawer inside Top Attribution Panel */
+.cbp-ln-cost-drawer {
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cbp-ln-cost-drawer__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-ln-cost-drawer__item:last-child {
+  border-bottom: 0;
+}
+
+.cbp-ln-cost-drawer__row {
+  display: grid;
+  grid-template-columns: 120px 100px minmax(0, 1fr) 88px 132px;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.cbp-ln-cost-drawer__target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-cost-drawer__amount {
+  text-align: right;
+  color: var(--color-heading);
+}
+
+/* 3-Column Borderless Hairline Ledger Sheet */
+.cbp-ln-ledger-sheet {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-resting), inset 0 0 0 0.5px var(--color-border-hairline);
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1.05fr;
+  min-height: 440px;
+  overflow: hidden;
+}
+
+.cbp-ln-ledger-col {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--color-border-hairline);
+  min-width: 0;
+}
+
+.cbp-ln-ledger-col:last-child {
+  border-right: 0;
+}
+
+.cbp-ln-ledger-col__head {
+  height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cbp-ln-ledger-col__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cbp-ln-ledger-col__summary {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.cbp-ln-ledger-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cbp-ln-ledger-empty {
+  padding: 28px 16px;
+  font-size: 12.5px;
   color: var(--color-text-muted);
   text-align: center;
   line-height: 1.5;
 }
 
-/* ---------- Interactive Document Cards ---------- */
-.cbp-ln-card {
+/* Zero-Layout-Shift Flat Ledger Row */
+.cbp-ln-item {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  cursor: pointer;
   position: relative;
+  min-width: 0;
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-item:hover {
+    background: var(--color-surface-subtle);
+  }
+}
+
+.cbp-ln-item:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.cbp-ln-item.is-selected {
+  background: color-mix(in srgb, var(--color-brand-soft) 62%, var(--color-surface));
+  box-shadow: inset 3px 0 0 var(--color-brand);
+}
+
+.cbp-ln-item.is-linked {
+  background: color-mix(in srgb, var(--color-brand-soft) 28%, var(--color-surface));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--color-brand) 55%, transparent);
+}
+
+.cbp-ln-item.is-dimmed {
+  opacity: 0.3;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-item.is-dimmed:hover {
+    opacity: 0.72;
+  }
+}
+
+.cbp-ln-item__top {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cbp-ln-item__title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-ln-item__title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbp-ln-item__badge-slot {
+  flex: 0 0 auto;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cbp-ln-item__sub {
+  margin-top: 4px;
+  padding-left: 27px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.45;
+}
+
+.cbp-ln-item__metrics {
+  margin-top: 8px;
+  padding-left: 27px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-item__metric-left {
+  min-width: 0;
+}
+
+.cbp-ln-item__metrics strong {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+.cbp-ln-item__amount {
+  white-space: nowrap;
+  text-align: right;
+  flex: 0 0 auto;
+}
+
+.cbp-ln-item__bar {
+  margin-top: 7px;
+  margin-left: 27px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+}
+
+.cbp-ln-item__bar > i {
+  display: block;
+  height: 100%;
+  background: var(--color-brand);
+  border-radius: 99px;
+}
+
+.cbp-ln-inline-route {
+  margin-top: 7px;
+  padding-left: 27px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-hairline);
-  box-shadow: var(--shadow-resting);
-  min-width: 0;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    box-shadow 140ms ease,
-    opacity 140ms ease,
-    transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  gap: 2px;
+  line-height: 1.5;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .cbp-ln-card:hover {
-    border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border));
-  }
+/* Status & In-Place Relation Tags (Fixed 22px Height) */
+.cbp-ln-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .cbp-ln-card:active {
-    transform: scale(0.985);
-  }
+.cbp-ln-tag--ok {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
 }
 
-.cbp-ln-card:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 1px;
+.cbp-ln-tag--brand {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
 }
 
-.cbp-ln-card--selected {
-  border-color: var(--color-brand);
-  background: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-brand) 38%, transparent),
-    var(--shadow-resting);
+.cbp-ln-tag--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
-.cbp-ln-card--sibling-dim {
-  opacity: 0.62;
+.cbp-ln-tag--muted {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .cbp-ln-card--sibling-dim:hover {
-    opacity: 1;
-  }
-}
-
-.cbp-ln-card--linked {
-  border-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-border-hairline));
-}
-
-.cbp-ln-card--plan {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--color-warning) 50%, var(--color-border));
-}
-
-.cbp-ln-card--warehouse {
-  background: var(--color-surface-alt);
-}
-
-.cbp-ln-card--bridge {
-  border-style: dotted;
-}
-
-.cbp-micro-tag--selected {
+.cbp-ln-tag--focus {
   background: var(--color-brand);
   color: var(--color-brand-contrast);
   font-weight: 600;
 }
 
-/* Direct plain-language quantity/relation badge attached right onto filtered neighbor cards */
-.cbp-ln-rel-badge {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
+.cbp-ln-tag--rel {
+  background: color-mix(in srgb, var(--color-brand) 16%, var(--color-brand-soft));
+  color: var(--color-brand-strong);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 35%, transparent);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
 }
 
-.cbp-ln-rel-badge--brand {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
-}
-
-.cbp-ln-rel-badge--ok {
-  background: var(--color-ok-soft);
-  color: var(--color-ok);
-}
-
-.cbp-ln-rel-badge--warning {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-}
-
-.cbp-ln-rel-badge--neutral {
-  background: var(--color-surface-muted);
-  color: var(--color-text-secondary);
-}
-
-.cbp-ln-card__head {
+/* Lightweight Text Actions & Borderless Hairline Inline Expands */
+.cbp-ln-item__actions {
+  margin-top: 7px;
+  padding-left: 27px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-
-.cbp-ln-card__title-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.cbp-ln-card__icon {
-  flex: 0 0 auto;
-  color: var(--color-brand);
-}
-
-.cbp-ln-card__code {
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-heading);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cbp-ln-card__badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  gap: 10px;
   flex-wrap: wrap;
-  flex: 0 0 auto;
 }
 
-.cbp-ln-card__title {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cbp-ln-card__meta {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  line-height: 1.4;
-}
-
-.cbp-ln-kv-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-divider-row);
-}
-
-.cbp-ln-kv {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cbp-ln-kv > span {
-  font-size: 11px;
-  color: var(--color-text-muted);
-}
-
-.cbp-ln-kv > strong {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-heading);
-  word-break: break-word;
-}
-
-.cbp-ln-kv-single {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.cbp-ln-kv-single > span {
-  color: var(--color-text-muted);
-  flex: 0 0 auto;
-}
-
-.cbp-ln-kv-single > strong {
-  color: var(--color-heading);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  word-break: break-word;
-}
-
-.cbp-ln-share-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-divider-row);
-}
-
-.cbp-ln-share-block__row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-.cbp-ln-share-block__row strong {
-  color: var(--color-heading);
-}
-
-.cbp-ln-share-block__pct {
-  color: var(--color-brand);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.cbp-ln-share-bar {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-surface-muted);
-  overflow: hidden;
-}
-
-.cbp-ln-share-bar__fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--color-brand);
-}
-
-.cbp-ln-card__subline {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-.cbp-ln-card__note {
-  font-size: 11px;
-  color: var(--color-text-muted);
-  line-height: 1.4;
-}
-
-.cbp-ln-card__actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 5px;
-  border-top: 1px solid var(--color-divider-row);
-}
-
-.cbp-ln-mini-btn {
+.cbp-ln-text-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-control);
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .cbp-ln-mini-btn:hover {
-    background: var(--color-surface-active);
-    color: var(--color-heading);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .cbp-ln-mini-btn:active {
-    transform: scale(0.97);
-  }
-}
-
-.cbp-ln-switch-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
+  gap: 3px;
   border: 0;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font: inherit;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 120ms ease, background-color 120ms ease, transform 120ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    background-color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 140ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.cbp-ln-text-action--push {
+  margin-left: auto;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .cbp-ln-switch-link:hover {
-    color: var(--color-brand);
+  .cbp-ln-text-action:hover {
     background: var(--color-brand-soft);
+    color: var(--color-brand);
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .cbp-ln-switch-link:active {
-    transform: scale(0.97);
-  }
+.cbp-ln-inline-expand {
+  margin-top: 8px;
+  margin-left: 27px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.cbp-ln-inline-expand__head {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-inline-expand__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.cbp-ln-inline-expand__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .cbp-ln-link-btn {
@@ -1679,158 +1756,25 @@
   padding: 0;
   background: transparent;
   color: var(--color-brand);
-  font-size: 11px;
+  font: inherit;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.cbp-ln-subtable {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 7px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
-  font-size: 11px;
-}
-
-.cbp-ln-subtable__head {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  padding-bottom: 2px;
-}
-
-.cbp-ln-subtable__row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 0;
-  border-top: 1px solid var(--color-divider-row);
-}
-
-.cbp-ln-subtable__row > .cbp-num {
-  white-space: nowrap;
-  text-align: right;
-}
-
-.cbp-ln-subtable__main {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.cbp-ln-subtable__empty {
-  color: var(--color-text-muted);
-  font-size: 11px;
-}
-
 .cbp-ln-masked-note {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--color-warning);
   padding-top: 2px;
 }
 
-.cbp-ln-load-more {
+.cbp-ln-load-more-row {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border-hairline);
   display: flex;
   justify-content: center;
-  padding-top: 2px;
-}
-
-.cbp-ln-cost-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  border-top: 2px solid var(--color-border-hairline);
-}
-
-.cbp-ln-cost-panel__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-heading);
-}
-
-.cbp-ln-cost-panel__totals {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-.cbp-ln-cost-alloc-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 8px;
-  border-left: 2px solid var(--color-border-hairline);
-}
-
-.cbp-ln-cost-alloc-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-.cbp-ln-customer-ledger {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--color-brand-soft);
-  color: var(--color-heading);
-}
-
-.cbp-ln-customer-ledger__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.cbp-ln-customer-ledger .cbp-micro-tag {
-  background: var(--color-surface);
-}
-
-.cbp-ln-customer-ledger__totals {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cbp-ln-customer-ledger__totals > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.cbp-ln-customer-ledger__totals > div > span {
-  color: var(--color-text-secondary);
 }
 
 @media (max-width: 1024px) {
@@ -1840,16 +1784,30 @@
     max-height: 92vh;
   }
 
-  .cbp-ln-canvas {
-    min-width: 0;
-  }
-
-  .cbp-ln-grid {
+  .cbp-ln-ledger-sheet {
     grid-template-columns: 1fr;
-    gap: 14px;
   }
 
-  .cbp-ln-lane__flow-arrow {
-    display: none;
+  .cbp-ln-ledger-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-hairline);
+  }
+
+  .cbp-ln-ledger-col:last-child {
+    border-bottom: 0;
+  }
+
+  .cbp-ln-cost-drawer__row {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cbp-ln-rail-toolbar__customer,
+  .cbp-ln-rail-toolbar__doc,
+  .cbp-ln-rail-toolbar__search {
+    width: 100%;
+    flex: 1 1 100%;
   }
 }

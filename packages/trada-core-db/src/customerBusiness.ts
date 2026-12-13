@@ -3170,7 +3170,7 @@ export async function queryCustomerBusinessWorkspace(
  */
 export function resolveAnchorContracts(
   graph: LoadedCoreGraph,
-  scopeKind: 'deal' | 'contract',
+  scopeKind: 'customer' | 'deal' | 'contract',
   scopeId: string,
   customerKey?: string | null,
 ): {
@@ -3180,8 +3180,77 @@ export function resolveAnchorContracts(
   parentDeal: { id: string; code: string; name: string } | null
   targetContracts: EnrichedContract[]
   targetDealId: string | null
+  targetDealIds?: string[]
 } {
   const normalizedCustomer = customerKey ? normalizeCustomerKey(customerKey) : null
+
+  if (scopeKind === 'customer') {
+    const targetCustKey = normalizeCustomerKey(scopeId)
+    if (!targetCustKey || targetCustKey === ALL_CUSTOMERS_KEY) {
+      return {
+        found: false,
+        scopeLabel: scopeId,
+        customerName: null,
+        parentDeal: null,
+        targetContracts: [],
+        targetDealId: null,
+      }
+    }
+
+    let targetContracts: EnrichedContract[] = []
+    let dealIdList: string[] = []
+    if (
+      targetCustKey === STOCKPILE_PURCHASE_BUCKET_KEY ||
+      targetCustKey === PENDING_ATTRIBUTION_BUCKET_KEY
+    ) {
+      targetContracts = (graph.contractsByCustomerKey.get(targetCustKey) ?? []).filter(
+        (c) => c.contractKind === 'sale' || c.contractKind === 'purchase',
+      )
+      dealIdList = [...graph.dealPrimaryBucket.entries()]
+        .filter(([, bucket]) => bucket === targetCustKey)
+        .map(([did]) => did)
+    } else if (targetCustKey.startsWith('group:') || targetCustKey.startsWith('entity:')) {
+      const sales = graph.salesByCustomerKey.get(targetCustKey) ?? []
+      const dealIds = graph.dealIdsByCustomerKey.get(targetCustKey) ?? new Set<string>()
+      const purchases = collectCustomerPurchases(graph, targetCustKey, dealIds, sales)
+      const dedup = new Map<string, EnrichedContract>()
+      for (const s of sales) dedup.set(s.folioContractId, s)
+      for (const p of purchases) dedup.set(p.folioContractId, p)
+      targetContracts = [...dedup.values()]
+      dealIdList = [...dealIds]
+    } else {
+      return {
+        found: false,
+        scopeLabel: scopeId,
+        customerName: null,
+        parentDeal: null,
+        targetContracts: [],
+        targetDealId: null,
+      }
+    }
+
+    if (targetContracts.length === 0 && dealIdList.length === 0) {
+      return {
+        found: false,
+        scopeLabel: scopeId,
+        customerName: null,
+        parentDeal: null,
+        targetContracts: [],
+        targetDealId: null,
+      }
+    }
+
+    const custInfo = getCustomerDisplayInfo(targetCustKey, graph)
+    return {
+      found: true,
+      scopeLabel: `${custInfo.name} · 全部子业务`,
+      customerName: custInfo.name,
+      parentDeal: null,
+      targetContracts,
+      targetDealId: null,
+      targetDealIds: dealIdList,
+    }
+  }
 
   if (scopeKind === 'deal') {
     if (scopeId === UNGROUPED_SUB_BUSINESS_ID) {
@@ -3374,21 +3443,31 @@ export async function queryCustomerBusinessOrders(
   pool: Queryable,
   scope: CustomerBusinessScope,
   options: {
-    scopeKind: 'deal' | 'contract' | 'batch'
+    scopeKind: 'customer' | 'deal' | 'contract' | 'batch'
     scopeId: string
     customerKey?: string | null
   },
 ): Promise<CustomerBusinessOrdersPayload | null> {
   if (isScopeEmpty(scope)) return null
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope)) return null
+  if (options.scopeKind === 'customer') {
+    const normCust = normalizeCustomerKey(options.scopeId)
+    if (!normCust || normCust === ALL_CUSTOMERS_KEY) return null
+    if (!isCustomerKeyAllowedByScope(normCust, scope)) return null
+  }
+  const effectiveTargetCustKey =
+    options.scopeKind === 'customer' ? normalizeCustomerKey(options.scopeId) : (options.customerKey ?? null)
   const graph = await loadScopedGraph(pool, scope, 'all', {
     anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
     anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
     anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
-    targetCustomerKey: options.customerKey ?? null,
+    targetCustomerKey: effectiveTargetCustKey,
     skipFulfillmentAndCosts: true,
   })
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
+  if (options.scopeKind === 'customer' && !isCustomerKeyAllowedByScope(effectiveTargetCustKey, scope, graph)) {
+    return null
+  }
 
   const hasPactaAllocs = await safeCoreTableExists(pool, 'pacta', 'contract_allocations')
   const hasPactaLines = await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')
@@ -3766,7 +3845,15 @@ export async function queryCustomerBusinessOrders(
 
   // 2. Legacy public.executions (merge executionId into matching Pacta lines, append pure legacy executions)
   const seenExecIds = new Set<string>()
-  if (hasExecutions && (targetLegalIds.length > 0 || (options.scopeKind === 'deal' && anchor.targetDealId) || seenLineIds.size > 0)) {
+  const customerScopedDealIdsForExec =
+    options.scopeKind === 'customer' ? (anchor.targetDealIds ?? []).filter((did) => (graph.dealCustomerKeys.get(did)?.size ?? 0) <= 1) : []
+  if (
+    hasExecutions &&
+    (targetLegalIds.length > 0 ||
+      (options.scopeKind === 'deal' && anchor.targetDealId) ||
+      customerScopedDealIdsForExec.length > 0 ||
+      seenLineIds.size > 0)
+  ) {
     const execCols = await safeCoreTableColumns(pool, 'public', 'executions')
     const hasExecDeleted = execCols.has('deleted_at')
     const hasPactaLineCol = execCols.has('pacta_fulfillment_line_id')
@@ -3781,6 +3868,10 @@ export async function queryCustomerBusinessOrders(
     if (options.scopeKind === 'deal' && anchor.targetDealId) {
       params.push(anchor.targetDealId)
       conds.push(`deal_id = $${params.length}`)
+    } else if (customerScopedDealIdsForExec.length > 0) {
+      const start = params.length + 1
+      params.push(...customerScopedDealIdsForExec)
+      conds.push(`deal_id IN (${placeholders(customerScopedDealIdsForExec.length, start)})`)
     }
     if (hasPactaLineCol && seenLineIds.size > 0) {
       const lineArr = [...seenLineIds]
@@ -4208,21 +4299,31 @@ export async function queryCustomerBusinessCosts(
   pool: Queryable,
   scope: CustomerBusinessScope,
   options: {
-    scopeKind: 'deal' | 'contract' | 'batch'
+    scopeKind: 'customer' | 'deal' | 'contract' | 'batch'
     scopeId: string
     customerKey?: string | null
   },
 ): Promise<CustomerBusinessCostsPayload | null> {
   if (isScopeEmpty(scope)) return null
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope)) return null
+  if (options.scopeKind === 'customer') {
+    const normCust = normalizeCustomerKey(options.scopeId)
+    if (!normCust || normCust === ALL_CUSTOMERS_KEY) return null
+    if (!isCustomerKeyAllowedByScope(normCust, scope)) return null
+  }
+  const effectiveTargetCustKey =
+    options.scopeKind === 'customer' ? normalizeCustomerKey(options.scopeId) : (options.customerKey ?? null)
   const graph = await loadScopedGraph(pool, scope, 'all', {
     anchorContractId: options.scopeKind === 'contract' ? options.scopeId : null,
     anchorDealId: options.scopeKind === 'deal' ? options.scopeId : null,
     anchorBatchId: options.scopeKind === 'batch' ? options.scopeId : null,
-    targetCustomerKey: options.customerKey ?? null,
+    targetCustomerKey: effectiveTargetCustKey,
     skipFulfillmentAndCosts: true,
   })
   if (!isCustomerKeyAllowedByScope(options.customerKey, scope, graph)) return null
+  if (options.scopeKind === 'customer' && !isCustomerKeyAllowedByScope(effectiveTargetCustKey, scope, graph)) {
+    return null
+  }
 
   const hasPactaAllocs = await safeCoreTableExists(pool, 'pacta', 'contract_allocations')
   const hasPactaLines = await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')
@@ -4322,7 +4423,17 @@ export async function queryCustomerBusinessCosts(
     for (const row of r.rows) targetLineIds.add(String(row.fulfillment_line_id))
   }
 
-  if (hasExecutions && ((options.scopeKind !== 'batch' && (targetLegalIds.size > 0 || (options.scopeKind === 'deal' && anchor.targetDealId))) || targetLineIds.size > 0)) {
+  const customerScopedDealIdsForCost =
+    options.scopeKind === 'customer' ? (anchor.targetDealIds ?? []) : []
+
+  if (
+    hasExecutions &&
+    ((options.scopeKind !== 'batch' &&
+      (targetLegalIds.size > 0 ||
+        (options.scopeKind === 'deal' && anchor.targetDealId) ||
+        customerScopedDealIdsForCost.length > 0)) ||
+      targetLineIds.size > 0)
+  ) {
     const execCols = await safeCoreTableColumns(pool, 'public', 'executions')
     const hasExecDeleted = execCols.has('deleted_at')
     const hasPactaLineCol = execCols.has('pacta_fulfillment_line_id')
@@ -4338,6 +4449,15 @@ export async function queryCustomerBusinessCosts(
     if (options.scopeKind === 'deal' && anchor.targetDealId) {
       params.push(anchor.targetDealId)
       conds.push(`deal_id = $${params.length}`)
+    } else if (customerScopedDealIdsForCost.length > 0) {
+      const unslicedDealIds = customerScopedDealIdsForCost.filter(
+        (did) => (graph.dealCustomerKeys.get(did)?.size ?? 0) <= 1,
+      )
+      if (unslicedDealIds.length > 0) {
+        const start = params.length + 1
+        params.push(...unslicedDealIds)
+        conds.push(`deal_id IN (${placeholders(unslicedDealIds.length, start)})`)
+      }
     }
     if (hasPactaLineCol && targetLineIds.size > 0) {
       const arr = [...targetLineIds]
@@ -4367,12 +4487,20 @@ export async function queryCustomerBusinessCosts(
   // Collect deduplicated candidate cost item IDs from all 4 sources
   const matchedCostIds = new Set<string>()
 
-  // Source 1 (deal_id) — ONLY included when viewing a deal (never guesses contract split for deal bundle!)
+  // Source 1 (deal_id) — included for deal view and customer-wide view (never guesses contract split for single contract!)
   if (options.scopeKind === 'deal' && anchor.targetDealId) {
     const r = await pool.query<QueryResultRow & { id: string }>(
       `SELECT id FROM public.other_cost_items
        WHERE deal_id = $1 ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
       [anchor.targetDealId],
+    )
+    for (const row of r.rows) matchedCostIds.add(String(row.id))
+  } else if (options.scopeKind === 'customer' && customerScopedDealIdsForCost.length > 0) {
+    const r = await pool.query<QueryResultRow & { id: string }>(
+      `SELECT id FROM public.other_cost_items
+       WHERE deal_id IN (${placeholders(customerScopedDealIdsForCost.length)})
+         ${hasOciDeleted ? 'AND deleted_at IS NULL' : ''}`,
+      customerScopedDealIdsForCost,
     )
     for (const row of r.rows) matchedCostIds.add(String(row.id))
   }
@@ -4802,7 +4930,15 @@ export async function queryCustomerBusinessCosts(
       } else if (options.scopeKind === 'contract' && linkedContractKeys.size > 1) {
         // Multi-contract shared cost without per-contract split: show whole-bill effectiveAmount only; scopedAmount is null ('—')
         scopedAmountFen = null
-      } else if (options.scopeKind === 'deal' && hasExternalContractLink) {
+      } else if ((options.scopeKind === 'deal' || options.scopeKind === 'customer') && hasExternalContractLink) {
+        scopedAmountFen = null
+      } else if (
+        options.scopeKind === 'customer' &&
+        item.deal_id &&
+        linkedContractKeys.size === 0 &&
+        (graph.dealCustomerKeys.get(String(item.deal_id))?.size ?? 0) > 1
+      ) {
+        // Deal-level bundle cost on a multi-customer deal without order/contract split: never double-count into one customer
         scopedAmountFen = null
       } else {
         scopedAmountFen = entrySummary.effectiveFen

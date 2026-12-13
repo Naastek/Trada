@@ -547,5 +547,20 @@ describe('Pacta customer-business panorama routes & empty-scope security', () =>
       .query({ customerKey: 'group:grp-b', contractId: saleB.id })
       .expect(200)
     expect(adminFiltered.body.batches.map((b: { batchId: string }) => b.batchId)).toEqual([batchB.dispatchBatchId])
+
+    // [Item #22] Customer-level anchor HTTP route: authorized group returns 200 with shipToWarehouseName, unauthorized returns 404
+    const grpACustRes = await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'customer', anchorId: 'group:grp-a' })
+      .expect(200)
+    expect(grpACustRes.body.anchor.anchorKind).toBe('customer')
+    expect(grpACustRes.body.anchor.anchorId).toBe('group:grp-a')
+    expect(grpACustRes.body.fulfillmentHub.batches[0]?.shipToWarehouseName).toBeTruthy()
+    expect(grpACustRes.body.attribution.subBusinesses.map((s: { subBusinessId: string }) => s.subBusinessId)).toEqual(['deal-a1'])
+
+    await request(grpAApp)
+      .get('/api/customer-business/lineage')
+      .query({ anchorKind: 'customer', anchorId: 'group:grp-b' })
+      .expect(404)
   })
 })

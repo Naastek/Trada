@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   ArrowUpRight,
-  Building2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
-  GitBranch,
-  Layers,
-  MousePointerClick,
-  Package,
-  ReceiptText,
-  Truck,
-  Warehouse,
+  X,
 } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import {
@@ -22,17 +14,20 @@ import {
   formatQuantity,
 } from '@trada/ui/format'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import type {
-  CustomerBusinessApiClient,
-  CustomerBusinessLineagePayload,
-  LineageAnchorKind,
-  LineageCostBrief,
-  LineageDownstreamSaleNode,
-  LineageEdge,
-  LineageEvidenceKind,
-  LineageFulfillmentBatchNode,
-  LineageSubBusinessNode,
-  LineageUpstreamPurchaseNode,
+import {
+  ALL_CUSTOMERS_KEY,
+  PENDING_ATTRIBUTION_BUCKET_KEY,
+  STOCKPILE_PURCHASE_BUCKET_KEY,
+  type CustomerBusinessApiClient,
+  type CustomerBusinessLineagePayload,
+  type LineageAnchorKind,
+  type LineageCostBrief,
+  type LineageDownstreamSaleNode,
+  type LineageEdge,
+  type LineageFulfillmentBatchNode,
+  type LineageUpstreamPurchaseNode,
+  type PanoramaCostSummaryItem,
+  type PanoramaOrderContractAllocation,
 } from './types'
 import './styles.css'
 
@@ -53,32 +48,35 @@ export interface CustomerBusinessLineageCanvasProps {
   variant?: 'modal' | 'board'
   /** Keep-alive visibility flag */
   active?: boolean
+  /** Optional live search query for filtering displayed rows across all 3 columns */
+  searchQuery?: string
   emptyTitle?: string
   emptyMessage?: string
 }
 
-type ColumnIndex = 1 | 2 | 3 | 4
+type ColumnIndex = 1 | 2 | 3
 
 interface RelationBadge {
   text: string
-  tone: 'brand' | 'warning' | 'ok' | 'neutral'
+  tone: 'rel' | 'warning' | 'muted'
 }
 
-interface SelectionFilterResult {
+interface FocusGraphResult {
   selectedColumn: ColumnIndex
   selectedLabel: string
-  visibleUpstreamIds: Set<string>
-  visibleHubIds: Set<string>
-  visibleSaleIds: Set<string>
-  visibleSubIds: Set<string>
+  linkedIds: Set<string>
+  linkedSubBusinessIds: Set<string>
   relationBadges: Map<string, RelationBadge>
 }
 
-const EVIDENCE_META: Record<LineageEvidenceKind, { label: string; toneClass: string }> = {
-  fulfilled: { label: '已发货', toneClass: 'cbp-micro-tag--ok' },
-  supply_link: { label: '提前锁量（待发）', toneClass: 'cbp-micro-tag--warning' },
-  contract_link: { label: '已绑定采销单', toneClass: 'cbp-micro-tag--brand' },
-  same_deal: { label: '同业务采购', toneClass: '' },
+interface TonAccum {
+  priority: number
+  prefix: string
+  tone: 'rel' | 'warning' | 'muted'
+  sumTon: number
+  hasValidTon: boolean
+  hasUnknownTon: boolean
+  unit: string
 }
 
 const BORNE_BY_LABELS: Record<'company' | 'supplier' | 'customer', string> = {
@@ -110,132 +108,445 @@ const FULFILLMENT_STATUS_LABELS: Record<string, string> = {
   cancelled: '已取消',
 }
 
-function cleanRawEdgeQty(label: string | null): string | null {
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000
+}
+
+function fmtTon(n: number): string {
+  return formatQuantity(round3(n), { scale: 3, trimZeros: true, unit: '吨' })
+}
+
+function parseTonFromEdgeLabel(label: string | null): number | null {
   if (!label) return null
-  const trimmed = label.trim()
-  if (!trimmed) return null
-  if (trimmed === '计划预占' || trimmed === '合同关联' || trimmed === '归属' || trimmed === '覆盖不累加') {
-    return null
-  }
-  if (trimmed.startsWith('预占')) {
-    const rest = trimmed.replace(/^预占\s*/, '').trim()
-    return rest || null
-  }
-  return trimmed
+  const m = /^\s*(?:预占\s*)?(\d+(?:\.\d+)?)\s*吨\s*$/.exec(label.trim())
+  if (!m) return null
+  const val = Number(m[1])
+  return Number.isFinite(val) ? val : null
 }
 
-function buildCol1ToCol2Badge(
-  edge: LineageEdge,
-  upstreamNode: LineageUpstreamPurchaseNode | undefined,
-): RelationBadge {
-  const qty = cleanRawEdgeQty(edge.label)
-  if (edge.kind === 'supply_plan') {
-    return {
-      text: qty ? `从该采购单锁量 ${qty}` : '从该采购单提前锁量',
-      tone: 'warning',
-    }
-  }
-  if (edge.kind === 'contract_link') {
-    return { text: '与该采购单绑定', tone: 'brand' }
-  }
-  if (upstreamNode?.kind === 'warehouse_pool') {
-    return {
-      text: qty ? `从该仓库出货 ${qty}` : '从该仓库出货',
-      tone: 'brand',
-    }
-  }
-  return {
-    text: qty ? `从该采购单提货 ${qty}` : '从该采购单提货',
-    tone: 'brand',
-  }
+function allocPrimaryTon(alloc: PanoramaOrderContractAllocation): number | null {
+  const ton = alloc.receivedQtyTon ?? alloc.pickupQtyTon ?? alloc.orderedQtyTon
+  return ton !== null && Number.isFinite(ton) ? ton : null
 }
 
-function buildCol2ToCol1Badge(
-  edge: LineageEdge,
-  upstreamNode: LineageUpstreamPurchaseNode | undefined,
-): RelationBadge {
-  const qty = cleanRawEdgeQty(edge.label)
-  if (edge.kind === 'supply_plan') {
-    return {
-      text: qty ? `提前锁量供给 ${qty}` : '提前锁量来源',
-      tone: 'warning',
-    }
+function summarizeCostItemsByCurrency(
+  summary: PanoramaCostSummaryItem[],
+): Array<{ currency: string; amount: string }> {
+  const fenByCurrency = new Map<string, bigint>()
+  for (const item of summary) {
+    const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(item.totalScopedAmount.trim())
+    if (!m) continue
+    const sign = m[1] === '-' ? -1n : 1n
+    const whole = BigInt(m[2]!)
+    const frac = BigInt((m[3] ?? '').padEnd(2, '0'))
+    const fen = sign * (whole * 100n + frac)
+    fenByCurrency.set(item.currency, (fenByCurrency.get(item.currency) ?? 0n) + fen)
   }
-  if (edge.kind === 'contract_link') {
-    return { text: '绑定采购单', tone: 'brand' }
-  }
-  if (upstreamNode?.kind === 'warehouse_pool') {
-    return {
-      text: qty ? `本车从该仓出货 ${qty}` : '供本车现货出库',
-      tone: 'brand',
-    }
-  }
-  return {
-    text: qty ? `供本车 ${qty}` : '供本车货物',
-    tone: 'brand',
-  }
+  return [...fenByCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, fen]) => {
+      const neg = fen < 0n ? '-' : ''
+      const abs = fen < 0n ? -fen : fen
+      const whole = abs / 100n
+      const frac = (abs % 100n).toString().padStart(2, '0')
+      return { currency, amount: `${neg}${whole.toString()}.${frac}` }
+    })
 }
 
-function buildCol2ToCol3Badge(edge: LineageEdge): RelationBadge {
-  const qty = cleanRawEdgeQty(edge.label)
-  if (edge.kind === 'supply_plan') {
-    return {
-      text: qty ? `提前锁量 ${qty}` : '已提前锁量',
-      tone: 'warning',
-    }
+function formatAllocationDisplay(alloc: PanoramaOrderContractAllocation): string {
+  const label = alloc.contractTitle || alloc.contractCode || MISSING_VALUE
+  const ton = allocPrimaryTon(alloc)
+  if (ton !== null) {
+    return `${label}（${fmtTon(ton)}）`
   }
-  if (edge.kind === 'contract_link') {
-    return { text: '绑定销售单', tone: 'brand' }
+  const box = alloc.receivedBoxQty ?? alloc.pickupBoxQty ?? alloc.orderedBoxQty
+  if (box !== null && Number.isFinite(box)) {
+    return `${label}（${formatQuantity(box, { scale: 2, trimZeros: true })}）`
   }
-  return {
-    text: qty ? `本车送达 ${qty}` : '本车送往该合同',
-    tone: 'ok',
-  }
+  return label
 }
 
-function buildCol3ToCol2Badge(edge: LineageEdge): RelationBadge {
-  const qty = cleanRawEdgeQty(edge.label)
-  if (edge.kind === 'supply_plan') {
-    return {
-      text: qty ? `为该合同锁量 ${qty}` : '为该合同提前锁量',
-      tone: 'warning',
-    }
-  }
-  if (edge.kind === 'contract_link') {
-    return { text: '与该销售单绑定', tone: 'brand' }
-  }
-  return {
-    text: qty ? `送往该销售单 ${qty}` : '送往该销售单',
-    tone: 'ok',
-  }
+function getBatchStatusTone(status: string): 'ok' | 'brand' | 'muted' {
+  if (status === 'received' || status === 'completed') return 'ok'
+  if (status === 'dispatched' || status === 'partially_received') return 'brand'
+  return 'muted'
 }
 
-function buildCol3ToCol4Badge(edge: LineageEdge | undefined): RelationBadge {
-  if (!edge) return { text: '该合同所属业务', tone: 'ok' }
-  if (edge.label === '覆盖不累加') {
+function getSaleDefaultBadge(node: LineageDownstreamSaleNode): {
+  text: string
+  tone: 'ok' | 'brand' | 'warning' | 'muted'
+} {
+  if (node.addendumMode === 'override') {
     return { text: '改价/改量（替代原单）', tone: 'warning' }
   }
-  const qty = cleanRawEdgeQty(edge.label)
-  return {
-    text: qty ? `含该合同 ${qty}` : '该合同所属业务',
-    tone: 'ok',
+  if (node.addendumMode === 'incremental') {
+    return { text: '追加数量', tone: 'ok' }
   }
+  if (node.evidenceKind === 'fulfilled') {
+    if (node.receivedTon > 0 && node.inTransitTon > 0) {
+      return {
+        text: `实收 ${formatQuantity(node.receivedTon, { scale: 2, trimZeros: true })}t · 在途 ${formatQuantity(node.inTransitTon, { scale: 2, trimZeros: true })}t`,
+        tone: 'ok',
+      }
+    }
+    if (node.inTransitTon > 0) {
+      return { text: `在途 ${fmtTon(node.inTransitTon)}`, tone: 'ok' }
+    }
+    if (node.receivedTon > 0) {
+      return { text: `已实收 ${fmtTon(node.receivedTon)}`, tone: 'ok' }
+    }
+    return { text: '已发货', tone: 'ok' }
+  }
+  if (node.evidenceKind === 'supply_link') {
+    return { text: '提前锁量（待发）', tone: 'warning' }
+  }
+  if (node.evidenceKind === 'contract_link') {
+    return { text: '已绑定货源（待发）', tone: 'brand' }
+  }
+  if (node.isFrameworkUnlimited || node.documentNature === 'framework') {
+    return { text: '待排车 · 框架协议', tone: 'muted' }
+  }
+  return { text: '待排车', tone: 'muted' }
 }
 
-function buildCol4ToCol3Badge(edge: LineageEdge | undefined): RelationBadge {
-  if (!edge) return { text: '归属本业务', tone: 'ok' }
-  if (edge.label === '覆盖不累加') {
-    return { text: '改价/改量（替代原单）', tone: 'warning' }
+function getPurchaseDefaultBadge(
+  node: LineageUpstreamPurchaseNode,
+  linkedBatchCount: number,
+): { text: string; tone: 'ok' | 'brand' | 'warning' | 'muted' } {
+  if (node.kind === 'warehouse_pool') {
+    return linkedBatchCount > 0
+      ? { text: `现货出库 ${linkedBatchCount} 车`, tone: 'ok' }
+      : { text: '现货库存池', tone: 'brand' }
   }
-  const qty = cleanRawEdgeQty(edge.label)
-  return {
-    text: qty ? `归属本业务 · ${qty}` : '归属本业务',
-    tone: 'ok',
+  if (linkedBatchCount > 0) {
+    return { text: `已发 ${linkedBatchCount} 车`, tone: 'ok' }
   }
+  if (node.evidenceKind === 'fulfilled') {
+    return { text: '已发货', tone: 'ok' }
+  }
+  if (node.evidenceKind === 'supply_link') {
+    return { text: '提前锁量（待发）', tone: 'warning' }
+  }
+  if (node.evidenceKind === 'contract_link') {
+    return { text: '已绑定采销单', tone: 'brand' }
+  }
+  return { text: '待提货', tone: 'muted' }
 }
 
 function stopCardToggle(e: MouseEvent | KeyboardEvent) {
   e.stopPropagation()
+}
+
+function buildFocusGraph(
+  payload: CustomerBusinessLineagePayload,
+  selectedNodeId: string,
+): FocusGraphResult | null {
+  const upstreamById = new Map(payload.upstreamPurchases.map((u) => [u.nodeId, u]))
+  const batchById = new Map(payload.fulfillmentHub.batches.map((b) => [b.nodeId, b]))
+  const planById = new Map(payload.fulfillmentHub.supplyPlans.map((p) => [p.nodeId, p]))
+  const bridgeById = new Map(payload.fulfillmentHub.contractLinkBridges.map((c) => [c.nodeId, c]))
+  const saleById = new Map(payload.downstreamSales.map((s) => [s.nodeId, s]))
+
+  let selectedColumn: ColumnIndex | null = null
+  let selectedLabel = ''
+
+  if (upstreamById.has(selectedNodeId)) {
+    const u = upstreamById.get(selectedNodeId)!
+    selectedColumn = 1
+    selectedLabel = u.title || u.code
+  } else if (batchById.has(selectedNodeId)) {
+    const b = batchById.get(selectedNodeId)!
+    selectedColumn = 2
+    selectedLabel = b.shipToWarehouseName || b.batchCode
+  } else if (planById.has(selectedNodeId)) {
+    const p = planById.get(selectedNodeId)!
+    selectedColumn = 2
+    selectedLabel = `${p.productName}（提前锁量）`
+  } else if (bridgeById.has(selectedNodeId)) {
+    const c = bridgeById.get(selectedNodeId)!
+    selectedColumn = 2
+    selectedLabel = `${c.purchaseContractCode} ➔ ${c.salesContractCode}`
+  } else if (saleById.has(selectedNodeId)) {
+    const s = saleById.get(selectedNodeId)!
+    selectedColumn = 3
+    selectedLabel = s.title || s.code
+  }
+
+  if (selectedColumn === null) return null
+
+  // Index edges for fallback lookups (including warehouse pool direct edges & minimal mock payloads)
+  const edgesByFrom = new Map<string, LineageEdge[]>()
+  const edgesByTo = new Map<string, LineageEdge[]>()
+  for (const edge of payload.edges) {
+    const f = edgesByFrom.get(edge.fromNodeId) ?? []
+    f.push(edge)
+    edgesByFrom.set(edge.fromNodeId, f)
+    const t = edgesByTo.get(edge.toNodeId) ?? []
+    t.push(edge)
+    edgesByTo.set(edge.toNodeId, t)
+  }
+
+  // Extract authoritative per-batch upstream & downstream node maps (preserving null honesty on M:N or missing tonnage)
+  interface BatchConnectivity {
+    batch: LineageFulfillmentBatchNode
+    upstreamTons: Map<string, number | null>
+    downstreamTons: Map<string, number | null>
+    totalUpstreamCount: number
+    totalDownstreamCount: number
+  }
+
+  const batchConnMap = new Map<string, BatchConnectivity>()
+  for (const batch of payload.fulfillmentHub.batches) {
+    const upstreamTons = new Map<string, number | null>()
+    const upstreamHasUnknown = new Set<string>()
+    for (const pa of batch.purchaseAllocations) {
+      if (!pa.folioContractId) continue
+      const uid = `purchase:${pa.folioContractId}`
+      if (!upstreamById.has(uid)) continue
+      const ton = allocPrimaryTon(pa)
+      if (ton === null) {
+        upstreamHasUnknown.add(uid)
+        upstreamTons.set(uid, null)
+      } else if (!upstreamHasUnknown.has(uid)) {
+        upstreamTons.set(uid, round3((upstreamTons.get(uid) ?? 0) + ton))
+      }
+    }
+    for (const e of edgesByTo.get(batch.nodeId) ?? []) {
+      if (!upstreamById.has(e.fromNodeId)) continue
+      if (!upstreamTons.has(e.fromNodeId)) {
+        upstreamTons.set(e.fromNodeId, parseTonFromEdgeLabel(e.label))
+      }
+    }
+
+    const downstreamTons = new Map<string, number | null>()
+    const downstreamHasUnknown = new Set<string>()
+    for (const sa of batch.saleAllocations) {
+      if (!sa.folioContractId) continue
+      const sid = `sale:${sa.folioContractId}`
+      if (!saleById.has(sid)) continue
+      const ton = allocPrimaryTon(sa)
+      if (ton === null) {
+        downstreamHasUnknown.add(sid)
+        downstreamTons.set(sid, null)
+      } else if (!downstreamHasUnknown.has(sid)) {
+        downstreamTons.set(sid, round3((downstreamTons.get(sid) ?? 0) + ton))
+      }
+    }
+    for (const e of edgesByFrom.get(batch.nodeId) ?? []) {
+      if (!saleById.has(e.toNodeId)) continue
+      if (!downstreamTons.has(e.toNodeId)) {
+        downstreamTons.set(e.toNodeId, parseTonFromEdgeLabel(e.label))
+      }
+    }
+
+    batchConnMap.set(batch.nodeId, {
+      batch,
+      upstreamTons,
+      downstreamTons,
+      totalUpstreamCount: upstreamTons.size + batch.maskedPurchaseAllocationCount,
+      totalDownstreamCount: downstreamTons.size + batch.maskedSaleAllocationCount,
+    })
+  }
+
+  const linkedIds = new Set<string>()
+  const linkedSubBusinessIds = new Set<string>()
+  const accumMap = new Map<string, TonAccum>()
+
+  const recordLink = (
+    targetId: string,
+    priority: number,
+    prefix: string,
+    ton: number | null,
+    tone: 'rel' | 'warning' | 'muted' = 'rel',
+    unit = '吨',
+  ) => {
+    linkedIds.add(targetId)
+    const prev = accumMap.get(targetId)
+    if (!prev || priority > prev.priority) {
+      accumMap.set(targetId, {
+        priority,
+        prefix,
+        tone,
+        sumTon: ton !== null && Number.isFinite(ton) ? ton : 0,
+        hasValidTon: ton !== null && Number.isFinite(ton),
+        hasUnknownTon: priority === 3 && (ton === null || !Number.isFinite(ton)),
+        unit,
+      })
+      return
+    }
+    if (priority < prev.priority) return
+    // Same priority: accumulate tonnage strictly; if ANY edge has unknown (null) or mismatched unit, suppress fake partial sum
+    if (unit !== prev.unit || ton === null || !Number.isFinite(ton)) {
+      prev.hasUnknownTon = true
+    } else {
+      prev.sumTon = round3(prev.sumTon + ton)
+      prev.hasValidTon = true
+    }
+  }
+
+  const computePairTonOnBatch = (
+    conn: BatchConnectivity,
+    upstreamId: string,
+    saleId: string,
+  ): number | null => {
+    if (conn.totalUpstreamCount === 1) {
+      return conn.downstreamTons.get(saleId) ?? null
+    }
+    if (conn.totalDownstreamCount === 1) {
+      return conn.upstreamTons.get(upstreamId) ?? null
+    }
+    // True M:N split in the same batch: never guess partial pair tonnage
+    return null
+  }
+
+  if (selectedColumn === 1) {
+    const selectedUpstream = upstreamById.get(selectedNodeId)!
+    const isWh = selectedUpstream.kind === 'warehouse_pool'
+
+    for (const conn of batchConnMap.values()) {
+      if (!conn.upstreamTons.has(selectedNodeId)) continue
+      const uTon = conn.upstreamTons.get(selectedNodeId) ?? null
+      recordLink(conn.batch.nodeId, 3, isWh ? '出库' : '提货', uTon, 'rel')
+
+      for (const saleId of conn.downstreamTons.keys()) {
+        const pairTon = computePairTonOnBatch(conn, selectedNodeId, saleId)
+        recordLink(saleId, 3, '供货', pairTon, 'rel')
+        const sObj = saleById.get(saleId)
+        if (sObj) linkedSubBusinessIds.add(sObj.subBusinessId)
+      }
+    }
+
+    for (const sp of payload.fulfillmentHub.supplyPlans) {
+      if (sp.purchaseNodeId !== selectedNodeId) continue
+      const unit = sp.plannedUnit ?? ''
+      recordLink(sp.nodeId, 2, '锁量', sp.plannedQuantity, 'warning', unit)
+      const saleId = `sale:${sp.salesContractId}`
+      if (saleById.has(saleId)) {
+        recordLink(saleId, 2, '提前锁量', sp.plannedQuantity, 'warning', unit)
+        linkedSubBusinessIds.add(saleById.get(saleId)!.subBusinessId)
+      }
+    }
+
+    for (const clb of payload.fulfillmentHub.contractLinkBridges) {
+      if (clb.purchaseNodeId !== selectedNodeId) continue
+      recordLink(clb.nodeId, 1, '已绑定', null, 'rel')
+      const saleId = `sale:${clb.salesContractId}`
+      if (saleById.has(saleId)) {
+        recordLink(saleId, 1, '已绑定供货', null, 'rel')
+        linkedSubBusinessIds.add(saleById.get(saleId)!.subBusinessId)
+      }
+    }
+
+    if (linkedIds.size === 0 && selectedUpstream.evidenceKind === 'same_deal') {
+      const anchorDealId = payload.anchor.dealId
+      const matchingSales = anchorDealId
+        ? payload.downstreamSales.filter((s) => s.dealId === anchorDealId)
+        : payload.downstreamSales
+      const fallbackSales = matchingSales.length > 0 ? matchingSales : payload.downstreamSales
+      for (const s of fallbackSales) {
+        recordLink(s.nodeId, 0, '同业务待排车', null, 'muted')
+        linkedSubBusinessIds.add(s.subBusinessId)
+      }
+      if (linkedSubBusinessIds.size === 0 && anchorDealId) {
+        linkedSubBusinessIds.add(anchorDealId)
+      }
+    }
+  } else if (selectedColumn === 2) {
+    const conn = batchConnMap.get(selectedNodeId)
+    if (conn) {
+      for (const [uid, uTon] of conn.upstreamTons.entries()) {
+        const isWh = upstreamById.get(uid)?.kind === 'warehouse_pool'
+        recordLink(uid, 3, isWh ? '现货出库' : '供本车', uTon, 'rel')
+      }
+      for (const [sid, sTon] of conn.downstreamTons.entries()) {
+        recordLink(sid, 3, '本车送达', sTon, 'rel')
+        const sObj = saleById.get(sid)
+        if (sObj) linkedSubBusinessIds.add(sObj.subBusinessId)
+      }
+    } else if (planById.has(selectedNodeId)) {
+      const sp = planById.get(selectedNodeId)!
+      const unit = sp.plannedUnit ?? ''
+      if (sp.purchaseNodeId && upstreamById.has(sp.purchaseNodeId)) {
+        recordLink(sp.purchaseNodeId, 2, '锁量来源', sp.plannedQuantity, 'warning', unit)
+      }
+      const saleId = `sale:${sp.salesContractId}`
+      if (saleById.has(saleId)) {
+        recordLink(saleId, 2, '提前锁量', sp.plannedQuantity, 'warning', unit)
+        linkedSubBusinessIds.add(saleById.get(saleId)!.subBusinessId)
+      }
+    } else if (bridgeById.has(selectedNodeId)) {
+      const clb = bridgeById.get(selectedNodeId)!
+      if (upstreamById.has(clb.purchaseNodeId)) {
+        recordLink(clb.purchaseNodeId, 1, '绑定采购单', null, 'rel')
+      }
+      const saleId = `sale:${clb.salesContractId}`
+      if (saleById.has(saleId)) {
+        recordLink(saleId, 1, '绑定销售单', null, 'rel')
+        linkedSubBusinessIds.add(saleById.get(saleId)!.subBusinessId)
+      }
+    }
+  } else if (selectedColumn === 3) {
+    const selectedSale = saleById.get(selectedNodeId)!
+    linkedSubBusinessIds.add(selectedSale.subBusinessId)
+
+    for (const conn of batchConnMap.values()) {
+      if (!conn.downstreamTons.has(selectedNodeId)) continue
+      const sTon = conn.downstreamTons.get(selectedNodeId) ?? null
+      recordLink(conn.batch.nodeId, 3, '送达', sTon, 'rel')
+
+      for (const uid of conn.upstreamTons.keys()) {
+        const pairTon = computePairTonOnBatch(conn, uid, selectedNodeId)
+        const isWh = upstreamById.get(uid)?.kind === 'warehouse_pool'
+        recordLink(uid, 3, isWh ? '现货供货' : '源头供货', pairTon, 'rel')
+      }
+    }
+
+    for (const sp of payload.fulfillmentHub.supplyPlans) {
+      if (sp.salesContractId !== selectedSale.folioContractId) continue
+      const unit = sp.plannedUnit ?? ''
+      recordLink(sp.nodeId, 2, '提前锁量', sp.plannedQuantity, 'warning', unit)
+      if (sp.purchaseNodeId && upstreamById.has(sp.purchaseNodeId)) {
+        recordLink(sp.purchaseNodeId, 2, '锁量供货', sp.plannedQuantity, 'warning', unit)
+      }
+    }
+
+    for (const clb of payload.fulfillmentHub.contractLinkBridges) {
+      if (clb.salesContractId !== selectedSale.folioContractId) continue
+      recordLink(clb.nodeId, 1, '已绑定', null, 'rel')
+      if (upstreamById.has(clb.purchaseNodeId)) {
+        recordLink(clb.purchaseNodeId, 1, '已绑定货源', null, 'rel')
+      }
+    }
+
+    // Fallback: unshipped same_deal sale highlights same_deal purchases in the same deal
+    const hasUpstreamLink = [...linkedIds].some((id) => upstreamById.has(id))
+    if (!hasUpstreamLink) {
+      for (const u of payload.upstreamPurchases) {
+        if (u.evidenceKind === 'same_deal' && (!payload.anchor.dealId || selectedSale.dealId === payload.anchor.dealId)) {
+          recordLink(u.nodeId, 0, '同业务待排车', null, 'muted')
+        }
+      }
+    }
+  }
+
+  const relationBadges = new Map<string, RelationBadge>()
+  for (const [targetId, acc] of accumMap.entries()) {
+    let text = acc.prefix
+    if (acc.priority === 3 && acc.hasValidTon && !acc.hasUnknownTon) {
+      text = `${acc.prefix} ${fmtTon(acc.sumTon)}`
+    } else if (acc.priority === 2 && acc.hasValidTon && !acc.hasUnknownTon) {
+      text = `${acc.prefix} ${formatQuantity(acc.sumTon, { scale: 2, trimZeros: true, unit: acc.unit })}`
+    }
+    relationBadges.set(targetId, { text, tone: acc.tone })
+  }
+
+  return {
+    selectedColumn,
+    selectedLabel,
+    linkedIds,
+    linkedSubBusinessIds,
+    relationBadges,
+  }
 }
 
 export function CustomerBusinessLineageCanvas({
@@ -244,20 +555,20 @@ export function CustomerBusinessLineageCanvas({
   onSwitchAnchor,
   onPayloadLoaded,
   variant = 'modal',
+  searchQuery = '',
   emptyTitle = '暂无关联单据',
   emptyMessage = '当前筛选下没有找到关联的采购、发货或销售记录。',
 }: CustomerBusinessLineageCanvasProps) {
   const [payload, setPayload] = useState<CustomerBusinessLineagePayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [batchLimit, setBatchLimit] = useState(5)
+  const [batchLimit, setBatchLimit] = useState(10)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({})
   const [showHubCosts, setShowHubCosts] = useState(false)
 
   const anchorKey = anchor ? `${anchor.anchorKind}:${anchor.anchorId}:${anchor.customerKey ?? ''}` : ''
 
-  // Reset pagination, card selection & expansions when top-level anchor changes
   useEffect(() => {
     if (!anchorKey) {
       setPayload(null)
@@ -265,13 +576,12 @@ export function CustomerBusinessLineageCanvas({
       setSelectedNodeId(null)
       return
     }
-    setBatchLimit(5)
+    setBatchLimit(10)
     setSelectedNodeId(null)
     setExpandedCards({})
     setShowHubCosts(false)
   }, [anchorKey])
 
-  // Fetch lineage payload
   useEffect(() => {
     if (!anchor) return
     if (!api.fetchLineage) {
@@ -330,335 +640,109 @@ export function CustomerBusinessLineageCanvas({
     [toggleSelectNode],
   )
 
-  // Build Finder-style 4-column adjacency & directional filter state from payload.edges
-  const selectionFilter = useMemo<SelectionFilterResult | null>(() => {
+  const focusGraph = useMemo<FocusGraphResult | null>(() => {
     if (!payload || !selectedNodeId) return null
-
-    const upstreamById = new Map(payload.upstreamPurchases.map((u) => [u.nodeId, u]))
-    const batchById = new Map(payload.fulfillmentHub.batches.map((b) => [b.nodeId, b]))
-    const planById = new Map(payload.fulfillmentHub.supplyPlans.map((p) => [p.nodeId, p]))
-    const bridgeById = new Map(payload.fulfillmentHub.contractLinkBridges.map((c) => [c.nodeId, c]))
-    const saleById = new Map(payload.downstreamSales.map((s) => [s.nodeId, s]))
-    const subById = new Map(payload.attribution.subBusinesses.map((sub) => [sub.nodeId, sub]))
-
-    let selectedColumn: ColumnIndex | null = null
-    let selectedLabel = ''
-
-    if (upstreamById.has(selectedNodeId)) {
-      selectedColumn = 1
-      selectedLabel = upstreamById.get(selectedNodeId)!.code
-    } else if (batchById.has(selectedNodeId)) {
-      selectedColumn = 2
-      selectedLabel = batchById.get(selectedNodeId)!.batchCode
-    } else if (planById.has(selectedNodeId)) {
-      selectedColumn = 2
-      const plan = planById.get(selectedNodeId)!
-      selectedLabel = `${plan.productName}（提前锁量）`
-    } else if (bridgeById.has(selectedNodeId)) {
-      selectedColumn = 2
-      const bridge = bridgeById.get(selectedNodeId)!
-      selectedLabel = `${bridge.purchaseContractCode} ➔ ${bridge.salesContractCode}`
-    } else if (saleById.has(selectedNodeId)) {
-      selectedColumn = 3
-      selectedLabel = saleById.get(selectedNodeId)!.code
-    } else if (subById.has(selectedNodeId)) {
-      selectedColumn = 4
-      selectedLabel = subById.get(selectedNodeId)!.name
-    }
-
-    if (selectedColumn === null) return null
-
-    const edgesByFrom = new Map<string, LineageEdge[]>()
-    const edgesByTo = new Map<string, LineageEdge[]>()
-    const addEdgeIndex = (edge: LineageEdge) => {
-      const fromList = edgesByFrom.get(edge.fromNodeId) ?? []
-      fromList.push(edge)
-      edgesByFrom.set(edge.fromNodeId, fromList)
-
-      const toList = edgesByTo.get(edge.toNodeId) ?? []
-      toList.push(edge)
-      edgesByTo.set(edge.toNodeId, toList)
-    }
-
-    for (const edge of payload.edges) {
-      addEdgeIndex(edge)
-    }
-
-    // Ensure subBusinesses[].saleNodeIds attribution links exist even if mock payloads omit edges
-    for (const sub of payload.attribution.subBusinesses) {
-      for (const saleNodeId of sub.saleNodeIds) {
-        const already = (edgesByFrom.get(saleNodeId) ?? []).some((e) => e.toNodeId === sub.nodeId)
-        if (!already && saleById.has(saleNodeId)) {
-          addEdgeIndex({
-            id: `implicit:${saleNodeId}->${sub.nodeId}`,
-            fromNodeId: saleNodeId,
-            toNodeId: sub.nodeId,
-            kind: 'attribution',
-            label: null,
-          })
-        }
-      }
-    }
-
-    // Ensure supply plans & contract link bridges have structural fallback links
-    for (const sp of payload.fulfillmentHub.supplyPlans) {
-      if (sp.purchaseNodeId && upstreamById.has(sp.purchaseNodeId)) {
-        const hasIn = (edgesByFrom.get(sp.purchaseNodeId) ?? []).some((e) => e.toNodeId === sp.nodeId)
-        if (!hasIn) {
-          addEdgeIndex({
-            id: `implicit:${sp.purchaseNodeId}->${sp.nodeId}`,
-            fromNodeId: sp.purchaseNodeId,
-            toNodeId: sp.nodeId,
-            kind: 'supply_plan',
-            label: sp.plannedQuantity !== null ? `${sp.plannedQuantity}${sp.plannedUnit ?? ''}` : null,
-          })
-        }
-      }
-      const saleNodeId = `sale:${sp.salesContractId}`
-      if (saleById.has(saleNodeId)) {
-        const hasOut = (edgesByFrom.get(sp.nodeId) ?? []).some((e) => e.toNodeId === saleNodeId)
-        if (!hasOut) {
-          addEdgeIndex({
-            id: `implicit:${sp.nodeId}->${saleNodeId}`,
-            fromNodeId: sp.nodeId,
-            toNodeId: saleNodeId,
-            kind: 'supply_plan',
-            label: sp.plannedQuantity !== null ? `${sp.plannedQuantity}${sp.plannedUnit ?? ''}` : null,
-          })
-        }
-      }
-    }
-
-    for (const clb of payload.fulfillmentHub.contractLinkBridges) {
-      if (upstreamById.has(clb.purchaseNodeId)) {
-        const hasIn = (edgesByFrom.get(clb.purchaseNodeId) ?? []).some((e) => e.toNodeId === clb.nodeId)
-        if (!hasIn) {
-          addEdgeIndex({
-            id: `implicit:${clb.purchaseNodeId}->${clb.nodeId}`,
-            fromNodeId: clb.purchaseNodeId,
-            toNodeId: clb.nodeId,
-            kind: 'contract_link',
-            label: null,
-          })
-        }
-      }
-      const saleNodeId = `sale:${clb.salesContractId}`
-      if (saleById.has(saleNodeId)) {
-        const hasOut = (edgesByFrom.get(clb.nodeId) ?? []).some((e) => e.toNodeId === saleNodeId)
-        if (!hasOut) {
-          addEdgeIndex({
-            id: `implicit:${clb.nodeId}->${saleNodeId}`,
-            fromNodeId: clb.nodeId,
-            toNodeId: saleNodeId,
-            kind: 'contract_link',
-            label: null,
-          })
-        }
-      }
-    }
-
-    const visibleUpstreamIds = new Set<string>()
-    const visibleHubIds = new Set<string>()
-    const visibleSaleIds = new Set<string>()
-    const visibleSubIds = new Set<string>()
-    const relationBadges = new Map<string, RelationBadge>()
-
-    const isHubNode = (id: string) => batchById.has(id) || planById.has(id) || bridgeById.has(id)
-
-    if (selectedColumn === 1) {
-      // Selected column stays fully visible so user can click sibling purchase cards immediately
-      for (const u of payload.upstreamPurchases) visibleUpstreamIds.add(u.nodeId)
-
-      const selectedUpstream = upstreamById.get(selectedNodeId)
-      const outEdges = edgesByFrom.get(selectedNodeId) ?? []
-      for (const e of outEdges) {
-        if (!isHubNode(e.toNodeId)) continue
-        visibleHubIds.add(e.toNodeId)
-        relationBadges.set(e.toNodeId, buildCol1ToCol2Badge(e, selectedUpstream))
-      }
-
-      if (visibleHubIds.size > 0) {
-        for (const hubId of visibleHubIds) {
-          for (const e of edgesByFrom.get(hubId) ?? []) {
-            if (saleById.has(e.toNodeId)) {
-              visibleSaleIds.add(e.toNodeId)
-            }
-          }
-        }
-      } else if (selectedUpstream?.evidenceKind === 'same_deal') {
-        // same_deal purchase without dispatch/plan edges: keep same-deal sales and clarify no vehicle assigned
-        const anchorDealId = payload.anchor.dealId
-        const matchingSales = anchorDealId
-          ? payload.downstreamSales.filter((s) => s.dealId === anchorDealId)
-          : payload.downstreamSales
-        const fallbackSales = matchingSales.length > 0 ? matchingSales : payload.downstreamSales
-        for (const s of fallbackSales) {
-          visibleSaleIds.add(s.nodeId)
-          relationBadges.set(s.nodeId, { text: '同业务未指定车次', tone: 'neutral' })
-        }
-      }
-
-      for (const saleId of visibleSaleIds) {
-        for (const e of edgesByFrom.get(saleId) ?? []) {
-          if (subById.has(e.toNodeId)) {
-            visibleSubIds.add(e.toNodeId)
-          }
-        }
-      }
-      if (visibleSubIds.size === 0 && selectedUpstream?.evidenceKind === 'same_deal' && payload.anchor.dealId) {
-        const dealSub = payload.attribution.subBusinesses.find((sub) => sub.subBusinessId === payload.anchor.dealId)
-        if (dealSub) visibleSubIds.add(dealSub.nodeId)
-      }
-    } else if (selectedColumn === 2) {
-      for (const b of payload.fulfillmentHub.batches) visibleHubIds.add(b.nodeId)
-      for (const p of payload.fulfillmentHub.supplyPlans) visibleHubIds.add(p.nodeId)
-      for (const c of payload.fulfillmentHub.contractLinkBridges) visibleHubIds.add(c.nodeId)
-
-      for (const e of edgesByTo.get(selectedNodeId) ?? []) {
-        if (!upstreamById.has(e.fromNodeId)) continue
-        visibleUpstreamIds.add(e.fromNodeId)
-        relationBadges.set(e.fromNodeId, buildCol2ToCol1Badge(e, upstreamById.get(e.fromNodeId)))
-      }
-
-      for (const e of edgesByFrom.get(selectedNodeId) ?? []) {
-        if (!saleById.has(e.toNodeId)) continue
-        visibleSaleIds.add(e.toNodeId)
-        relationBadges.set(e.toNodeId, buildCol2ToCol3Badge(e))
-      }
-
-      for (const saleId of visibleSaleIds) {
-        for (const e of edgesByFrom.get(saleId) ?? []) {
-          if (subById.has(e.toNodeId)) {
-            visibleSubIds.add(e.toNodeId)
-          }
-        }
-      }
-    } else if (selectedColumn === 3) {
-      for (const s of payload.downstreamSales) visibleSaleIds.add(s.nodeId)
-
-      for (const e of edgesByTo.get(selectedNodeId) ?? []) {
-        if (!isHubNode(e.fromNodeId)) continue
-        visibleHubIds.add(e.fromNodeId)
-        relationBadges.set(e.fromNodeId, buildCol3ToCol2Badge(e))
-      }
-
-      for (const hubId of visibleHubIds) {
-        for (const e of edgesByTo.get(hubId) ?? []) {
-          if (upstreamById.has(e.fromNodeId)) {
-            visibleUpstreamIds.add(e.fromNodeId)
-          }
-        }
-      }
-
-      // If no direct fulfillment/plan upstream exists, keep same_deal purchases in the same deal with plain note
-      const selectedSale = saleById.get(selectedNodeId)
-      if (visibleUpstreamIds.size === 0 && selectedSale) {
-        for (const u of payload.upstreamPurchases) {
-          if (u.evidenceKind === 'same_deal' && (!payload.anchor.dealId || selectedSale.dealId === payload.anchor.dealId)) {
-            visibleUpstreamIds.add(u.nodeId)
-            relationBadges.set(u.nodeId, { text: '同业务未指定车次', tone: 'neutral' })
-          }
-        }
-      }
-
-      for (const e of edgesByFrom.get(selectedNodeId) ?? []) {
-        if (!subById.has(e.toNodeId)) continue
-        visibleSubIds.add(e.toNodeId)
-        relationBadges.set(e.toNodeId, buildCol3ToCol4Badge(e))
-      }
-    } else if (selectedColumn === 4) {
-      for (const sub of payload.attribution.subBusinesses) visibleSubIds.add(sub.nodeId)
-
-      for (const e of edgesByTo.get(selectedNodeId) ?? []) {
-        if (!saleById.has(e.fromNodeId)) continue
-        visibleSaleIds.add(e.fromNodeId)
-        relationBadges.set(e.fromNodeId, buildCol4ToCol3Badge(e))
-      }
-
-      for (const saleId of visibleSaleIds) {
-        for (const e of edgesByTo.get(saleId) ?? []) {
-          if (isHubNode(e.fromNodeId)) {
-            visibleHubIds.add(e.fromNodeId)
-          }
-        }
-      }
-
-      for (const hubId of visibleHubIds) {
-        for (const e of edgesByTo.get(hubId) ?? []) {
-          if (upstreamById.has(e.fromNodeId)) {
-            visibleUpstreamIds.add(e.fromNodeId)
-          }
-        }
-      }
-
-      const selectedSub = subById.get(selectedNodeId)
-      if (selectedSub && payload.anchor.dealId === selectedSub.subBusinessId) {
-        for (const u of payload.upstreamPurchases) {
-          if (u.evidenceKind === 'same_deal' && !visibleUpstreamIds.has(u.nodeId)) {
-            visibleUpstreamIds.add(u.nodeId)
-            relationBadges.set(u.nodeId, { text: '同业务未指定车次', tone: 'neutral' })
-          }
-        }
-      }
-    }
-
-    return {
-      selectedColumn,
-      selectedLabel,
-      visibleUpstreamIds,
-      visibleHubIds,
-      visibleSaleIds,
-      visibleSubIds,
-      relationBadges,
-    }
+    return buildFocusGraph(payload, selectedNodeId)
   }, [payload, selectedNodeId])
 
-  const visibleUpstreamPurchases = useMemo(() => {
-    if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 1) return payload.upstreamPurchases
-    return payload.upstreamPurchases.filter((u) => selectionFilter.visibleUpstreamIds.has(u.nodeId))
-  }, [payload, selectionFilter])
+  const kw = searchQuery.trim().toLowerCase()
 
-  const visibleBatches = useMemo(() => {
+  const filteredPurchases = useMemo(() => {
     if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 2) return payload.fulfillmentHub.batches
-    return payload.fulfillmentHub.batches.filter((b) => selectionFilter.visibleHubIds.has(b.nodeId))
-  }, [payload, selectionFilter])
+    if (!kw) return payload.upstreamPurchases
+    return payload.upstreamPurchases.filter((u) => {
+      const hay = [u.title, u.code, ...u.supplierNames, ...u.productNames].join(' ').toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [payload, kw])
 
-  const visibleSupplyPlans = useMemo(() => {
+  const filteredBatches = useMemo(() => {
     if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 2) return payload.fulfillmentHub.supplyPlans
-    return payload.fulfillmentHub.supplyPlans.filter((p) => selectionFilter.visibleHubIds.has(p.nodeId))
-  }, [payload, selectionFilter])
+    if (!kw) return payload.fulfillmentHub.batches
+    return payload.fulfillmentHub.batches.filter((b) => {
+      const hay = [
+        b.shipToWarehouseName ?? '',
+        b.batchCode,
+        b.productName,
+        b.vehicleNumber ?? '',
+        b.shipFromWarehouseName ?? '',
+        ...b.purchaseAllocations.map((a) => `${a.contractTitle ?? ''} ${a.contractCode ?? ''}`),
+        ...b.saleAllocations.map((a) => `${a.contractTitle ?? ''} ${a.contractCode ?? ''}`),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [payload, kw])
 
-  const visibleContractBridges = useMemo(() => {
+  const filteredSupplyPlans = useMemo(() => {
     if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 2) return payload.fulfillmentHub.contractLinkBridges
-    return payload.fulfillmentHub.contractLinkBridges.filter((c) => selectionFilter.visibleHubIds.has(c.nodeId))
-  }, [payload, selectionFilter])
+    if (!kw) return payload.fulfillmentHub.supplyPlans
+    return payload.fulfillmentHub.supplyPlans.filter((sp) => {
+      const hay = [sp.productName, sp.purchaseContractCode ?? '', sp.salesContractCode, sp.targetWarehouseName ?? '']
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [payload, kw])
 
-  const visibleDownstreamSales = useMemo(() => {
+  const filteredBridges = useMemo(() => {
     if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 3) return payload.downstreamSales
-    return payload.downstreamSales.filter((s) => selectionFilter.visibleSaleIds.has(s.nodeId))
-  }, [payload, selectionFilter])
+    if (!kw) return payload.fulfillmentHub.contractLinkBridges
+    return payload.fulfillmentHub.contractLinkBridges.filter((c) => {
+      const hay = `${c.purchaseContractCode} ${c.salesContractCode}`.toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [payload, kw])
 
-  const visibleSubBusinesses = useMemo(() => {
+  const filteredSales = useMemo(() => {
     if (!payload) return []
-    if (!selectionFilter || selectionFilter.selectedColumn === 4) return payload.attribution.subBusinesses
-    return payload.attribution.subBusinesses.filter((sub) => selectionFilter.visibleSubIds.has(sub.nodeId))
-  }, [payload, selectionFilter])
+    if (!kw) return payload.downstreamSales
+    return payload.downstreamSales.filter((s) => {
+      const hay = [s.title, s.code, ...s.customerEntityNames, ...s.productNames, s.dealName ?? '']
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [payload, kw])
 
-  const totalHubItems = useMemo(() => {
-    if (!payload) return 0
-    return (
-      payload.fulfillmentHub.batches.length +
-      payload.fulfillmentHub.supplyPlans.length +
-      payload.fulfillmentHub.contractLinkBridges.length
-    )
+  // Count how many batches touch each purchase/warehouse node for clean default status labels ("已发 2 车")
+  const batchCountByUpstreamId = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!payload) return map
+    for (const b of payload.fulfillmentHub.batches) {
+      const touched = new Set<string>()
+      for (const pa of b.purchaseAllocations) {
+        if (pa.folioContractId) touched.add(`purchase:${pa.folioContractId}`)
+      }
+      for (const e of payload.edges) {
+        if (e.toNodeId === b.nodeId && (e.fromNodeId.startsWith('purchase:') || e.fromNodeId.startsWith('warehouse:'))) {
+          touched.add(e.fromNodeId)
+        }
+      }
+      for (const uid of touched) {
+        map.set(uid, (map.get(uid) ?? 0) + 1)
+      }
+    }
+    return map
   }, [payload])
 
-  const visibleHubItemsCount = visibleBatches.length + visibleSupplyPlans.length + visibleContractBridges.length
+  const costCurrencySummary = useMemo(() => {
+    if (!payload) return []
+    return summarizeCostItemsByCurrency(payload.fulfillmentHub.costSummaryByBorneAndCurrency)
+  }, [payload])
+
+  const switchToCustomer = useCallback(
+    (customerKey: string, label: string) => {
+      onSwitchAnchor({
+        anchorKind: 'customer',
+        anchorId: customerKey,
+        label,
+        customerKey,
+      })
+    },
+    [onSwitchAnchor],
+  )
 
   const switchToContract = useCallback(
     (folioContractId: string, label: string) => {
@@ -696,41 +780,67 @@ export function CustomerBusinessLineageCanvas({
     [onSwitchAnchor, payload, anchor],
   )
 
-  const getCardStateClasses = (nodeId: string, col: ColumnIndex) => {
-    const isSelected = selectedNodeId === nodeId
-    const isSameColSibling = Boolean(selectionFilter && selectionFilter.selectedColumn === col && !isSelected)
-    const isLinkedTarget = Boolean(selectionFilter && selectionFilter.selectedColumn !== col)
-    return {
-      isSelected,
-      classNames: [
-        isSelected ? 'cbp-ln-card--selected' : '',
-        isSameColSibling ? 'cbp-ln-card--sibling-dim' : '',
-        isLinkedTarget ? 'cbp-ln-card--linked' : '',
-      ],
+  const getItemFocusClass = (nodeId: string): string => {
+    if (!focusGraph) return ''
+    if (selectedNodeId === nodeId) return 'is-selected'
+    return focusGraph.linkedIds.has(nodeId) ? 'is-linked' : 'is-dimmed'
+  }
+
+  const renderRightBadge = (
+    nodeId: string,
+    defaultText: string,
+    defaultTone: 'ok' | 'brand' | 'warning' | 'muted',
+  ) => {
+    if (selectedNodeId === nodeId) {
+      return (
+        <span className="cbp-ln-tag cbp-ln-tag--focus" data-testid={`cbp-ln-focus-badge-${nodeId}`}>
+          当前聚焦 ×
+        </span>
+      )
     }
+    const rel = focusGraph?.relationBadges.get(nodeId)
+    if (rel) {
+      return (
+        <span
+          className={`cbp-ln-tag cbp-ln-tag--${rel.tone}`}
+          data-testid={`cbp-ln-rel-badge-${nodeId}`}
+        >
+          {rel.text}
+        </span>
+      )
+    }
+    return <span className={`cbp-ln-tag cbp-ln-tag--${defaultTone}`}>{defaultText}</span>
   }
 
-  const renderRelationBanner = (nodeId: string) => {
-    const badge = selectionFilter?.relationBadges.get(nodeId)
-    if (!badge) return null
-    return (
-      <div
-        className={`cbp-ln-rel-badge cbp-ln-rel-badge--${badge.tone}`}
-        data-testid={`cbp-ln-rel-badge-${nodeId}`}
-      >
-        <span>{badge.text}</span>
-      </div>
-    )
-  }
-
-  const renderUpstreamCard = (node: LineageUpstreamPurchaseNode) => {
-    const ev = EVIDENCE_META[node.evidenceKind]
+  const renderUpstreamRow = (node: LineageUpstreamPurchaseNode) => {
     const addKey = `up-add:${node.nodeId}`
     const destKey = `up-dest:${node.nodeId}`
     const addOpen = Boolean(expandedCards[addKey])
     const destOpen = Boolean(expandedCards[destKey])
     const totalDestCount = node.otherDestinations.length + node.outOfScopeDestinationCount
-    const { isSelected, classNames } = getCardStateClasses(node.nodeId, 1)
+    const isSelected = selectedNodeId === node.nodeId
+    const focusClass = getItemFocusClass(node.nodeId)
+    const primaryTitle = node.title || node.code
+    const defaultBadge = getPurchaseDefaultBadge(node, batchCountByUpstreamId.get(node.nodeId) ?? 0)
+
+    const agreedLabel =
+      node.agreedTon !== null
+        ? fmtTon(node.agreedTon)
+        : node.agreedQuantity !== null && node.agreedUnit
+          ? formatQuantity(node.agreedQuantity, { scale: 2, trimZeros: true, unit: node.agreedUnit })
+          : MISSING_VALUE
+    const amountLabel =
+      node.totalTaxInclusiveAmount !== null && node.currency
+        ? formatMoney(node.totalTaxInclusiveAmount, { currency: node.currency, scale: 2 })
+        : MISSING_VALUE
+    const progressPct =
+      node.kind === 'purchase_contract' &&
+      node.agreedTon !== null &&
+      node.agreedTon > 0 &&
+      node.linkedFulfilledTon !== null &&
+      node.linkedFulfilledTon > 0
+        ? Math.min(100, Math.max(4, (node.linkedFulfilledTon / node.agreedTon) * 100))
+        : 0
 
     const hasActions =
       node.relatedAddendums.length > 0 ||
@@ -744,129 +854,111 @@ export function CustomerBusinessLineageCanvas({
         tabIndex={0}
         aria-pressed={isSelected}
         data-testid={`cbp-lineage-node-${node.nodeId}`}
+        data-card-id={node.nodeId}
         onClick={() => toggleSelectNode(node.nodeId)}
         onKeyDown={handleCardKeyDown(node.nodeId)}
-        className={[
-          'cbp-ln-card',
-          node.kind === 'warehouse_pool' ? 'cbp-ln-card--warehouse' : '',
-          ...classNames,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        className={['cbp-ln-item', focusClass].filter(Boolean).join(' ')}
       >
-        {renderRelationBanner(node.nodeId)}
-
-        <div className="cbp-ln-card__head">
-          <div className="cbp-ln-card__title-group">
-            {node.kind === 'warehouse_pool' ? (
-              <Warehouse size={14} className="cbp-ln-card__icon" aria-hidden="true" />
-            ) : (
-              <Package size={14} className="cbp-ln-card__icon" aria-hidden="true" />
-            )}
-            <span className="cbp-ln-card__code">{node.code}</span>
+        <div className="cbp-ln-item__top">
+          <div className="cbp-ln-item__title" title={primaryTitle}>
+            <span
+              className={`cbp-ln-role ${node.kind === 'warehouse_pool' ? 'cbp-ln-role--wh' : 'cbp-ln-role--pur'}`}
+              aria-hidden="true"
+            >
+              {node.kind === 'warehouse_pool' ? '仓' : '采'}
+            </span>
+            <span className="cbp-ln-item__title-text">{primaryTitle}</span>
           </div>
-          <div className="cbp-ln-card__badges">
-            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-            <span className={`cbp-micro-tag ${ev.toneClass}`}>{ev.label}</span>
+          <div className="cbp-ln-item__badge-slot">
+            {renderRightBadge(node.nodeId, defaultBadge.text, defaultBadge.tone)}
           </div>
         </div>
 
-        <div className="cbp-ln-card__title" title={node.title}>
-          {node.title}
+        <div className="cbp-ln-item__sub">
+          {node.kind === 'warehouse_pool' ? (
+            <span>自有现货库存池（未指定采购单）</span>
+          ) : (
+            <>
+              <span>供应商：{node.supplierNames.length > 0 ? node.supplierNames.join('、') : MISSING_VALUE}</span>
+              <span aria-hidden="true">·</span>
+              <span className="cbp-ln-mono">{node.code}</span>
+            </>
+          )}
         </div>
-
-        {node.supplierNames.length > 0 ? (
-          <div className="cbp-ln-card__meta">供应商：{node.supplierNames.join('、')}</div>
-        ) : null}
 
         {node.kind === 'purchase_contract' ? (
-          <div className="cbp-ln-kv-grid">
-            <div className="cbp-ln-kv">
-              <span>合同吨数</span>
-              <strong className="cbp-num">
-                {node.agreedTon !== null
-                  ? formatQuantity(node.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
-                  : node.agreedQuantity !== null && node.agreedUnit
-                    ? formatQuantity(node.agreedQuantity, { scale: 2, trimZeros: true, unit: node.agreedUnit })
-                    : MISSING_VALUE}
-              </strong>
-            </div>
-            <div className="cbp-ln-kv">
-              <span>合同金额</span>
-              <strong className="cbp-num">
-                {node.totalTaxInclusiveAmount !== null && node.currency
-                  ? formatMoney(node.totalTaxInclusiveAmount, { currency: node.currency, scale: 2 })
-                  : MISSING_VALUE}
-              </strong>
-            </div>
-          </div>
-        ) : (
-          <div className="cbp-ln-card__meta">仓库现货直发（未指定采购单）</div>
-        )}
-
-        {(node.linkedFulfilledTon !== null || node.linkedPlannedQty !== null) ? (
-          <div className="cbp-ln-card__subline">
-            {node.linkedFulfilledTon !== null ? (
-              <span>
-                已发货 <strong>{formatQuantity(node.linkedFulfilledTon, { scale: 3, trimZeros: true, unit: '吨' })}</strong>
+          <>
+            <div className="cbp-ln-item__metrics">
+              <span className="cbp-ln-item__metric-left">
+                <span>
+                  已提{' '}
+                  <strong className="cbp-num">
+                    {node.linkedFulfilledTon !== null ? fmtTon(node.linkedFulfilledTon) : MISSING_VALUE}
+                  </strong>
+                </span>
+                <span className="cbp-muted"> / 总额度 {agreedLabel}</span>
+                {node.linkedPlannedQty !== null ? (
+                  <span className="cbp-muted">
+                    {' '}
+                    · 提前锁量{' '}
+                    <strong className="cbp-num">
+                      {formatQuantity(node.linkedPlannedQty, {
+                        scale: 2,
+                        trimZeros: true,
+                        unit: node.linkedPlannedUnit ?? '',
+                      })}
+                    </strong>
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-            {node.linkedPlannedQty !== null ? (
-              <span>
-                提前锁量{' '}
-                <strong>
-                  {formatQuantity(node.linkedPlannedQty, {
-                    scale: 2,
-                    trimZeros: true,
-                    unit: node.linkedPlannedUnit ?? '',
-                  })}
-                </strong>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+              <strong className="cbp-num cbp-ln-item__amount">{amountLabel}</strong>
+            </div>
 
-        {node.evidenceKind === 'same_deal' ? (
-          <div className="cbp-ln-card__note">归在同一业务下，暂未指定具体供哪车</div>
+            {progressPct > 0 ? (
+              <div className="cbp-ln-item__bar" aria-hidden="true">
+                <i style={{ width: `${progressPct}%` }} />
+              </div>
+            ) : null}
+          </>
         ) : null}
 
         {hasActions ? (
-          <div className="cbp-ln-card__actions" onClick={stopCardToggle}>
+          <div className="cbp-ln-item__actions" onClick={stopCardToggle}>
             {node.relatedAddendums.length > 0 ? (
               <button
                 type="button"
-                className="cbp-ln-mini-btn"
+                className="cbp-ln-text-action"
                 onClick={(e) => {
                   stopCardToggle(e)
                   toggleCardSection(addKey)
                 }}
               >
-                {addOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                {addOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
                 <span>补充协议 ({node.relatedAddendums.length})</span>
               </button>
             ) : null}
             {totalDestCount > 0 ? (
               <button
                 type="button"
-                className="cbp-ln-mini-btn"
+                className="cbp-ln-text-action"
                 data-testid={`cbp-ln-dest-toggle-${node.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
                   toggleCardSection(destKey)
                 }}
               >
-                {destOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                {destOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
                 <span>看供给了谁 ({totalDestCount})</span>
               </button>
             ) : null}
             {!node.isAnchor && node.folioContractId ? (
               <button
                 type="button"
-                className="cbp-ln-switch-link"
+                className="cbp-ln-text-action cbp-ln-text-action--push"
                 data-testid={`cbp-ln-reanchor-${node.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
-                  switchToContract(node.folioContractId!, node.code)
+                  switchToContract(node.folioContractId!, node.title || node.code)
                 }}
               >
                 <span>切换到此单全貌</span>
@@ -877,21 +969,14 @@ export function CustomerBusinessLineageCanvas({
         ) : null}
 
         {addOpen && node.relatedAddendums.length > 0 ? (
-          <div className="cbp-ln-subtable" onClick={stopCardToggle}>
-            <div className="cbp-ln-subtable__head">主合同与补充协议</div>
+          <div className="cbp-ln-inline-expand" onClick={stopCardToggle}>
+            <div className="cbp-ln-inline-expand__head">主合同与补充协议</div>
             {node.relatedAddendums.map((add) => (
-              <div key={add.folioContractId} className="cbp-ln-subtable__row">
-                <div className="cbp-ln-subtable__main">
-                  <strong>{add.code}</strong>
-                  <span
-                    className={`cbp-micro-tag ${
-                      add.addendumMode === 'override'
-                        ? 'cbp-micro-tag--warning'
-                        : add.addendumMode === 'incremental'
-                          ? 'cbp-micro-tag--ok'
-                          : ''
-                    }`}
-                  >
+              <div key={add.folioContractId} className="cbp-ln-inline-expand__row">
+                <div className="cbp-ln-inline-expand__main">
+                  <span className="cbp-ln-mono">{add.code}</span>
+                  <span>{add.title}</span>
+                  <span className="cbp-muted">
                     {add.addendumMode === 'override'
                       ? '改价/改量（替代原单）'
                       : add.addendumMode === 'incremental'
@@ -899,11 +984,9 @@ export function CustomerBusinessLineageCanvas({
                         : '主合同'}
                   </span>
                 </div>
-                <div className="cbp-num">
-                  {add.agreedTon !== null
-                    ? formatQuantity(add.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
-                    : MISSING_VALUE}
-                </div>
+                <span className="cbp-num">
+                  {add.agreedTon !== null ? fmtTon(add.agreedTon) : MISSING_VALUE}
+                </span>
               </div>
             ))}
           </div>
@@ -911,33 +994,37 @@ export function CustomerBusinessLineageCanvas({
 
         {destOpen && totalDestCount > 0 ? (
           <div
-            className="cbp-ln-subtable"
+            className="cbp-ln-inline-expand"
             data-testid={`cbp-ln-dest-panel-${node.nodeId}`}
             onClick={stopCardToggle}
           >
-            <div className="cbp-ln-subtable__head">这份采购供给了哪些销售单</div>
+            <div className="cbp-ln-inline-expand__head">这份采购供给了哪些销售单</div>
             {node.otherDestinations.map((dest) => (
-              <div key={dest.folioContractId} className="cbp-ln-subtable__row">
-                <div className="cbp-ln-subtable__main">
+              <div key={dest.folioContractId} className="cbp-ln-inline-expand__row">
+                <div className="cbp-ln-inline-expand__main">
                   <button
                     type="button"
                     className="cbp-ln-link-btn"
                     onClick={(e) => {
                       stopCardToggle(e)
-                      switchToContract(dest.folioContractId, dest.code)
+                      switchToContract(dest.folioContractId, dest.title || dest.code)
                     }}
                   >
-                    {dest.code}
+                    {dest.title || dest.code}
                   </button>
                   <span className="cbp-muted">{dest.customerName || MISSING_VALUE}</span>
                 </div>
-                <div className="cbp-num">
+                <span className="cbp-num">
                   {dest.fulfilledTon !== null
-                    ? `已发货 ${formatQuantity(dest.fulfilledTon, { scale: 3, trimZeros: true, unit: '吨' })}`
+                    ? `已发货 ${fmtTon(dest.fulfilledTon)}`
                     : dest.plannedQuantity !== null
-                      ? `提前锁量 ${formatQuantity(dest.plannedQuantity, { scale: 2, trimZeros: true, unit: dest.plannedUnit ?? '' })}`
+                      ? `提前锁量 ${formatQuantity(dest.plannedQuantity, {
+                          scale: 2,
+                          trimZeros: true,
+                          unit: dest.plannedUnit ?? '',
+                        })}`
                       : '已绑定'}
-                </div>
+                </span>
               </div>
             ))}
             {node.outOfScopeDestinationCount > 0 ? (
@@ -951,16 +1038,57 @@ export function CustomerBusinessLineageCanvas({
     )
   }
 
-  const renderBatchCard = (batch: LineageFulfillmentBatchNode) => {
-    const splitKey = `batch-split:${batch.nodeId}`
-    const splitOpen = Boolean(expandedCards[splitKey])
-    const totalAllocs =
-      batch.purchaseAllocations.length +
-      batch.saleAllocations.length +
-      batch.maskedPurchaseAllocationCount +
-      batch.maskedSaleAllocationCount
-    const { isSelected, classNames } = getCardStateClasses(batch.nodeId, 2)
-    const hasActions = totalAllocs > 0 || batch.costCount > 0 || Boolean(!batch.isAnchor && batch.dispatchBatchId)
+  const renderBatchRow = (batch: LineageFulfillmentBatchNode) => {
+    const costKey = `batch-cost:${batch.nodeId}`
+    const costOpen = Boolean(expandedCards[costKey])
+    const isSelected = selectedNodeId === batch.nodeId
+    const focusClass = getItemFocusClass(batch.nodeId)
+
+    const isMaskedOnlySale =
+      batch.saleAllocations.length === 0 && batch.maskedSaleAllocationCount > 0
+    const warehouseTitle =
+      batch.shipToWarehouseName || (isMaskedOnlySale ? '其他客户收货仓' : '未填送货仓')
+    const orderedQtyText =
+      batch.orderedQtyTon !== null
+        ? fmtTon(batch.orderedQtyTon)
+        : batch.orderedBoxQty !== null
+          ? formatQuantity(batch.orderedBoxQty, {
+              scale: 2,
+              trimZeros: true,
+              unit: batch.packageUnit || '箱',
+            })
+          : MISSING_VALUE
+    const batchMainTitle = `${warehouseTitle} · ${orderedQtyText}`
+    const defaultStatusText = FULFILLMENT_STATUS_LABELS[batch.fulfillmentStatus] ?? batch.fulfillmentStatus
+    const defaultStatusTone = getBatchStatusTone(batch.fulfillmentStatus)
+
+    const purchaseLineParts: string[] = batch.purchaseAllocations.map(formatAllocationDisplay)
+    if (purchaseLineParts.length === 0 && batch.maskedPurchaseAllocationCount === 0) {
+      purchaseLineParts.push(
+        batch.shipFromWarehouseName ? `现货仓直发：${batch.shipFromWarehouseName}` : MISSING_VALUE,
+      )
+    }
+    if (batch.maskedPurchaseAllocationCount > 0) {
+      purchaseLineParts.push(`另拼 ${batch.maskedPurchaseAllocationCount} 笔其他客户采购`)
+    }
+
+    const saleLineParts: string[] = batch.saleAllocations.map(formatAllocationDisplay)
+    if (saleLineParts.length === 0 && batch.maskedSaleAllocationCount === 0) {
+      saleLineParts.push(MISSING_VALUE)
+    }
+    if (batch.maskedSaleAllocationCount > 0) {
+      saleLineParts.push(`另拼 ${batch.maskedSaleAllocationCount} 笔其他客户货物`)
+    }
+
+    const receivedText = batch.receivedQtyTon !== null ? fmtTon(batch.receivedQtyTon) : MISSING_VALUE
+    const costSummaryText =
+      batch.costCount > 0
+        ? batch.costsByCurrency.length > 0
+          ? `费用 ${batch.costsByCurrency.map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 })).join(' / ')}`
+          : `费用 ${batch.costCount} 笔`
+        : `费用 ${MISSING_VALUE}`
+
+    const hasActions = batch.costItems.length > 0 || Boolean(!batch.isAnchor && batch.dispatchBatchId)
 
     return (
       <article
@@ -969,91 +1097,84 @@ export function CustomerBusinessLineageCanvas({
         tabIndex={0}
         aria-pressed={isSelected}
         data-testid={`cbp-lineage-node-${batch.nodeId}`}
+        data-card-id={batch.nodeId}
         onClick={() => toggleSelectNode(batch.nodeId)}
         onKeyDown={handleCardKeyDown(batch.nodeId)}
-        className={['cbp-ln-card', ...classNames].filter(Boolean).join(' ')}
+        className={['cbp-ln-item', focusClass].filter(Boolean).join(' ')}
       >
-        {renderRelationBanner(batch.nodeId)}
-
-        <div className="cbp-ln-card__head">
-          <div className="cbp-ln-card__title-group">
-            <Truck size={14} className="cbp-ln-card__icon" aria-hidden="true" />
-            <span className="cbp-ln-card__code" title={batch.batchCode}>
-              {batch.batchCode}
+        <div className="cbp-ln-item__top">
+          <div className="cbp-ln-item__title" title={batchMainTitle}>
+            <span className="cbp-ln-role cbp-ln-role--bat" aria-hidden="true">
+              送
+            </span>
+            <span className="cbp-ln-item__title-text">
+              {warehouseTitle} · <span className="cbp-num">{orderedQtyText}</span>
             </span>
           </div>
-          <div className="cbp-ln-card__badges">
-            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-            <span className="cbp-micro-tag cbp-micro-tag--ok">
-              {FULFILLMENT_STATUS_LABELS[batch.fulfillmentStatus] ?? batch.fulfillmentStatus}
-            </span>
+          <div className="cbp-ln-item__badge-slot">
+            {renderRightBadge(batch.nodeId, defaultStatusText, defaultStatusTone)}
           </div>
         </div>
 
-        <div className="cbp-ln-card__meta">
+        <div className="cbp-ln-item__sub">
+          {batch.dispatchDate ? (
+            <>
+              <span>{formatDate(batch.dispatchDate, { timeZone: 'Asia/Shanghai' })}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
           <span>{batch.productName}</span>
-          {batch.dispatchDate ? <span>· {formatDate(batch.dispatchDate, { timeZone: 'Asia/Shanghai' })}</span> : null}
-          {batch.vehicleNumber ? <span>· {batch.vehicleNumber}</span> : null}
+          {batch.vehicleNumber ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>车牌 {batch.vehicleNumber}</span>
+            </>
+          ) : null}
+          <span aria-hidden="true">·</span>
+          <span className="cbp-ln-mono">{batch.batchCode}</span>
         </div>
 
-        <div className="cbp-ln-kv-grid">
-          <div className="cbp-ln-kv">
-            <span>下单 / 实收（吨）</span>
-            <strong className="cbp-num">
-              {batch.orderedQtyTon !== null
-                ? formatQuantity(batch.orderedQtyTon, { scale: 3, trimZeros: true })
-                : MISSING_VALUE}{' '}
-              /{' '}
-              {batch.receivedQtyTon !== null
-                ? formatQuantity(batch.receivedQtyTon, { scale: 3, trimZeros: true })
-                : MISSING_VALUE}
-            </strong>
+        <div className="cbp-ln-inline-route">
+          <div>
+            <span className="cbp-muted">买进合同：</span>
+            <span>{purchaseLineParts.join('、')}</span>
           </div>
-          <div className="cbp-ln-kv">
-            <span>涉及合同</span>
-            <strong className="cbp-num">
-              采 {batch.purchaseAllocations.length + batch.maskedPurchaseAllocationCount} · 销{' '}
-              {batch.saleAllocations.length + batch.maskedSaleAllocationCount}
-            </strong>
+          <div>
+            <span className="cbp-muted">卖出合同：</span>
+            <span>{saleLineParts.join('；')}</span>
           </div>
-        </div>
-
-        {batch.costCount > 0 ? (
-          <div className="cbp-ln-card__subline">
-            <ReceiptText size={12} aria-hidden="true" />
-            <span>
-              本车费用 {batch.costCount} 笔
-              {batch.costsByCurrency.length > 0
-                ? `（${batch.costsByCurrency.map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 })).join(' / ')}）`
-                : ''}
+          <div>
+            <span className="cbp-muted">实收 / 费用：</span>
+            <span className="cbp-num">
+              实收 {receivedText} · {costSummaryText}
             </span>
           </div>
-        ) : null}
+        </div>
 
         {hasActions ? (
-          <div className="cbp-ln-card__actions" onClick={stopCardToggle}>
-            {totalAllocs > 0 || batch.costCount > 0 ? (
+          <div className="cbp-ln-item__actions" onClick={stopCardToggle}>
+            {batch.costItems.length > 0 ? (
               <button
                 type="button"
-                className="cbp-ln-mini-btn"
+                className="cbp-ln-text-action"
                 data-testid={`cbp-ln-batch-split-toggle-${batch.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
-                  toggleCardSection(splitKey)
+                  toggleCardSection(costKey)
                 }}
               >
-                {splitOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                <span>看拼单与运费明细</span>
+                {costOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+                <span>费用明细 ({batch.costItems.length})</span>
               </button>
             ) : null}
             {!batch.isAnchor && batch.dispatchBatchId ? (
               <button
                 type="button"
-                className="cbp-ln-switch-link"
+                className="cbp-ln-text-action cbp-ln-text-action--push"
                 data-testid={`cbp-ln-reanchor-${batch.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
-                  switchToBatch(batch.dispatchBatchId!, batch.batchCode)
+                  switchToBatch(batch.dispatchBatchId!, batch.shipToWarehouseName || batch.batchCode)
                 }}
               >
                 <span>切换到此单全貌</span>
@@ -1063,135 +1184,66 @@ export function CustomerBusinessLineageCanvas({
           </div>
         ) : null}
 
-        {splitOpen ? (
+        {costOpen && batch.costItems.length > 0 ? (
           <div
-            className="cbp-ln-subtable"
+            className="cbp-ln-inline-expand"
             data-testid={`cbp-ln-batch-split-panel-${batch.nodeId}`}
             onClick={stopCardToggle}
           >
-            <div className="cbp-ln-subtable__head">对应采购单</div>
-            {batch.purchaseAllocations.length > 0 ? (
-              batch.purchaseAllocations.map((pa) => (
-                <div key={pa.allocationId} className="cbp-ln-subtable__row">
-                  <div className="cbp-ln-subtable__main">
-                    {pa.folioContractId && pa.contractCode ? (
-                      <button
-                        type="button"
-                        className="cbp-ln-link-btn"
-                        onClick={(e) => {
-                          stopCardToggle(e)
-                          switchToContract(pa.folioContractId!, pa.contractCode!)
-                        }}
-                      >
-                        {pa.contractCode}
-                      </button>
-                    ) : (
-                      <span>{pa.contractCode ?? MISSING_VALUE}</span>
-                    )}
-                    {pa.tierLabel ? <span className="cbp-micro-tag">{pa.tierLabel}</span> : null}
-                  </div>
-                  <div className="cbp-num">
-                    {pa.receivedQtyTon ?? pa.pickupQtyTon ?? pa.orderedQtyTon !== null
-                      ? formatQuantity(pa.receivedQtyTon ?? pa.pickupQtyTon ?? pa.orderedQtyTon!, {
-                          scale: 3,
-                          trimZeros: true,
-                          unit: '吨',
-                        })
-                      : MISSING_VALUE}
-                    {pa.amount && pa.currency
-                      ? ` · ${formatMoney(pa.amount, { currency: pa.currency, scale: 2 })}`
-                      : ''}
-                  </div>
+            <div className="cbp-ln-inline-expand__head">本车运费与杂费</div>
+            {batch.costItems.map((ci) => (
+              <div key={ci.id} className="cbp-ln-inline-expand__row">
+                <div className="cbp-ln-inline-expand__main">
+                  <span className="cbp-ln-mono">{ci.code || ci.label}</span>
+                  <span>{COST_TYPE_LABELS[ci.costType] ?? ci.costType}</span>
+                  <span className="cbp-muted">{BORNE_BY_LABELS[ci.borneBy]}承担</span>
                 </div>
-              ))
-            ) : batch.maskedPurchaseAllocationCount === 0 ? (
-              <div className="cbp-ln-subtable__empty">
-                {batch.shipFromWarehouseName ? `从仓库现货直接发出：${batch.shipFromWarehouseName}` : '未指定采购单'}
+                <strong className="cbp-num">
+                  {ci.scopedAmount !== null
+                    ? formatMoney(ci.scopedAmount, { currency: ci.currency, scale: 2 })
+                    : MISSING_VALUE}
+                </strong>
               </div>
-            ) : null}
-            {batch.maskedPurchaseAllocationCount > 0 ? (
-              <div className="cbp-ln-masked-note">
-                同车另拼有 {batch.maskedPurchaseAllocationCount} 笔其他客户货物
-              </div>
-            ) : null}
-
-            <div className="cbp-ln-subtable__head" style={{ marginTop: 6 }}>
-              对应销售单
-            </div>
-            {batch.saleAllocations.length > 0 ? (
-              batch.saleAllocations.map((sa) => (
-                <div key={sa.allocationId} className="cbp-ln-subtable__row">
-                  <div className="cbp-ln-subtable__main">
-                    {sa.folioContractId && sa.contractCode ? (
-                      <button
-                        type="button"
-                        className="cbp-ln-link-btn"
-                        onClick={(e) => {
-                          stopCardToggle(e)
-                          switchToContract(sa.folioContractId!, sa.contractCode!)
-                        }}
-                      >
-                        {sa.contractCode}
-                      </button>
-                    ) : (
-                      <span>{sa.contractCode ?? MISSING_VALUE}</span>
-                    )}
-                    {sa.tierLabel ? <span className="cbp-micro-tag">{sa.tierLabel}</span> : null}
-                  </div>
-                  <div className="cbp-num">
-                    {sa.receivedQtyTon ?? sa.pickupQtyTon ?? sa.orderedQtyTon !== null
-                      ? formatQuantity(sa.receivedQtyTon ?? sa.pickupQtyTon ?? sa.orderedQtyTon!, {
-                          scale: 3,
-                          trimZeros: true,
-                          unit: '吨',
-                        })
-                      : MISSING_VALUE}
-                    {sa.amount && sa.currency
-                      ? ` · ${formatMoney(sa.amount, { currency: sa.currency, scale: 2 })}`
-                      : ''}
-                  </div>
-                </div>
-              ))
-            ) : batch.maskedSaleAllocationCount === 0 ? (
-              <div className="cbp-ln-subtable__empty">未指定销售单</div>
-            ) : null}
-            {batch.maskedSaleAllocationCount > 0 ? (
-              <div className="cbp-ln-masked-note">
-                同车另拼有 {batch.maskedSaleAllocationCount} 笔其他客户货物
-              </div>
-            ) : null}
-
-            {batch.costItems.length > 0 ? (
-              <>
-                <div className="cbp-ln-subtable__head" style={{ marginTop: 6 }}>
-                  本车运费与杂费
-                </div>
-                {batch.costItems.map((ci) => (
-                  <div key={ci.id} className="cbp-ln-subtable__row">
-                    <div className="cbp-ln-subtable__main">
-                      <span>{COST_TYPE_LABELS[ci.costType] ?? ci.costType}</span>
-                      <span className="cbp-muted">{ci.code || ci.label}</span>
-                    </div>
-                    <div className="cbp-num">
-                      {ci.scopedAmount !== null
-                        ? formatMoney(ci.scopedAmount, { currency: ci.currency, scale: 2 })
-                        : MISSING_VALUE}
-                    </div>
-                  </div>
-                ))}
-              </>
-            ) : null}
+            ))}
           </div>
         ) : null}
       </article>
     )
   }
 
-  const renderSaleCard = (node: LineageDownstreamSaleNode) => {
+  const renderSaleRow = (node: LineageDownstreamSaleNode) => {
     const addKey = `sale-add:${node.nodeId}`
     const addOpen = Boolean(expandedCards[addKey])
-    const ev = EVIDENCE_META[node.evidenceKind]
-    const { isSelected, classNames } = getCardStateClasses(node.nodeId, 3)
+    const isSelected = selectedNodeId === node.nodeId
+    const focusClass = getItemFocusClass(node.nodeId)
+    const primaryTitle = node.title || node.code
+    const defaultBadge = getSaleDefaultBadge(node)
+
+    const agreedLabel =
+      node.agreedTon !== null
+        ? fmtTon(node.agreedTon)
+        : node.isFrameworkUnlimited
+          ? '框架不限量'
+          : node.agreedQuantity !== null && node.agreedUnit
+            ? formatQuantity(node.agreedQuantity, { scale: 2, trimZeros: true, unit: node.agreedUnit })
+            : MISSING_VALUE
+    const amountLabel =
+      node.totalTaxInclusiveAmount !== null && node.currency
+        ? formatMoney(node.totalTaxInclusiveAmount, { currency: node.currency, scale: 2 })
+        : MISSING_VALUE
+    const isUnshipped =
+      node.orderCount === 0 &&
+      node.inTransitTon === 0 &&
+      node.receivedTon === 0 &&
+      node.pendingPickupTon === 0
+    const isUnshippedFramework =
+      isUnshipped && (node.isFrameworkUnlimited || node.documentNature === 'framework')
+    const fulfilledCombined = node.inTransitTon + node.receivedTon
+    const progressPct =
+      !isUnshipped && node.agreedTon !== null && node.agreedTon > 0 && fulfilledCombined > 0
+        ? Math.min(100, Math.max(4, (fulfilledCombined / node.agreedTon) * 100))
+        : 0
+
     const hasActions = node.relatedAddendums.length > 0 || !node.isAnchor
 
     return (
@@ -1201,93 +1253,81 @@ export function CustomerBusinessLineageCanvas({
         tabIndex={0}
         aria-pressed={isSelected}
         data-testid={`cbp-lineage-node-${node.nodeId}`}
+        data-card-id={node.nodeId}
         onClick={() => toggleSelectNode(node.nodeId)}
         onKeyDown={handleCardKeyDown(node.nodeId)}
-        className={['cbp-ln-card', ...classNames].filter(Boolean).join(' ')}
+        className={['cbp-ln-item', focusClass].filter(Boolean).join(' ')}
       >
-        {renderRelationBanner(node.nodeId)}
-
-        <div className="cbp-ln-card__head">
-          <div className="cbp-ln-card__title-group">
-            <Layers size={14} className="cbp-ln-card__icon" aria-hidden="true" />
-            <span className="cbp-ln-card__code">{node.code}</span>
+        <div className="cbp-ln-item__top">
+          <div className="cbp-ln-item__title" title={primaryTitle}>
+            <span className="cbp-ln-role cbp-ln-role--sal" aria-hidden="true">
+              销
+            </span>
+            <span className="cbp-ln-item__title-text">{primaryTitle}</span>
           </div>
-          <div className="cbp-ln-card__badges">
-            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-            {node.addendumMode === 'override' ? (
-              <span className="cbp-micro-tag cbp-micro-tag--warning">改价/改量（替代原单）</span>
-            ) : node.addendumMode === 'incremental' ? (
-              <span className="cbp-micro-tag cbp-micro-tag--ok">追加数量</span>
+          <div className="cbp-ln-item__badge-slot">
+            {renderRightBadge(node.nodeId, defaultBadge.text, defaultBadge.tone)}
+          </div>
+        </div>
+
+        <div className="cbp-ln-item__sub">
+          <span>买方：{node.customerEntityNames.length > 0 ? node.customerEntityNames.join('、') : MISSING_VALUE}</span>
+          <span aria-hidden="true">·</span>
+          <span className="cbp-ln-mono">{node.code}</span>
+        </div>
+
+        <div className="cbp-ln-item__metrics">
+          <span className="cbp-ln-item__metric-left">
+            {isUnshippedFramework ? (
+              <span className="cbp-muted">尚无排车发货记录（框架待排车）</span>
+            ) : isUnshipped ? (
+              <span className="cbp-muted">尚无排车发货记录 · 约定 {agreedLabel}</span>
             ) : (
-              <span className={`cbp-micro-tag ${ev.toneClass}`}>{ev.label}</span>
+              <>
+                <span>
+                  在途 <strong className="cbp-num">{fmtTon(node.inTransitTon)}</strong>
+                </span>
+                <span>
+                  {' '}
+                  · 实收 <strong className="cbp-num">{fmtTon(node.receivedTon)}</strong>
+                </span>
+                <span className="cbp-muted"> / {agreedLabel}</span>
+              </>
             )}
+          </span>
+          <strong className="cbp-num cbp-ln-item__amount">{amountLabel}</strong>
+        </div>
+
+        {progressPct > 0 ? (
+          <div className="cbp-ln-item__bar" aria-hidden="true">
+            <i style={{ width: `${progressPct}%` }} />
           </div>
-        </div>
-
-        <div className="cbp-ln-card__title" title={node.title}>
-          {node.title}
-        </div>
-
-        {node.customerEntityNames.length > 0 ? (
-          <div className="cbp-ln-card__meta">签约客户：{node.customerEntityNames.join('、')}</div>
         ) : null}
 
-        <div className="cbp-ln-kv-grid">
-          <div className="cbp-ln-kv">
-            <span>合同吨数</span>
-            <strong className="cbp-num">
-              {node.agreedTon !== null
-                ? formatQuantity(node.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
-                : node.isFrameworkUnlimited
-                  ? '框架不限量'
-                  : MISSING_VALUE}
-            </strong>
-          </div>
-          <div className="cbp-ln-kv">
-            <span>合同金额</span>
-            <strong className="cbp-num">
-              {node.totalTaxInclusiveAmount !== null && node.currency
-                ? formatMoney(node.totalTaxInclusiveAmount, { currency: node.currency, scale: 2 })
-                : MISSING_VALUE}
-            </strong>
-          </div>
-        </div>
-
-        <div className="cbp-ln-card__subline">
-          <span>
-            待提 / 在途 / 实收：
-            <strong className="cbp-num">
-              {formatQuantity(node.pendingPickupTon, { scale: 2, trimZeros: true })} /{' '}
-              {formatQuantity(node.inTransitTon, { scale: 2, trimZeros: true })} /{' '}
-              {formatQuantity(node.receivedTon, { scale: 2, trimZeros: true })} 吨
-            </strong>
-          </span>
-        </div>
-
         {hasActions ? (
-          <div className="cbp-ln-card__actions" onClick={stopCardToggle}>
+          <div className="cbp-ln-item__actions" onClick={stopCardToggle}>
             {node.relatedAddendums.length > 0 ? (
               <button
                 type="button"
-                className="cbp-ln-mini-btn"
+                className="cbp-ln-text-action"
                 data-testid={`cbp-ln-addendum-toggle-${node.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
                   toggleCardSection(addKey)
                 }}
               >
-                {addOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                {addOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
                 <span>补充协议 ({node.relatedAddendums.length})</span>
               </button>
             ) : null}
             {!node.isAnchor ? (
               <button
                 type="button"
-                className="cbp-ln-switch-link"
+                className="cbp-ln-text-action cbp-ln-text-action--push"
                 data-testid={`cbp-ln-reanchor-${node.nodeId}`}
                 onClick={(e) => {
                   stopCardToggle(e)
-                  switchToContract(node.folioContractId, node.code)
+                  switchToContract(node.folioContractId, node.title || node.code)
                 }}
               >
                 <span>切换到此单全貌</span>
@@ -1299,33 +1339,25 @@ export function CustomerBusinessLineageCanvas({
 
         {addOpen && node.relatedAddendums.length > 0 ? (
           <div
-            className="cbp-ln-subtable"
+            className="cbp-ln-inline-expand"
             data-testid={`cbp-ln-addendum-panel-${node.nodeId}`}
             onClick={stopCardToggle}
           >
-            <div className="cbp-ln-subtable__head">主合同与补充协议</div>
+            <div className="cbp-ln-inline-expand__head">主合同与补充协议</div>
             {node.relatedAddendums.map((add) => (
-              <div key={add.folioContractId} className="cbp-ln-subtable__row">
-                <div className="cbp-ln-subtable__main">
+              <div key={add.folioContractId} className="cbp-ln-inline-expand__row">
+                <div className="cbp-ln-inline-expand__main">
                   <button
                     type="button"
                     className="cbp-ln-link-btn"
                     onClick={(e) => {
                       stopCardToggle(e)
-                      switchToContract(add.folioContractId, add.code)
+                      switchToContract(add.folioContractId, add.title || add.code)
                     }}
                   >
-                    {add.code}
+                    {add.title || add.code}
                   </button>
-                  <span
-                    className={`cbp-micro-tag ${
-                      add.addendumMode === 'override'
-                        ? 'cbp-micro-tag--warning'
-                        : add.addendumMode === 'incremental'
-                          ? 'cbp-micro-tag--ok'
-                          : ''
-                    }`}
-                  >
+                  <span className="cbp-muted">
                     {add.addendumMode === 'override'
                       ? '改价/改量（替代原单）'
                       : add.addendumMode === 'incremental'
@@ -1333,14 +1365,12 @@ export function CustomerBusinessLineageCanvas({
                         : '主合同'}
                   </span>
                 </div>
-                <div className="cbp-num">
-                  {add.agreedTon !== null
-                    ? formatQuantity(add.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
-                    : MISSING_VALUE}
+                <span className="cbp-num">
+                  {add.agreedTon !== null ? fmtTon(add.agreedTon) : MISSING_VALUE}
                   {add.totalTaxInclusiveAmount && add.currency
                     ? ` · ${formatMoney(add.totalTaxInclusiveAmount, { currency: add.currency, scale: 2 })}`
                     : ''}
-                </div>
+                </span>
               </div>
             ))}
           </div>
@@ -1349,313 +1379,63 @@ export function CustomerBusinessLineageCanvas({
     )
   }
 
-  const renderSubBusinessCard = (sub: LineageSubBusinessNode) => {
-    const ledgerKey = `sub-ledger:${sub.nodeId}`
-    const ledgerOpen = Boolean(expandedCards[ledgerKey])
-    const { isSelected, classNames } = getCardStateClasses(sub.nodeId, 4)
-    const sharePct =
-      sub.saleTonSharePercent !== null ? Math.max(0, Math.min(100, sub.saleTonSharePercent)) : null
-
+  const renderCostDrawerRow = (cost: LineageCostBrief) => {
+    const targetText =
+      cost.allocationLines.length > 0
+        ? cost.allocationLines
+            .map((al) => {
+              const code = al.batchCode || MISSING_VALUE
+              return al.contractCodes.length > 0 ? `${code}（${al.contractCodes.join('、')}）` : code
+            })
+            .join('；')
+        : cost.sourceScope === 'deal_bundle'
+          ? '整块业务公摊'
+          : '单合同费用'
     return (
-      <article
-        key={sub.nodeId}
-        role="button"
-        tabIndex={0}
-        aria-pressed={isSelected}
-        data-testid={`cbp-lineage-node-${sub.nodeId}`}
-        onClick={() => toggleSelectNode(sub.nodeId)}
-        onKeyDown={handleCardKeyDown(sub.nodeId)}
-        className={['cbp-ln-card', ...classNames].filter(Boolean).join(' ')}
-      >
-        {renderRelationBanner(sub.nodeId)}
-
-        <div className="cbp-ln-card__head">
-          <div className="cbp-ln-card__title-group">
-            <GitBranch size={14} className="cbp-ln-card__icon" aria-hidden="true" />
-            <span className="cbp-ln-card__code">{sub.name}</span>
-          </div>
-          <div className="cbp-ln-card__badges">
-            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-            {sub.isVirtual ? <span className="cbp-micro-tag">零散单据</span> : null}
-          </div>
-        </div>
-
-        <div className="cbp-ln-card__meta">
-          {sub.code ? <span>{sub.code} · </span> : null}
-          <span>
-            销售 {sub.saleContractCount} 份 · 采购 {sub.purchaseContractCount} 份
+      <div key={cost.id} className="cbp-ln-cost-drawer__item">
+        <div className="cbp-ln-cost-drawer__row">
+          <span className="cbp-ln-mono">{cost.code || cost.label}</span>
+          <strong>{COST_TYPE_LABELS[cost.costType] ?? cost.costType}</strong>
+          <span className="cbp-ln-cost-drawer__target" title={targetText}>
+            {targetText}
           </span>
-          {sub.ownerDisplayName ? <span> · {sub.ownerDisplayName}</span> : null}
-        </div>
-
-        <div className="cbp-ln-share-block">
-          <div className="cbp-ln-share-block__row">
-            <span>
-              合同吨数{' '}
-              <strong className="cbp-num">
-                {sub.saleTon !== null
-                  ? formatQuantity(sub.saleTon, { scale: 3, trimZeros: true, unit: '吨' })
-                  : MISSING_VALUE}
-              </strong>
-            </span>
-            <strong className="cbp-ln-share-block__pct cbp-num">
-              {sharePct !== null
-                ? `占该客户 ${formatPercent(sub.saleTonSharePercent!, { scale: 1, input: 'percent' })}`
-                : `占该客户 ${MISSING_VALUE}`}
-            </strong>
-          </div>
-          {sharePct !== null ? (
-            <div className="cbp-ln-share-bar" aria-hidden="true">
-              <div className="cbp-ln-share-bar__fill" style={{ width: `${sharePct}%` }} />
-            </div>
-          ) : null}
-        </div>
-
-        <div className="cbp-ln-kv-single">
-          <span>销售金额</span>
-          <strong className="cbp-num">
-            {sub.saleAmountsByCurrency.length > 0
-              ? sub.saleAmountsByCurrency
-                  .map(
-                    (a) =>
-                      `${formatMoney(a.amount, { currency: a.currency, scale: 2 })}${
-                        a.sharePercent !== null
-                          ? `（占 ${formatPercent(a.sharePercent, { scale: 1, input: 'percent' })}）`
-                          : ''
-                      }`,
-                  )
-                  .join(' / ')
+          <span className="cbp-muted">{BORNE_BY_LABELS[cost.borneBy]}承担</span>
+          <strong className="cbp-num cbp-ln-cost-drawer__amount">
+            {cost.scopedAmount !== null
+              ? formatMoney(cost.scopedAmount, { currency: cost.currency, scale: 2 })
               : MISSING_VALUE}
           </strong>
         </div>
-
-        <div className="cbp-ln-card__actions" onClick={stopCardToggle}>
-          <button
-            type="button"
-            className="cbp-ln-mini-btn"
-            data-testid={`cbp-ln-sub-ledger-toggle-${sub.nodeId}`}
-            onClick={(e) => {
-              stopCardToggle(e)
-              toggleCardSection(ledgerKey)
-            }}
-          >
-            {ledgerOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            <span>看业务费用</span>
-          </button>
-          {!sub.isAnchor && !sub.isVirtual ? (
-            <button
-              type="button"
-              className="cbp-ln-switch-link"
-              data-testid={`cbp-ln-reanchor-${sub.nodeId}`}
-              onClick={(e) => {
-                stopCardToggle(e)
-                switchToDeal(sub.subBusinessId, sub.name)
-              }}
-            >
-              <span>切换到此单全貌</span>
-              <ArrowUpRight size={11} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-
-        {ledgerOpen ? (
-          <div
-            className="cbp-ln-subtable"
-            data-testid={`cbp-ln-sub-ledger-panel-${sub.nodeId}`}
-            onClick={stopCardToggle}
-          >
-            <div className="cbp-ln-subtable__head">这块业务已发生的费用</div>
-            {sub.costSummaryByBorneAndCurrency.length > 0 ? (
-              sub.costSummaryByBorneAndCurrency.map((item) => (
-                <div key={`${item.borneBy}-${item.currency}`} className="cbp-ln-subtable__row">
-                  <span>
-                    {BORNE_BY_LABELS[item.borneBy]}承担（{item.itemCount} 笔）
-                  </span>
-                  <strong className="cbp-num">
-                    {formatMoney(item.totalScopedAmount, { currency: item.currency, scale: 2 })}
-                  </strong>
-                </div>
-              ))
-            ) : (
-              <div className="cbp-ln-subtable__empty">暂无已登记的业务费用</div>
-            )}
-          </div>
-        ) : null}
-      </article>
-    )
-  }
-
-  const renderHubCostSummary = (costs: LineageCostBrief[]) => {
-    if (!payload) return null
-    // Hide full-scope cost footer while single-card Finder filter is active so full-scope totals never clash with filtered trucks
-    if (selectionFilter) return null
-    const summary = payload.fulfillmentHub.costSummaryByBorneAndCurrency
-    if (costs.length === 0 && payload.fulfillmentHub.dealBundleCostCount === 0) return null
-
-    return (
-      <div className="cbp-ln-cost-panel">
-        <div className="cbp-ln-cost-panel__head">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <ReceiptText size={13} aria-hidden="true" />
-            <span>本范围运费与杂费 ({costs.length})</span>
-          </div>
-          {costs.length > 0 ? (
-            <button
-              type="button"
-              className="cbp-ln-mini-btn"
-              onClick={() => setShowHubCosts((v) => !v)}
-            >
-              {showHubCosts ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>{showHubCosts ? '收起明细' : '看费用明细'}</span>
-            </button>
-          ) : null}
-        </div>
-        {summary.length > 0 ? (
-          <div className="cbp-ln-cost-panel__totals">
-            {summary.map((s) => (
-              <span key={`${s.borneBy}-${s.currency}`} className="cbp-num">
-                {BORNE_BY_LABELS[s.borneBy]}：{formatMoney(s.totalScopedAmount, { currency: s.currency, scale: 2 })}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {payload.fulfillmentHub.dealBundleCostCount > 0 ? (
-          <div className="cbp-ln-card__note">
-            另含 {payload.fulfillmentHub.dealBundleCostCount} 笔整块业务公摊费（点右侧业务「切换到此单全貌 ↗」可看全部）
-          </div>
-        ) : null}
-        {showHubCosts && costs.length > 0 ? (
-          <div className="cbp-ln-subtable" style={{ marginTop: 6 }}>
-            {costs.map((c) => (
-              <div
-                key={c.id}
-                className="cbp-ln-subtable__row"
-                style={{ flexDirection: 'column', alignItems: 'stretch', gap: 3 }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <span>
-                    <strong>{c.code || c.label}</strong>
-                    <span className="cbp-micro-tag" style={{ marginLeft: 4 }}>
-                      {c.sourceScope === 'deal_bundle'
-                        ? '整块业务公摊'
-                        : c.sourceScope === 'order_allocated'
-                          ? '按车分摊'
-                          : '单合同费用'}
-                    </span>
-                  </span>
-                  <span className="cbp-num">
-                    {c.scopedAmount !== null
-                      ? formatMoney(c.scopedAmount, { currency: c.currency, scale: 2 })
-                      : MISSING_VALUE}
-                  </span>
-                </div>
-                {c.allocationLines.length > 0 ? (
-                  <div className="cbp-ln-cost-alloc-lines">
-                    {c.allocationLines.map((al) => (
-                      <div key={al.id} className="cbp-ln-cost-alloc-line">
-                        <span>
-                          {al.batchCode || MISSING_VALUE}
-                          {al.contractCodes.length > 0 ? ` (${al.contractCodes.join('、')})` : ''}
-                        </span>
-                        <span className="cbp-num">
-                          {al.allocatedAmount !== null
-                            ? formatMoney(al.allocatedAmount, { currency: c.currency, scale: 2 })
-                            : MISSING_VALUE}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                {c.maskedAllocationCount > 0 ? (
-                  <div className="cbp-ln-masked-note">
-                    同车另拼有 {c.maskedAllocationCount} 笔其他客户货物，此处仅计当前查看范围金额
-                  </div>
-                ) : null}
-              </div>
-            ))}
+        {cost.maskedAllocationCount > 0 ? (
+          <div className="cbp-ln-masked-note">
+            同车另拼有 {cost.maskedAllocationCount} 笔其他客户货物，此处仅计当前查看范围金额
           </div>
         ) : null}
       </div>
     )
   }
 
-  const renderLaneStatus = (col: ColumnIndex, visibleCount: number, totalCount: number, defaultLabel: string) => {
-    const isFilteredCol = Boolean(selectionFilter && selectionFilter.selectedColumn !== col)
-    if (isFilteredCol) {
-      return (
-        <div className="cbp-ln-lane__filter-meta">
-          <span className="cbp-ln-lane__count cbp-ln-lane__count--filtered" data-testid={`cbp-ln-col-count-${col}`}>
-            关联 {visibleCount} 项（共 {totalCount} 项）
-          </span>
-          <button
-            type="button"
-            className="cbp-ln-lane__reset"
-            onClick={clearSelection}
-          >
-            显示全部
-          </button>
-        </div>
-      )
-    }
-    return (
-      <span className="cbp-ln-lane__count" data-testid={`cbp-ln-col-count-${col}`}>
-        {defaultLabel}
-      </span>
-    )
-  }
+  const hubItemsCount = filteredBatches.length + filteredSupplyPlans.length + filteredBridges.length
+  const hubSummaryText = useMemo(() => {
+    if (!payload) return '0 单'
+    const parts = [`${filteredBatches.length} 单`]
+    if (filteredSupplyPlans.length > 0) parts.push(`${filteredSupplyPlans.length} 锁量`)
+    if (filteredBridges.length > 0) parts.push(`${filteredBridges.length} 绑定`)
+    return parts.join(' · ')
+  }, [payload, filteredBatches.length, filteredSupplyPlans.length, filteredBridges.length])
 
-  const hubDefaultCountText = useMemo(() => {
-    if (!payload) return ''
-    const batchCount = payload.fulfillmentHub.totalBatchCount
-    const planCount = payload.fulfillmentHub.supplyPlans.length
-    const bridgeCount = payload.fulfillmentHub.contractLinkBridges.length
-    if (planCount > 0) return `${batchCount} 车 · ${planCount} 笔待发锁量`
-    if (bridgeCount > 0) return `${batchCount} 车 · ${bridgeCount} 笔已绑定`
-    return `${batchCount} 车`
-  }, [payload])
+  const canSwitchToAllSubBusinesses =
+    Boolean(payload) &&
+    payload!.attribution.customerKey !== ALL_CUSTOMERS_KEY &&
+    payload!.attribution.customerKey !== STOCKPILE_PURCHASE_BUCKET_KEY &&
+    payload!.attribution.customerKey !== PENDING_ATTRIBUTION_BUCKET_KEY &&
+    payload!.attribution.subBusinesses.length > 0
 
   return (
     <div
       className={['cbp-ln-shell', variant === 'board' ? 'cbp-ln-shell--board' : ''].filter(Boolean).join(' ')}
       data-testid={variant === 'modal' ? 'cbp-lineage-modal-body' : 'cbp-lineage-board-canvas-shell'}
     >
-      {/* Top Current-View Bar + Plain-Language Selection Guide */}
-      <div className="cbp-ln-toolbar">
-        <div className="cbp-ln-toolbar__left">
-          {payload ? (
-            <>
-              <span className="cbp-ln-anchor-pill" data-testid="cbp-ln-anchor-summary">
-                当前查看：<strong>{payload.anchor.title}</strong>
-              </span>
-              <span className="cbp-ln-anchor-pill">
-                客户：<strong>{payload.attribution.name}</strong>
-              </span>
-            </>
-          ) : null}
-        </div>
-        <div className="cbp-ln-toolbar__right">
-          {selectionFilter ? (
-            <div className="cbp-ln-selection-bar" data-testid="cbp-ln-selection-bar">
-              <span className="cbp-ln-selection-bar__text">
-                已选中「<strong>{selectionFilter.selectedLabel}</strong>」· 其余三栏仅显示关联单据
-              </span>
-              <Button
-                variant="secondary"
-                data-testid="cbp-ln-clear-selection"
-                onClick={clearSelection}
-              >
-                显示全部单据
-              </Button>
-            </div>
-          ) : payload ? (
-            <div className="cbp-ln-guide" data-testid="cbp-ln-guide">
-              <MousePointerClick size={13} aria-hidden="true" />
-              <span>提示：点击下方任意采购单、发货订单或销售合同，其余三栏会自动只保留与它关联的单据。</span>
-            </div>
-          ) : null}
-        </div>
-      </div>
-
       {loading && !payload ? (
         <LoadingState message="正在加载采购、发货、销售与业务归属信息..." />
       ) : error ? (
@@ -1671,73 +1451,212 @@ export function CustomerBusinessLineageCanvas({
             .filter(Boolean)
             .join(' ')}
         >
-          <div className="cbp-ln-canvas" data-testid="cbp-lineage-canvas">
-            <div className="cbp-ln-grid">
-              {/* Column ①: Upstream Purchases & Warehouse Pools */}
-              <section
-                className={[
-                  'cbp-ln-lane',
-                  selectionFilter?.selectedColumn === 1 ? 'cbp-ln-lane--source' : '',
-                  selectionFilter && selectionFilter.selectedColumn !== 1 ? 'cbp-ln-lane--filtered' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                data-ring="upstream"
-                aria-label="从哪买进（采购）"
-              >
-                <header className="cbp-ln-lane__head">
-                  <div className="cbp-ln-lane__title-row">
-                    <div className="cbp-ln-lane__title">
-                      <span className="cbp-ln-lane__step">①</span>
-                      <span>从哪买进（采购）</span>
-                    </div>
-                    <ChevronRight size={14} className="cbp-ln-lane__flow-arrow" aria-hidden="true" />
-                  </div>
-                  {renderLaneStatus(
-                    1,
-                    visibleUpstreamPurchases.length,
-                    payload.upstreamPurchases.length,
-                    `${payload.upstreamPurchases.length} 项`,
-                  )}
-                </header>
-                <div className="cbp-ln-lane__body">
-                  {visibleUpstreamPurchases.length > 0 ? (
-                    visibleUpstreamPurchases.map(renderUpstreamCard)
+          <div className="cbp-ln-stage" data-testid="cbp-lineage-canvas">
+            {/* Top Interactive Customer & Sub-Business Attribution Banner (Replaces Col 4!) */}
+            <section className="cbp-ln-attr-panel" data-testid="cbp-ln-customer-ledger" aria-label="客户与业务归属">
+              <div className="cbp-ln-attr-panel__top">
+                <div className="cbp-ln-attr-customer">
+                  <span className="cbp-ln-role cbp-ln-role--deal" aria-hidden="true">
+                    业
+                  </span>
+                  <strong className="cbp-ln-attr-customer__name">{payload.attribution.name}</strong>
+                  {payload.attribution.code ? (
+                    <span className="cbp-ln-mono">{payload.attribution.code}</span>
+                  ) : null}
+                  {payload.attribution.entityNames.length > 0 ? (
+                    <span className="cbp-ln-attr-customer__meta">
+                      · 签约主体：{payload.attribution.entityNames.join(' / ')}
+                    </span>
+                  ) : null}
+                  {payload.anchor.anchorKind === 'contract' || payload.anchor.anchorKind === 'batch' ? (
+                    <span className="cbp-ln-tag cbp-ln-tag--muted" data-testid="cbp-ln-anchor-summary">
+                      当前聚焦范围：{payload.anchor.title}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="cbp-ln-attr-totals">
+                  <span>
+                    总销量：
+                    <strong className="cbp-num">
+                      {payload.attribution.shareSummary.tonnage.totalTon !== null
+                        ? fmtTon(payload.attribution.shareSummary.tonnage.totalTon)
+                        : MISSING_VALUE}
+                    </strong>
+                  </span>
+                  <span>
+                    总签约额：
+                    <strong className="cbp-num">
+                      {payload.attribution.shareSummary.currencies.length > 0
+                        ? payload.attribution.shareSummary.currencies
+                            .map((c) => formatMoney(c.totalAmount, { currency: c.currency, scale: 2 }))
+                            .join(' / ')
+                        : MISSING_VALUE}
+                    </strong>
+                  </span>
+                  <span>
+                    物流杂费：
+                    <strong className="cbp-num">
+                      {costCurrencySummary.length > 0
+                        ? costCurrencySummary
+                            .map((c) => formatMoney(c.amount, { currency: c.currency, scale: 2 }))
+                            .join(' / ')
+                        : MISSING_VALUE}
+                    </strong>
+                  </span>
+                  {payload.fulfillmentHub.costs.length > 0 || payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+                    <button
+                      type="button"
+                      className="cbp-ln-ghost-btn"
+                      data-testid="cbp-ln-cost-drawer-toggle"
+                      aria-expanded={showHubCosts}
+                      onClick={() => setShowHubCosts((v) => !v)}
+                    >
+                      <span>
+                        {showHubCosts ? '收起费用' : `看费用明细 (${payload.fulfillmentHub.costs.length})`}
+                      </span>
+                      {showHubCosts ? (
+                        <ChevronUp size={13} aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={13} aria-hidden="true" />
+                      )}
+                    </button>
+                  ) : null}
+
+                  {/* Constant-geometry 116px x 28px focus clear slot (0.0px layout shift!) */}
+                  <button
+                    type="button"
+                    className={`cbp-ln-clear-focus-btn ${selectedNodeId ? '' : 'is-idle'}`}
+                    data-testid="cbp-ln-clear-selection"
+                    disabled={!selectedNodeId}
+                    onClick={clearSelection}
+                  >
+                    {selectedNodeId ? (
+                      <>
+                        <span>取消单据聚焦</span>
+                        <X size={13} aria-hidden="true" />
+                      </>
+                    ) : (
+                      <span>点单聚焦上下游</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {payload.attribution.subBusinesses.length > 0 ? (
+                <div className="cbp-ln-deal-tabs" role="tablist" aria-label="选择业务归属（子业务切换）">
+                  <span className="cbp-ln-deal-tabs__label">选择业务归属：</span>
+                  {canSwitchToAllSubBusinesses ? (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={payload.anchor.anchorKind === 'customer'}
+                      data-testid="cbp-ln-sub-tab-all"
+                      className={`cbp-ln-deal-chip ${payload.anchor.anchorKind === 'customer' ? 'is-active' : ''}`}
+                      onClick={() =>
+                        switchToCustomer(payload.attribution.customerKey, payload.attribution.name)
+                      }
+                    >
+                      <span>全部子业务（{payload.attribution.subBusinesses.length} 块）</span>
+                      <span className="cbp-ln-deal-chip__share cbp-num">100%</span>
+                    </button>
+                  ) : null}
+                  {payload.attribution.subBusinesses.map((sub) => {
+                    const isActive =
+                      payload.anchor.anchorKind === 'deal' && payload.anchor.anchorId === sub.subBusinessId
+                    const isLinkedDeal =
+                      Boolean(focusGraph) && !isActive && focusGraph!.linkedSubBusinessIds.has(sub.subBusinessId)
+                    const tonText = sub.saleTon !== null ? fmtTon(sub.saleTon) : MISSING_VALUE
+                    const shareText = isLinkedDeal
+                      ? '← 归属此业务'
+                      : sub.saleTonSharePercent !== null
+                        ? `占 ${formatPercent(sub.saleTonSharePercent, { scale: 1, input: 'percent' })}`
+                        : `占 ${MISSING_VALUE}`
+                    return (
+                      <button
+                        key={sub.nodeId}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        data-testid={`cbp-ln-sub-tab-${sub.subBusinessId}`}
+                        className={[
+                          'cbp-ln-deal-chip',
+                          isActive ? 'is-active' : '',
+                          isLinkedDeal ? 'is-linked-deal' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        onClick={() => switchToDeal(sub.subBusinessId, sub.name)}
+                      >
+                        <span>{sub.name}</span>
+                        <span className="cbp-ln-deal-chip__ton cbp-num">{tonText}</span>
+                        <span className="cbp-ln-deal-chip__share cbp-num">{shareText}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {showHubCosts ? (
+                <div className="cbp-ln-cost-drawer" data-testid="cbp-ln-cost-drawer">
+                  {payload.fulfillmentHub.costs.length > 0 ? (
+                    payload.fulfillmentHub.costs.map(renderCostDrawerRow)
                   ) : (
-                    <div className="cbp-ln-lane__empty">
-                      {selectionFilter ? '所选单据未关联具体采购单' : '暂无关联的采购单或仓库出货'}
+                    <div className="cbp-muted">当前范围暂无已登记明细费用</div>
+                  )}
+                  {payload.fulfillmentHub.dealBundleCostCount > 0 ? (
+                    <div className="cbp-ln-masked-note">
+                      另含 {payload.fulfillmentHub.dealBundleCostCount} 笔整块业务公摊费（切换上方子业务或「全部子业务」可看全部）
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+
+            {/* 3-Column Borderless Hairline Ledger (Zero Layout Shift on Selection!) */}
+            <section className="cbp-ln-ledger-sheet" aria-label="三栏业务链路台账">
+              {/* Column ①: 买进合同 / 现货仓 */}
+              <div className="cbp-ln-ledger-col" data-ring="upstream">
+                <header className="cbp-ln-ledger-col__head">
+                  <span className="cbp-ln-ledger-col__title">
+                    <span className="cbp-ln-role cbp-ln-role--pur" aria-hidden="true">
+                      1
+                    </span>
+                    <span>买进合同 / 现货仓</span>
+                  </span>
+                  <span className="cbp-ln-ledger-col__summary cbp-num" data-testid="cbp-ln-col-count-1">
+                    {filteredPurchases.length} 份
+                  </span>
+                </header>
+                <div className="cbp-ln-ledger-list">
+                  {filteredPurchases.length > 0 ? (
+                    filteredPurchases.map(renderUpstreamRow)
+                  ) : (
+                    <div className="cbp-ln-ledger-empty">
+                      {kw ? '没有匹配的买进合同或现货仓' : '暂无关联的买进合同或现货出库'}
                     </div>
                   )}
                 </div>
-              </section>
+              </div>
 
-              {/* Column ②: Dispatch Batches, Supply Plans & Costs */}
-              <section
-                className={[
-                  'cbp-ln-lane',
-                  selectionFilter?.selectedColumn === 2 ? 'cbp-ln-lane--source' : '',
-                  selectionFilter && selectionFilter.selectedColumn !== 2 ? 'cbp-ln-lane--filtered' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                data-ring="hub"
-                aria-label="发货订单与费用"
-              >
-                <header className="cbp-ln-lane__head">
-                  <div className="cbp-ln-lane__title-row">
-                    <div className="cbp-ln-lane__title">
-                      <span className="cbp-ln-lane__step">②</span>
-                      <span>发货订单与费用</span>
-                    </div>
-                    <ChevronRight size={14} className="cbp-ln-lane__flow-arrow" aria-hidden="true" />
-                  </div>
-                  {renderLaneStatus(2, visibleHubItemsCount, totalHubItems, hubDefaultCountText)}
+              {/* Column ②: 发货订单（按送货仓库）与费用 */}
+              <div className="cbp-ln-ledger-col" data-ring="hub">
+                <header className="cbp-ln-ledger-col__head">
+                  <span className="cbp-ln-ledger-col__title">
+                    <span className="cbp-ln-role cbp-ln-role--bat" aria-hidden="true">
+                      2
+                    </span>
+                    <span>发货订单（按送货仓库）与费用</span>
+                  </span>
+                  <span className="cbp-ln-ledger-col__summary cbp-num" data-testid="cbp-ln-col-count-2">
+                    {hubSummaryText}
+                  </span>
                 </header>
-                <div className="cbp-ln-lane__body">
-                  {visibleBatches.map(renderBatchCard)}
+                <div className="cbp-ln-ledger-list">
+                  {filteredBatches.map(renderBatchRow)}
 
-                  {payload.fulfillmentHub.hasMoreBatches && (!selectionFilter || selectionFilter.selectedColumn === 2) ? (
-                    <div className="cbp-ln-load-more">
+                  {payload.fulfillmentHub.hasMoreBatches ? (
+                    <div className="cbp-ln-load-more-row">
                       <Button
                         variant="secondary"
                         loading={loading}
@@ -1745,13 +1664,22 @@ export function CustomerBusinessLineageCanvas({
                         onClick={() => setBatchLimit((n) => Math.min(50, n + 10))}
                       >
                         加载更多发货订单（已显示 {payload.fulfillmentHub.batches.length} /{' '}
-                        {payload.fulfillmentHub.totalBatchCount} 车）
+                        {payload.fulfillmentHub.totalBatchCount} 单）
                       </Button>
                     </div>
                   ) : null}
 
-                  {visibleSupplyPlans.map((plan) => {
-                    const { isSelected, classNames } = getCardStateClasses(plan.nodeId, 2)
+                  {filteredSupplyPlans.map((plan) => {
+                    const isSelected = selectedNodeId === plan.nodeId
+                    const focusClass = getItemFocusClass(plan.nodeId)
+                    const qtyText =
+                      plan.plannedQuantity !== null
+                        ? formatQuantity(plan.plannedQuantity, {
+                            scale: 2,
+                            trimZeros: true,
+                            unit: plan.plannedUnit ?? '',
+                          })
+                        : MISSING_VALUE
                     return (
                       <article
                         key={plan.nodeId}
@@ -1759,43 +1687,46 @@ export function CustomerBusinessLineageCanvas({
                         tabIndex={0}
                         aria-pressed={isSelected}
                         data-testid={`cbp-lineage-node-${plan.nodeId}`}
+                        data-card-id={plan.nodeId}
                         onClick={() => toggleSelectNode(plan.nodeId)}
                         onKeyDown={handleCardKeyDown(plan.nodeId)}
-                        className={['cbp-ln-card', 'cbp-ln-card--plan', ...classNames].filter(Boolean).join(' ')}
+                        className={['cbp-ln-item', focusClass].filter(Boolean).join(' ')}
                       >
-                        {renderRelationBanner(plan.nodeId)}
-                        <div className="cbp-ln-card__head">
-                          <span className="cbp-ln-card__code">{plan.productName}</span>
-                          <div className="cbp-ln-card__badges">
-                            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-                            <span className="cbp-micro-tag cbp-micro-tag--warning">提前锁量（待发）</span>
+                        <div className="cbp-ln-item__top">
+                          <div className="cbp-ln-item__title" title={`${plan.productName} · ${qtyText}`}>
+                            <span className="cbp-ln-role cbp-ln-role--wh" aria-hidden="true">
+                              锁
+                            </span>
+                            <span className="cbp-ln-item__title-text">
+                              {plan.productName} · <span className="cbp-num">{qtyText}</span>
+                            </span>
+                          </div>
+                          <div className="cbp-ln-item__badge-slot">
+                            {renderRightBadge(plan.nodeId, '提前锁量（待发）', 'warning')}
                           </div>
                         </div>
-                        <div className="cbp-ln-card__meta">
-                          <span>
-                            锁定量：
-                            <strong className="cbp-num">
-                              {plan.plannedQuantity !== null
-                                ? formatQuantity(plan.plannedQuantity, {
-                                    scale: 2,
-                                    trimZeros: true,
-                                    unit: plan.plannedUnit ?? '',
-                                  })
-                                : MISSING_VALUE}
-                            </strong>
-                          </span>
-                          {plan.tierLabel ? <span> · 档位：{plan.tierLabel}</span> : null}
-                        </div>
-                        <div className="cbp-ln-card__meta">
-                          {plan.deliveryMode === 'direct_ship' ? '直接发往客户' : '先入港口/仓库中转'}
-                          {plan.targetWarehouseName ? ` · ${plan.targetWarehouseName}` : ''}
+                        <div className="cbp-ln-item__sub">
+                          <span>{plan.deliveryMode === 'direct_ship' ? '直接发往客户' : '先入港口/仓库中转'}</span>
+                          {plan.targetWarehouseName ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{plan.targetWarehouseName}</span>
+                            </>
+                          ) : null}
+                          {plan.tierLabel ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>档位：{plan.tierLabel}</span>
+                            </>
+                          ) : null}
                         </div>
                       </article>
                     )
                   })}
 
-                  {visibleContractBridges.map((bridge) => {
-                    const { isSelected, classNames } = getCardStateClasses(bridge.nodeId, 2)
+                  {filteredBridges.map((bridge) => {
+                    const isSelected = selectedNodeId === bridge.nodeId
+                    const focusClass = getItemFocusClass(bridge.nodeId)
                     return (
                       <article
                         key={bridge.nodeId}
@@ -1803,143 +1734,63 @@ export function CustomerBusinessLineageCanvas({
                         tabIndex={0}
                         aria-pressed={isSelected}
                         data-testid={`cbp-lineage-node-${bridge.nodeId}`}
+                        data-card-id={bridge.nodeId}
                         onClick={() => toggleSelectNode(bridge.nodeId)}
                         onKeyDown={handleCardKeyDown(bridge.nodeId)}
-                        className={['cbp-ln-card', 'cbp-ln-card--bridge', ...classNames].filter(Boolean).join(' ')}
+                        className={['cbp-ln-item', focusClass].filter(Boolean).join(' ')}
                       >
-                        {renderRelationBanner(bridge.nodeId)}
-                        <div className="cbp-ln-card__head">
-                          <span className="cbp-ln-card__code">已绑定采销单</span>
-                          <div className="cbp-ln-card__badges">
-                            {isSelected ? <span className="cbp-micro-tag cbp-micro-tag--selected">已选中</span> : null}
-                            <span className="cbp-micro-tag cbp-micro-tag--brand">待发货</span>
+                        <div className="cbp-ln-item__top">
+                          <div className="cbp-ln-item__title">
+                            <span className="cbp-ln-role cbp-ln-role--deal" aria-hidden="true">
+                              绑
+                            </span>
+                            <span className="cbp-ln-item__title-text">已绑定采销单</span>
+                          </div>
+                          <div className="cbp-ln-item__badge-slot">
+                            {renderRightBadge(bridge.nodeId, '待排车', 'brand')}
                           </div>
                         </div>
-                        <div className="cbp-ln-card__meta">
-                          {bridge.purchaseContractCode} ➔ {bridge.salesContractCode}
+                        <div className="cbp-ln-item__sub">
+                          <span className="cbp-ln-mono">{bridge.purchaseContractCode}</span>
+                          <span aria-hidden="true">➔</span>
+                          <span className="cbp-ln-mono">{bridge.salesContractCode}</span>
                         </div>
                       </article>
                     )
                   })}
 
-                  {visibleHubItemsCount === 0 ? (
-                    <div className="cbp-ln-lane__empty">
-                      {selectionFilter ? '所选单据暂无关联的发货订单或锁量' : '暂无发货订单或提前锁量'}
+                  {hubItemsCount === 0 ? (
+                    <div className="cbp-ln-ledger-empty">
+                      {kw ? '没有匹配的发货订单或锁量' : '暂无发货订单或提前锁量'}
                     </div>
                   ) : null}
-
-                  {renderHubCostSummary(payload.fulfillmentHub.costs)}
                 </div>
-              </section>
+              </div>
 
-              {/* Column ③: Downstream Sales Contracts & Addendums */}
-              <section
-                className={[
-                  'cbp-ln-lane',
-                  selectionFilter?.selectedColumn === 3 ? 'cbp-ln-lane--source' : '',
-                  selectionFilter && selectionFilter.selectedColumn !== 3 ? 'cbp-ln-lane--filtered' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                data-ring="downstream"
-                aria-label="卖给哪家（销售）"
-              >
-                <header className="cbp-ln-lane__head">
-                  <div className="cbp-ln-lane__title-row">
-                    <div className="cbp-ln-lane__title">
-                      <span className="cbp-ln-lane__step">③</span>
-                      <span>卖给哪家（销售）</span>
-                    </div>
-                    <ChevronRight size={14} className="cbp-ln-lane__flow-arrow" aria-hidden="true" />
-                  </div>
-                  {renderLaneStatus(
-                    3,
-                    visibleDownstreamSales.length,
-                    payload.downstreamSales.length,
-                    `${payload.downstreamSales.length} 份`,
-                  )}
+              {/* Column ③: 卖出合同（客户交付） */}
+              <div className="cbp-ln-ledger-col" data-ring="downstream">
+                <header className="cbp-ln-ledger-col__head">
+                  <span className="cbp-ln-ledger-col__title">
+                    <span className="cbp-ln-role cbp-ln-role--sal" aria-hidden="true">
+                      3
+                    </span>
+                    <span>卖出合同（客户交付）</span>
+                  </span>
+                  <span className="cbp-ln-ledger-col__summary cbp-num" data-testid="cbp-ln-col-count-3">
+                    {filteredSales.length} 份
+                  </span>
                 </header>
-                <div className="cbp-ln-lane__body">
-                  {visibleDownstreamSales.length > 0 ? (
-                    visibleDownstreamSales.map(renderSaleCard)
+                <div className="cbp-ln-ledger-list">
+                  {filteredSales.length > 0 ? (
+                    filteredSales.map(renderSaleRow)
                   ) : (
-                    <div className="cbp-ln-lane__empty">
-                      {selectionFilter ? '所选单据未关联到当前客户销售合同' : '暂无关联的销售合同'}
+                    <div className="cbp-ln-ledger-empty">
+                      {kw ? '没有匹配的卖出合同' : '暂无关联的卖出合同'}
                     </div>
                   )}
                 </div>
-              </section>
-
-              {/* Column ④: Sub-business & Customer Summary */}
-              <section
-                className={[
-                  'cbp-ln-lane',
-                  selectionFilter?.selectedColumn === 4 ? 'cbp-ln-lane--source' : '',
-                  selectionFilter && selectionFilter.selectedColumn !== 4 ? 'cbp-ln-lane--filtered' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                data-ring="attribution"
-                aria-label="归属哪块业务与客户"
-              >
-                <header className="cbp-ln-lane__head">
-                  <div className="cbp-ln-lane__title-row">
-                    <div className="cbp-ln-lane__title">
-                      <span className="cbp-ln-lane__step">④</span>
-                      <span>归属哪块业务与客户</span>
-                    </div>
-                  </div>
-                  {renderLaneStatus(
-                    4,
-                    visibleSubBusinesses.length,
-                    payload.attribution.subBusinesses.length,
-                    `${payload.attribution.subBusinesses.length} 块业务`,
-                  )}
-                </header>
-                <div className="cbp-ln-lane__body">
-                  {/* Customer Total Summary Header */}
-                  <div className="cbp-ln-customer-ledger" data-testid="cbp-ln-customer-ledger">
-                    <div className="cbp-ln-customer-ledger__head">
-                      <Building2 size={14} aria-hidden="true" />
-                      <strong>{payload.attribution.name}</strong>
-                      {payload.attribution.code ? (
-                        <span className="cbp-micro-tag">{payload.attribution.code}</span>
-                      ) : null}
-                    </div>
-                    <div className="cbp-ln-customer-ledger__totals">
-                      <div>
-                        <span>该客户总销售量</span>
-                        <strong className="cbp-num">
-                          {payload.attribution.shareSummary.tonnage.totalTon !== null
-                            ? formatQuantity(payload.attribution.shareSummary.tonnage.totalTon, {
-                                scale: 3,
-                                trimZeros: true,
-                                unit: '吨',
-                              })
-                            : MISSING_VALUE}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>该客户总销售额</span>
-                        <strong className="cbp-num">
-                          {payload.attribution.shareSummary.currencies.length > 0
-                            ? payload.attribution.shareSummary.currencies
-                                .map((c) => formatMoney(c.totalAmount, { currency: c.currency, scale: 2 }))
-                                .join(' / ')
-                            : MISSING_VALUE}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {visibleSubBusinesses.length > 0 ? (
-                    visibleSubBusinesses.map(renderSubBusinessCard)
-                  ) : (
-                    <div className="cbp-ln-lane__empty">所选单据暂未归属到具体业务</div>
-                  )}
-                </div>
-              </section>
-            </div>
+              </div>
+            </section>
           </div>
         </div>
       )}

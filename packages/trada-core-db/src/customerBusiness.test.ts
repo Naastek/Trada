@@ -2085,4 +2085,204 @@ describe('Customer Business Panorama DB queries (4-source union, folio_source_bi
     expect(alphaProbeBeta.batches).toEqual([])
     expect(alphaProbeBeta.defaultAnchor).toBeNull()
   })
+
+  it('[Item #22] resolves shipToWarehouseName, redacts cross-group masked-sale delivery warehouses, and supports customer-level anchor with full sub-business switcher', async () => {
+    const { pool, saleA, saleB, buyShared, batchA, batchB } = await createFixturePool()
+
+    // Add a second sub-business (deal-alpha-2) and sale contract under fg-alpha, plus a Beta-only warehouse location
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fl-beta-secret', 'locations', 'FL-000099', '{"仓库名称":"贝塔北京密云专仓","所在地区":"北京"}'::jsonb);
+      INSERT INTO public.trade_deals (id, code, name, trade_type, customer_group_id, owner_auth_user_id, status) VALUES
+        ('deal-alpha-2', 'DL-A-002', '阿尔法烘焙专线', '内贸', 'rcg-alpha', 'user-1', 'active');
+    `)
+    const saleA2 = await createFolioContract(pool, {
+      title: '阿尔法烘焙12月销售单',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-alpha-sh'],
+      customerGroupId: 'fg-alpha',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      totalAmount: 100000,
+      productIds: ['fp-oil'],
+      productQuotas: [
+        {
+          productId: 'fp-oil',
+          agreedQuantity: 500,
+          agreedUnit: '箱',
+          unitWeightKg: 20,
+          unitPrice: 200,
+          taxBasis: 'tax_inclusive',
+        },
+      ],
+      actorAuthUserId: 'user-1',
+    })
+    await pool.query(
+      `INSERT INTO public.legal_contracts (id, deal_id, direction, contract_number, title, folio_contract_id, owner_auth_user_id, currency)
+       VALUES ('lc-sale-a2', 'deal-alpha-2', 'sale', $1, $2, $3, 'user-1', 'CNY')`,
+      [saleA2.code, saleA2.title, saleA2.id],
+    )
+
+    // Batch with raw ship_to_warehouse_raw (no ship_to_location_id) for Alpha deal-2
+    const rawWhBatch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-alpha',
+      customerEntityId: 'fe-alpha-sh',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToWarehouseRaw: '阿尔法松江冷链中转仓',
+      orderDate: '2026-04-28',
+      actorAuthUserId: 'user-1',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 250,
+          orderedQtyTon: 5,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 250, allocatedOrderedQtyTon: 5 },
+            { contractDirection: 'sale', folioContractId: saleA2.id, allocatedOrderedBoxQty: 250, allocatedOrderedQtyTon: 5 },
+          ],
+        },
+      ],
+    })
+
+    // Cross-group batch using shared purchase buyShared (visible to Alpha via buyShared) but selling ONLY to Beta (hidden from Alpha!)
+    const betaOnlyViaSharedBuy = await createPactaOrderBatch(pool, {
+      customerGroupId: 'fg-beta',
+      customerEntityId: 'fe-beta-bj',
+      shipFromWarehouseId: 'fl-wh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      shipToLocationId: 'fl-beta-secret',
+      orderDate: '2026-04-29',
+      actorAuthUserId: 'user-2',
+      lines: [
+        {
+          productId: 'fp-oil',
+          packageUnit: '箱',
+          unitWeightKg: 20,
+          orderedBoxQty: 150,
+          orderedQtyTon: 3,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: buyShared.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+            { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150, allocatedOrderedQtyTon: 3 },
+          ],
+        },
+      ],
+    })
+
+    // 1. Customer-level anchor ('customer', 'group:fg-alpha') aggregates BOTH sub-businesses & resolves shipToWarehouseName
+    const alphaScope = { mode: 'customer_groups' as const, allowedFolioGroupIds: ['fg-alpha'] }
+    const customerLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: 'group:fg-alpha',
+      batchLimit: 20,
+    })
+    expect(customerLineage).not.toBeNull()
+    expect(customerLineage!.anchor.anchorKind).toBe('customer')
+    expect(customerLineage!.anchor.anchorId).toBe('group:fg-alpha')
+    expect(customerLineage!.downstreamSales.map((s) => s.folioContractId)).toEqual(
+      expect.arrayContaining([saleA.id, saleA2.id]),
+    )
+    expect(customerLineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual([
+      'deal-alpha-1',
+      'deal-alpha-2',
+    ])
+    const sb1 = customerLineage!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-1')!
+    const sb2 = customerLineage!.attribution.subBusinesses.find((sb) => sb.subBusinessId === 'deal-alpha-2')!
+    // 20t + 10t = 30t -> 66.7% and 33.3%
+    expect(sb1.saleTon).toBe(20)
+    expect(sb2.saleTon).toBe(10)
+    expect(sb1.saleTonSharePercent).toBeCloseTo(66.7, 1)
+    expect(sb2.saleTonSharePercent).toBeCloseTo(33.3, 1)
+
+    // Verify shipToWarehouseName from location_id (fl-dc -> 阿尔法昆山仓) AND ship_to_warehouse_raw fallback (阿尔法松江冷链中转仓)
+    const batchANode = customerLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === batchA.dispatchBatchId)
+    const rawWhNode = customerLineage!.fulfillmentHub.batches.find((b) => b.dispatchBatchId === rawWhBatch.dispatchBatchId)
+    expect(batchANode?.shipToWarehouseName).toBe('阿尔法昆山仓')
+    expect(rawWhNode?.shipToWarehouseName).toBe('阿尔法松江冷链中转仓')
+
+    // 2. Single-deal anchor STILL returns ALL visible sub-businesses of the customer so top attribution switcher is complete!
+    const singleDealLineage = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'deal',
+      anchorId: 'deal-alpha-2',
+    })
+    expect(singleDealLineage).not.toBeNull()
+    expect(singleDealLineage!.attribution.subBusinesses.map((sb) => sb.subBusinessId)).toEqual([
+      'deal-alpha-1',
+      'deal-alpha-2',
+    ])
+
+    // 3. Cross-group redaction redline: Alpha actor viewing shared purchase contract buyShared sees betaOnlyViaSharedBuy
+    //    with 0 visible sales & 1 masked sale -> shipToWarehouseName MUST be null (NEVER "贝塔北京密云专仓"!)
+    const sharedBuyLineageAlpha = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'contract',
+      anchorId: buyShared.id,
+      batchLimit: 20,
+    })
+    expect(sharedBuyLineageAlpha).not.toBeNull()
+    const redactedBatchNode = sharedBuyLineageAlpha!.fulfillmentHub.batches.find(
+      (b) => b.dispatchBatchId === betaOnlyViaSharedBuy.dispatchBatchId,
+    )
+    expect(redactedBatchNode).toBeDefined()
+    expect(redactedBatchNode!.saleAllocations).toHaveLength(0)
+    expect(redactedBatchNode!.maskedSaleAllocationCount).toBe(1)
+    expect(redactedBatchNode!.shipToWarehouseName).toBeNull()
+
+    // Admin with full scope CAN see Beta's warehouse name on that same batch
+    const sharedBuyLineageAdmin = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'contract', anchorId: buyShared.id, batchLimit: 20 },
+    )
+    const adminBetaBatchNode = sharedBuyLineageAdmin!.fulfillmentHub.batches.find(
+      (b) => b.dispatchBatchId === betaOnlyViaSharedBuy.dispatchBatchId,
+    )
+    expect(adminBetaBatchNode?.shipToWarehouseName).toBe('贝塔北京密云专仓')
+
+    // 4. lineage-options search by delivery warehouse:
+    //    - Alpha can search own warehouse "阿尔法松江冷链中转仓" and find rawWhBatch
+    const alphaSearchOwnWh = await queryCustomerBusinessLineageOptions(pool, alphaScope, {
+      query: '松江冷链中转仓',
+    })
+    expect(alphaSearchOwnWh.batches.map((b) => b.batchId)).toContain(rawWhBatch.dispatchBatchId)
+    expect(
+      alphaSearchOwnWh.batches.find((b) => b.batchId === rawWhBatch.dispatchBatchId)?.shipToWarehouseName,
+    ).toBe('阿尔法松江冷链中转仓')
+
+    //    - Alpha searching Beta's secret warehouse "密云专仓" MUST NOT return betaOnlyViaSharedBuy or batchB!
+    const alphaSearchSecretBetaWh = await queryCustomerBusinessLineageOptions(pool, alphaScope, {
+      query: '密云专仓',
+    })
+    expect(alphaSearchSecretBetaWh.batches).toEqual([])
+    const alphaAllOpts = await queryCustomerBusinessLineageOptions(pool, alphaScope)
+    const alphaRedactedOpt = alphaAllOpts.batches.find((b) => b.batchId === betaOnlyViaSharedBuy.dispatchBatchId)
+    if (alphaRedactedOpt) {
+      expect(alphaRedactedOpt.shipToWarehouseName).toBeNull()
+      expect(alphaRedactedOpt.summaryLabel).not.toContain('密云专仓')
+    }
+
+    // 5. Customer-level IDOR redline: Alpha actor requesting group:fg-beta or __all__ or unknown customer MUST get null
+    const alphaProbeBetaCust = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: 'group:fg-beta',
+    })
+    expect(alphaProbeBetaCust).toBeNull()
+
+    const alphaProbeAll = await queryCustomerBusinessLineage(pool, alphaScope, {
+      anchorKind: 'customer',
+      anchorId: '__all__',
+    })
+    expect(alphaProbeAll).toBeNull()
+
+    const adminProbeEmptyCust = await queryCustomerBusinessLineage(
+      pool,
+      { mode: 'all' },
+      { anchorKind: 'customer', anchorId: 'group:fg-nonexistent' },
+    )
+    expect(adminProbeEmptyCust).toBeNull()
+    expect(batchB.dispatchBatchId).toBeTruthy()
+  })
 })

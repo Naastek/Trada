@@ -240,6 +240,13 @@ export async function queryCustomerBusinessLineage(
   const anchorId = options.anchorId.trim()
   if (!anchorId) return null
 
+  const isCustomerAnchor = options.anchorKind === 'customer'
+  const normalizedCustomerAnchorId = isCustomerAnchor ? normalizeCustomerKey(anchorId) : null
+  if (isCustomerAnchor) {
+    if (!normalizedCustomerAnchorId || normalizedCustomerAnchorId === ALL_CUSTOMERS_KEY) return null
+    if (!isCustomerKeyAllowedByScope(normalizedCustomerAnchorId, scope)) return null
+  }
+
   const batchLimit = Math.min(
     MAX_BATCH_LIMIT,
     Math.max(1, Math.floor(options.batchLimit ?? DEFAULT_BATCH_LIMIT)),
@@ -250,8 +257,12 @@ export async function queryCustomerBusinessLineage(
     anchorContractId: options.anchorKind === 'contract' ? anchorId : null,
     anchorDealId: options.anchorKind === 'deal' ? anchorId : null,
     anchorBatchId: options.anchorKind === 'batch' ? anchorId : null,
-    targetCustomerKey: options.customerKey ?? null,
+    targetCustomerKey: isCustomerAnchor ? normalizedCustomerAnchorId : (options.customerKey ?? null),
   })
+
+  if (isCustomerAnchor && !isCustomerKeyAllowedByScope(normalizedCustomerAnchorId, scope, anchorGraph)) {
+    return null
+  }
 
   const isBatchAnchor = options.anchorKind === 'batch'
   let preloadedBatchOrders: Awaited<ReturnType<typeof queryCustomerBusinessOrders>> = null
@@ -294,10 +305,11 @@ export async function queryCustomerBusinessLineage(
     anchorResolved = resolveAnchorContracts(
       anchorGraph,
       options.anchorKind,
-      anchorId,
-      options.customerKey,
+      isCustomerAnchor ? normalizedCustomerAnchorId! : anchorId,
+      isCustomerAnchor ? normalizedCustomerAnchorId : options.customerKey,
     )
     if (!anchorResolved.found) return null
+    if (isCustomerAnchor && anchorResolved.targetContracts.length === 0) return null
   }
 
   const anchorContract =
@@ -319,7 +331,7 @@ export async function queryCustomerBusinessLineage(
       ? normalizeCustomerKey(options.customerKey)
       : null
 
-  let effectiveCustomerKey = requestedCustKey
+  let effectiveCustomerKey = isCustomerAnchor ? normalizedCustomerAnchorId! : requestedCustKey
   if (!effectiveCustomerKey) {
     if (isBatchAnchor) {
       const batchSales = anchorResolved.targetContracts.filter((c) => c.contractKind === 'sale')
@@ -367,12 +379,16 @@ export async function queryCustomerBusinessLineage(
   // Step 2: Load full customer graph (single-customer bounded SQL) so Ring 4 100% sales denominator is exact
   const isConcreteCustomer =
     effectiveCustomerKey.startsWith('group:') || effectiveCustomerKey.startsWith('entity:')
-  const customerGraph: LoadedCoreGraph = isConcreteCustomer
-    ? await loadScopedGraph(pool, scope, 'all', { targetCustomerKey: effectiveCustomerKey })
-    : anchorGraph
+  const customerGraph: LoadedCoreGraph =
+    isConcreteCustomer && !isCustomerAnchor
+      ? await loadScopedGraph(pool, scope, 'all', { targetCustomerKey: effectiveCustomerKey })
+      : anchorGraph
 
-  // Enforce strict scope check on explicitly requested customerKey (prevents cross-group / cross-owner name probing)
+  // Enforce strict scope check on explicitly requested customerKey or customer anchor (prevents cross-group / cross-owner name probing)
   if (requestedCustKey && !isCustomerKeyAllowedByScope(requestedCustKey, scope, customerGraph)) {
+    return null
+  }
+  if (isCustomerAnchor && !isCustomerKeyAllowedByScope(effectiveCustomerKey, scope, customerGraph)) {
     return null
   }
 
@@ -387,17 +403,18 @@ export async function queryCustomerBusinessLineage(
   }
 
   // Step 3: Reuse queryCustomerBusinessOrders & queryCustomerBusinessCosts for 100% consistent splits & cost redaction
+  const queryAnchorId = isCustomerAnchor ? effectiveCustomerKey : anchorId
   const [ordersPayload, costsPayload] = await Promise.all([
     preloadedBatchOrders
       ? Promise.resolve(preloadedBatchOrders)
       : queryCustomerBusinessOrders(pool, scope, {
           scopeKind: options.anchorKind,
-          scopeId: anchorId,
+          scopeId: queryAnchorId,
           customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
         }),
     queryCustomerBusinessCosts(pool, scope, {
       scopeKind: options.anchorKind,
-      scopeId: anchorId,
+      scopeId: queryAnchorId,
       customerKey: isConcreteCustomer ? effectiveCustomerKey : options.customerKey,
     }),
   ])
@@ -405,8 +422,11 @@ export async function queryCustomerBusinessLineage(
   const allOrders = ordersPayload?.orders ?? []
   const allCosts = costsPayload?.costs ?? []
 
-  // Fetch ship_from_warehouse metadata for batches so warehouse stockpile pool nodes can be represented faithfully
-  const batchWarehouseByBatchId = new Map<string, { warehouseId: string | null; warehouseName: string | null }>()
+  // Fetch ship_from_warehouse & ship_to_location metadata for batches in one bounded query
+  const batchWarehouseByBatchId = new Map<
+    string,
+    { warehouseId: string | null; warehouseName: string | null; shipToWarehouseName: string | null }
+  >()
   const batchIds = [
     ...new Set(
       allOrders
@@ -418,11 +438,17 @@ export async function queryCustomerBusinessLineage(
     const dbCols = await safeCoreTableColumns(pool, 'pacta', 'dispatch_batches')
     const hasWhId = dbCols.has('ship_from_warehouse_id')
     const hasWhRaw = dbCols.has('ship_from_warehouse_raw')
-    if (hasWhId || hasWhRaw) {
+    const hasShipToId = dbCols.has('ship_to_location_id')
+    const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
+    const hasDestCity = dbCols.has('destination_city')
+    if (hasWhId || hasWhRaw || hasShipToId || hasShipToRaw || hasDestCity) {
       const whRes = await pool.query<QueryResultRow>(
         `SELECT id,
                 ${hasWhId ? 'ship_from_warehouse_id' : 'NULL::text AS ship_from_warehouse_id'},
-                ${hasWhRaw ? 'ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'}
+                ${hasWhRaw ? 'ship_from_warehouse_raw' : 'NULL::text AS ship_from_warehouse_raw'},
+                ${hasShipToId ? 'ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
+                ${hasShipToRaw ? 'ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
+                ${hasDestCity ? 'destination_city' : 'NULL::text AS destination_city'}
          FROM pacta.dispatch_batches
          WHERE id IN (${placeholders(batchIds.length)})`,
         batchIds,
@@ -433,7 +459,22 @@ export async function queryCustomerBusinessLineage(
         const whName =
           (whId ? (anchorGraph.catalog.locationsById.get(whId)?.name ?? customerGraph.catalog.locationsById.get(whId)?.name ?? null) : null) ??
           whRaw
-        batchWarehouseByBatchId.set(String(r.id), { warehouseId: whId, warehouseName: whName })
+        const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
+        const shipToRaw = r.ship_to_warehouse_raw ? String(r.ship_to_warehouse_raw).trim() || null : null
+        const destCity = r.destination_city ? String(r.destination_city).trim() || null : null
+        const shipToName =
+          (shipToId
+            ? (anchorGraph.catalog.locationsById.get(shipToId)?.name ??
+              customerGraph.catalog.locationsById.get(shipToId)?.name ??
+              null)
+            : null) ??
+          shipToRaw ??
+          destCity
+        batchWarehouseByBatchId.set(String(r.id), {
+          warehouseId: whId,
+          warehouseName: whName,
+          shipToWarehouseName: shipToName,
+        })
       }
     }
   }
@@ -697,6 +738,15 @@ export async function queryCustomerBusinessLineage(
       .map(([currency, fen]) => ({ currency, amount: formatFenToMoney(fen) }))
 
     const wh = order.dispatchBatchId ? batchWarehouseByBatchId.get(order.dispatchBatchId) : undefined
+    // Redline: When this actor has ZERO visible sale allocations and >=1 masked out-of-scope sale allocation,
+    // strictly redact shipToWarehouseName to null so downstream out-of-scope customer delivery warehouses never leak.
+    const hasOnlyMaskedSales =
+      order.saleAllocations.length === 0 && order.maskedSaleAllocationCount > 0
+    const fallbackSaleTargetWh =
+      order.saleAllocations.find((a) => a.targetWarehouseName)?.targetWarehouseName ?? null
+    const shipToWarehouseName = hasOnlyMaskedSales
+      ? null
+      : (wh?.shipToWarehouseName ?? fallbackSaleTargetWh)
 
     return {
       nodeId: order.fulfillmentLineId ? `batch:${order.fulfillmentLineId}` : `exec:${order.executionId ?? order.id}`,
@@ -718,6 +768,7 @@ export async function queryCustomerBusinessLineage(
       receivedQtyTon: order.receivedQtyTon,
       fulfillmentStatus: order.fulfillmentStatus,
       shipFromWarehouseName: wh?.warehouseName ?? null,
+      shipToWarehouseName,
       purchaseAllocations: order.purchaseAllocations,
       maskedPurchaseAllocationCount: order.maskedPurchaseAllocationCount,
       saleAllocations: order.saleAllocations,
@@ -949,8 +1000,9 @@ export async function queryCustomerBusinessLineage(
     return a.code.localeCompare(b.code)
   })
 
-  // Step 9: Build Ring 4 sub-business & customer attribution nodes
+  // Step 9: Build complete visible sub-business list for the current customer (so top attribution switcher always offers every visible sub-business!)
   const touchedSubIds = new Set<string>()
+  for (const sm of subMetaList) touchedSubIds.add(sm.id)
   for (const s of downstreamSales) touchedSubIds.add(s.subBusinessId)
   if (anchorDeal) touchedSubIds.add(anchorDeal.id)
   if (options.anchorKind === 'deal' && anchorId === UNGROUPED_SUB_BUSINESS_ID) {
@@ -1010,9 +1062,13 @@ export async function queryCustomerBusinessLineage(
   }
 
   attributionSubBusinesses.sort((a, b) => {
-    if (a.isAnchor !== b.isAnchor) return a.isAnchor ? -1 : 1
     if (a.isVirtual !== b.isVirtual) return a.isVirtual ? 1 : -1
-    return (b.saleTon ?? -1) - (a.saleTon ?? -1)
+    const tonDiff = (b.saleTon ?? -1) - (a.saleTon ?? -1)
+    if (tonDiff !== 0) return tonDiff
+    const amtA = a.saleAmountsByCurrency[0]?.amount ? parseMoneyToFen(a.saleAmountsByCurrency[0].amount) : -1n
+    const amtB = b.saleAmountsByCurrency[0]?.amount ? parseMoneyToFen(b.saleAmountsByCurrency[0].amount) : -1n
+    if (amtA !== amtB) return amtB > amtA ? 1 : -1
+    return a.name.localeCompare(b.name, 'zh-CN')
   })
 
   // Step 10: Build contract-link bridge nodes ONLY for explicit contract_links pairs that have neither batch nor supplyPlan
@@ -1188,21 +1244,25 @@ export async function queryCustomerBusinessLineage(
   return {
     anchor: {
       anchorKind: options.anchorKind,
-      anchorId,
+      anchorId: isCustomerAnchor ? effectiveCustomerKey : anchorId,
       folioContractId: anchorContract?.folioContractId ?? null,
       contractKind: anchorContract?.contractKind ?? null,
       dealId: anchorDeal?.id ?? null,
       dispatchBatchId: isBatchAnchor ? anchorId : null,
       code: isBatchAnchor
         ? anchorResolved.scopeLabel
-        : (anchorContract?.code ?? anchorDeal?.code ?? null),
+        : isCustomerAnchor
+          ? customerInfo.code
+          : (anchorContract?.code ?? anchorDeal?.code ?? null),
       title: isBatchAnchor
         ? (batchAnchorTitle ?? anchorResolved.scopeLabel)
-        : anchorContract
-          ? `${anchorContract.code} · ${anchorContract.title}`
-          : anchorDeal
-            ? anchorDeal.name
-            : anchorResolved.scopeLabel,
+        : isCustomerAnchor
+          ? `${customerInfo.name} · 全部子业务`
+          : anchorContract
+            ? `${anchorContract.code} · ${anchorContract.title}`
+            : anchorDeal
+              ? anchorDeal.name
+              : anchorResolved.scopeLabel,
       customerKey: customerInfo.key,
       customerName: customerInfo.name,
     },
@@ -1517,12 +1577,17 @@ export async function queryCustomerBusinessLineageOptions(
     (await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')) &&
     (await safeCoreTableExists(pool, 'pacta', 'contract_allocations'))
   ) {
-    const [dbCols, hasVehicles] = await Promise.all([
+    const [dbCols, caCols, hasVehicles] = await Promise.all([
       safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
+      safeCoreTableColumns(pool, 'pacta', 'contract_allocations'),
       safeCoreTableExists(pool, 'pacta', 'vehicle_groups'),
     ])
     const hasDbDeleted = dbCols.has('deleted_at')
     const hasDbCreatedAt = dbCols.has('created_at')
+    const hasShipToId = dbCols.has('ship_to_location_id')
+    const hasShipToRaw = dbCols.has('ship_to_warehouse_raw')
+    const hasDestCity = dbCols.has('destination_city')
+    const hasCaTargetWh = caCols.has('target_warehouse_folio_id')
 
     // Step 5a: Bounded lookup of matching dispatch_batch IDs touching candidate visible contracts
     const matchedBatchRes = await pool.query<QueryResultRow & { dispatch_batch_id: string }>(
@@ -1550,6 +1615,9 @@ export async function queryCustomerBusinessLineageOptions(
                   db.pickup_date,
                   db.shipping_date,
                   ${hasDbCreatedAt ? 'db.created_at' : 'NULL::timestamptz AS created_at'},
+                  ${hasShipToId ? 'db.ship_to_location_id' : 'NULL::text AS ship_to_location_id'},
+                  ${hasShipToRaw ? 'db.ship_to_warehouse_raw' : 'NULL::text AS ship_to_warehouse_raw'},
+                  ${hasDestCity ? 'db.destination_city' : 'NULL::text AS destination_city'},
                   fl.id AS fulfillment_line_id,
                   fl.product_id,
                   fl.ordered_qty_ton,
@@ -1558,6 +1626,7 @@ export async function queryCustomerBusinessLineageOptions(
                   ${hasVehicles ? 'vg.vehicle_number' : 'NULL::text AS vehicle_number'},
                   ca.contract_direction,
                   ca.folio_contract_id,
+                  ${hasCaTargetWh ? 'ca.target_warehouse_folio_id' : 'NULL::text AS target_warehouse_folio_id'},
                   ca.allocated_ordered_qty_ton,
                   ca.allocated_pickup_qty_ton,
                   ca.allocated_received_qty_ton
@@ -1584,6 +1653,8 @@ export async function queryCustomerBusinessLineageOptions(
         dispatchDate: string | null
         sortTs: string
         status: string
+        rawShipToWarehouseName: string | null
+        visibleSaleTargetWarehouseName: string | null
         products: Set<string>
         vehicles: Set<string>
         saleContractNumbers: Set<string>
@@ -1592,17 +1663,21 @@ export async function queryCustomerBusinessLineageOptions(
       }
       const byBatch = new Map<string, BatchAgg>()
       const hiddenLineIds = new Set<string>()
+      const hiddenSaleBatchIds = new Set<string>()
 
       for (const r of rows) {
         const lineId = String(r.fulfillment_line_id)
+        const bid = String(r.batch_id)
         const fid = String(r.folio_contract_id)
         const contract = graph.contractsByFolioId.get(fid)
         if (!contract) {
           hiddenLineIds.add(lineId)
+          if (r.contract_direction === 'sale') {
+            hiddenSaleBatchIds.add(bid)
+          }
           continue
         }
 
-        const bid = String(r.batch_id)
         let agg = byBatch.get(bid)
         if (!agg) {
           const dispatchDate =
@@ -1613,12 +1688,21 @@ export async function queryCustomerBusinessLineageOptions(
               : typeof r.created_at === 'string'
                 ? r.created_at
                 : ''
+          const shipToId = r.ship_to_location_id ? String(r.ship_to_location_id) : null
+          const shipToRaw = r.ship_to_warehouse_raw ? String(r.ship_to_warehouse_raw).trim() || null : null
+          const destCity = r.destination_city ? String(r.destination_city).trim() || null : null
+          const rawShipToWarehouseName =
+            (shipToId ? (graph.catalog.locationsById.get(shipToId)?.name ?? null) : null) ??
+            shipToRaw ??
+            destCity
           agg = {
             batchId: bid,
             batchCode: String(r.batch_code ?? bid),
             dispatchDate,
             sortTs: `${dispatchDate ?? '0000-00-00'}|${createdIso}|${String(r.batch_code ?? bid)}`,
             status: String(r.fulfillment_status ?? 'ordered'),
+            rawShipToWarehouseName,
+            visibleSaleTargetWarehouseName: null,
             products: new Set<string>(),
             vehicles: new Set<string>(),
             saleContractNumbers: new Set<string>(),
@@ -1641,6 +1725,10 @@ export async function queryCustomerBusinessLineageOptions(
           agg.purchaseContractNumbers.add(contractLabel)
         } else {
           agg.saleContractNumbers.add(contractLabel)
+          if (!agg.visibleSaleTargetWarehouseName && r.target_warehouse_folio_id) {
+            const targetWh = graph.catalog.locationsById.get(String(r.target_warehouse_folio_id))?.name ?? null
+            if (targetWh) agg.visibleSaleTargetWarehouseName = targetWh
+          }
         }
 
         let lineAllocs = agg.lineAllocsByLineId.get(lineId)
@@ -1665,9 +1753,17 @@ export async function queryCustomerBusinessLineageOptions(
 
       const aggList = [...byBatch.values()].sort((a, b) => b.sortTs.localeCompare(a.sortTs))
       for (const agg of aggList) {
+        // Redline: Never leak or search hidden out-of-scope customer delivery warehouse when actor has 0 visible sales & >=1 masked sale
+        const hasOnlyMaskedSales =
+          agg.saleContractNumbers.size === 0 && hiddenSaleBatchIds.has(agg.batchId)
+        const shipToWarehouseName = hasOnlyMaskedSales
+          ? null
+          : (agg.rawShipToWarehouseName ?? agg.visibleSaleTargetWarehouseName)
+
         const prodSummary = [...agg.products].join('、')
         const vehicleSummary = [...agg.vehicles].join('/')
-        const summaryLabel = [prodSummary, vehicleSummary].filter(Boolean).join(' · ') || '发运批次'
+        const summaryLabel =
+          [shipToWarehouseName, prodSummary, vehicleSummary].filter(Boolean).join(' · ') || '发运批次'
 
         let tonSum = 0
         let hasMatchedLine = false
@@ -1693,6 +1789,7 @@ export async function queryCustomerBusinessLineageOptions(
           const matchesSearch =
             agg.batchCode.toLowerCase().includes(searchQ) ||
             summaryLabel.toLowerCase().includes(searchQ) ||
+            (shipToWarehouseName !== null && shipToWarehouseName.toLowerCase().includes(searchQ)) ||
             saleNumbers.some((n) => n.toLowerCase().includes(searchQ)) ||
             purchaseNumbers.some((n) => n.toLowerCase().includes(searchQ))
           if (!matchesSearch) continue
@@ -1703,6 +1800,7 @@ export async function queryCustomerBusinessLineageOptions(
           batchCode: agg.batchCode,
           dispatchDate: agg.dispatchDate,
           status: agg.status,
+          shipToWarehouseName,
           summaryLabel,
           saleContractNumbers: saleNumbers,
           purchaseContractNumbers: purchaseNumbers,

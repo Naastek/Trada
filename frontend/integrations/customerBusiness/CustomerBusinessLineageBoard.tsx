@@ -25,7 +25,7 @@ export interface CustomerBusinessLineageBoardProps {
   api: CustomerBusinessApiClient
   pageActions?: ReactNode
   pageNotices?: ReactNode
-  /** True when this keep-alive page is visible; gates URL sync & SVG edge re-measurement */
+  /** True when this keep-alive page is visible; gates URL sync */
   active?: boolean
 }
 
@@ -36,6 +36,7 @@ const STATUS_OPTIONS: Array<{ value: CustomerBusinessStatusFilter; label: string
 ]
 
 function parseUrlAnchorKind(raw: string | null): LineageAnchorKind | null {
+  if (raw === 'customer') return 'customer'
   if (raw === 'deal' || raw === 'sub_business') return 'deal'
   if (raw === 'contract') return 'contract'
   if (raw === 'batch' || raw === 'order' || raw === 'dispatch_batch') return 'batch'
@@ -51,9 +52,7 @@ interface InitialBoardUrlState {
   customerKey: string
   statusFilter: CustomerBusinessStatusFilter
   anchor: CustomerBusinessLineageAnchor | null
-  dealId: string
-  contractId: string
-  batchId: string
+  docSelectionKey: string
 }
 
 function readInitialBoardUrlState(): InitialBoardUrlState {
@@ -62,9 +61,7 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
       customerKey: ALL_CUSTOMERS_KEY,
       statusFilter: 'active',
       anchor: null,
-      dealId: '',
-      contractId: '',
-      batchId: '',
+      docSelectionKey: '',
     }
   }
   const params = new URLSearchParams(window.location.search)
@@ -73,23 +70,31 @@ function readInitialBoardUrlState(): InitialBoardUrlState {
   const anchorKind = parseUrlAnchorKind(params.get('lineageAnchorKind'))
   const anchorId = params.get('lineageAnchorId')?.trim() || ''
 
+  const effectiveCustomerKey =
+    anchorKind === 'customer' && anchorId ? anchorId : customerKey
+
   const anchor: CustomerBusinessLineageAnchor | null =
     anchorKind && anchorId
       ? {
           anchorKind,
           anchorId,
           label: anchorId,
-          customerKey: customerKey !== ALL_CUSTOMERS_KEY ? customerKey : undefined,
+          customerKey: effectiveCustomerKey !== ALL_CUSTOMERS_KEY ? effectiveCustomerKey : undefined,
         }
       : null
 
+  const docSelectionKey =
+    anchorKind === 'contract' && anchorId
+      ? `contract:${anchorId}`
+      : anchorKind === 'batch' && anchorId
+        ? `batch:${anchorId}`
+        : ''
+
   return {
-    customerKey,
+    customerKey: effectiveCustomerKey,
     statusFilter,
     anchor,
-    dealId: anchorKind === 'deal' ? anchorId : '',
-    contractId: anchorKind === 'contract' ? anchorId : '',
-    batchId: anchorKind === 'batch' ? anchorId : '',
+    docSelectionKey,
   }
 }
 
@@ -104,9 +109,7 @@ export function CustomerBusinessLineageBoard({
 
   const [statusFilter, setStatusFilter] = useState<CustomerBusinessStatusFilter>(initialState.statusFilter)
   const [selectedCustomerKey, setSelectedCustomerKey] = useState<string>(initialState.customerKey)
-  const [selectedDealId, setSelectedDealId] = useState<string>(initialState.dealId)
-  const [selectedContractId, setSelectedContractId] = useState<string>(initialState.contractId)
-  const [selectedBatchId, setSelectedBatchId] = useState<string>(initialState.batchId)
+  const [selectedDocKey, setSelectedDocKey] = useState<string>(initialState.docSelectionKey)
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
   const [anchor, setAnchor] = useState<CustomerBusinessLineageAnchor | null>(initialState.anchor)
@@ -117,7 +120,6 @@ export function CustomerBusinessLineageBoard({
 
   const autoPickNextRef = useRef<boolean>(initialState.anchor === null)
 
-  // Debounce keyword search for contracts / batches
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput.trim())
@@ -125,7 +127,7 @@ export function CustomerBusinessLineageBoard({
     return () => window.clearTimeout(timer)
   }, [searchInput])
 
-  // Fetch cascading filter options whenever customer / deal / contract / q / status changes
+  // Fetch scoped filter directory (customers, contracts, batches)
   useEffect(() => {
     if (!api.fetchLineageOptions) {
       setOptionsError('当前工作台尚未接入业务链路筛选接口')
@@ -139,8 +141,6 @@ export function CustomerBusinessLineageBoard({
     api
       .fetchLineageOptions({
         customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : undefined,
-        dealId: selectedDealId || undefined,
-        contractId: selectedContractId || undefined,
         q: debouncedQuery || undefined,
         status: statusFilter,
       })
@@ -149,6 +149,19 @@ export function CustomerBusinessLineageBoard({
         setOptionsPayload(res)
         if (autoPickNextRef.current) {
           autoPickNextRef.current = false
+          if (selectedCustomerKey !== ALL_CUSTOMERS_KEY) {
+            const matchedCust = res.customers.find((c) => c.key === selectedCustomerKey)
+            if (matchedCust && (matchedCust.saleContractCount > 0 || matchedCust.purchaseContractCount > 0)) {
+              setAnchor({
+                anchorKind: 'customer',
+                anchorId: matchedCust.key,
+                label: matchedCust.name,
+                customerKey: matchedCust.key,
+              })
+              setSelectedDocKey('')
+              return
+            }
+          }
           if (res.defaultAnchor) {
             setAnchor({
               anchorKind: res.defaultAnchor.anchorKind,
@@ -159,11 +172,16 @@ export function CustomerBusinessLineageBoard({
                   ? selectedCustomerKey
                   : res.defaultAnchor.customerKey,
             })
-            setSelectedDealId(res.defaultAnchor.anchorKind === 'deal' ? res.defaultAnchor.anchorId : '')
-            setSelectedContractId(res.defaultAnchor.anchorKind === 'contract' ? res.defaultAnchor.anchorId : '')
-            setSelectedBatchId(res.defaultAnchor.anchorKind === 'batch' ? res.defaultAnchor.anchorId : '')
+            if (res.defaultAnchor.anchorKind === 'contract') {
+              setSelectedDocKey(`contract:${res.defaultAnchor.anchorId}`)
+            } else if (res.defaultAnchor.anchorKind === 'batch') {
+              setSelectedDocKey(`batch:${res.defaultAnchor.anchorId}`)
+            } else {
+              setSelectedDocKey('')
+            }
           } else {
             setAnchor(null)
+            setSelectedDocKey('')
           }
         }
       })
@@ -178,7 +196,7 @@ export function CustomerBusinessLineageBoard({
     return () => {
       cancelled = true
     }
-  }, [api, selectedCustomerKey, selectedDealId, selectedContractId, debouncedQuery, statusFilter])
+  }, [api, selectedCustomerKey, debouncedQuery, statusFilter])
 
   // Synchronize board-dedicated URL query params ONLY while this view is active
   useEffect(() => {
@@ -212,185 +230,138 @@ export function CustomerBusinessLineageBoard({
   const customerChoices = useMemo(() => {
     const base = [{ value: ALL_CUSTOMERS_KEY, label: '全部客户' }]
     for (const c of optionsPayload?.customers ?? []) {
-      const countText = `销${c.saleContractCount}·采${c.purchaseContractCount}`
+      const subText =
+        c.dealCount > 0
+          ? `${c.dealCount} 块子业务`
+          : `销${c.saleContractCount}·采${c.purchaseContractCount}`
       base.push({
         value: c.key,
-        label: c.code ? `${c.name}（${c.code} · ${countText}）` : `${c.name}（${countText}）`,
+        label: `${c.name}（${subText}）`,
       })
     }
     return base
   }, [optionsPayload])
 
-  const dealChoices = useMemo(() => {
-    const base = [{ value: '', label: '全部子业务' }]
-    for (const d of optionsPayload?.deals ?? []) {
-      const prefix = selectedCustomerKey === ALL_CUSTOMERS_KEY && d.customerName ? `${d.customerName} / ` : ''
-      base.push({
-        value: d.id,
-        label: `${prefix}${d.name}（销${d.saleContractCount}·单${d.orderCount}）`,
-      })
-    }
-    return base
-  }, [optionsPayload, selectedCustomerKey])
-
-  const contractChoices = useMemo(() => {
-    const base = [{ value: '', label: '全部合同' }]
+  const quickDocChoices = useMemo(() => {
+    const base = [{ value: '', label: '全部单据' }]
     for (const c of optionsPayload?.contracts ?? []) {
       const kindTag = c.kind === 'purchase' ? '[采]' : '[销]'
-      const tonTag = c.quantityTon !== null ? ` · ${formatQuantity(c.quantityTon, { scale: 2, trimZeros: true, unit: '吨' })}` : ''
+      const tonTag =
+        c.quantityTon !== null
+          ? ` · ${formatQuantity(c.quantityTon, { scale: 2, trimZeros: true, unit: '吨' })}`
+          : ''
       base.push({
-        value: c.folioContractId,
-        label: `${kindTag} ${c.code} · ${c.title}${tonTag}`,
+        value: `contract:${c.folioContractId}`,
+        label: `${kindTag} ${c.title || c.code} · ${c.code}${tonTag}`,
       })
     }
-    return base
-  }, [optionsPayload])
-
-  const batchChoices = useMemo(() => {
-    const base = [{ value: '', label: '全部发货订单' }]
     for (const b of optionsPayload?.batches ?? []) {
       const dateStr = b.dispatchDate ? formatDate(b.dispatchDate, { timeZone: 'Asia/Shanghai' }) : ''
-      const tonStr = b.quantityTon !== null ? `${formatQuantity(b.quantityTon, { scale: 2, trimZeros: true, unit: '吨' })}` : ''
-      const meta = [dateStr, b.summaryLabel, tonStr].filter(Boolean).join(' · ')
+      const tonStr =
+        b.quantityTon !== null
+          ? formatQuantity(b.quantityTon, { scale: 2, trimZeros: true, unit: '吨' })
+          : ''
+      const whOrSummary = b.shipToWarehouseName || b.summaryLabel
+      const meta = [whOrSummary, tonStr, dateStr, b.batchCode].filter(Boolean).join(' · ')
       base.push({
-        value: b.batchId,
-        label: meta ? `${b.batchCode} · ${meta}` : b.batchCode,
+        value: `batch:${b.batchId}`,
+        label: `[送] ${meta}`,
       })
     }
     return base
   }, [optionsPayload])
 
-  const handleCustomerChange = useCallback((vals: string[]) => {
-    const next = vals[0] ?? ALL_CUSTOMERS_KEY
-    setSelectedCustomerKey(next)
-    setSelectedDealId('')
-    setSelectedContractId('')
-    setSelectedBatchId('')
-    autoPickNextRef.current = true
-  }, [])
+  const handleCustomerChange = useCallback(
+    (vals: string[]) => {
+      const next = vals[0] ?? ALL_CUSTOMERS_KEY
+      setSelectedCustomerKey(next)
+      setSelectedDocKey('')
+      if (next !== ALL_CUSTOMERS_KEY) {
+        const cust = optionsPayload?.customers.find((c) => c.key === next)
+        autoPickNextRef.current = false
+        setAnchor({
+          anchorKind: 'customer',
+          anchorId: next,
+          label: cust?.name ?? next,
+          customerKey: next,
+        })
+      } else {
+        autoPickNextRef.current = true
+      }
+    },
+    [optionsPayload],
+  )
 
-  const handleDealChange = useCallback(
+  const handleQuickDocChange = useCallback(
     (vals: string[]) => {
       const next = vals[0] ?? ''
-      setSelectedDealId(next)
-      setSelectedContractId('')
-      setSelectedBatchId('')
+      setSelectedDocKey(next)
       if (!next) {
-        autoPickNextRef.current = true
+        if (selectedCustomerKey !== ALL_CUSTOMERS_KEY) {
+          const cust = optionsPayload?.customers.find((c) => c.key === selectedCustomerKey)
+          autoPickNextRef.current = false
+          setAnchor({
+            anchorKind: 'customer',
+            anchorId: selectedCustomerKey,
+            label: cust?.name ?? selectedCustomerKey,
+            customerKey: selectedCustomerKey,
+          })
+        } else {
+          autoPickNextRef.current = true
+        }
         return
       }
       autoPickNextRef.current = false
-      const deal = optionsPayload?.deals.find((d) => d.id === next)
-      setAnchor({
-        anchorKind: 'deal',
-        anchorId: next,
-        label: deal?.name ?? next,
-        customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : deal?.customerKey,
-      })
+      if (next.startsWith('contract:')) {
+        const fid = next.slice('contract:'.length)
+        const contract = optionsPayload?.contracts.find((c) => c.folioContractId === fid)
+        setAnchor({
+          anchorKind: 'contract',
+          anchorId: fid,
+          label: contract?.title || contract?.code || fid,
+          customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : contract?.customerKey,
+        })
+      } else if (next.startsWith('batch:')) {
+        const bid = next.slice('batch:'.length)
+        const batch = optionsPayload?.batches.find((b) => b.batchId === bid)
+        setAnchor({
+          anchorKind: 'batch',
+          anchorId: bid,
+          label: batch?.shipToWarehouseName || batch?.batchCode || bid,
+          customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : undefined,
+        })
+      }
     },
     [optionsPayload, selectedCustomerKey],
   )
 
-  const handleContractChange = useCallback(
-    (vals: string[]) => {
-      const next = vals[0] ?? ''
-      setSelectedContractId(next)
-      setSelectedBatchId('')
-      if (!next) {
-        if (selectedDealId) {
-          const deal = optionsPayload?.deals.find((d) => d.id === selectedDealId)
-          autoPickNextRef.current = false
-          setAnchor({
-            anchorKind: 'deal',
-            anchorId: selectedDealId,
-            label: deal?.name ?? selectedDealId,
-            customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : deal?.customerKey,
-          })
-        } else {
-          autoPickNextRef.current = true
-        }
-        return
-      }
-      autoPickNextRef.current = false
-      const contract = optionsPayload?.contracts.find((c) => c.folioContractId === next)
-      setAnchor({
-        anchorKind: 'contract',
-        anchorId: next,
-        label: contract?.code ?? next,
-        customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : contract?.customerKey,
-      })
-    },
-    [optionsPayload, selectedCustomerKey, selectedDealId],
-  )
-
-  const handleBatchChange = useCallback(
-    (vals: string[]) => {
-      const next = vals[0] ?? ''
-      setSelectedBatchId(next)
-      if (!next) {
-        if (selectedContractId) {
-          const contract = optionsPayload?.contracts.find((c) => c.folioContractId === selectedContractId)
-          autoPickNextRef.current = false
-          setAnchor({
-            anchorKind: 'contract',
-            anchorId: selectedContractId,
-            label: contract?.code ?? selectedContractId,
-            customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : contract?.customerKey,
-          })
-        } else if (selectedDealId) {
-          const deal = optionsPayload?.deals.find((d) => d.id === selectedDealId)
-          autoPickNextRef.current = false
-          setAnchor({
-            anchorKind: 'deal',
-            anchorId: selectedDealId,
-            label: deal?.name ?? selectedDealId,
-            customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : deal?.customerKey,
-          })
-        } else {
-          autoPickNextRef.current = true
-        }
-        return
-      }
-      autoPickNextRef.current = false
-      const batch = optionsPayload?.batches.find((b) => b.batchId === next)
-      setAnchor({
-        anchorKind: 'batch',
-        anchorId: next,
-        label: batch?.batchCode ?? next,
-        customerKey: selectedCustomerKey !== ALL_CUSTOMERS_KEY ? selectedCustomerKey : undefined,
-      })
-    },
-    [optionsPayload, selectedCustomerKey, selectedContractId, selectedDealId],
-  )
-
   const handleStatusChange = useCallback((next: CustomerBusinessStatusFilter) => {
     setStatusFilter(next)
-    setSelectedDealId('')
-    setSelectedContractId('')
-    setSelectedBatchId('')
+    setSelectedDocKey('')
     autoPickNextRef.current = true
   }, [])
 
   const handleSwitchAnchorFromCanvas = useCallback((next: CustomerBusinessLineageAnchor) => {
     autoPickNextRef.current = false
     setAnchor(next)
-    if (next.anchorKind === 'deal') {
-      setSelectedDealId(next.anchorId)
-      setSelectedContractId('')
-      setSelectedBatchId('')
+    if (next.anchorKind === 'customer') {
+      setSelectedCustomerKey(next.anchorId)
+      setSelectedDocKey('')
+    } else if (next.anchorKind === 'deal') {
+      if (next.customerKey && next.customerKey !== ALL_CUSTOMERS_KEY) {
+        setSelectedCustomerKey(next.customerKey)
+      }
+      setSelectedDocKey('')
     } else if (next.anchorKind === 'contract') {
-      setSelectedContractId(next.anchorId)
-      setSelectedBatchId('')
+      setSelectedDocKey(`contract:${next.anchorId}`)
     } else if (next.anchorKind === 'batch') {
-      setSelectedBatchId(next.anchorId)
+      setSelectedDocKey(`batch:${next.anchorId}`)
     }
   }, [])
 
   const handleReset = useCallback(() => {
     setSelectedCustomerKey(ALL_CUSTOMERS_KEY)
-    setSelectedDealId('')
-    setSelectedContractId('')
-    setSelectedBatchId('')
+    setSelectedDocKey('')
     setSearchInput('')
     setDebouncedQuery('')
     setStatusFilter('active')
@@ -399,9 +370,7 @@ export function CustomerBusinessLineageBoard({
 
   const hasActiveFilters =
     selectedCustomerKey !== ALL_CUSTOMERS_KEY ||
-    Boolean(selectedDealId) ||
-    Boolean(selectedContractId) ||
-    Boolean(selectedBatchId) ||
+    Boolean(selectedDocKey) ||
     Boolean(searchInput.trim()) ||
     statusFilter !== 'active'
 
@@ -413,10 +382,10 @@ export function CustomerBusinessLineageBoard({
         data-host={host}
         data-testid="customer-business-lineage-board"
       >
-        {/* Top Multi-Dimensional Cascading Filter Bar */}
-        <section className="cbp-ln-board__filters" aria-label="业务链路筛选条件">
-          <div className="cbp-ln-board__filter-row">
-            <div className="cbp-ln-board__select" data-testid="lineage-filter-customer">
+        {/* Single-row 32px Constant-Height Top Filter Rail (Zero nested boxes!) */}
+        <section className="cbp-ln-rail-toolbar" aria-label="业务链路筛选条件">
+          <div className="cbp-ln-rail-toolbar__left">
+            <div className="cbp-ln-rail-toolbar__customer" data-testid="lineage-filter-customer">
               <ChoiceSelectControl
                 label="客户"
                 ariaLabel="按客户筛选"
@@ -427,72 +396,48 @@ export function CustomerBusinessLineageBoard({
               />
             </div>
 
-            <div className="cbp-ln-board__select" data-testid="lineage-filter-deal">
+            <div className="cbp-ln-rail-toolbar__doc" data-testid="lineage-filter-doc">
               <ChoiceSelectControl
-                label="子业务"
-                ariaLabel="按子业务筛选"
-                options={dealChoices}
-                selectedValues={[selectedDealId]}
-                onSelectedValuesChange={handleDealChange}
+                label="单据定位"
+                ariaLabel="按合同或发货订单快速定位"
+                options={quickDocChoices}
+                selectedValues={[selectedDocKey]}
+                onSelectedValuesChange={handleQuickDocChange}
                 sortOptions={false}
               />
             </div>
 
-            <div className="cbp-ln-board__select cbp-ln-board__select--wide" data-testid="lineage-filter-contract">
-              <ChoiceSelectControl
-                label="合同"
-                ariaLabel="按合同筛选"
-                options={contractChoices}
-                selectedValues={[selectedContractId]}
-                onSelectedValuesChange={handleContractChange}
-                sortOptions={false}
-              />
-            </div>
-
-            <div className="cbp-ln-board__select cbp-ln-board__select--wide" data-testid="lineage-filter-batch">
-              <ChoiceSelectControl
-                label="发货订单"
-                ariaLabel="按发货订单筛选"
-                options={batchChoices}
-                selectedValues={[selectedBatchId]}
-                onSelectedValuesChange={handleBatchChange}
-                sortOptions={false}
-              />
-            </div>
-          </div>
-
-          <div className="cbp-ln-board__control-row">
-            <div className="cbp-ln-board__search">
+            <div className="cbp-ln-rail-toolbar__search">
               <SearchField
-                ariaLabel="搜索合同号或发货单号"
-                placeholder="搜合同号 / 发货单号 / 往来方…"
+                ariaLabel="搜索合同名、送货仓、车牌或单号"
+                placeholder="搜合同名 / 送货仓 / 车牌 / 单号"
                 value={searchInput}
                 onValueChange={setSearchInput}
               />
             </div>
+          </div>
 
-            <div className="cbp-ln-board__controls-right">
-              <SegmentedControl<CustomerBusinessStatusFilter>
-                ariaLabel="合同状态筛选"
-                value={statusFilter}
-                onChange={handleStatusChange}
-                options={STATUS_OPTIONS}
-              />
+          <div className="cbp-ln-rail-toolbar__right">
+            <SegmentedControl<CustomerBusinessStatusFilter>
+              ariaLabel="合同状态筛选"
+              value={statusFilter}
+              onChange={handleStatusChange}
+              options={STATUS_OPTIONS}
+            />
 
-              <Button
-                variant="secondary"
-                icon={<RotateCcw size={13} aria-hidden="true" />}
-                disabled={!hasActiveFilters}
-                data-testid="lineage-filter-reset"
-                onClick={handleReset}
-              >
-                清除筛选
-              </Button>
-            </div>
+            <Button
+              variant="secondary"
+              icon={<RotateCcw size={13} aria-hidden="true" />}
+              disabled={!hasActiveFilters}
+              data-testid="lineage-filter-reset"
+              onClick={handleReset}
+            >
+              清除筛选
+            </Button>
           </div>
         </section>
 
-        {/* Full-Width 4-Column Finder Lineage Canvas */}
+        {/* Interactive Attribution Top Bar + 3-Column Borderless Hairline Ledger */}
         <div className="cbp-ln-board__body">
           {optionsError ? (
             <ErrorState message={optionsError} />
@@ -510,6 +455,7 @@ export function CustomerBusinessLineageBoard({
               onSwitchAnchor={handleSwitchAnchorFromCanvas}
               variant="board"
               active={active}
+              searchQuery={searchInput}
               emptyTitle="当前筛选下暂无关联单据"
               emptyMessage="请选择客户、子业务、合同或发货订单查看采销与发货往来。"
             />
