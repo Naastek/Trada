@@ -2581,4 +2581,330 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     const exec2 = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === batch2.lineIds[0])!
     expect(exec2.profitSnapshot.purchaseCostAmount).toBe('140.00')
   })
+
+  it('[Knife2-Closure #1] mixed contracts (A already synced with products + B new without products) withhold watermark when contract_lines is missing and auto-backfill A after table creation', async () => {
+    const db = newDb()
+    db.public.registerFunction({
+      name: 'hashtextextended',
+      args: [DataType.text, DataType.integer],
+      returns: DataType.bigint,
+      implementation: () => 0,
+    })
+    db.public.registerFunction({
+      name: 'pg_advisory_xact_lock',
+      args: [DataType.bigint],
+      returns: DataType.integer,
+      implementation: () => 0,
+    })
+    const { Pool } = db.adapters.createPg()
+    const pool = new Pool()
+    await ensureCoreSchema(pool)
+
+    await pool.query(`
+      CREATE TABLE categories (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE customer_groups (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE own_entities (id text PRIMARY KEY, name text NOT NULL UNIQUE, short_name text, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE parties (id text PRIMARY KEY, name text NOT NULL UNIQUE, tax_id text, customer_group_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE products (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text NOT NULL, category_id text NOT NULL, specification text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE legal_contracts (
+        id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, own_entity_id text, party_id text,
+        customer_title_id text, contract_number text NOT NULL, title text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete',
+        currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+        unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+        payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+        expiry_date date, status text NOT NULL DEFAULT 'draft', current_revision integer NOT NULL DEFAULT 1,
+        owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text,
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE legal_contract_revisions (
+        id text PRIMARY KEY, contract_id text NOT NULL, revision_number integer NOT NULL, amendment_type text NOT NULL,
+        change_reason text NOT NULL DEFAULT '', contract_number text NOT NULL, own_entity_id text, party_id text,
+        customer_title_id text, currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+        unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+        payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+        expiry_date date, status text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE legal_contract_products (contract_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+      CREATE TABLE legal_contract_revision_products (contract_revision_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+      CREATE TABLE documents (id text PRIMARY KEY, file_name text NOT NULL, mime_type text NOT NULL, byte_size integer NOT NULL, sha256 text NOT NULL, storage_key text NOT NULL, owner_auth_user_id text NOT NULL, contract_revision_id text, root_document_id text, version integer NOT NULL DEFAULT 1, is_current integer NOT NULL DEFAULT 1, document_kind text NOT NULL DEFAULT 'supporting', change_reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE document_links (id text PRIMARY KEY, document_id text NOT NULL, linked_type text NOT NULL, linked_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE contract_document_heads (contract_id text PRIMARY KEY, document_id text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+      INSERT INTO folio.records (id, kind, code, fields, availability, version) VALUES
+        ('f-own-mix', 'entities', 'FE-920001', '{"全名":"混合缺表我方","角色":["我方"],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('f-cust-mix', 'entities', 'FE-920002', '{"全名":"混合缺表客户","角色":["客户"],"资料状态":"正常"}'::jsonb, 'available', 1),
+        ('f-prod-mix', 'products', 'FP-920001', '{"产品名称":"混合缺表产品","简称":"混合缺表产品","资料状态":"正常"}'::jsonb, 'available', 1);
+    `)
+
+    // Contract A: has product quote
+    const contractA = await createFolioContract(pool, {
+      title: '混合缺表合同 A（带报价）',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-mix'],
+      counterpartyEntityIds: ['f-cust-mix'],
+      currency: 'CNY',
+      totalAmount: 15000,
+      productQuotas: [
+        { productId: 'f-prod-mix', agreedQuantity: 100, agreedUnit: '箱', pricingMode: 'unit_price', unitPrice: 150, lineTotalAmount: 15000 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+
+    const repo = new PostgresRicherBusinessRepository(pool)
+    await repo.ensureExternalDataSynced({ scope: 'contracts' })
+    const lcA = (await pool.query<{ id: string }>('select id from legal_contracts where folio_contract_id = $1', [contractA.id])).rows[0]!
+    // Align lcA.updated_at == fcA.updated_at to exercise the exact scenario where needsSync(A) === false while B is new
+    await pool.query(
+      `update legal_contracts set updated_at = (select updated_at from folio.contracts where id = $1) where id = $2`,
+      [contractA.id, lcA.id],
+    )
+
+    // Contract B: newly added WITHOUT any product lines -> candidates = [B] only!
+    const contractB = await createFolioContract(pool, {
+      title: '混合缺表合同 B（无商品）',
+      contractKind: 'sale',
+      documentNature: 'framework',
+      ownEntityIds: ['f-own-mix'],
+      counterpartyEntityIds: ['f-cust-mix'],
+      currency: 'CNY',
+      productQuotas: [],
+      actorAuthUserId: admin.authUserId,
+    })
+
+    // Sync runs while contract_lines is STILL missing -> B is created, watermark MUST STILL NOT advance because A has products!
+    await repo.ensureExternalDataSynced({ scope: 'contracts' })
+    const lcB = (await pool.query<{ id: string }>('select id from legal_contracts where folio_contract_id = $1', [contractB.id])).rows[0]
+    expect(lcB).toBeTruthy()
+
+    // Now create public.contract_lines WITHOUT touching any Folio row
+    await pool.query(`
+      CREATE TABLE contract_lines (
+        id text PRIMARY KEY,
+        contract_id text NOT NULL,
+        product_id text NOT NULL,
+        folio_contract_product_id text,
+        tier_index integer NOT NULL DEFAULT 0,
+        tier_label text,
+        ratio_percent numeric(7,4),
+        quantity numeric(18,3),
+        quantity_unit text,
+        unit_weight_kg numeric(18,4),
+        pricing_mode text NOT NULL DEFAULT 'unit_price',
+        unit_price numeric(18,6),
+        total_amount numeric(18,2),
+        tax_rate numeric(5,2),
+        tax_basis text,
+        trade_term text,
+        price_basis text,
+        payment_days integer,
+        valid_from date,
+        valid_to date,
+        source_file_id text,
+        change_reason text NOT NULL DEFAULT '',
+        sort_order integer NOT NULL DEFAULT 0,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+    `)
+
+    // Next sync (ZERO Folio changes!) MUST automatically backfill contract A's lines and then advance watermark
+    await repo.ensureExternalDataSynced({ scope: 'contracts' })
+    const backfilledA = (
+      await pool.query<{ quantity: string; unit_price: string }>(
+        'select quantity, unit_price from contract_lines where contract_id = $1',
+        [lcA.id],
+      )
+    ).rows
+    expect(backfilledA).toHaveLength(1)
+    expect(Number(backfilledA[0]!.quantity)).toBe(100)
+    expect(Number(backfilledA[0]!.unit_price)).toBe(150)
+  })
+
+  it('[Knife2-Closure #2] keeps locked downstream MWAC outbound ledger row 100% immutable and conserves pool value via tail settlement_adjustment (115 @ 13.913043)', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(`
+      CREATE TABLE warehouse_pool_cost_ledgers (
+        id text PRIMARY KEY,
+        warehouse_folio_id text NOT NULL,
+        product_id text NOT NULL,
+        currency text NOT NULL,
+        tax_basis text NOT NULL,
+        event_type text NOT NULL,
+        source_contract_id text,
+        source_execution_id text REFERENCES executions(id),
+        quantity numeric(18,3) NOT NULL,
+        unit_cost numeric(18,6),
+        total_cost numeric(18,2),
+        running_pool_qty numeric(18,3) NOT NULL,
+        running_mwac_unit_cost numeric(18,6),
+        occurred_on date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      -- Step 1: Inbound 100 @ 10 on 2026-08-01
+      INSERT INTO warehouse_pool_cost_ledgers (
+        id, warehouse_folio_id, product_id, currency, tax_basis, event_type,
+        quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
+      ) VALUES (
+        'wl-lock-in-1', 'wh-lock-pool-1', 'prod-1', 'CNY', 'tax_inclusive', 'inbound_stockpile',
+        100.000, 10.000000, 1000.00, 100.000, 10.000000, '2026-08-01', '2026-08-01T08:00:00Z'
+      );
+    `)
+    const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+    const { getLatestWarehousePoolState } = await import('./warehousePoolCostLedger.js')
+    clearCoreSchemaCache(pool)
+
+    const folioSale = await createFolioContract(pool, {
+      title: 'MWAC已锁出库不可变销售合同 LOCK-POOL-01',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 30, lineTotalAmount: 15000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const lcSale = (await repo.listLegalContracts(admin)).find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET status = 'effective' WHERE id = $1`, [lcSale.id])
+
+    // Step 2: Unlocked outbound 50 @ 10 on 2026-08-05
+    const batch1 = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-05',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        {
+          productId: 'f-prod-1',
+          packageUnit: '箱',
+          unitWeightKg: 10,
+          orderedBoxQty: 50,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: folioSale.id,
+              allocatedOrderedBoxQty: 50,
+              costSourceMode: 'warehouse_pool_mwac',
+              targetWarehouseFolioId: 'wh-lock-pool-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch1.dispatchBatchId, {
+      pickupDate: '2026-08-05',
+      shippingDate: '2026-08-05',
+      arrivalDate: '2026-08-06',
+      vehicles: [{ vehicleNumber: '沪A77771', lineUpdates: [{ fulfillmentLineId: batch1.lineIds[0]!, pickupBoxQty: 50 }] }],
+    })
+    const sync1 = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(sync1.createdCount).toBe(1)
+
+    // Step 3: Inbound 50 @ 20 on 2026-08-10 (pool becomes 100 @ 15)
+    await pool.query(`
+      INSERT INTO warehouse_pool_cost_ledgers (
+        id, warehouse_folio_id, product_id, currency, tax_basis, event_type,
+        quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
+      ) VALUES (
+        'wl-lock-in-2', 'wh-lock-pool-1', 'prod-1', 'CNY', 'tax_inclusive', 'inbound_stockpile',
+        50.000, 20.000000, 1000.00, 100.000, 15.000000, '2026-08-10', '2026-08-10T08:00:00Z'
+      );
+    `)
+
+    // Step 4: Downstream outbound 10 @ 15 = 150 on 2026-08-12 (pool becomes 90 @ 15), then LOCK via confirmed settlement_period!
+    const batchLocked = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      orderDate: '2026-08-12',
+      actorAuthUserId: admin.authUserId,
+      lines: [
+        {
+          productId: 'f-prod-1',
+          packageUnit: '箱',
+          unitWeightKg: 10,
+          orderedBoxQty: 10,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: folioSale.id,
+              allocatedOrderedBoxQty: 10,
+              costSourceMode: 'warehouse_pool_mwac',
+              targetWarehouseFolioId: 'wh-lock-pool-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batchLocked.dispatchBatchId, {
+      pickupDate: '2026-08-12',
+      shippingDate: '2026-08-12',
+      arrivalDate: '2026-08-13',
+      vehicles: [{ vehicleNumber: '沪A77772', lineUpdates: [{ fulfillmentLineId: batchLocked.lineIds[0]!, pickupBoxQty: 10 }] }],
+    })
+    const syncLocked = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(syncLocked.createdCount).toBe(1)
+    const lockedExec = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === batchLocked.lineIds[0])!
+    expect(lockedExec.profitSnapshot.purchaseCostAmount).toBe('150.00')
+
+    // Lock downstream execution via confirmed settlement_period + revision + line
+    await pool.query(`
+      INSERT INTO settlement_periods (id, deal_id, legal_contract_id, party_id, direction, period_start, period_end, status, current_revision)
+      VALUES ('sp-mwac-lock', 'deal-mwac-lock', $1, 'cust-1', 'receivable', '2026-08-12', '2026-08-12', 'confirmed', 1);
+      INSERT INTO settlement_revisions (id, period_id, revision_number, status, total_confirmed_amount, confirmed_by_auth_user_id)
+      VALUES ('sr-mwac-lock', 'sp-mwac-lock', 1, 'confirmed', 300.00, $3);
+      INSERT INTO settlement_lines (id, revision_id, execution_id, estimated_amount, confirmed_amount, adjustment_amount)
+      VALUES ('sl-mwac-lock', 'sr-mwac-lock', $2, 300.00, 300.00, 0.00);
+    `, [lcSale.id, lockedExec.id, admin.authUserId])
+
+    // Step 5: Change earlier unlocked outbound (2026-08-05) from 50 -> 25 and resync!
+    await recordPactaReceipt(pool, batch1.lineIds[0]!, {
+      receivedBoxQty: 25,
+      actualReceivedDate: '2026-08-07',
+    })
+    const syncReplay = await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    expect(syncReplay.updatedCount).toBe(1)
+
+    // 1. Locked downstream ledger row MUST be 100% UNCHANGED (zero fields mutated!)
+    const lockedLedgerAfter = (
+      await pool.query<{
+        quantity: string
+        unit_cost: string
+        total_cost: string
+        running_pool_qty: string
+        running_mwac_unit_cost: string
+      }>(
+        `select quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost
+         from warehouse_pool_cost_ledgers
+         where source_execution_id = $1 and event_type = 'outbound_consumption'`,
+        [lockedExec.id],
+      )
+    ).rows[0]!
+    expect(Number(lockedLedgerAfter.quantity).toFixed(3)).toBe('-10.000')
+    expect(Number(lockedLedgerAfter.unit_cost).toFixed(6)).toBe('15.000000')
+    expect(Number(lockedLedgerAfter.total_cost).toFixed(2)).toBe('150.00')
+    expect(Number(lockedLedgerAfter.running_pool_qty).toFixed(3)).toBe('90.000')
+    expect(Number(lockedLedgerAfter.running_mwac_unit_cost).toFixed(6)).toBe('15.000000')
+
+    // 2. Locked execution snapshot remains untouched at 150.00 (revision still 1)
+    const lockedExecAfter = (await repo.listExecutions(admin)).find((e) => e.id === lockedExec.id)!
+    expect(lockedExecAfter.profitSnapshot.purchaseCostAmount).toBe('150.00')
+    expect(lockedExecAfter.profitSnapshot.revision).toBe(1)
+
+    // 3. Pool tail state via getLatestWarehousePoolState reflects exact conserved state: 115 qty @ 1600/115 = 13.913043!
+    const latestPool = await getLatestWarehousePoolState(pool, {
+      warehouseFolioId: 'wh-lock-pool-1',
+      productId: 'prod-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+    })
+    expect(latestPool).toBeTruthy()
+    expect(latestPool!.runningPoolQty).toBe(115)
+    expect(latestPool!.runningMwacUnitCost).toBe(13.913043)
+  })
 })

@@ -435,8 +435,9 @@ export async function updateWarehousePoolOutboundConsumption(
     product_id: string
     currency: Currency
     tax_basis: 'tax_inclusive' | 'tax_exclusive'
+    source_execution_id: string | null
   }>(
-    `select id, warehouse_folio_id, product_id, currency, tax_basis
+    `select id, warehouse_folio_id, product_id, currency, tax_basis, source_execution_id
      from public.warehouse_pool_cost_ledgers
      where id = $1
      limit 1`,
@@ -457,6 +458,7 @@ export async function updateWarehousePoolOutboundConsumption(
     await client.query<{
       id: string
       event_type: WarehousePoolLedgerEventType
+      source_contract_id: string | null
       source_execution_id: string | null
       quantity: string | number
       unit_cost: string | number | null
@@ -466,7 +468,7 @@ export async function updateWarehousePoolOutboundConsumption(
       occurred_on: string | Date
       created_at: string | Date
     }>(
-      `select id, event_type, source_execution_id, quantity, unit_cost, total_cost,
+      `select id, event_type, source_contract_id, source_execution_id, quantity, unit_cost, total_cost,
               running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
        from public.warehouse_pool_cost_ledgers
        where warehouse_folio_id = $1
@@ -478,9 +480,21 @@ export async function updateWarehousePoolOutboundConsumption(
     )
   ).rows
 
+  const isAutoTailSettlementAdjustment = (row: (typeof poolRows)[number]): boolean =>
+    row.event_type === 'settlement_adjustment' &&
+    Number(row.quantity) === 0 &&
+    row.unit_cost === null &&
+    row.total_cost === null &&
+    row.source_contract_id === null
+
+  const autoTailAdjustRows = poolRows.filter(isAutoTailSettlementAdjustment)
+  const businessRows = poolRows.filter((row) => !isAutoTailSettlementAdjustment(row))
+
   let runningQty = 0
   let runningMwac: number | null = null
   let seenTarget = false
+  let lastPersistedQty: number | null = null
+  let lastPersistedMwac: number | null = null
   const downstreamUpdates: WarehousePoolOutboundReplayUpdate[] = []
 
   const numEqual = (a: string | number | null | undefined, b: number | null, digits: number): boolean => {
@@ -489,7 +503,7 @@ export async function updateWarehousePoolOutboundConsumption(
     return Number(a).toFixed(digits) === b.toFixed(digits)
   }
 
-  for (const row of poolRows) {
+  for (const row of businessRows) {
     const isTarget = row.id === input.ledgerId
     if (isTarget) seenTarget = true
 
@@ -530,22 +544,33 @@ export async function updateWarehousePoolOutboundConsumption(
 
       runningQty = nextQty
       runningMwac = nextMwac
+      lastPersistedQty = nextQty
+      lastPersistedMwac = nextMwac
       continue
     }
 
     if (row.event_type === 'outbound_consumption') {
       const qtyOut = isTarget ? input.newQtyOut : Math.abs(Number(row.quantity))
-      const nextQty = Number(Math.max(0, runningQty - qtyOut).toFixed(3))
-      let shouldRecalcCost = isTarget
-      if (!isTarget && seenTarget) {
-        const locked =
-          row.source_execution_id && input.isExecutionLocked
-            ? await input.isExecutionLocked(row.source_execution_id)
-            : false
-        shouldRecalcCost = !locked
+      const prevQty = runningQty
+      const nextQty = Number(Math.max(0, prevQty - qtyOut).toFixed(3))
+
+      if (!seenTarget) {
+        // Strictly prior to target row: preserve row verbatim and track its persisted state
+        runningQty = nextQty
+        lastPersistedQty = Number(row.running_pool_qty)
+        lastPersistedMwac =
+          row.running_mwac_unit_cost !== null && row.running_mwac_unit_cost !== undefined
+            ? Number(row.running_mwac_unit_cost)
+            : null
+        continue
       }
 
-      if (shouldRecalcCost) {
+      const locked =
+        !isTarget && row.source_execution_id && input.isExecutionLocked
+          ? await input.isExecutionLocked(row.source_execution_id)
+          : false
+
+      if (!locked) {
         const nextUnitCost = runningMwac
         const nextTotalCost =
           nextUnitCost !== null ? Number((qtyOut * nextUnitCost).toFixed(2)) : null
@@ -585,24 +610,40 @@ export async function updateWarehousePoolOutboundConsumption(
             quantity: qtyOut.toFixed(3),
           })
         }
-      } else if (
-        !numEqual(row.running_pool_qty, nextQty, 3) ||
-        !numEqual(row.running_mwac_unit_cost, runningMwac, 6)
-      ) {
-        await client.query(
-          `update public.warehouse_pool_cost_ledgers
-           set running_pool_qty = $2,
-               running_mwac_unit_cost = $3
-           where id = $1`,
-          [row.id, nextQty.toFixed(3), runningMwac !== null ? runningMwac.toFixed(6) : null],
-        )
+        runningQty = nextQty
+        lastPersistedQty = nextQty
+        lastPersistedMwac = runningMwac
+      } else {
+        // Locked downstream outbound row MUST remain 100% immutable (zero fields updated).
+        // Advance in-memory pool state with strict physical quantity & monetary value conservation.
+        const lockedTotalCost =
+          row.total_cost !== null && row.total_cost !== undefined && Number.isFinite(Number(row.total_cost))
+            ? Number(row.total_cost)
+            : row.unit_cost !== null && row.unit_cost !== undefined && Number.isFinite(Number(row.unit_cost))
+              ? Number((qtyOut * Number(row.unit_cost)).toFixed(2))
+              : null
+        if (runningMwac !== null && lockedTotalCost !== null) {
+          const remainingValue = prevQty * runningMwac - lockedTotalCost
+          runningMwac =
+            nextQty > 0
+              ? remainingValue >= 0
+                ? Number((remainingValue / nextQty).toFixed(6))
+                : 0
+              : null
+        } else {
+          runningMwac = null
+        }
+        runningQty = nextQty
+        lastPersistedQty = Number(row.running_pool_qty)
+        lastPersistedMwac =
+          row.running_mwac_unit_cost !== null && row.running_mwac_unit_cost !== undefined
+            ? Number(row.running_mwac_unit_cost)
+            : null
       }
-
-      runningQty = nextQty
       continue
     }
 
-    // Other adjustment events: preserve quantity delta and propagate running pool state
+    // Non-auto adjustment events: preserve quantity delta and propagate running pool state
     const delta = Number(row.quantity)
     const nextQty = Number(Math.max(0, runningQty + (Number.isFinite(delta) ? delta : 0)).toFixed(3))
     if (
@@ -618,6 +659,79 @@ export async function updateWarehousePoolOutboundConsumption(
       )
     }
     runningQty = nextQty
+    lastPersistedQty = nextQty
+    lastPersistedMwac = runningMwac
+  }
+
+  // Reconcile pool tail: if the final business row is an immutable locked row whose persisted snapshot
+  // diverges from the true conserved pool state, materialize/update a pool-tail settlement_adjustment row;
+  // otherwise remove any obsolete auto-generated pool-tail adjustment rows.
+  const needsTailAdjustment =
+    businessRows.length > 0 &&
+    (!numEqual(lastPersistedQty, runningQty, 3) || !numEqual(lastPersistedMwac, runningMwac, 6))
+
+  if (needsTailAdjustment) {
+    const formatDateOnly = (v: string | Date): string =>
+      v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10)
+    let maxOccurredOn = formatDateOnly(businessRows[0]!.occurred_on)
+    let lastCreatedMs = 0
+    for (const r of businessRows) {
+      const occ = formatDateOnly(r.occurred_on)
+      if (occ > maxOccurredOn) maxOccurredOn = occ
+      const ts = r.created_at instanceof Date ? r.created_at.getTime() : Date.parse(String(r.created_at))
+      if (Number.isFinite(ts) && ts > lastCreatedMs) lastCreatedMs = ts
+    }
+    const tailCreatedAt = new Date(Math.max(Date.now(), lastCreatedMs + 1)).toISOString()
+
+    if (autoTailAdjustRows.length > 0) {
+      const keepRow = autoTailAdjustRows[autoTailAdjustRows.length - 1]!
+      const extraIds = autoTailAdjustRows.slice(0, -1).map((r) => r.id)
+      if (extraIds.length > 0) {
+        const ph = extraIds.map((_, i) => `$${i + 1}`).join(', ')
+        await client.query(`delete from public.warehouse_pool_cost_ledgers where id in (${ph})`, extraIds)
+      }
+      await client.query(
+        `update public.warehouse_pool_cost_ledgers
+         set source_execution_id = $2,
+             running_pool_qty = $3,
+             running_mwac_unit_cost = $4,
+             occurred_on = $5,
+             created_at = $6
+         where id = $1`,
+        [
+          keepRow.id,
+          targetRow.source_execution_id ?? null,
+          runningQty.toFixed(3),
+          runningMwac !== null ? runningMwac.toFixed(6) : null,
+          maxOccurredOn,
+          tailCreatedAt,
+        ],
+      )
+    } else {
+      await client.query(
+        `insert into public.warehouse_pool_cost_ledgers(
+           id, warehouse_folio_id, product_id, currency, tax_basis, event_type,
+           source_contract_id, source_execution_id, quantity, unit_cost, total_cost,
+           running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
+         ) values($1,$2,$3,$4,$5,'settlement_adjustment',null,$6,'0.000',null,null,$7,$8,$9,$10)`,
+        [
+          randomUUID(),
+          targetRow.warehouse_folio_id,
+          targetRow.product_id,
+          targetRow.currency,
+          targetRow.tax_basis,
+          targetRow.source_execution_id ?? null,
+          runningQty.toFixed(3),
+          runningMwac !== null ? runningMwac.toFixed(6) : null,
+          maxOccurredOn,
+          tailCreatedAt,
+        ],
+      )
+    }
+  } else if (autoTailAdjustRows.length > 0) {
+    const staleIds = autoTailAdjustRows.map((r) => r.id)
+    const ph = staleIds.map((_, i) => `$${i + 1}`).join(', ')
+    await client.query(`delete from public.warehouse_pool_cost_ledgers where id in (${ph})`, staleIds)
   }
 
   return downstreamUpdates

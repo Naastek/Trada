@@ -843,22 +843,20 @@ export async function syncFolioContractsToRicher(
         : undefined
     const txAllRows = await querySyncCandidates(client, flags, txTargetFamilyIds)
     await annotateMissingLinesBackfill(client, txAllRows, hasContractLinesTable)
-    const candidates = txAllRows.filter((row) => needsSync(row, hasFolioKindCol))
-    if (!candidates.length) {
-      if (!hasContractLinesTable && txAllRows.length > 0) {
-        const allFcIds = txAllRows.map((row) => row.fc_id)
-        const hasAnyProducts = Boolean(
-          (
-            await client.query(
-              `select 1 from folio.contract_products where contract_id in (${inPlaceholders(allFcIds.length)}) limit 1`,
-              allFcIds,
-            )
-          ).rowCount,
-        )
-        if (hasAnyProducts) skippedLineSyncDueToMissingTable = true
-      }
-      return
+    if (!hasContractLinesTable && txAllRows.length > 0) {
+      const allFcIds = txAllRows.map((row) => row.fc_id)
+      const hasAnyProducts = Boolean(
+        (
+          await client.query(
+            `select 1 from folio.contract_products where contract_id in (${inPlaceholders(allFcIds.length)}) limit 1`,
+            allFcIds,
+          )
+        ).rowCount,
+      )
+      if (hasAnyProducts) skippedLineSyncDueToMissingTable = true
     }
+    const candidates = txAllRows.filter((row) => needsSync(row, hasFolioKindCol))
+    if (!candidates.length) return
 
     const [hasRecordChanges, spCols] = await Promise.all([
       safeCoreTableExists(client, 'folio', 'record_changes'),
