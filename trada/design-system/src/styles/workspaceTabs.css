@@ -182,8 +182,7 @@
   }
 }
 
-.trada-workspace-tabs__doc-item--active,
-.trada-workspace-tabs__doc-item--active:hover {
+.trada-workspace-tabs__doc-item--active {
   background: var(--color-surface);
   border-color: var(--color-border-hairline);
   box-shadow: var(--surface-rim-light), var(--shadow-tab-active);
@@ -242,19 +241,28 @@
   cursor: pointer;
   flex-shrink: 0;
   opacity: 0.72;
-  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-workspace-tabs__doc-item:hover .trada-workspace-tabs__close,
 .trada-workspace-tabs__doc-item--active .trada-workspace-tabs__close,
-.trada-workspace-tabs__tab:hover .trada-workspace-tabs__close,
 .trada-workspace-tabs__tab[aria-selected="true"] .trada-workspace-tabs__close {
   opacity: 1;
 }
 
-.trada-workspace-tabs__close:hover {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
+@media (hover: hover) and (pointer: fine) {
+  .trada-workspace-tabs__doc-item:hover .trada-workspace-tabs__close,
+  .trada-workspace-tabs__tab:hover .trada-workspace-tabs__close {
+    opacity: 1;
+  }
+
+  .trada-workspace-tabs__close:hover {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
 }
 
 .trada-workspace-tabs__add {
@@ -271,12 +279,17 @@
   cursor: pointer;
   flex-shrink: 0;
   align-self: center;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-workspace-tabs__add:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .trada-workspace-tabs__add:hover {
+    background: color-mix(in srgb, var(--color-text) 7%, transparent);
+    color: var(--color-heading);
+  }
 }
 
 .trada-workspace-tabs__actions {
@@ -316,20 +329,35 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document):not(:disabled):not([aria-disabled="true"]):not([aria-selected="true"]):active {
+    transform: scale(0.985);
+    transition-duration: var(--trada-motion-duration-micro, 120ms);
+  }
+
+  .trada-workspace-tabs__doc-item:not(.trada-workspace-tabs__doc-item--active):not(:has(.trada-workspace-tabs__close:active)):active {
+    transform: scale(0.985);
+    transition-duration: var(--trada-motion-duration-micro, 120ms);
+  }
+
+  .trada-workspace-tabs__close:not(:disabled):active,
+  .trada-workspace-tabs__add:not(:disabled):active {
+    transform: scale(0.94);
+  }
+
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-forward.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-workspace-tabs-panel-forward-a var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-forward-a var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-forward.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-workspace-tabs-panel-forward-b var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-forward-b var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-backward.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-workspace-tabs-panel-backward-a var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-backward-a var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-backward.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-workspace-tabs-panel-backward-b var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-backward-b var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--cascade > *:not([data-trada-cascade]) {
@@ -337,31 +365,31 @@
   }
 
   .trada-workspace-tabs__panel--animating [data-trada-cascade='a'] {
-    animation: trada-workspace-tabs-panel-forward-a var(--trada-cascade-duration, var(--trada-motion-duration-tab, 1000ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-workspace-tabs-panel-forward-a var(--trada-cascade-duration, var(--trada-motion-duration-tab, 160ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   .trada-workspace-tabs__panel--animating [data-trada-cascade='b'] {
-    animation: trada-workspace-tabs-panel-forward-b var(--trada-cascade-duration, var(--trada-motion-duration-tab, 1000ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-workspace-tabs-panel-forward-b var(--trada-cascade-duration, var(--trada-motion-duration-tab, 160ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
   }
 }
 
 @keyframes trada-workspace-tabs-panel-forward-a {
-  from { opacity: 0; transform: translateY(-5px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes trada-workspace-tabs-panel-forward-b {
-  from { opacity: 0; transform: translateY(-5px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes trada-workspace-tabs-panel-backward-a {
-  from { opacity: 0; transform: translateY(-5px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes trada-workspace-tabs-panel-backward-b {
-  from { opacity: 0; transform: translateY(-5px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -413,19 +441,19 @@
 
 @media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-forward.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-workspace-tabs-panel-mobile-forward-a var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-mobile-forward-a var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-forward.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-workspace-tabs-panel-mobile-forward-b var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-mobile-forward-b var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-backward.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-workspace-tabs-panel-mobile-backward-a var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-mobile-backward-a var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--dir-backward.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-workspace-tabs-panel-mobile-backward-b var(--trada-motion-duration-tab, 1000ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
+    animation: trada-workspace-tabs-panel-mobile-backward-b var(--trada-motion-duration-tab, 160ms) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) backwards;
   }
 
   .trada-workspace-tabs__panel--animating.trada-workspace-tabs__panel--cascade > *:not([data-trada-cascade]) {
@@ -433,11 +461,11 @@
   }
 
   .trada-workspace-tabs__panel--animating [data-trada-cascade='a'] {
-    animation: trada-workspace-tabs-panel-mobile-forward-a var(--trada-cascade-duration, var(--trada-motion-duration-tab, 1000ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-workspace-tabs-panel-mobile-forward-a var(--trada-cascade-duration, var(--trada-motion-duration-tab, 160ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   .trada-workspace-tabs__panel--animating [data-trada-cascade='b'] {
-    animation: trada-workspace-tabs-panel-mobile-forward-b var(--trada-cascade-duration, var(--trada-motion-duration-tab, 1000ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-workspace-tabs-panel-mobile-forward-b var(--trada-cascade-duration, var(--trada-motion-duration-tab, 160ms)) var(--trada-motion-ease-page, cubic-bezier(0.25, 1, 0.5, 1)) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   @keyframes trada-workspace-tabs-panel-mobile-forward-a {

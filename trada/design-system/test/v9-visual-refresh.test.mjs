@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -245,14 +245,22 @@ test('WorkspaceTabsPage and ContentRefreshTransition emit directional horizontal
   }
 })
 
-test('ContentRefreshTransition cascades top-to-bottom over 1s, animates page skeletons immediately in parallel with loading, and ignores local block loaders', async () => {
+test('ContentRefreshTransition cascades top-to-bottom over 180ms (160ms tab), animates page skeletons immediately in parallel with loading, and ignores local block loaders', async () => {
   const { createRoot } = await import('react-dom/client')
   const { act } = await import('react')
   const { ContentRefreshTransition, TRADA_MOTION_DURATION_MS } = await tsImport('../src/motion.tsx', import.meta.url)
+  const { computeCascadeTimings, TRADA_PAGE_SETTLE_DURATION_MS } = await tsImport('../src/cascade.ts', import.meta.url)
   const { LoadingState } = await tsImport('../src/states.tsx', import.meta.url)
 
-  assert.equal(TRADA_MOTION_DURATION_MS.page, 1000)
-  assert.equal(TRADA_MOTION_DURATION_MS.tab, 1000)
+  assert.equal(TRADA_MOTION_DURATION_MS.page, 180)
+  assert.equal(TRADA_MOTION_DURATION_MS.tab, 160)
+  assert.equal(TRADA_PAGE_SETTLE_DURATION_MS, 160)
+  for (const [count, total] of [[3, 180], [8, 180], [3, 160], [6, 160], [3, 120]]) {
+    const timings = computeCascadeTimings(count, total)
+    assert.equal(timings.length, count)
+    assert.equal(timings[0].delayMs, 0)
+    assert.equal(timings.at(-1).delayMs + timings.at(-1).durationMs, total)
+  }
 
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
   globalThis.window = dom.window
@@ -288,7 +296,7 @@ test('ContentRefreshTransition cascades top-to-bottom over 1s, animates page ske
     const skeletonDurations = skeletonTargets.map((el) => Number.parseInt(el.style.getPropertyValue('--trada-cascade-duration'), 10))
     assert.equal(skeletonDelays[0], 0)
     assert.ok(skeletonDelays[1] > skeletonDelays[0] && skeletonDelays[2] > skeletonDelays[1])
-    assert.equal(skeletonDelays[2] + skeletonDurations[2], 1000)
+    assert.equal(skeletonDelays[2] + skeletonDurations[2], 180)
 
     // Real content arrives in parallel: seamlessly hands off to cascading the real panels from top to bottom.
     await act(async () => {
@@ -343,4 +351,56 @@ test('ContentRefreshTransition cascades top-to-bottom over 1s, animates page ske
   } finally {
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }
+})
+
+test('design-system CSS enforces 4-step font-weight scale, no italic/transition-all, CJK typography defaults, origin-aware popovers, and no one-sided accent bars', () => {
+  const srcRoot = new URL('../src/', import.meta.url)
+  const cssFiles = readdirSync(srcRoot, { recursive: true })
+    .filter((name) => name.endsWith('.css') && !name.startsWith('styles/fonts/'))
+  const violations = []
+  for (const file of cssFiles) {
+    const css = readFileSync(new URL(file, srcRoot), 'utf8')
+    for (const rule of collectCssRules(css)) {
+      for (const part of rule.body.split(';')) {
+        const colon = part.indexOf(':')
+        if (colon < 0) continue
+        const property = part.slice(0, colon).trim()
+        const value = part.slice(colon + 1).trim()
+        if (property === 'font-weight' && /^(550|650|750|800|900)$/.test(value)) {
+          violations.push(`${file}:${rule.line} non-standard font-weight: ${value}`)
+        }
+        if (property === 'font-style' && value === 'italic') {
+          violations.push(`${file}:${rule.line} disallowed font-style: italic`)
+        }
+        if (property === 'transition' && /\ball\b/.test(value)) {
+          violations.push(`${file}:${rule.line} disallowed transition: all`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [])
+
+  const baseCss = readCss('../src/styles/base.css')
+  assert.match(baseCss, /line-break:\s*strict/)
+  assert.match(baseCss, /overflow-wrap:\s*break-word/)
+  assert.match(baseCss, /:where\(h1,\s*h2,\s*h3\)[\s\S]*text-wrap:\s*balance/)
+  assert.match(baseCss, /::selection[\s\S]*var\(--color-brand-soft\)/)
+  assert.match(baseCss, /caret-color:\s*var\(--color-brand\)/)
+
+  const motionCss = readCss('../src/motion.css')
+  assert.match(motionCss, /\.trada-motion-surface--popover[\s\S]*transform-origin:\s*var\(--trada-floating-origin,\s*top center\)/)
+  assert.match(motionCss, /\.trada-motion-surface--tooltip[\s\S]*transform-origin:\s*var\(--trada-floating-origin,\s*top center\)/)
+
+  const inputsCss = readCss('../src/styles/inputs.css')
+  assert.match(inputsCss, /:is\(\.primary-button,\s*\.secondary-button,\s*\.danger-button,\s*\.danger-subtle-button,\s*\.black-button\):not\(:disabled\):not\(\[aria-disabled="true"\]\):active/)
+  assert.match(inputsCss, /\.choice-select-trigger:not\(:disabled\):not\(\[aria-disabled="true"\]\):active/)
+
+  const noticesCss = readCss('../src/styles/deletionNotices.css')
+  assert.doesNotMatch(noticesCss, /\.trada-deletion-notice\[data-unread\][^}]*border-left:\s*3px/)
+
+  const surfacesCss = readCss('../src/styles/components/surfaces.css')
+  assert.doesNotMatch(surfacesCss, /\.trada-field-provenance__excerpt[^}]*border-left:\s*2px/)
+
+  const radioCss = readCss('../src/radio.css')
+  assert.doesNotMatch(radioCss, /\.trada-radio-option--checked[^}]*inset 3px 0 0/)
 })

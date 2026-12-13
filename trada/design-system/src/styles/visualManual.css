@@ -446,12 +446,20 @@
     box-shadow 140ms ease;
 }
 
-.trada-anatomy__pin--active,
-.trada-anatomy__pin:hover {
+.trada-anatomy__pin--active {
   background: var(--color-brand);
   color: var(--color-brand-contrast);
   box-shadow: var(--shadow-raised);
   transform: scale(1.06);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-anatomy__pin:hover {
+    background: var(--color-brand);
+    color: var(--color-brand-contrast);
+    box-shadow: var(--shadow-raised);
+    transform: scale(1.06);
+  }
 }
 
 .trada-anatomy__pin:focus-visible {
@@ -636,9 +644,14 @@
   transform: translateX(50%);
 }
 
-.trada-anatomy__td-rail .trada-anatomy__pin--active,
-.trada-anatomy__td-rail .trada-anatomy__pin:hover {
+.trada-anatomy__td-rail .trada-anatomy__pin--active {
   transform: translateX(50%) scale(1.06);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-anatomy__td-rail .trada-anatomy__pin:hover {
+    transform: translateX(50%) scale(1.06);
+  }
 }
 
 .trada-sk-brand-mark {
@@ -1345,12 +1358,18 @@
     color 140ms ease;
 }
 
-.trada-anatomy__legend-item:hover {
-  background: var(--color-surface-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .trada-anatomy__legend-item:hover {
+    background: var(--color-surface-subtle);
+  }
+
+  .trada-anatomy__legend-item--active:hover {
+    background: var(--color-cell-wash);
+    border-color: color-mix(in srgb, var(--color-brand) 48%, transparent);
+  }
 }
 
-.trada-anatomy__legend-item--active,
-.trada-anatomy__legend-item--active:hover {
+.trada-anatomy__legend-item--active {
   background: var(--color-cell-wash);
   border-color: color-mix(in srgb, var(--color-brand) 48%, transparent);
 }

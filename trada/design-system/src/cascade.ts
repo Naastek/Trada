@@ -1,5 +1,6 @@
-export const TRADA_PAGE_CASCADE_DURATION_MS = 1000
-export const TRADA_PAGE_SETTLE_DURATION_MS = 520
+export const TRADA_PAGE_CASCADE_DURATION_MS = 180
+export const TRADA_TAB_CASCADE_DURATION_MS = 160
+export const TRADA_PAGE_SETTLE_DURATION_MS = 160
 
 const MAX_CASCADE_SLOTS = 8
 const MAX_UNWRAP_DEPTH = 4
@@ -163,16 +164,17 @@ export function collectCascadeTargets(container: HTMLElement | null): HTMLElemen
 
 export function computeCascadeTimings(count: number, totalDurationMs: number): CascadeTiming[] {
   if (count <= 0) return []
-  const total = Math.max(240, Math.round(totalDurationMs))
+  const total = Math.max(120, Math.round(totalDurationMs))
   if (count === 1) {
     return [{ delayMs: 0, durationMs: total }]
   }
   const slotCount = Math.min(count, MAX_CASCADE_SLOTS)
-  const maxDelay = Math.min(Math.round(total * 0.44), (slotCount - 1) * 90)
-  const itemDuration = Math.max(320, total - maxDelay)
+  const maxDelay = Math.min(Math.round(total * 0.28), (slotCount - 1) * 16)
+  const itemDuration = Math.max(96, total - maxDelay)
+  const normalizedMaxDelay = Math.max(0, total - itemDuration)
   return Array.from({ length: count }, (_, index) => {
     const slot = Math.min(index, slotCount - 1)
-    const delayMs = slotCount <= 1 ? 0 : Math.round((slot / (slotCount - 1)) * maxDelay)
+    const delayMs = slotCount <= 1 ? 0 : Math.round((slot / (slotCount - 1)) * normalizedMaxDelay)
     return { delayMs, durationMs: itemDuration }
   })
 }

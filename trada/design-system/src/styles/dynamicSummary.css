@@ -96,7 +96,9 @@
 }
 
 button.trada-dynamic-summary__metric { cursor: pointer; }
-button.trada-dynamic-summary__metric:hover { background: color-mix(in srgb, var(--color-brand) 5%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  button.trada-dynamic-summary__metric:hover { background: color-mix(in srgb, var(--color-brand) 5%, transparent); }
+}
 button.trada-dynamic-summary__metric:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
@@ -123,7 +125,7 @@ button.trada-dynamic-summary__metric:focus-visible {
   max-width: 100%;
   font-family: var(--font-numeric);
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }

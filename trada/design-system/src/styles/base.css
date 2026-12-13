@@ -84,8 +84,23 @@ html,
 body {
   font-size: 13px;
   line-height: 1.5;
+  line-break: strict;
+  overflow-wrap: break-word;
   margin: 0;
   background: var(--color-app-bg);
+}
+
+:where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+::selection {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+:where(input, textarea, [contenteditable="true"]) {
+  caret-color: var(--color-brand);
 }
 
 button,

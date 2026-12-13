@@ -16,6 +16,7 @@ import {
   prefersReducedMotion,
   TRADA_PAGE_CASCADE_DURATION_MS,
   TRADA_PAGE_SETTLE_DURATION_MS,
+  TRADA_TAB_CASCADE_DURATION_MS,
 } from './cascade'
 import {
   createCharWave,
@@ -46,12 +47,12 @@ export const TRADA_MOTION_DURATION_MS = {
   micro: 120,
   fast: 160,
   panel: 220,
-  tab: TRADA_PAGE_CASCADE_DURATION_MS,
+  tab: TRADA_TAB_CASCADE_DURATION_MS,
   page: TRADA_PAGE_CASCADE_DURATION_MS,
 } as const
 
 /** Extra cleanup buffer beyond CSS transition duration so animating classes are never stripped mid-flight. */
-const TRANSITION_CLEANUP_BUFFER_MS = 160
+const TRANSITION_CLEANUP_BUFFER_MS = 120
 
 /** Wait threshold (ms) after which late-arriving real content replaces a page skeleton with a gentler top-down settle cascade. */
 export const LOADING_SETTLE_FADE_THRESHOLD_MS = 650
@@ -216,7 +217,7 @@ export function ContentRefreshTransition({
     }
     const blendedDurationMs = Math.min(
       transitionDurationMs,
-      Math.max(480, transitionDurationMs - Math.round(waitedMs * 0.45)),
+      Math.max(120, transitionDurationMs - Math.round(waitedMs * 0.25)),
     )
     triggerEntrance({
       durationMs: blendedDurationMs,

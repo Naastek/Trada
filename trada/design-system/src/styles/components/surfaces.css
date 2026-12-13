@@ -110,11 +110,17 @@
   cursor: help;
 }
 
-.panel-title-help:hover,
 .panel-title-help:focus-visible {
   background: var(--color-surface-subtle);
   color: var(--color-brand);
   outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .panel-title-help:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-brand);
+  }
 }
 
 .panel-title-help--text {
@@ -804,9 +810,11 @@ td > .loading-state {
   cursor: pointer;
 }
 
-.trada-field-provenance--interactive:hover {
-  border-color: var(--color-border-medium);
-  background: var(--color-surface-alt);
+@media (hover: hover) and (pointer: fine) {
+  .trada-field-provenance--interactive:hover {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface-alt);
+  }
 }
 
 .trada-field-provenance--interactive:focus-visible {
@@ -873,9 +881,9 @@ td > .loading-state {
 .trada-field-provenance__excerpt {
   margin: 0;
   padding: 6px 8px;
-  border-left: 2px solid var(--color-brand);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 22%, var(--color-border-subtle));
   border-radius: 4px;
-  background: var(--color-surface-subtle);
+  background: color-mix(in srgb, var(--color-brand-soft) 36%, var(--color-surface-subtle));
   color: var(--color-text);
   font-size: 12px;
   line-height: 1.45;
@@ -956,10 +964,12 @@ td > .loading-state {
   white-space: nowrap;
 }
 
-.trada-document-toolbar__button:hover:not(:disabled) {
-  border-color: var(--color-border-medium);
-  background: var(--color-surface);
-  color: var(--color-brand-strong);
+@media (hover: hover) and (pointer: fine) {
+  .trada-document-toolbar__button:hover:not(:disabled) {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface);
+    color: var(--color-brand-strong);
+  }
 }
 
 .trada-document-toolbar__button:focus-visible {
@@ -994,9 +1004,11 @@ td > .loading-state {
   cursor: pointer;
 }
 
-.trada-document-toolbar__readout-button:hover:not(:disabled) {
-  background: var(--color-surface);
-  color: var(--color-brand-strong);
+@media (hover: hover) and (pointer: fine) {
+  .trada-document-toolbar__readout-button:hover:not(:disabled) {
+    background: var(--color-surface);
+    color: var(--color-brand-strong);
+  }
 }
 
 .trada-document-toolbar__readout-button:focus-visible {

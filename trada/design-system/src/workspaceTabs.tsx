@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { Pin, Plus, X } from 'lucide-react'
-import { applyTopDownCascade, clearCascadeTargets, prefersReducedMotion, TRADA_PAGE_CASCADE_DURATION_MS } from './cascade'
+import { applyTopDownCascade, clearCascadeTargets, prefersReducedMotion, TRADA_TAB_CASCADE_DURATION_MS } from './cascade'
 import { ScrollArea } from './scrollArea'
 import { Page } from './surfaces'
 
@@ -171,7 +171,7 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   children: ReactNode
 }
 
-const TAB_PANEL_MOTION_DURATION_MS = TRADA_PAGE_CASCADE_DURATION_MS + 160
+const TAB_PANEL_MOTION_DURATION_MS = TRADA_TAB_CASCADE_DURATION_MS + 100
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
@@ -228,7 +228,7 @@ export function WorkspaceTabsPage<Value extends string>({
     const nextPulse: 0 | 1 = panelPulseRef.current === 0 ? 1 : 0
     panelPulseRef.current = nextPulse
     const stamped = applyTopDownCascade(panelRef.current, activeCascadeNodesRef.current, {
-      durationMs: TRADA_PAGE_CASCADE_DURATION_MS,
+      durationMs: TRADA_TAB_CASCADE_DURATION_MS,
       pulse: nextPulse,
     })
     setPanelCascadeActive(stamped.length > 0)

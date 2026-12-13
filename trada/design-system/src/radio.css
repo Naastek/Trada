@@ -63,15 +63,16 @@
   }
 }
 
-.trada-radio-option:hover:not(:disabled) {
-  border-color: var(--color-border-medium);
-  background: var(--color-surface);
+@media (hover: hover) and (pointer: fine) {
+  .trada-radio-option:hover:not(:disabled) {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface);
+  }
 }
 
 .trada-radio-option--checked {
   border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border-panel));
   background: var(--color-brand-soft);
-  box-shadow: inset 3px 0 0 var(--color-brand);
 }
 
 .trada-radio-option__indicator {
@@ -107,14 +108,14 @@
 
 .trada-radio-option__copy strong {
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.25;
 }
 
 .trada-radio-option__copy small {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 400;
   line-height: 1.35;
 }
 
@@ -124,7 +125,7 @@
   color: var(--color-text-secondary);
   padding: 3px 7px;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 500;
   white-space: nowrap;
 }
 

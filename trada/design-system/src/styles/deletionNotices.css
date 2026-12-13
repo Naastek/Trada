@@ -13,7 +13,9 @@
   color: var(--color-text-secondary);
   cursor: pointer;
 }
-.trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }
+@media (hover: hover) and (pointer: fine) {
+  .trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }
+}
 .trada-deletion-notice-trigger:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .trada-deletion-notice-trigger__bell {
   transform-origin: 50% 18%;
@@ -63,7 +65,12 @@
 .trada-deletion-notice-popover__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .trada-deletion-notice-popover > .trada-floating-surface__viewport > p { margin: 0; color: var(--color-text-secondary); }
 .trada-deletion-notice { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--color-border); }
-.trada-deletion-notice[data-unread] { border-left: 3px solid var(--color-brand); padding-left: 8px; }
+.trada-deletion-notice[data-unread] {
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 28%, var(--color-border-subtle));
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--color-brand-soft) 52%, var(--color-surface));
+}
 .trada-deletion-notice__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .trada-deletion-notice__heading > span { color: var(--color-text-secondary); font-size: 12px; }
 .trada-deletion-notice p { margin: 0; color: var(--color-text-secondary); }

@@ -62,7 +62,7 @@
 .page-loading-fallback span {
   color: var(--color-text-secondary);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .login-panel {

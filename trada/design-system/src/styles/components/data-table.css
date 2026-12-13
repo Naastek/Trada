@@ -60,9 +60,11 @@
   transition: background-color var(--trada-motion-duration-micro, 120ms) ease;
 }
 
-.trada-data-table tbody tr:hover:not(.trada-table-empty-state):not(.trada-data-table__group-row) {
-  --trada-table-row-bg: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
-  background: var(--trada-table-row-bg);
+@media (hover: hover) and (pointer: fine) {
+  .trada-data-table tbody tr:hover:not(.trada-table-empty-state):not(.trada-data-table__group-row) {
+    --trada-table-row-bg: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
+    background: var(--trada-table-row-bg);
+  }
 }
 
 .trada-data-table tbody tr[data-menu-open="true"]:not(.trada-table-empty-state):not(.trada-data-table__group-row) {
@@ -142,8 +144,10 @@
   cursor: pointer;
 }
 
-.trada-data-table__sort-button:hover {
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .trada-data-table__sort-button:hover {
+    color: var(--color-heading);
+  }
 }
 
 .trada-data-table__sort-button:focus-visible {
@@ -192,10 +196,15 @@
   touch-action: none;
 }
 
-.trada-data-table__resize-handle:hover,
 .trada-data-table__resize-handle:focus-visible {
   background: linear-gradient(90deg, transparent 35%, var(--color-brand) 35%, var(--color-brand) 65%, transparent 65%);
   outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-data-table__resize-handle:hover {
+    background: linear-gradient(90deg, transparent 35%, var(--color-brand) 35%, var(--color-brand) 65%, transparent 65%);
+  }
 }
 
 .trada-data-table__cell--frozen-end {
@@ -254,8 +263,10 @@ button.trada-data-table__group-toggle {
   cursor: pointer;
 }
 
-button.trada-data-table__group-toggle:hover {
-  background: color-mix(in srgb, var(--color-brand-soft) 55%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  button.trada-data-table__group-toggle:hover {
+    background: color-mix(in srgb, var(--color-brand-soft) 55%, transparent);
+  }
 }
 
 .trada-data-table__group-toggle:focus-visible {
@@ -352,9 +363,11 @@ button.trada-table-state-chip {
   cursor: pointer;
 }
 
-button.trada-table-state-chip:hover {
-  background: var(--color-brand-soft);
-  color: var(--color-brand-strong);
+@media (hover: hover) and (pointer: fine) {
+  button.trada-table-state-chip:hover {
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+  }
 }
 
 .trada-table-state-chip--sort {
@@ -604,12 +617,19 @@ button.trada-table-state-chip:hover {
   cursor: pointer;
 }
 
-.trada-column-filter__trigger:hover,
 .trada-column-filter__trigger:focus-visible,
 .trada-column-filter__trigger--open {
   border-color: var(--color-border-medium);
   background: var(--color-surface);
   color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-column-filter__trigger:hover {
+    border-color: var(--color-border-medium);
+    background: var(--color-surface);
+    color: var(--color-brand-strong);
+  }
 }
 
 .trada-column-filter__trigger:focus-visible {
@@ -624,12 +644,19 @@ button.trada-table-state-chip:hover {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 14%, transparent);
 }
 
-.trada-column-filter__trigger--active:hover,
 .trada-column-filter__trigger--active:focus-visible,
 .trada-column-filter__trigger--active.trada-column-filter__trigger--open {
   border-color: var(--color-brand-strong);
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-column-filter__trigger--active:hover {
+    border-color: var(--color-brand-strong);
+    background: var(--color-brand-strong);
+    color: var(--color-brand-contrast);
+  }
 }
 
 .trada-column-filter-popover {
@@ -704,8 +731,10 @@ button.trada-table-state-chip:hover {
   cursor: pointer;
 }
 
-.trada-table-sort-header__button:hover {
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-sort-header__button:hover {
+    color: var(--color-heading);
+  }
 }
 
 .trada-table-sort-header__button:focus-visible {
@@ -742,9 +771,14 @@ button.trada-table-state-chip:hover {
   opacity: 0.65;
 }
 
-.trada-table-sort-header__button--active .trada-table-sort-header__icon,
-.trada-table-sort-header__button:hover .trada-table-sort-header__icon {
+.trada-table-sort-header__button--active .trada-table-sort-header__icon {
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-sort-header__button:hover .trada-table-sort-header__icon {
+    opacity: 1;
+  }
 }
 
 .trada-data-table th[data-align="right"],
@@ -928,9 +962,11 @@ button.trada-table-state-chip:hover {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.trada-table-vtab:hover:not(:disabled) {
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-vtab:hover:not(:disabled) {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  }
 }
 
 .trada-table-vtab:focus-visible {
@@ -1053,13 +1089,15 @@ button.trada-table-state-chip:hover {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.trada-table-tool:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-  color: var(--color-text);
-}
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-tool:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+  }
 
-.trada-table-ribbon--compact .trada-table-tool:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  .trada-table-ribbon--compact .trada-table-tool:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  }
 }
 
 .trada-table-tool:focus-visible {
@@ -1116,9 +1154,11 @@ button.trada-table-state-chip:hover {
   cursor: pointer;
 }
 
-.trada-table-tool-icon-btn:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-tool-icon-btn:hover {
+    background: color-mix(in srgb, var(--color-text) 7%, transparent);
+    color: var(--color-text);
+  }
 }
 
 .trada-table-tool-icon-btn:focus-visible {
@@ -1194,9 +1234,11 @@ button.trada-table-state-chip:hover {
   opacity: 0.72;
 }
 
-.trada-table-cond-chip__x:hover {
-  opacity: 1;
-  background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-cond-chip__x:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+  }
 }
 
 .trada-table-chips-bar__clear {
@@ -1213,9 +1255,11 @@ button.trada-table-state-chip:hover {
   cursor: pointer;
 }
 
-.trada-table-chips-bar__clear:hover {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-chips-bar__clear:hover {
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+    color: var(--color-text);
+  }
 }
 
 /* Header Direct Operations: Drag, Pin Mark & Quick Menu Trigger */
@@ -1269,12 +1313,19 @@ button.trada-table-state-chip:hover {
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
-.trada-data-table th:hover .trada-data-table__header-menu-trigger,
 .trada-data-table__header-menu-trigger:focus-visible,
 .trada-data-table__header-menu-trigger--open {
   opacity: 1;
   background: color-mix(in srgb, var(--color-text) 8%, transparent);
   color: var(--color-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-data-table th:hover .trada-data-table__header-menu-trigger {
+    opacity: 1;
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+    color: var(--color-text);
+  }
 }
 
 .trada-data-table__header-menu-trigger:focus-visible {
@@ -1372,8 +1423,10 @@ button.trada-table-state-chip:hover {
   min-width: 0;
 }
 
-.trada-table-view-menu-item:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-view-menu-item:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+  }
 }
 
 .trada-table-view-menu-item:disabled {
@@ -1391,8 +1444,10 @@ button.trada-table-state-chip:hover {
   color: var(--color-danger);
 }
 
-.trada-table-view-menu-item--danger:hover:not(:disabled) {
-  background: var(--color-danger-soft, color-mix(in srgb, var(--color-danger) 10%, transparent));
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-view-menu-item--danger:hover:not(:disabled) {
+    background: var(--color-danger-soft, color-mix(in srgb, var(--color-danger) 10%, transparent));
+  }
 }
 
 .trada-table-fields-list {
@@ -1459,9 +1514,11 @@ button.trada-table-state-chip:hover {
   cursor: pointer;
 }
 
-.trada-table-mini-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-text) 8%, transparent);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-mini-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+    color: var(--color-text);
+  }
 }
 
 .trada-table-mini-btn--pinned {

@@ -602,7 +602,7 @@ test('FileInput copy and filename styles do not use truncation ellipses', () => 
   assert.equal(description['overflow-wrap'], 'anywhere'); assert.equal(description['text-align'], 'left')
   assert.equal(parsedRule(foundationCss, '.file-input-formats')['border-top'], '1px solid var(--color-border-subtle)')
   const format = parsedRule(foundationCss, '.file-input-format')
-  assert.equal(format.background, 'var(--color-surface)'); assert.equal(format['font-weight'], '800')
+  assert.equal(format.background, 'var(--color-surface)'); assert.equal(format['font-weight'], '600')
 })
 
 test('ChoiceSelect enables search above 7 options with Chinese pinyin initials and English initials', async () => {

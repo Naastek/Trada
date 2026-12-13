@@ -2,9 +2,9 @@
   --trada-motion-duration-micro: 120ms;
   --trada-motion-duration-fast: 160ms;
   --trada-motion-duration-panel: 220ms;
-  --trada-motion-duration-tab: 1000ms;
-  --trada-motion-duration-page: 1000ms;
-  --trada-motion-duration-stage: 1000ms;
+  --trada-motion-duration-tab: 160ms;
+  --trada-motion-duration-page: 180ms;
+  --trada-motion-duration-stage: 180ms;
   --trada-motion-duration-spring: 340ms;
   --trada-motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --trada-motion-ease-page: cubic-bezier(0.25, 1, 0.5, 1);
@@ -102,7 +102,7 @@
   }
 
   .app-shell:not(.trada-boot-shell) > :is(.main-area, .main-content) > .app-shell__main-viewport {
-    animation: trada-motion-stage-enter 260ms var(--trada-motion-ease-page) backwards;
+    animation: trada-motion-stage-enter var(--trada-motion-duration-stage) var(--trada-motion-ease-page) backwards;
   }
 
   .trada-fullscreen-state > * {
@@ -164,7 +164,7 @@
     animation-name: trada-motion-view-content-fade-b;
   }
 
-  /* Top-to-bottom 1s staggered cascade: suppress container-level double animation and animate stamped visual blocks sequentially. */
+  /* Top-to-bottom 180ms staggered cascade: suppress container-level double animation and animate stamped visual blocks sequentially. */
   .trada-content-transition--animating.trada-content-transition--cascade,
   .trada-content-transition--animating.trada-content-transition--cascade > *:not([data-trada-cascade]) {
     animation: none;
@@ -179,11 +179,11 @@
   }
 
   .trada-content-transition--animating [data-trada-cascade='settled-a'] {
-    animation: trada-motion-cascade-settle-a var(--trada-cascade-duration, 520ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-motion-cascade-settle-a var(--trada-cascade-duration, 160ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   .trada-content-transition--animating [data-trada-cascade='settled-b'] {
-    animation: trada-motion-cascade-settle-b var(--trada-cascade-duration, 520ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-motion-cascade-settle-b var(--trada-cascade-duration, 160ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   /* Avoid double displacement when nested ContentRefreshTransition mounts in the same frame. */
@@ -226,12 +226,12 @@
 
   .trada-motion-surface--popover {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: top center;
+    transform-origin: var(--trada-floating-origin, top center);
   }
 
   .trada-motion-surface--tooltip {
     animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: top center;
+    transform-origin: var(--trada-floating-origin, top center);
   }
 
   .trada-motion-surface--toast,
@@ -378,7 +378,7 @@
 @keyframes trada-motion-view-content-enter {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -390,7 +390,7 @@
 @keyframes trada-motion-view-content-enter-a {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -402,7 +402,7 @@
 @keyframes trada-motion-view-content-enter-b {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -414,7 +414,7 @@
 @keyframes trada-motion-view-content-enter-backward-a {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -426,7 +426,7 @@
 @keyframes trada-motion-view-content-enter-backward-b {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -458,7 +458,7 @@
 @keyframes trada-motion-cascade-enter-a {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -470,7 +470,7 @@
 @keyframes trada-motion-cascade-enter-b {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 
   to {
@@ -722,11 +722,11 @@
   }
 
   .trada-content-transition--animating [data-trada-cascade='settled-a'] {
-    animation: trada-motion-cascade-settle-a var(--trada-cascade-duration, 520ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-motion-cascade-settle-a var(--trada-cascade-duration, 160ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   .trada-content-transition--animating [data-trada-cascade='settled-b'] {
-    animation: trada-motion-cascade-settle-b var(--trada-cascade-duration, 520ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
+    animation: trada-motion-cascade-settle-b var(--trada-cascade-duration, 160ms) var(--trada-motion-ease-page) var(--trada-cascade-delay, 0ms) backwards;
   }
 
   @keyframes trada-mobile-view-enter {

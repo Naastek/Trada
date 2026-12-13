@@ -5,7 +5,7 @@
 ## 壳层与导航
 
 - 桌面侧栏展开 `184px` / 折叠 `72px`；`<= 1023px` 转顶部 sticky 移动导航，`<= 767px` 启用手机底部抽屉/弹层。
-- 切页与横向标签切换统一使用 `1000ms` 自上而下错峰滑入（`cubic-bezier(0.25, 1, 0.5, 1)`，`overflow-x: clip`，服从 `prefers-reduced-motion: reduce`）；冷缓存或慢接口 0ms 切入骨架与数据加载并行。
+- 切页（`180ms`）与横向标签切换（`160ms`）统一使用自上而下紧凑错峰滑入（`cubic-bezier(0.25, 1, 0.5, 1)`，`4px` 轻位移，`overflow-x: clip`，服从 `prefers-reduced-motion: reduce`）；冷缓存或慢接口 0ms 切入骨架与数据加载并行，真实内容到达后以 `160ms` 轻柔淡入接力。共享层统一收口为 4 档字重阶梯（`400 / 500 / 600 / 700`），禁用非标中间字重与斜体；交互悬停态统一包裹 `@media (hover: hover) and (pointer: fine)` 防触屏粘滞。
 
 ## 信息可信、刷新与编辑契约
 

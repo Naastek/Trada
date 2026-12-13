@@ -176,7 +176,7 @@
 .switch-field {
   min-height: var(--trada-control-height, 32px);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .checkbox-field__content,
@@ -443,13 +443,14 @@
   color: var(--color-text-secondary);
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   transition:
     color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
-    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -458,8 +459,15 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .trada-segmented-control__item:not(:disabled):not([aria-disabled="true"]):not(.trada-segmented-control__item--active):active {
+    transform: scale(0.975);
+  }
+}
+
 .trada-segmented-control__item--active {
   color: var(--color-brand-strong);
+  font-weight: 600;
 }
 
 .trada-segmented-control:not(.trada-segmented-control--gliding) .trada-segmented-control__item--active {
@@ -787,7 +795,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font: inherit;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 20px;
   margin: 0;
   text-align: left;
@@ -833,9 +841,14 @@
   transition: opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-inline-edit__display:hover + .trada-inline-edit__pencil,
 .trada-inline-edit__display:focus-visible + .trada-inline-edit__pencil {
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-inline-edit__display:hover + .trada-inline-edit__pencil {
+    opacity: 1;
+  }
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -914,10 +927,12 @@
   min-height: 24px;
 }
 
-.trada-button-group__slot > button:hover:not(:disabled) {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+@media (hover: hover) and (pointer: fine) {
+  .trada-button-group__slot > button:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
 }
 
 .trada-button-group__divider {

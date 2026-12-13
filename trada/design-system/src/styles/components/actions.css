@@ -61,18 +61,22 @@
   transition: color 130ms ease, background-color 130ms ease;
 }
 
-.text-action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-brand-soft) 60%, transparent);
-  color: var(--color-brand-strong);
+@media (hover: hover) and (pointer: fine) {
+  .text-action:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-brand-soft) 60%, transparent);
+    color: var(--color-brand-strong);
+  }
 }
 
 .text-action--muted {
   color: var(--color-text-secondary);
 }
 
-.text-action--muted:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-  color: var(--color-text);
+@media (hover: hover) and (pointer: fine) {
+  .text-action--muted:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+  }
 }
 
 .text-action:focus:not(:focus-visible) {
@@ -94,8 +98,10 @@
   color: var(--color-danger);
 }
 
-.text-action--danger:hover:not(:disabled) {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
+@media (hover: hover) and (pointer: fine) {
+  .text-action--danger:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
 }
 

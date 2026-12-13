@@ -419,15 +419,15 @@ test('cross-app switch skips fallback fade when cross-document View Transitions 
   })
 })
 
-test('shared motion styles deliver 1s top-to-bottom staggered cascade and cross-app transitions without persistent fixed containing blocks', async () => {
+test('shared motion styles deliver 180ms top-to-bottom staggered cascade and cross-app transitions without persistent fixed containing blocks', async () => {
   const motionCss = await readFile(new URL('../src/motion.css', import.meta.url), 'utf8')
   const launcherCss = await readFile(new URL('frontend/apps/platform/static/styles.css', repoRoot), 'utf8')
   const dialogsCss = await readFile(new URL('../src/styles/components/dialogs.css', import.meta.url), 'utf8')
 
-  // 1s total top-to-bottom staggered cascade with smooth zero-overshoot ease-out curve and locked desktop sidebar on cross-app view transitions.
-  assert.match(motionCss, /--trada-motion-duration-page:\s*1000ms/)
-  assert.match(motionCss, /--trada-motion-duration-tab:\s*1000ms/)
-  assert.match(motionCss, /--trada-motion-duration-stage:\s*1000ms/)
+  // Fast top-to-bottom staggered cascade (180ms page / 160ms tab) with smooth zero-overshoot ease-out curve and locked desktop sidebar on cross-app view transitions.
+  assert.match(motionCss, /--trada-motion-duration-page:\s*180ms/)
+  assert.match(motionCss, /--trada-motion-duration-tab:\s*160ms/)
+  assert.match(motionCss, /--trada-motion-duration-stage:\s*180ms/)
   assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.25,\s*1,\s*0\.5,\s*1\)/)
   assert.match(motionCss, /\.app-shell > \.sidebar\s*\{\s*view-transition-name:\s*trada-sidebar;/s)
   assert.match(motionCss, /::view-transition-group\(trada-sidebar\)\s*\{\s*animation-duration:\s*0ms;/s)
@@ -442,8 +442,8 @@ test('shared motion styles deliver 1s top-to-bottom staggered cascade and cross-
   assert.match(keyframeBlock(motionCss, 'trada-motion-app-enter'), /opacity:\s*0;/)
   assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-app-enter'), /translateX/)
   assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-stage-enter'), /translateX/)
-  assert.match(keyframeBlock(motionCss, 'trada-motion-view-content-enter'), /opacity:\s*0;[\s\S]*?translateY\(-5px\)/)
-  assert.match(keyframeBlock(motionCss, 'trada-motion-cascade-enter-a'), /opacity:\s*0;[\s\S]*?translateY\(-5px\)/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-view-content-enter'), /opacity:\s*0;[\s\S]*?translateY\(-4px\)/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-cascade-enter-a'), /opacity:\s*0;[\s\S]*?translateY\(-4px\)/)
   assert.match(keyframeBlock(motionCss, 'trada-motion-cascade-settle-a'), /opacity:\s*0;/)
   assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-cascade-settle-a'), /translateY/)
   assert.match(motionCss, /@keyframes trada-motion-nav-indicator-enter[\s\S]*?scaleY\(0\.35\)/)

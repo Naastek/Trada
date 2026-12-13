@@ -67,9 +67,11 @@
   color: var(--color-text-secondary);
 }
 
-.trada-search-field__clear.icon-button:hover:not(:disabled) {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
+@media (hover: hover) and (pointer: fine) {
+  .trada-search-field__clear.icon-button:hover:not(:disabled) {
+    background: var(--color-brand-soft);
+    color: var(--color-brand);
+  }
 }
 
 .trada-search-field__clear.icon-button:focus-visible {

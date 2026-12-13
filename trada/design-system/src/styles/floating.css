@@ -57,9 +57,15 @@
     transform var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
 }
 .trada-floating-action > svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--color-brand); }
-.trada-floating-action:hover:not(:disabled), .trada-floating-action[data-active] {
+.trada-floating-action[data-active] {
   color: var(--color-brand);
   background: var(--color-brand-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .trada-floating-action:hover:not(:disabled) {
+    color: var(--color-brand);
+    background: var(--color-brand-soft);
+  }
 }
 .trada-floating-action:active:not(:disabled) { transform: scale(.98); }
 .trada-floating-action:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
@@ -107,9 +113,17 @@
   --trada-floating-enter-y: -4px;
   --trada-floating-origin: top center;
 }
+.trada-floating-layer[data-placement='bottom-start'] { --trada-floating-origin: top left; }
+.trada-floating-layer[data-placement='bottom-end'] { --trada-floating-origin: top right; }
 .trada-floating-layer[data-placement^='top'] { --trada-floating-enter-y: 4px; --trada-floating-origin: bottom center; }
+.trada-floating-layer[data-placement='top-start'] { --trada-floating-origin: bottom left; }
+.trada-floating-layer[data-placement='top-end'] { --trada-floating-origin: bottom right; }
 .trada-floating-layer[data-placement^='left'] { --trada-floating-enter-x: 4px; --trada-floating-enter-y: 0px; --trada-floating-origin: right center; }
+.trada-floating-layer[data-placement='left-start'] { --trada-floating-origin: right top; }
+.trada-floating-layer[data-placement='left-end'] { --trada-floating-origin: right bottom; }
 .trada-floating-layer[data-placement^='right'] { --trada-floating-enter-x: -4px; --trada-floating-enter-y: 0px; --trada-floating-origin: left center; }
+.trada-floating-layer[data-placement='right-start'] { --trada-floating-origin: left top; }
+.trada-floating-layer[data-placement='right-end'] { --trada-floating-origin: left bottom; }
 .trada-floating-surface {
   min-width: 0;
   width: 100%;

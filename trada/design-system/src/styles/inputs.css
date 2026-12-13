@@ -7,7 +7,7 @@
 }
 
 .field span {
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .field input,
@@ -77,8 +77,10 @@
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.date-input__field:hover:not(:disabled):not(:focus) {
-  border-color: var(--color-border-strong, var(--color-border-medium));
+@media (hover: hover) and (pointer: fine) {
+  .date-input__field:hover:not(:disabled):not(:focus) {
+    border-color: var(--color-border-strong, var(--color-border-medium));
+  }
 }
 
 .date-input__field:focus {
@@ -108,7 +110,7 @@
 .date-input-popover__header strong {
   color: var(--color-heading);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
   text-align: center;
 }
 
@@ -118,6 +120,11 @@
   border-radius: 6px;
   background: transparent;
   color: var(--color-text-secondary);
+  transition:
+    background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 .date-input-popover__header button {
@@ -127,13 +134,20 @@
   padding: 0;
 }
 
-.date-input-popover__header button:hover,
 .date-input-popover__header button:focus-visible,
-.date-input-day:hover,
 .date-input-day:focus-visible {
   border-color: var(--color-brand);
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .date-input-popover__header button:hover:not(:disabled),
+  .date-input-day:hover:not(:disabled) {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+  }
 }
 
 .date-input-weekdays,
@@ -157,14 +171,14 @@
   place-items: center;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .date-input-day {
   min-height: 30px;
   padding: 0;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 500;
 }
 
 .date-input-day--outside {
@@ -176,11 +190,19 @@
 }
 
 .date-input-day--selected,
-.date-input-day--selected:hover,
 .date-input-day--selected:focus-visible {
   border-color: var(--color-brand);
   background: var(--color-brand);
   color: var(--color-brand-contrast);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .date-input-day--selected:hover {
+    border-color: var(--color-brand);
+    background: var(--color-brand);
+    color: var(--color-brand-contrast);
+  }
 }
 
 .file-input-field {
@@ -220,11 +242,18 @@
 }
 
 .file-input-control:focus-visible,
-.file-input-control:hover,
 .file-input-control--dragging {
   border-color: var(--color-brand);
   background: var(--color-brand-soft);
   box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .file-input-control:hover {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    box-shadow: 0 0 0 3px var(--color-brand-soft);
+  }
 }
 
 .file-input-control--disabled {
@@ -238,7 +267,7 @@
   gap: 6px;
   color: var(--color-heading);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
   min-width: 0;
   white-space: nowrap;
 }
@@ -277,7 +306,7 @@
   flex: 0 0 auto;
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1.4;
 }
 
@@ -296,7 +325,7 @@
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -307,13 +336,13 @@
   display: flex;
   align-items: center;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .file-input-placeholder {
   color: var(--color-text-muted);
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .file-input-hint {
@@ -355,12 +384,13 @@
   padding: 0 11px;
   text-align: left;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   box-shadow: none;
   transition:
     border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
     background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
-    box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+    box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -432,16 +462,23 @@
   cursor: pointer;
   padding: 0 8px;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.choice-select-menu__mode-button:hover,
 .choice-select-menu__mode-button:focus-visible,
 .choice-select-menu__mode-button--active {
   border-color: var(--color-brand);
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .choice-select-menu__mode-button:hover {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+  }
 }
 
 .choice-select-menu__options {
@@ -499,19 +536,25 @@
   white-space: normal;
   overflow-wrap: anywhere;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   transition: color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.choice-select-option:hover,
 .choice-select-option:focus-visible {
   color: var(--color-brand-strong);
   outline: none;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .choice-select-option:hover {
+    color: var(--color-brand-strong);
+  }
+}
+
 .choice-select-option--selected {
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
+  font-weight: 600;
 }
 
 .choice-select-menu__create-button {
@@ -528,12 +571,17 @@
   padding: 7px 8px 0;
   text-align: left;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
-.choice-select-menu__create-button:hover,
 .choice-select-menu__create-button:focus-visible {
   color: var(--color-brand);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .choice-select-menu__create-button:hover {
+    color: var(--color-brand);
+  }
 }
 
 .choice-select-menu__create-button:disabled {
@@ -572,13 +620,19 @@
   color: var(--color-text);
   padding: 5px 8px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
-.choice-select-check-option:hover,
 .choice-select-check-option:focus-visible {
   background: var(--color-surface-subtle);
   color: var(--color-brand-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .choice-select-check-option:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-brand-strong);
+  }
 }
 
 .choice-select-check-option > .trada-checkbox__content {
@@ -708,7 +762,7 @@
   border-color: var(--color-brand);
   background: var(--color-brand);
   color: var(--color-brand-contrast);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
   text-decoration: none;
@@ -727,7 +781,7 @@
   border-color: transparent;
   background: color-mix(in srgb, var(--color-text) 5.5%, transparent);
   color: var(--color-heading);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
   text-decoration: none;
@@ -757,7 +811,7 @@
   padding: 0 12px;
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
   text-decoration: none;
@@ -954,9 +1008,11 @@
     color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
     background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
-.trada-password-toggle:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .trada-password-toggle:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-heading);
+  }
 }
 .trada-password-toggle:focus-visible {
   outline: 2px solid var(--color-focus-ring);
@@ -1060,7 +1116,7 @@
 .field__error { color: var(--color-danger); }
 @media (prefers-reduced-motion: no-preference) {
   .trada-button--loading .trada-button__spinner { animation: trada-spin 780ms linear infinite; }
-  :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]) {
+  :is(.primary-button, .secondary-button, .danger-button, .danger-subtle-button, .black-button):not(:disabled):not([aria-disabled="true"]) {
     transition:
       transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
       background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
@@ -1068,8 +1124,16 @@
       box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
       color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
   }
-  :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]):active {
+  :is(.primary-button, .secondary-button, .danger-button, .danger-subtle-button, .black-button):not(:disabled):not([aria-disabled="true"]):active {
     transform: scale(0.974);
+    transition-duration: var(--trada-motion-duration-micro, 120ms);
+  }
+  .choice-select-trigger:not(:disabled):not([aria-disabled="true"]):active {
+    transform: scale(0.985);
+    transition-duration: var(--trada-motion-duration-micro, 120ms);
+  }
+  :is(.date-input-day, .date-input-popover__header button):not(:disabled):not([aria-disabled="true"]):active {
+    transform: scale(0.95);
     transition-duration: var(--trada-motion-duration-micro, 120ms);
   }
   .icon-button:not(:disabled):not([aria-disabled="true"]) {
@@ -1095,11 +1159,13 @@
 .trada-table-filter-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trada-table-filter-chip__remove-spacer { width: 18px; height: 18px; flex: 0 0 18px; }
 .trada-table-filter-chip__remove { flex: 0 0 18px; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
-.trada-table-filter-chip__remove:hover { background: color-mix(in srgb, var(--color-brand) 16%, transparent); }
 .trada-table-filter-chip__remove:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
 .trada-table-toolbar__overflow-trigger { flex: 0 0 auto; height: 24px; padding: 0 8px; border: 1px solid var(--color-border-medium); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-brand-strong); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
-.trada-table-toolbar__overflow-trigger:hover { background: var(--color-brand-soft); border-color: var(--color-brand); }
 .trada-table-toolbar__overflow-trigger:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .trada-table-filter-chip__remove:hover { background: color-mix(in srgb, var(--color-brand) 16%, transparent); }
+  .trada-table-toolbar__overflow-trigger:hover { background: var(--color-brand-soft); border-color: var(--color-brand); }
+}
 .trada-table-toolbar__overflow-popover { min-width: 12rem; max-width: min(24rem, calc(100vw - 24px)); padding: 8px; }
 .trada-table-toolbar__overflow-list { display: grid; gap: 6px; }
 .trada-table-toolbar__overflow-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); color: var(--color-text); font-size: 12px; }
@@ -1157,7 +1223,7 @@
 }
 
 .file-input-control--compact .file-input-button {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .file-input-control--compact .file-input-name {
@@ -1198,8 +1264,10 @@
   gap: 4px;
 }
 
-.numeric-control:hover:not(.numeric-control--disabled):not(:focus-within) {
-  border-color: var(--color-border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .numeric-control:hover:not(.numeric-control--disabled):not(:focus-within) {
+    border-color: var(--color-border-strong);
+  }
 }
 
 .numeric-control:focus-within {
@@ -1233,9 +1301,11 @@
     transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.numeric-control__step:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .numeric-control__step:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-heading);
+  }
 }
 
 .numeric-control__step[aria-disabled="true"] {
@@ -1249,7 +1319,7 @@
 
 .numeric-control__limit-hint {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--color-warning);
   line-height: 1.3;
 }
