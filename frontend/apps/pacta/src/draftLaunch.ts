@@ -19,6 +19,7 @@ import { formatTons, todayDateString } from './draftBuilder'
 import type {
   CrossContractSplitPreview,
   PactaBootstrapResponse,
+  PactaBusinessType,
   PactaCatalog,
   PactaContractSummary,
   PactaDispatchBatch,
@@ -314,6 +315,7 @@ export function hydrateDraftFromBatch(input: {
   saleContractId: string
   recognitionMode: 'single' | 'multi'
   isMultiLineMode: boolean
+  businessType: PactaBusinessType
 } {
   const { batch, extraBatches = [], docBootstrap, catalog, contracts } = input
   const blank = createBlankDraftValues(docBootstrap)
@@ -461,6 +463,7 @@ export function hydrateDraftFromBatch(input: {
     saleContractId,
     recognitionMode,
     isMultiLineMode,
+    businessType: batch.businessType ?? 'normal_trade',
   }
 }
 
@@ -585,6 +588,7 @@ export function buildPactaOrderPayloadFromDraft(input: {
   saleSplitPreview: CrossContractSplitPreview | null
   includeVehicles: boolean
   mergeBatchIds?: string[]
+  businessType?: PactaBusinessType
 }): { payload: Record<string, unknown> | null; error: string | null } {
   const {
     draft,
@@ -595,6 +599,7 @@ export function buildPactaOrderPayloadFromDraft(input: {
     saleSplitPreview,
     includeVehicles,
     mergeBatchIds,
+    businessType = 'normal_trade',
   } = input
 
   const activeLines = extractActiveDraftLines(draft, catalog)
@@ -681,7 +686,7 @@ export function buildPactaOrderPayloadFromDraft(input: {
     null
 
   const payload: Record<string, unknown> = {
-    businessType: 'normal_trade',
+    businessType,
     attributionStatus,
     attributionReason,
     customerGroupId,
