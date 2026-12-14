@@ -171,7 +171,7 @@
   height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-input);
+  border: 1px solid var(--trada-border-input, var(--color-border-input));
   background: var(--color-surface-control);
   box-shadow: var(--input-inset-shadow);
   color: var(--color-text);
@@ -189,9 +189,16 @@
   border-color: var(--color-warning);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .pacta-wb-input:hover:not(:focus-visible):not(:disabled) {
+    border-color: var(--color-border-strong);
+  }
+}
+
 .pacta-wb-input:focus-visible {
-  outline: 2px solid var(--color-focus-ring, var(--color-brand));
-  outline-offset: 1px;
+  border-color: var(--trada-brand, var(--color-brand));
+  outline: 2px solid color-mix(in srgb, var(--trada-brand, var(--color-brand)) 28%, transparent);
+  outline-offset: 0;
 }
 
 .pacta-wb-kbd {
@@ -258,8 +265,83 @@
 .pacta-wb-paste__actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.pacta-wb-paste__sep {
+  color: var(--color-text-faint);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.pacta-wb-paste-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.pacta-wb-paste-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pacta-wb-paste-btn:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+  }
+}
+
+.pacta-wb-paste-btn:focus-visible {
+  outline: 2px solid var(--trada-brand, var(--color-brand));
+  outline-offset: 1px;
+}
+
+.pacta-wb-paste-btn--copied {
+  color: var(--color-ok);
+}
+
+.pacta-wb-paste-btn--accent {
+  color: var(--trada-brand, var(--color-brand));
+  background: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 7%, transparent);
+  border-color: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 20%, transparent);
+  padding: 0 10px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pacta-wb-paste-btn--accent:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 12%, transparent);
+    border-color: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 38%, transparent);
+    color: var(--color-brand-strong);
+  }
+}
+
+.pacta-wb-paste-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border-hairline);
+  color: var(--color-text-muted);
 }
 
 .pacta-wb-paste--editing {
@@ -289,7 +371,7 @@
   min-height: 76px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-input);
+  border: 1px solid var(--trada-border-input, var(--color-border-input));
   background: var(--color-surface-control);
   box-shadow: var(--input-inset-shadow);
   color: var(--color-text);
@@ -297,10 +379,23 @@
   font-size: 13px;
   line-height: 1.5;
   resize: vertical;
+  transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .pacta-wb-raw-textarea::placeholder {
   color: var(--color-text-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pacta-wb-raw-textarea:hover:not(:focus-visible) {
+    border-color: var(--color-border-strong);
+  }
+}
+
+.pacta-wb-raw-textarea:focus-visible {
+  border-color: var(--trada-brand, var(--color-brand));
+  outline: 2px solid color-mix(in srgb, var(--trada-brand, var(--color-brand)) 28%, transparent);
+  outline-offset: 0;
 }
 
 .pacta-wb-paste__footer {
@@ -312,7 +407,12 @@
 
 .pacta-wb-paste-multi {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.pacta-wb-paste-multi .pacta-wb-raw-textarea {
+  min-height: 98px;
 }
 
 .pacta-wb-paste-multi__group {
@@ -525,7 +625,7 @@
   height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-input);
+  border: 1px solid var(--trada-border-input, var(--color-border-input));
   background: var(--color-surface-control);
   box-shadow: var(--input-inset-shadow);
   display: flex;
@@ -536,9 +636,22 @@
   transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+.pacta-wb-metric-box--sm {
+  height: var(--trada-control-height, 32px);
+  padding: 0 10px;
+  gap: 6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pacta-wb-metric-box:hover:not(:focus-within) {
+    border-color: var(--color-border-strong);
+  }
+}
+
 .pacta-wb-metric-box:focus-within {
-  border-color: var(--color-brand);
-  outline: 2px solid color-mix(in srgb, var(--color-brand) 22%, transparent);
+  border-color: var(--trada-brand, var(--color-brand));
+  outline: 2px solid color-mix(in srgb, var(--trada-brand, var(--color-brand)) 28%, transparent);
+  outline-offset: 0;
 }
 
 .pacta-wb-metric-box input {
@@ -553,6 +666,11 @@
   font-size: 18px;
   font-weight: 600;
   outline: none;
+}
+
+.pacta-wb-metric-box--sm input {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .pacta-wb-metric-box input::placeholder {
@@ -585,7 +703,7 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 4px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--trada-border-input, var(--color-border-input));
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
@@ -606,9 +724,9 @@
 }
 
 .pacta-wb-choice-chip[aria-pressed='true'] {
-  background: var(--color-surface-active);
-  border-color: var(--color-border-strong);
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 10%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--trada-brand, var(--color-brand)) 45%, var(--trada-border-input, var(--color-border-input)));
+  color: var(--color-brand-strong);
   font-weight: 500;
 }
 
@@ -620,13 +738,13 @@
 
 @media (hover: hover) and (pointer: fine) {
   .pacta-wb-choice-chip:hover {
-    border-color: var(--color-border-strong);
+    border-color: var(--trada-brand, var(--color-brand));
     color: var(--color-text);
   }
 }
 
 .pacta-wb-choice-chip:focus-visible {
-  outline: 2px solid var(--color-focus-ring, var(--color-brand));
+  outline: 2px solid var(--trada-brand, var(--color-brand));
   outline-offset: 1px;
 }
 
@@ -813,10 +931,10 @@
 }
 
 .pacta-wb-vehicle-row {
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--color-border-hairline);
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pacta-wb-vehicle-row:last-child {
@@ -834,8 +952,58 @@
 
 .pacta-wb-vehicle-row__body {
   display: grid;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.pacta-wb-vehicle-row__body .pacta-wb-carrier-grid {
+  gap: 8px 10px;
+}
+
+.pacta-wb-vehicle-cargos {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border-hairline);
+}
+
+.pacta-wb-vehicle-cargo-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pacta-wb-vehicle-cargo-grid {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.5fr) minmax(88px, 0.85fr) minmax(88px, 0.85fr) minmax(100px, 1fr);
+  gap: 8px;
+  align-items: end;
+  min-width: 0;
+}
+
+.pacta-wb-vehicle-cargo-grid--removable {
+  grid-template-columns: minmax(140px, 1.5fr) minmax(88px, 0.85fr) minmax(88px, 0.85fr) minmax(100px, 1fr) auto;
+}
+
+.pacta-wb-vehicle-cargo-remove {
+  display: flex;
+  align-items: center;
+  height: var(--trada-control-height, 32px);
+}
+
+.pacta-wb-vehicle-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 360px;
+}
+
+.pacta-wb-vehicle-cargo-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 /* ==========================================================================
@@ -869,12 +1037,23 @@
     border-top: 1px solid var(--color-border-hairline);
   }
 
-  .pacta-wb-party-grid,
-  .pacta-wb-carrier-grid {
+  .pacta-wb-party-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .pacta-wb-cargo-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pacta-wb-paste-multi {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 560px) {
+  .pacta-wb-carrier-grid,
+  .pacta-wb-vehicle-cargo-grid,
+  .pacta-wb-vehicle-cargo-grid--removable {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1091,13 +1270,16 @@
   .pacta-wb-quota__seg-used,
   .pacta-wb-quota__seg-current,
   .pacta-wb-choice-chip,
+  .pacta-wb-paste-btn,
   .pacta-wb-input,
+  .pacta-wb-raw-textarea,
   .pacta-wb-metric-box,
   .pacta-wb-dock__check-trigger {
     transition: none;
   }
 
-  .pacta-wb-choice-chip:active {
+  .pacta-wb-choice-chip:active,
+  .pacta-wb-paste-btn:active {
     transform: none;
   }
 }

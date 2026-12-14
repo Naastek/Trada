@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PactaDraftWorkbenchPage } from './PactaDraftWorkbenchPage'
+import { RAW_INPUT_TEMPLATES } from '../../../../integrations/logisticsDraftWorkbench'
 import { clearPactaListCaches } from '../dataCache'
 import type { PactaBootstrapResponse, PactaContractSummary } from '../types'
 
@@ -518,8 +519,8 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    // idle -> editing
-    await user.click(await screen.findByRole('button', { name: '展开粘贴框' }))
+    // idle -> editing via one-click 单车粘贴
+    await user.click(await screen.findByRole('button', { name: '单车粘贴' }))
     const rawBox = screen.getByLabelText('原文识别')
     await user.type(rawBox, '车号：豫J27921\n车型：17.5米挂车\n司机姓名：赵德柱\n电话：13603937715\n装运数量：1100箱')
     await user.click(screen.getByRole('button', { name: '填入表单' }))
@@ -680,5 +681,134 @@ describe('PactaDraftWorkbenchPage V3', () => {
     // Changing pickup date preserves the +2天 offset
     fireEvent.change(pickupDateInput, { target: { value: '2026-12-15' } })
     expect(arrivalDateInput.value).toBe('2026-12-17')
+  })
+
+  it('copies raw single-vehicle template with one click from slim idle paste bar and shows calm inline feedback without CopyButton box chrome', async () => {
+    const user = userEvent.setup()
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    })
+
+    const { container } = render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 7 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const copyBtn = await screen.findByRole('button', { name: '复制模板' })
+    expect(container.querySelector('.trada-copy-button')).not.toBeInTheDocument()
+    expect(copyBtn.querySelector('svg')).not.toBeInTheDocument()
+
+    await user.click(copyBtn)
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1)
+    })
+    expect(writeTextMock).toHaveBeenCalledWith(RAW_INPUT_TEMPLATES.single)
+    expect(await screen.findByRole('button', { name: '已复制模板' })).toBeInTheDocument()
+  })
+
+  it('opens split multi-vehicle paste slots directly from idle 多车粘贴 and recognizes two-truck global paste without explicit 第1车 prefix', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 8 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // One-click 多车粘贴 opens multi-vehicle slots immediately
+    await user.click(await screen.findByRole('button', { name: '多车粘贴' }))
+    const truck1Box = screen.getByLabelText('第1车原文识别')
+    const truck2Box = screen.getByLabelText('第2车原文识别')
+    await user.type(truck1Box, '车号：豫J27921\n司机姓名：赵德柱\n装运数量：1100箱')
+    await user.type(truck2Box, '车号：沪B88990\n司机姓名：王师傅\n装运数量：1500箱')
+    await user.click(screen.getByRole('button', { name: '填入表单' }))
+
+    expect(await screen.findByText('承运派车（共 2 车）')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
+    expect(screen.getByLabelText('第2车车号')).toHaveValue('沪B88990')
+    expect(screen.getByText('41.6 吨')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '预览单据 (3)' })).toBeInTheDocument()
+
+    // Reset back to idle and verify global Cmd+V with two raw 车号： blocks auto-splits into 2 trucks
+    const pasteRegion = screen.getByRole('region', { name: '粘贴识别' })
+    await user.click(within(pasteRegion).getByRole('button', { name: '清空重填' }))
+    const multiPasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(multiPasteEvent, 'clipboardData', {
+      value: {
+        getData: () =>
+          '车号：京A11111\n司机姓名：张师傅\n装运数量：1000箱\n\n车号：津B22222\n司机姓名：李师傅\n装运数量：1000箱',
+      },
+    })
+    fireEvent(window, multiPasteEvent)
+
+    expect(await screen.findByText('承运派车（共 2 车）')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('京A11111')
+    expect(screen.getByLabelText('第2车车号')).toHaveValue('津B22222')
+    expect(screen.getByText('32 吨')).toBeInTheDocument()
+  })
+
+  it('supports manual + 添加车辆 in 承运派车 card, syncs total tonnage and split delivery docs, caps at 5 trucks, and returns cleanly to single view when reduced to 1 truck', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 9 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // Fill 1st vehicle in single mode
+    await user.type(await screen.findByLabelText('发运箱数'), '1100')
+    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
+    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
+    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
+
+    // Click + 添加车辆 from 承运派车 header
+    const carrierCard = screen.getByRole('region', { name: '承运派车' })
+    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
+
+    expect(screen.getByText('承运派车（共 2 车）')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
+    expect(screen.getByLabelText('第1车司机')).toHaveValue('赵德柱')
+    expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('1100')
+
+    // Fill 2nd vehicle & verify bidirectional ton/box calculation, combined tonnage, and document count (1 pickup + 2 delivery = 3)
+    await user.type(screen.getByLabelText('第2车车号'), '沪B88990')
+    await user.type(screen.getByLabelText('第2车司机'), '王师傅')
+    await user.type(screen.getByLabelText('第2车货物1提货件数'), '1500')
+    expect(screen.getByLabelText('第2车货物1提货吨数')).toHaveValue('24')
+    expect(screen.getByText('41.6 吨')).toBeInTheDocument()
+    expect(screen.getByText(/客户送货单 ×2/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '预览单据 (3)' })).toBeInTheDocument()
+
+    // Add up to max 5 trucks -> button becomes disabled with cap notice
+    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
+    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
+    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
+    expect(screen.getByText('承运派车（共 5 车）')).toBeInTheDocument()
+    const cappedBtn = within(carrierCard).getByRole('button', { name: '已达 5 车上限' })
+    expect(cappedBtn).toBeDisabled()
+
+    // Remove down to 1 truck -> smoothly returns to single-vehicle view preserving remaining truck info
+    await user.click(within(carrierCard).getByRole('button', { name: '删除第5车' }))
+    await user.click(within(carrierCard).getByRole('button', { name: '删除第4车' }))
+    await user.click(within(carrierCard).getByRole('button', { name: '删除第3车' }))
+    await user.click(within(carrierCard).getByRole('button', { name: '删除第2车' }))
+    expect(screen.queryByText(/承运派车（共/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('车牌号')).toHaveValue('豫J27921')
+    expect(screen.getByLabelText('发运箱数')).toHaveValue('1100')
+    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
   })
 })
