@@ -143,13 +143,65 @@ export function formatContractRemaining(
   return `余 ${formatBoxQty(prod.remainingAvailableQty, unit)}`
 }
 
+export function resolveUniqueCommonProductId(
+  purchaseContract: PactaContractSummary | null,
+  saleContract: PactaContractSummary | null,
+): string | null {
+  if (purchaseContract && saleContract) {
+    const saleProdIds = new Set(saleContract.productProgress.map((p) => p.productId).filter(Boolean))
+    const common = purchaseContract.productProgress
+      .map((p) => p.productId)
+      .filter((id, idx, arr) => Boolean(id) && saleProdIds.has(id) && arr.indexOf(id) === idx)
+    return common.length === 1 ? common[0]! : null
+  }
+  const single = purchaseContract ?? saleContract
+  if (!single) return null
+  const uniqueIds = [...new Set(single.productProgress.map((p) => p.productId).filter(Boolean))]
+  return uniqueIds.length === 1 ? uniqueIds[0]! : null
+}
+
+export function resolveDefaultShipFromWarehouse(
+  bootstrap: PactaBootstrapResponse,
+  purchaseContract: PactaContractSummary | null,
+) {
+  const candidates = bootstrap.catalog.shipFromWarehouses
+  if (candidates.length === 0) return null
+  const supplierId = purchaseContract?.counterpartyEntityIds[0] ?? ''
+  if (supplierId) {
+    const bySupplier = candidates.filter((w) => w.entityIds.includes(supplierId))
+    if (bySupplier.length === 1) return bySupplier[0]!
+  }
+  const favorites = new Set(bootstrap.preferences?.favoriteWarehouseIds ?? [])
+  const favMatch = candidates.find((w) => favorites.has(w.id))
+  if (favMatch) return favMatch
+  return candidates.length === 1 ? candidates[0]! : null
+}
+
+export function resolveDefaultReceivingWarehouse(
+  bootstrap: PactaBootstrapResponse,
+  customerId: string,
+) {
+  const candidates = bootstrap.catalog.receivingWarehouses
+  if (candidates.length === 0) return null
+  const matched = customerId
+    ? candidates.filter((w) => w.entityIds.includes(customerId))
+    : []
+  const pool = matched.length > 0 ? matched : candidates
+  const favorites = new Set(bootstrap.preferences?.favoriteWarehouseIds ?? [])
+  const favMatch = pool.find((w) => favorites.has(w.id))
+  if (favMatch) return favMatch
+  return pool.length === 1 ? pool[0]! : null
+}
+
 export function sortAndFormatPactaContractOptions(
   candidates: PactaContractSummary[],
   oppositeAnchor: PactaContractSummary | null,
   selectedProductId: string,
-): Array<{ value: string; label: string; isSameDeal: boolean }> {
+  entities: ReadonlyArray<{ id: string; name: string; shortName?: string }> = [],
+): Array<{ value: string; label: string; isSameDeal: boolean; group?: string }> {
   const anchorDealId = oppositeAnchor?.dealId ?? null
   const anchorGroupId = oppositeAnchor?.customerGroupId ?? null
+  const entityById = new Map(entities.map((e) => [e.id, e]))
 
   return [...candidates]
     .sort((a, b) => {
@@ -173,14 +225,20 @@ export function sortAndFormatPactaContractOptions(
     })
     .map((c) => {
       const isSameDeal = Boolean(anchorDealId && c.dealId === anchorDealId)
-      const prefix = isSameDeal ? '★ 同归组 · ' : ''
       const numberLabel = c.title || c.code
-      const party = c.counterpartyEntityNames[0] || c.code
-      const rem = formatContractRemaining(c, selectedProductId)
+      const entity = c.counterpartyEntityIds[0] ? entityById.get(c.counterpartyEntityIds[0]) : undefined
+      const party = (entity?.shortName || entity?.name || c.counterpartyEntityNames[0] || '').trim()
+      const label =
+        party && party !== numberLabel && !numberLabel.includes(party)
+          ? `${numberLabel} · ${party}`
+          : numberLabel
       return {
         value: c.contractId,
-        label: party && party !== numberLabel ? `${prefix}${numberLabel} · ${party}（${rem}）` : `${prefix}${numberLabel}（${rem}）`,
+        label,
         isSameDeal,
+        ...(anchorDealId
+          ? { group: isSameDeal ? '同业务归组合同' : '其他可执行合同' }
+          : {}),
       }
     })
 }
@@ -272,12 +330,25 @@ export function buildPrefilledDraftFromContracts(input: {
   const upstreamCompanyName =
     upstreamEntity?.name || purchaseContract?.counterpartyEntityNames[0] || ''
 
+  const defaultShipFrom = resolveDefaultShipFromWarehouse(bootstrap, purchaseContract)
+  const defaultReceiving = customerId ? resolveDefaultReceivingWarehouse(bootstrap, customerId) : null
+
   const lineItems = blank.lineItems.map((item, idx) =>
     idx === 0
       ? {
           ...item,
           vehicleKey: 'vehicle-1',
           productId: productId || '',
+          ...(defaultReceiving
+            ? {
+                receiverWarehouseId: defaultReceiving.id,
+                receiverWarehouseName: defaultReceiving.name,
+                destinationName: defaultReceiving.region || defaultReceiving.name,
+                receiverName: defaultReceiving.receiverName || '',
+                receiverPhone: defaultReceiving.receiverPhone || '',
+                receiverAddress: defaultReceiving.receiverAddress || '',
+              }
+            : {}),
         }
       : item,
   )
@@ -291,6 +362,22 @@ export function buildPrefilledDraftFromContracts(input: {
       customerId,
       productId: productId || '',
       upstreamCompanyName,
+      ...(defaultShipFrom
+        ? {
+            pickupWarehouseName: defaultShipFrom.name,
+            originName: defaultShipFrom.region || defaultShipFrom.name,
+          }
+        : {}),
+      ...(defaultReceiving
+        ? {
+            receiverWarehouseId: defaultReceiving.id,
+            receiverWarehouseName: defaultReceiving.name,
+            destinationName: defaultReceiving.region || defaultReceiving.name,
+            receiverName: defaultReceiving.receiverName || '',
+            receiverPhone: defaultReceiving.receiverPhone || '',
+            receiverAddress: defaultReceiving.receiverAddress || '',
+          }
+        : {}),
       upstreamContractNumber: purchaseContract
         ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code)
         : '',

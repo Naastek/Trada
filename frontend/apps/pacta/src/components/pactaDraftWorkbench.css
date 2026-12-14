@@ -1,4 +1,4 @@
-/* Pacta 同源制单台 V2 独立样式（仅消费 @trada/ui/styles/tokens.css 语义令牌，零硬编码色号、零框套框） */
+/* Pacta 同源制单台 V3 独立样式（仅消费 @trada/ui/styles/tokens.css 语义令牌，零硬编码色号、零框套框） */
 
 .pacta-wb-stage {
   display: flex;
@@ -8,7 +8,9 @@
   flex: 1 1 auto;
 }
 
-/* Top 32px Single-Row Workspace Rail */
+/* ==========================================================================
+   Top 32px Single-Row Workspace Rail
+   ========================================================================== */
 .pacta-wb-rail {
   min-height: var(--trada-control-height, 32px);
   display: flex;
@@ -22,7 +24,7 @@
 .pacta-wb-rail__right {
   display: flex;
   align-items: center;
-  gap: 10px 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -39,14 +41,16 @@
 
 .pacta-wb-context-meta strong {
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pacta-wb-context-meta__sep {
   color: var(--color-text-muted);
 }
 
-/* Workspace Grid: Single Unified Ledger Panel + Optional Split Live A4 Preview */
+/* ==========================================================================
+   Workspace Grid: Stacked Floating Cards + Optional Split Live A4 Preview
+   ========================================================================== */
 .pacta-wb-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -56,7 +60,7 @@
 }
 
 .pacta-wb-workspace--split {
-  grid-template-columns: minmax(0, 1.12fr) minmax(460px, 0.98fr);
+  grid-template-columns: minmax(0, 1.06fr) minmax(460px, 0.94fr);
   align-items: start;
 }
 
@@ -66,22 +70,30 @@
   }
 }
 
-/* Single Unified Ledger Surface — container-query aware, ZERO nested bordered cards */
-.pacta-wb-ledger {
+.pacta-wb-cards {
   container-type: inline-size;
-  background: var(--color-surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-resting);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
 
-.pacta-wb-band-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Shared Floating Surface Card (Trada recessed canvas + calm elevated card) */
+.pacta-wb-card {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-resting);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   Typography & Shared Field Primitives (weights strictly 400 / 500 / 600)
+   ========================================================================== */
+.pacta-wb-section-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text);
@@ -90,10 +102,11 @@
 
 .pacta-wb-field-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 20px;
 }
 
 .pacta-wb-field-label {
@@ -106,9 +119,17 @@
 .pacta-wb-field-code {
   font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
   white-space: nowrap;
+}
+
+.pacta-wb-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .pacta-wb-meta-caption {
@@ -116,7 +137,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  flex-wrap: wrap;
   font-size: 12px;
   color: var(--color-text-muted);
   min-width: 0;
@@ -126,6 +146,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pacta-wb-meta-caption__warn {
@@ -133,67 +154,139 @@
   font-weight: 500;
 }
 
-.pacta-wb-status-inline {
+.pacta-wb-status-warn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-ok);
-  white-space: nowrap;
-}
-
-.pacta-wb-status-inline--warn {
   color: var(--color-warning);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.pacta-wb-status-inline--danger {
-  color: var(--color-danger);
+.pacta-wb-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-input);
+  background: var(--color-surface-control);
+  box-shadow: var(--input-inset-shadow);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.pacta-wb-status-inline--muted {
+.pacta-wb-input--sm {
+  height: var(--trada-control-height, 32px);
+  padding: 0 10px;
+}
+
+.pacta-wb-input--missing {
+  border-color: var(--color-warning);
+}
+
+.pacta-wb-input:focus-visible {
+  outline: 2px solid var(--color-focus-ring, var(--color-brand));
+  outline-offset: 1px;
+}
+
+.pacta-wb-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
-  font-weight: 400;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 /* ==========================================================================
-   Band 0: Top Paste Recognition Entry (Subtle wash header, zero loud borders)
+   Slim Paste Bar (3-state machine: idle | editing | applied)
    ========================================================================== */
-.pacta-wb-band--paste {
-  background: var(--color-surface-subtle);
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--color-border-hairline);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.pacta-wb-paste {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-resting);
+  min-width: 0;
 }
 
-.pacta-wb-paste__bar {
+.pacta-wb-paste--slim {
+  min-height: 36px;
+  padding: 4px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
+  gap: 8px 16px;
   flex-wrap: wrap;
 }
 
-.pacta-wb-paste__title,
-.pacta-wb-paste__actions {
+.pacta-wb-paste--applied {
+  background: var(--color-surface-subtle);
+}
+
+.pacta-wb-paste__lead {
   display: flex;
   align-items: center;
-  gap: 8px 10px;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  min-width: 0;
   flex-wrap: wrap;
 }
 
-.pacta-wb-paste__controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.pacta-wb-paste__lead strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.pacta-wb-paste__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+}
+
+.pacta-wb-paste__actions {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.pacta-wb-paste--editing {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pacta-wb-paste__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.pacta-wb-paste__head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .pacta-wb-raw-textarea {
   width: 100%;
-  min-height: 52px;
+  min-height: 76px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-input);
@@ -210,84 +303,61 @@
   color: var(--color-text-muted);
 }
 
-.pacta-wb-recognize-btn {
-  align-self: stretch;
-  min-height: 52px;
-  padding-inline: 16px;
-}
-
-.pacta-wb-paste-multi {
-  display: grid;
-  gap: 10px;
-}
-
-.pacta-wb-paste-multi__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
-}
-
-.pacta-wb-paste-multi__group {
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border-hairline);
-}
-
-.pacta-wb-paste-multi__group:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.pacta-wb-paste-multi__group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.pacta-wb-paste-multi__group-head strong {
-  color: var(--color-text);
-  font-weight: 600;
-}
-
-.pacta-wb-paste-multi__footer {
+.pacta-wb-paste__footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
 
+.pacta-wb-paste-multi {
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-wb-paste-multi__group {
+  display: grid;
+  gap: 4px;
+}
+
+.pacta-wb-paste-multi__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.pacta-wb-paste-multi__head strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
 /* ==========================================================================
-   Band 1: Contract Attribution Dual Column + 24px Two-Step Solid Quota Meter
+   Card 1: Contract Attribution Dual Column + Separate Text & Track Quota Meter
    ========================================================================== */
-.pacta-wb-band--contracts {
+.pacta-wb-contracts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-bottom: 1px solid var(--color-border-hairline);
+  gap: 0 20px;
+  min-width: 0;
 }
 
 .pacta-wb-contract-col {
-  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-.pacta-wb-contract-col--subtle {
-  background: var(--color-surface-subtle);
-}
-
 .pacta-wb-contract-col + .pacta-wb-contract-col {
+  padding-left: 20px;
   border-left: 1px solid var(--color-border-hairline);
 }
 
 .pacta-wb-contract-trigger {
   min-height: 36px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -302,72 +372,91 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text);
+  color: var(--color-text-secondary);
 }
 
-/* Solid 24px Two-Step Quota Meter (zero diagonal stripes) */
+/* Two-Tier Quota Meter: crisp tabular-nums text row ABOVE a clean 6px dual-segment track */
 .pacta-wb-quota {
-  position: relative;
-  height: 24px;
-  border-radius: 4px;
-  background: var(--color-surface-muted);
-  overflow: clip;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
-.pacta-wb-quota__fills {
-  position: absolute;
-  inset: 0;
+.pacta-wb-quota__row {
   display: flex;
-  pointer-events: none;
-}
-
-.pacta-wb-quota__used {
-  height: 100%;
-  background: color-mix(in srgb, var(--color-brand) 28%, var(--color-surface));
-  transition: width 160ms var(--trada-motion-ease-standard, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-.pacta-wb-quota__current {
-  height: 100%;
-  background: color-mix(in srgb, var(--color-brand) 52%, var(--color-surface));
-  transition: width 160ms var(--trada-motion-ease-standard, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-.pacta-wb-quota__current--over {
-  background: color-mix(in srgb, var(--color-danger) 42%, var(--color-surface));
-}
-
-.pacta-wb-quota__labels {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  color: var(--color-text);
-  white-space: nowrap;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
-.pacta-wb-quota__labels--muted {
-  color: var(--color-text-secondary);
+.pacta-wb-quota__row--muted {
+  color: var(--color-text-muted);
+}
+
+.pacta-wb-quota__used-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pacta-wb-quota__delta {
+  color: var(--color-brand);
+  font-weight: 500;
+}
+
+.pacta-wb-quota__delta--over {
+  color: var(--color-danger);
 }
 
 .pacta-wb-quota__remain {
   font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+.pacta-wb-quota__remain--muted {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .pacta-wb-quota__remain--over {
   color: var(--color-danger);
   font-weight: 600;
+}
+
+.pacta-wb-quota__track {
+  height: 6px;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--color-surface-muted);
+  overflow: clip;
+  display: flex;
+}
+
+.pacta-wb-quota__seg-used {
+  height: 100%;
+  background: color-mix(in srgb, var(--color-brand) 44%, var(--color-surface-muted));
+  transition: width 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.pacta-wb-quota__seg-current {
+  height: 100%;
+  background: var(--color-brand);
+  transition: width 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.pacta-wb-quota__seg-current--over {
+  background: var(--color-danger);
 }
 
 .pacta-wb-split-hint {
@@ -390,16 +479,16 @@
 }
 
 /* ==========================================================================
-   Band 2: Product, Batch & Large Coupled Ton <-> Box Scale (Asymmetric 5:7)
+   Card 2: Cargo Quantities + Pickup / Delivery Route
    ========================================================================== */
-.pacta-wb-band--cargo {
+.pacta-wb-cargo-grid {
   display: grid;
   grid-template-columns: minmax(260px, 5fr) minmax(340px, 7fr);
-  border-bottom: 1px solid var(--color-border-hairline);
+  gap: 0 20px;
+  min-width: 0;
 }
 
 .pacta-wb-cargo-col {
-  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -407,61 +496,33 @@
 }
 
 .pacta-wb-cargo-col + .pacta-wb-cargo-col {
+  padding-left: 20px;
   border-left: 1px solid var(--color-border-hairline);
 }
 
 .pacta-wb-product-batch {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(132px, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(128px, 1fr);
   gap: 8px;
   align-items: end;
 }
 
-.pacta-wb-field-col {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+.pacta-wb-card-divider {
+  height: 1px;
+  background: var(--color-border-hairline);
+  margin: 2px 0;
 }
 
-.pacta-wb-input {
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-input);
-  background: var(--color-surface-control);
-  box-shadow: var(--input-inset-shadow);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.pacta-wb-input--sm {
-  height: var(--trada-control-height, 32px);
-  padding: 0 10px;
-}
-
-.pacta-wb-input--missing {
-  border-color: var(--color-warning);
-}
-
-.pacta-wb-input:focus-visible {
-  outline: 2px solid var(--color-focus-ring, var(--color-brand));
-  outline-offset: 1px;
-}
-
-/* Signature Coupled Ton <-> Box Metric Scale */
+/* Signature Coupled Ton <-> Box Scale */
 .pacta-wb-coupled-scale {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
 
 .pacta-wb-metric-box {
-  height: 40px;
+  height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-input);
@@ -472,11 +533,12 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .pacta-wb-metric-box:focus-within {
   border-color: var(--color-brand);
-  outline: 2px solid color-mix(in srgb, var(--color-brand) 24%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--color-brand) 22%, transparent);
 }
 
 .pacta-wb-metric-box input {
@@ -488,7 +550,7 @@
   color: var(--color-text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   outline: none;
 }
@@ -498,9 +560,9 @@
 }
 
 .pacta-wb-metric-unit {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--color-text-secondary);
+  color: var(--color-text-muted);
   flex-shrink: 0;
 }
 
@@ -511,11 +573,11 @@
   color: var(--color-text-muted);
 }
 
-/* Quiet Surface-Step Preset Chips (zero filled dark pills) */
+/* Quiet Surface-Step Chips (zero filled loud pills) */
 .pacta-wb-chip-row {
   display: flex;
   align-items: center;
-  gap: 6px 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -532,7 +594,15 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.pacta-wb-choice-chip:active {
+  transform: scale(0.97);
 }
 
 .pacta-wb-choice-chip[aria-pressed='true'] {
@@ -540,6 +610,12 @@
   border-color: var(--color-border-strong);
   color: var(--color-text);
   font-weight: 500;
+}
+
+.pacta-wb-choice-chip--xs {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -562,7 +638,7 @@
   border-top: 1px solid var(--color-border-hairline);
 }
 
-/* Multi-cargo / multi-vehicle inline summary & line table inside Band 2 */
+/* Multi-cargo summary & line rows */
 .pacta-wb-multi-summary {
   display: flex;
   align-items: baseline;
@@ -574,19 +650,19 @@
 .pacta-wb-multi-summary__nums {
   display: inline-flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .pacta-wb-multi-summary__nums strong {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--color-text);
 }
 
 .pacta-wb-multi-summary__nums span {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-text-secondary);
 }
 
@@ -598,7 +674,7 @@
 
 .pacta-wb-cargo-row {
   display: grid;
-  grid-template-columns: auto minmax(120px, 1.4fr) repeat(4, minmax(64px, 0.72fr)) minmax(88px, 1fr) auto;
+  grid-template-columns: auto minmax(120px, 1.4fr) repeat(4, minmax(60px, 0.72fr)) minmax(84px, 1fr) auto;
   gap: 6px;
   align-items: center;
   padding: 8px 0;
@@ -612,65 +688,60 @@
 
 .pacta-wb-cargo-row__idx {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
 
-/* ==========================================================================
-   Band 3: Pickup Warehouse -> Delivery Warehouse Direct Connection
-   ========================================================================== */
-.pacta-wb-band--route {
+/* Route Grid: Breathable two-column pickup & delivery with thin hairline divider */
+.pacta-wb-route-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
-  border-bottom: 1px solid var(--color-border-hairline);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  min-width: 0;
 }
 
 .pacta-wb-route-col {
-  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-.pacta-wb-route-connector {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
+.pacta-wb-route-col + .pacta-wb-route-col {
+  padding-left: 20px;
   border-left: 1px solid var(--color-border-hairline);
-  border-right: 1px solid var(--color-border-hairline);
-  background: var(--color-surface-subtle);
 }
 
-.pacta-wb-wh-date-grid {
+.pacta-wb-wh-date-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 136px;
+  grid-template-columns: minmax(0, 1fr) 144px;
   gap: 8px;
   align-items: end;
 }
 
-.pacta-wb-wh-arrival-grid {
+.pacta-wb-wh-arrival-row {
   display: grid;
-  grid-template-columns: minmax(170px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(216px, 0.92fr);
   gap: 8px;
   align-items: end;
 }
 
-.pacta-wb-wh-arrival-grid .arrival-date-fields {
+.pacta-wb-offset-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pacta-wb-date-control {
+  width: 100%;
   min-width: 0;
-  max-width: none;
-  grid-template-columns: 132px minmax(144px, auto);
-  gap: 8px;
+  height: 36px;
 }
 
-.pacta-wb-wh-arrival-grid .arrival-offset-control {
-  grid-template-columns: minmax(52px, 64px) max-content;
-}
-
-.pacta-wb-band--route .field > span {
-  white-space: nowrap;
+.pacta-wb-wh-picker {
+  max-width: 220px;
 }
 
 .pacta-wb-receiver-grid {
@@ -685,39 +756,10 @@
   grid-column: 1 / -1;
 }
 
-.pacta-wb-wh-picker {
-  max-width: 240px;
-}
-
 /* ==========================================================================
-   Band 4: Secondary Carrier Row + Quiet PDF Document List (Asymmetric 7:5)
+   Card 3: Carrier Dispatch (assigned | pending_truck)
    ========================================================================== */
-.pacta-wb-band--footer-split {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(300px, 5fr);
-  background: var(--color-surface);
-}
-
-.pacta-wb-carrier-col {
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.pacta-wb-docs-col {
-  padding: 16px 20px;
-  border-left: 1px solid var(--color-border-hairline);
-  background: var(--color-surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pacta-wb-carrier-summary {
-  min-height: 28px;
+.pacta-wb-carrier-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -725,36 +767,43 @@
   flex-wrap: wrap;
 }
 
-.pacta-wb-carrier-facts {
+.pacta-wb-carrier-head__left,
+.pacta-wb-carrier-head__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pacta-wb-carrier-notice {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  padding: 4px 0;
+}
+
+.pacta-wb-carrier-summary-line {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   font-size: 13px;
   color: var(--color-text);
-  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 0;
 }
 
-.pacta-wb-carrier-facts__muted {
+.pacta-wb-carrier-summary-line strong {
+  font-weight: 600;
+}
+
+.pacta-wb-carrier-summary-line__muted {
   color: var(--color-text-secondary);
-}
-
-.pacta-wb-carrier-facts__empty {
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.pacta-wb-carrier-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
 }
 
 .pacta-wb-carrier-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px 12px;
 }
 
 .pacta-wb-multi-vehicles {
@@ -772,6 +821,7 @@
 
 .pacta-wb-vehicle-row:last-child {
   border-bottom: 0;
+  padding-bottom: 0;
 }
 
 .pacta-wb-vehicle-row__head {
@@ -788,107 +838,35 @@
   padding-top: 4px;
 }
 
-/* Quiet Document Preview List (zero danger-red badges!) */
-.pacta-wb-doc-list {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--color-border-hairline);
-}
-
-.pacta-wb-doc-row {
-  min-height: 36px;
-  padding: 4px 8px;
-  border: 0;
-  border-bottom: 1px solid var(--color-border-hairline);
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-  transition: background-color 140ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .pacta-wb-doc-row:hover {
-    background: var(--color-surface-active);
-  }
-}
-
-.pacta-wb-doc-row:focus-visible {
-  outline: 2px solid var(--color-focus-ring, var(--color-brand));
-  outline-offset: -2px;
-}
-
-.pacta-wb-doc-row__left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pacta-wb-doc-row__name {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.pacta-wb-doc-row__meta {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pacta-wb-doc-row__action {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-brand);
-  flex-shrink: 0;
-}
-
 /* ==========================================================================
-   Container Queries: Adapt ledger bands cleanly in Split PDF mode
+   Container Queries: Adapt cards cleanly in Split PDF mode & narrow screens
    ========================================================================== */
-@container (max-width: 1080px) {
-  .pacta-wb-wh-arrival-grid {
+@container (max-width: 900px) {
+  .pacta-wb-wh-arrival-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container (max-width: 840px) {
-  .pacta-wb-band--contracts,
-  .pacta-wb-band--cargo,
-  .pacta-wb-band--footer-split {
+@container (max-width: 780px) {
+  .pacta-wb-card {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .pacta-wb-contracts-grid,
+  .pacta-wb-cargo-grid,
+  .pacta-wb-route-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
 
   .pacta-wb-contract-col + .pacta-wb-contract-col,
   .pacta-wb-cargo-col + .pacta-wb-cargo-col,
-  .pacta-wb-docs-col {
+  .pacta-wb-route-col + .pacta-wb-route-col {
+    padding-left: 0;
+    padding-top: 10px;
     border-left: 0;
     border-top: 1px solid var(--color-border-hairline);
-  }
-
-  .pacta-wb-band--route {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pacta-wb-route-connector {
-    display: none;
-  }
-
-  .pacta-wb-band--route > .pacta-wb-route-col:last-child {
-    border-top: 1px solid var(--color-border-hairline);
-  }
-
-  .pacta-wb-wh-arrival-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .pacta-wb-party-grid,
@@ -902,21 +880,17 @@
 }
 
 @container (max-width: 520px) {
+  .pacta-wb-card {
+    padding: 12px 16px;
+  }
+
   .pacta-wb-product-batch,
-  .pacta-wb-wh-date-grid,
+  .pacta-wb-wh-date-row,
   .pacta-wb-party-grid,
   .pacta-wb-carrier-grid,
   .pacta-wb-split-qty-grid,
   .pacta-wb-receiver-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pacta-wb-paste__controls {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pacta-wb-recognize-btn {
-    min-height: var(--trada-control-height, 32px);
   }
 }
 
@@ -930,27 +904,35 @@
   overflow: hidden;
   position: sticky;
   top: 12px;
+  max-height: calc(100vh - 124px);
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .pacta-wb-split-preview__head {
-  min-height: 44px;
-  padding: 6px 14px;
+  min-height: 40px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--color-border-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .pacta-wb-paper-stage {
-  padding: 14px;
+  display: block;
+  flex: 1 1 auto;
+  padding: 16px;
   background: var(--color-surface-muted);
   overflow: auto;
   min-width: 0;
+}
+
+.pacta-wb-paper-stage .document-frame {
+  width: 100%;
 }
 
 .pacta-wb-pdf-modal {
@@ -966,7 +948,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.pacta-wb-pdf-modal__bar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -995,7 +984,7 @@
 }
 
 /* ==========================================================================
-   Bottom Delivery Dock (Sticky bar, ONE primary CTA on screen)
+   Bottom Delivery Dock (Sticky bar, pure-text actions, ONE primary button)
    ========================================================================== */
 .pacta-wb-dock {
   position: sticky;
@@ -1019,7 +1008,7 @@
   gap: 8px 12px;
   min-width: 0;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-text-secondary);
 }
 
@@ -1027,6 +1016,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1038,7 +1028,7 @@
 .pacta-wb-dock__check-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
   padding: 0 8px;
   border: 0;
@@ -1049,7 +1039,7 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .pacta-wb-dock__check-trigger--ok {
@@ -1098,11 +1088,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pacta-wb-quota__used,
-  .pacta-wb-quota__current,
+  .pacta-wb-quota__seg-used,
+  .pacta-wb-quota__seg-current,
   .pacta-wb-choice-chip,
-  .pacta-wb-doc-row,
+  .pacta-wb-input,
+  .pacta-wb-metric-box,
   .pacta-wb-dock__check-trigger {
     transition: none;
+  }
+
+  .pacta-wb-choice-chip:active {
+    transform: none;
   }
 }

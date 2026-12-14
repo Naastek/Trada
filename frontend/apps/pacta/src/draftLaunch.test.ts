@@ -143,10 +143,17 @@ describe('draftLaunch', () => {
     expect(res.purchaseContract).toBeNull()
     expect(res.autoPairedOpposite).toBe(false)
 
-    const options = sortAndFormatPactaContractOptions([purOther, pur1, pur2], sale, 'prod-1')
+    const options = sortAndFormatPactaContractOptions([purOther, pur1, pur2], sale, 'prod-1', baseBootstrap.catalog.entities)
     expect(options[0]!.isSameDeal).toBe(true)
+    expect(options[0]!.group).toBe('同业务归组合同')
     expect(options[1]!.isSameDeal).toBe(true)
+    expect(options[1]!.group).toBe('同业务归组合同')
     expect(options[2]!.isSameDeal).toBe(false)
+    expect(options[2]!.group).toBe('其他可执行合同')
+    for (const option of options) {
+      expect(option.label).not.toContain('★')
+      expect(option.label).not.toMatch(/余\s*\d/)
+    }
   })
 
   it('builds pending order payload without vehicles and deducts final switched contract', () => {

@@ -1,19 +1,11 @@
 import { resolvePrintableContractRef } from '@trada/formdesk-domain/contractRef'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeftRight,
-  ArrowRight,
-  Check,
   CheckCircle2,
   ChevronDown,
-  ClipboardCheck,
-  ClipboardList,
-  Download,
-  Eye,
   FilePlus2,
-  FileText,
-  Minus,
   Plus,
   Signature,
   Trash2,
@@ -60,6 +52,7 @@ import { Button, CopyButton, IconButton, SegmentedControl, TextAction } from '@t
 import { FloatingPopover } from '@trada/ui/floating'
 import { formatDecimal, MISSING_VALUE } from '@trada/ui/format'
 import {
+  DateInput,
   Field as TextField,
   FileInput,
   SelectField,
@@ -78,22 +71,15 @@ import {
   type SignatureLayerSelection,
 } from '../../../../integrations/logisticsDocumentPreview'
 import {
-  ArrivalDateField,
-  applyMultiLineRawInputTemplates,
   applyVehicleKeys,
   buildRawInputForRecognition,
-  CARGO_RAW_INPUT_TEMPLATE,
   compactRecognizedRawInputs,
   createEmptyRawInputs,
   groupHasRecognitionContent,
   lineHasCargoContent,
-  mergeRawInputsFromMultiLine,
   RAW_INPUT_EXAMPLE_PLACEHOLDER,
   RAW_INPUT_TEMPLATES,
-  rawInputTextForCopy,
-  separateRawInputsForMultiLine,
   syncProductLineInRawInput,
-  VEHICLE_RAW_INPUT_TEMPLATE,
   vehicleKeyForLine,
   type DraftVehicleGroup,
   type RecognitionMode,
@@ -109,7 +95,10 @@ import {
   buildPrefilledDraftFromContracts,
   extractActiveDraftLines,
   hydrateDraftFromBatch,
+  resolveDefaultReceivingWarehouse,
+  resolveDefaultShipFromWarehouse,
   resolveInitialContractPair,
+  resolveUniqueCommonProductId,
   sortAndFormatPactaContractOptions,
   type OrderEntryLaunch,
 } from '../draftLaunch'
@@ -127,6 +116,14 @@ type QuickCreateEntityTarget = 'pickupServiceCompany' | 'deliveryServiceCompany'
 type FulfillmentMode = 'direct' | 'stockpile' | 'outbound' | 'transfer'
 type PreviewLayout = 'modal' | 'split'
 type PreviewDocTab = 'pickup' | 'delivery' | 'both'
+type PasteStage = 'idle' | 'editing' | 'applied'
+type DispatchMode = 'assigned' | 'pending_truck'
+
+interface AppliedPasteReceipt {
+  matchedCount: number
+  totalCount: number
+  highlights: string[]
+}
 
 const QUICK_CREATE_ENTITY_INITIAL_FIELDS: Record<QuickCreateEntityTarget, Record<string, unknown>> = {
   pickupServiceCompany: { 角色: ['我方'] },
@@ -151,14 +148,20 @@ const PREVIEW_LAYOUT_OPTIONS: ReadonlyArray<{ value: PreviewLayout; label: strin
 ]
 
 const RECOGNITION_MODE_OPTIONS: ReadonlyArray<{ value: RecognitionMode; label: string }> = [
-  { value: 'single', label: '单车模式' },
-  { value: 'multi', label: '多车模式' },
+  { value: 'single', label: '单车' },
+  { value: 'multi', label: '多车批量' },
 ]
 
-const PREVIEW_DOC_TAB_OPTIONS: ReadonlyArray<{ value: PreviewDocTab; label: string }> = [
-  { value: 'pickup', label: '提货委托书' },
-  { value: 'delivery', label: '客户送货单' },
-  { value: 'both', label: '全部' },
+const DISPATCH_MODE_OPTIONS: ReadonlyArray<{ value: DispatchMode; label: string }> = [
+  { value: 'assigned', label: '立即派车' },
+  { value: 'pending_truck', label: '暂不排车（先锁量）' },
+]
+
+const ARRIVAL_OFFSET_PRESETS: ReadonlyArray<{ days: number; label: string }> = [
+  { days: 0, label: '当日' },
+  { days: 1, label: '次日' },
+  { days: 2, label: '+2天' },
+  { days: 3, label: '+3天' },
 ]
 
 interface PersistedPactaDraftSession {
@@ -167,11 +170,10 @@ interface PersistedPactaDraftSession {
   purchaseContractId: string
   saleContractId: string
   rawInputs: string[]
-  vehicleRawInputs: string[]
   recognitionMode: RecognitionMode
-  isMultiLineMode: boolean
   signatureLayers: SignatureLayerState
   fulfillmentMode?: FulfillmentMode
+  dispatchMode?: DispatchMode
 }
 
 function readStoredPreviewLayout(): PreviewLayout {
@@ -209,6 +211,22 @@ function parseNumericToken(value: string): number | null {
 
 function stripTonUnit(value: string): string {
   return value.replace(/吨$/u, '').trim()
+}
+
+function formatMobilePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '')
+  if (/^1\d{10}$/.test(digits)) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`
+  }
+  return raw.trim()
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  return Boolean(target.closest('[contenteditable="true"]'))
 }
 
 function buildQuickTruckPresets(unitWeightKg: number | null): Array<{ boxes: number; tons: number }> {
@@ -259,54 +277,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function RecognitionRawInputBox({
-  label,
-  ariaLabel,
-  copyAriaLabel,
-  className,
-  placeholder,
-  template,
-  value,
-  onChange,
-  onCopied,
-  onCopyError,
-}: {
-  label: string
-  ariaLabel: string
-  copyAriaLabel: string
-  className: string
-  placeholder: string
-  template: string
-  value: string
-  onChange: (value: string) => void
-  onCopied: () => void
-  onCopyError: () => void
-}) {
-  return (
-    <div className="recognition-cargo-input">
-      <div className="recognition-cargo-input__header">
-        <span>{label}</span>
-        <CopyButton
-          aria-label={copyAriaLabel}
-          className="recognition-cargo-input__copy"
-          copiedLabel="已复制"
-          getValue={() => rawInputTextForCopy(value, template)}
-          label="复制模板"
-          onCopied={onCopied}
-          onCopyError={onCopyError}
-        />
-      </div>
-      <TextAreaControl
-        aria-label={ariaLabel}
-        className={className}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
-  )
-}
-
 function ContractQuotaMeter({
   contract,
   progress,
@@ -329,10 +299,11 @@ function ContractQuotaMeter({
   if (!contract) {
     return (
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
+        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
           <span>未选定{direction === 'purchase' ? '采购' : '销售'}合同</span>
-          <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
+          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
         </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true" />
       </div>
     )
   }
@@ -340,10 +311,11 @@ function ContractQuotaMeter({
   if (!primaryProductId) {
     return (
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
+        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
           <span>选定产品后实时核算合同余量</span>
-          <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
+          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
         </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true" />
       </div>
     )
   }
@@ -351,10 +323,11 @@ function ContractQuotaMeter({
   if (!progress) {
     return (
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
+        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
           <span>该合同未绑定当前所选产品</span>
-          <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
+          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
         </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true" />
       </div>
     )
   }
@@ -362,10 +335,11 @@ function ContractQuotaMeter({
   if (progress.isFrameworkUnlimited) {
     return (
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
+        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
           <span>框架不限量合同（按实履约）</span>
-          <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
+          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
         </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true" />
       </div>
     )
   }
@@ -384,10 +358,11 @@ function ContractQuotaMeter({
   if (!useTons && !useBoxes) {
     return (
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
+        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
           <span>合同总额度未定</span>
-          <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
+          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
         </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true" />
       </div>
     )
   }
@@ -395,7 +370,8 @@ function ContractQuotaMeter({
   let usedPct = 0
   let currPct = 0
   let isOver = false
-  let leftText = ''
+  let usedText = ''
+  let deltaText = ''
   let rightText = ''
 
   if (useTons) {
@@ -412,10 +388,11 @@ function ContractQuotaMeter({
     usedPct = Math.min(100, Math.max(0, (used / total) * 100))
     currPct = Math.min(Math.max(0, 100 - usedPct), Math.max(0, (curr / total) * 100))
     isOver = remainAfter < -0.0005
-    leftText = `${verb} ${formatTonQty(used, { withUnit: false })} + 本单 ${formatTonQty(curr, { withUnit: false })} / ${formatTonQty(total)}`
+    usedText = `${verb} ${formatTonQty(used)}`
+    deltaText = curr > 0 ? `本单 +${formatTonQty(curr)}` : ''
     rightText = isOver
-      ? `超出 ${formatTonQty(Math.abs(remainAfter))}`
-      : `扣后余 ${formatTonQty(remainAfter)}`
+      ? `超出 ${formatTonQty(Math.abs(remainAfter))} / ${formatTonQty(total)}`
+      : `扣后余 ${formatTonQty(remainAfter, { withUnit: false })} / ${formatTonQty(total)}`
   } else {
     const total = progress.agreedQuantity!
     const remainBefore = progress.remainingAvailableQty!
@@ -426,27 +403,44 @@ function ContractQuotaMeter({
     usedPct = Math.min(100, Math.max(0, (used / total) * 100))
     currPct = Math.min(Math.max(0, 100 - usedPct), Math.max(0, (curr / total) * 100))
     isOver = remainAfter < 0
-    leftText = `${verb} ${formatBoxQty(used, '')} + 本单 ${formatBoxQty(curr, '')} / ${formatBoxQty(total, unit)}`
+    usedText = `${verb} ${formatBoxQty(used, unit)}`
+    deltaText = curr > 0 ? `本单 +${formatBoxQty(curr, unit)}` : ''
     rightText = isOver
-      ? `超出 ${formatBoxQty(Math.abs(remainAfter), unit)}`
-      : `扣后余 ${formatBoxQty(remainAfter, unit)}`
+      ? `超出 ${formatBoxQty(Math.abs(remainAfter), unit)} / ${formatBoxQty(total, unit)}`
+      : `扣后余 ${formatBoxQty(remainAfter, '')} / ${formatBoxQty(total, unit)}`
   }
 
   return (
     <>
       <div className="pacta-wb-quota" role="status">
-        <div className="pacta-wb-quota__fills" aria-hidden="true">
-          <div className="pacta-wb-quota__used" style={{ width: `${usedPct}%` }} />
-          <div
-            className={isOver ? 'pacta-wb-quota__current pacta-wb-quota__current--over' : 'pacta-wb-quota__current'}
-            style={{ width: `${currPct}%` }}
-          />
-        </div>
-        <div className="pacta-wb-quota__labels">
-          <span>{leftText}</span>
+        <div className="pacta-wb-quota__row">
+          <span className="pacta-wb-quota__used-text">
+            {usedText}
+            {deltaText ? (
+              <>
+                {' · '}
+                <span className={isOver ? 'pacta-wb-quota__delta pacta-wb-quota__delta--over' : 'pacta-wb-quota__delta'}>
+                  {deltaText}
+                </span>
+              </>
+            ) : null}
+          </span>
           <span className={isOver ? 'pacta-wb-quota__remain pacta-wb-quota__remain--over' : 'pacta-wb-quota__remain'}>
             {rightText}
           </span>
+        </div>
+        <div className="pacta-wb-quota__track" aria-hidden="true">
+          <div className="pacta-wb-quota__seg-used" style={{ width: `${usedPct}%` }} />
+          {currPct > 0 ? (
+            <div
+              className={
+                isOver
+                  ? 'pacta-wb-quota__seg-current pacta-wb-quota__seg-current--over'
+                  : 'pacta-wb-quota__seg-current'
+              }
+              style={{ width: `${currPct}%` }}
+            />
+          ) : null}
         </div>
       </div>
       {splitPreview?.overflowPendingBoxQty ? (
@@ -499,22 +493,22 @@ export function PactaDraftWorkbenchPage({
   const [editingBatch, setEditingBatch] = useState<PactaDispatchBatch | null>(null)
   const [mergeBatchIds, setMergeBatchIds] = useState<string[]>([])
   const [rawInputs, setRawInputs] = useState<string[]>(() => createEmptyRawInputs())
-  const [vehicleRawInputs, setVehicleRawInputs] = useState<string[]>(() => createEmptyRawInputs())
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
-  const [isMultiLineMode, setIsMultiLineMode] = useState(false)
-  const [lastRecognitionSummary, setLastRecognitionSummary] = useState<string | null>(null)
+  const [pasteStage, setPasteStage] = useState<PasteStage>('idle')
+  const [appliedPasteReceipt, setAppliedPasteReceipt] = useState<AppliedPasteReceipt | null>(null)
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
   const [selectedSignatureLayer, setSelectedSignatureLayer] = useState<SignatureLayerSelection | null>(null)
   const [activePreviewField, setActivePreviewField] = useState<string | null>(null)
-  const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
+  const [preferredOffsetDays, setPreferredOffsetDays] = useState<number>(DEFAULT_ARRIVAL_OFFSET_DAYS)
 
   const [showUpstreamParty, setShowUpstreamParty] = useState(false)
   const [showDownstreamParty, setShowDownstreamParty] = useState(false)
   const [showSplitQuantities, setShowSplitQuantities] = useState(false)
   const [showReceiverDetails, setShowReceiverDetails] = useState(false)
-  const [carrierExpanded, setCarrierExpanded] = useState(true)
+  const [dispatchMode, setDispatchMode] = useState<DispatchMode>('assigned')
+  const [isEditingVehicle, setIsEditingVehicle] = useState(true)
 
   const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const [summaryInitialFocus, setSummaryInitialFocus] = useState(false)
@@ -533,7 +527,7 @@ export function PactaDraftWorkbenchPage({
   const [savingPending, setSavingPending] = useState(false)
   const [exporting, setExporting] = useState(false)
 
-  const ledgerRef = useRef<HTMLDivElement>(null)
+  const formCardsRef = useRef<HTMLDivElement>(null)
   const latestDraftRef = useRef(draft)
   useEffect(() => {
     latestDraftRef.current = draft
@@ -545,17 +539,28 @@ export function PactaDraftWorkbenchPage({
   }, [onDirtyChange])
   const prevDirtyRef = useRef<boolean | null>(null)
   useEffect(() => {
-    const hasRawText = rawInputs.some((t) => t.trim().length > 0) || vehicleRawInputs.some((t) => t.trim().length > 0)
+    const hasRawText = rawInputs.some((t) => t.trim().length > 0)
     const hasLineContent = draft.lineItems.some(
       (item) =>
-        Boolean(item.productId || item.pickupQuantity || item.deliveryQuantity || item.pickupTonnage || item.deliveryTonnage || item.vehicleNumber || item.receiverName),
+        Boolean(
+          item.productId ||
+            item.pickupQuantity ||
+            item.deliveryQuantity ||
+            item.pickupTonnage ||
+            item.deliveryTonnage ||
+            item.vehicleNumber ||
+            item.receiverName,
+        ),
     )
-    const isDirty = Boolean(hasRawText || hasLineContent || draft.customerId || draft.upstreamCompanyName || purchaseContractId || saleContractId)
+    const isDirty = Boolean(
+      hasRawText || hasLineContent || draft.customerId || draft.upstreamCompanyName || purchaseContractId || saleContractId,
+    )
     if (prevDirtyRef.current !== isDirty) {
       prevDirtyRef.current = isDirty
       onDirtyChangeRef.current?.(isDirty)
     }
-  }, [rawInputs, vehicleRawInputs, draft, purchaseContractId, saleContractId])
+  }, [rawInputs, draft, purchaseContractId, saleContractId])
+
   const sessionInitializedRef = useRef(false)
   const appliedLaunchNonceRef = useRef<number | null>(null)
   const vehicleKeySequence = useRef(1)
@@ -569,6 +574,15 @@ export function PactaDraftWorkbenchPage({
       window.localStorage.setItem(PREVIEW_LAYOUT_STORAGE_KEY, next)
     } catch {
       // ignore storage errors
+    }
+  }
+
+  const handleFulfillmentModeChange = (nextMode: FulfillmentMode) => {
+    setFulfillmentMode(nextMode)
+    if (nextMode === 'stockpile') {
+      setActivePreviewSide('pickup')
+    } else if (nextMode === 'outbound') {
+      setActivePreviewSide('delivery')
     }
   }
 
@@ -622,11 +636,16 @@ export function PactaDraftWorkbenchPage({
       setPurchaseContractId(parsed.purchaseContractId ?? '')
       setSaleContractId(parsed.saleContractId ?? '')
       if (parsed.fulfillmentMode) setFulfillmentMode(parsed.fulfillmentMode)
+      if (parsed.dispatchMode === 'pending_truck' || parsed.dispatchMode === 'assigned') {
+        setDispatchMode(parsed.dispatchMode)
+      }
       if (Array.isArray(parsed.rawInputs)) setRawInputs(parsed.rawInputs)
-      if (Array.isArray(parsed.vehicleRawInputs)) setVehicleRawInputs(parsed.vehicleRawInputs)
       if (parsed.recognitionMode === 'multi') setRecognitionMode('multi')
-      if (typeof parsed.isMultiLineMode === 'boolean') setIsMultiLineMode(parsed.isMultiLineMode)
       if (parsed.signatureLayers) setSignatureLayers(parsed.signatureLayers)
+      const firstLine = mergedDraft.lineItems[0]
+      if (firstLine?.vehicleNumber && firstLine?.driverName) {
+        setIsEditingVehicle(false)
+      }
     } catch {
       // ignore corrupted storage
     }
@@ -668,11 +687,12 @@ export function PactaDraftWorkbenchPage({
             ),
           )
           setRecognitionMode(hydrated.recognitionMode)
-          setIsMultiLineMode(hydrated.isMultiLineMode)
           setRawInputs(createEmptyRawInputs())
-          setVehicleRawInputs(createEmptyRawInputs())
+          setPasteStage('idle')
+          setAppliedPasteReceipt(null)
           setSignatureLayers(createEmptySignatureLayers())
-          setLastRecognitionSummary(null)
+          setDispatchMode('assigned')
+          setIsEditingVehicle(!(hydrated.draft.vehicleNumber && hydrated.draft.driverName))
           setExpandedLineItems(new Set([0]))
           onClearLaunch()
         })
@@ -695,11 +715,12 @@ export function PactaDraftWorkbenchPage({
       setSaleContractId('')
       setFulfillmentMode('direct')
       setRawInputs(createEmptyRawInputs())
-      setVehicleRawInputs(createEmptyRawInputs())
       setRecognitionMode('single')
-      setIsMultiLineMode(false)
+      setPasteStage('idle')
+      setAppliedPasteReceipt(null)
       setSignatureLayers(createEmptySignatureLayers())
-      setLastRecognitionSummary(null)
+      setDispatchMode(launch.primaryAction === 'order' ? 'pending_truck' : 'assigned')
+      setIsEditingVehicle(true)
       setExpandedLineItems(new Set([0]))
       onClearLaunch()
       return
@@ -720,11 +741,12 @@ export function PactaDraftWorkbenchPage({
     setSaleContractId(pair.saleContract?.contractId ?? '')
     setFulfillmentMode('direct')
     setRawInputs(createEmptyRawInputs())
-    setVehicleRawInputs(createEmptyRawInputs())
     setRecognitionMode('single')
-    setIsMultiLineMode(false)
+    setPasteStage('idle')
+    setAppliedPasteReceipt(null)
     setSignatureLayers(createEmptySignatureLayers())
-    setLastRecognitionSummary(null)
+    setDispatchMode(launch.primaryAction === 'order' ? 'pending_truck' : 'assigned')
+    setIsEditingVehicle(true)
     setExpandedLineItems(new Set([0]))
     if (pair.autoPairedOpposite) {
       toast('同归组仅有一份对应合同，已自动双侧带入（可随时切换）', 'info')
@@ -742,11 +764,10 @@ export function PactaDraftWorkbenchPage({
         purchaseContractId,
         saleContractId,
         rawInputs,
-        vehicleRawInputs,
         recognitionMode,
-        isMultiLineMode,
         signatureLayers,
         fulfillmentMode,
+        dispatchMode,
       }
       window.sessionStorage.setItem(storageKey, JSON.stringify(payload))
     } catch {
@@ -760,11 +781,10 @@ export function PactaDraftWorkbenchPage({
     purchaseContractId,
     saleContractId,
     rawInputs,
-    vehicleRawInputs,
     recognitionMode,
-    isMultiLineMode,
     signatureLayers,
     fulfillmentMode,
+    dispatchMode,
   ])
 
   const purchaseContracts = useMemo(
@@ -813,12 +833,24 @@ export function PactaDraftWorkbenchPage({
   const primaryPackageUnit = primaryProduct?.packageUnit || '箱'
 
   const purchaseOptions = useMemo(
-    () => sortAndFormatPactaContractOptions(purchaseContracts, effectiveSaleContract, primaryProductId),
-    [purchaseContracts, effectiveSaleContract, primaryProductId],
+    () =>
+      sortAndFormatPactaContractOptions(
+        purchaseContracts,
+        effectiveSaleContract,
+        primaryProductId,
+        bootstrap.catalog.entities,
+      ),
+    [purchaseContracts, effectiveSaleContract, primaryProductId, bootstrap.catalog.entities],
   )
   const saleOptions = useMemo(
-    () => sortAndFormatPactaContractOptions(saleContracts, purchaseContract, primaryProductId),
-    [saleContracts, purchaseContract, primaryProductId],
+    () =>
+      sortAndFormatPactaContractOptions(
+        saleContracts,
+        purchaseContract,
+        primaryProductId,
+        bootstrap.catalog.entities,
+      ),
+    [saleContracts, purchaseContract, primaryProductId, bootstrap.catalog.entities],
   )
 
   const activeDraftLines = useMemo(
@@ -922,7 +954,8 @@ export function PactaDraftWorkbenchPage({
     [docBootstrap, draft, effectiveSignatureLayers],
   )
 
-  const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
+  const arrivalOffsetDays =
+    draft.pickupDate && draft.arrivalDate ? readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate) : null
   const baseMissingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products)
   const missingFields = purchaseContractId
     ? baseMissingFields
@@ -938,7 +971,7 @@ export function PactaDraftWorkbenchPage({
   const canExport = missingFields.length === 0
   const canSavePending = activeDraftLines.length > 0 && Boolean(purchaseContractId)
   const highlightMissing = attentionMissingFields.length > 0
-  const draftCompletionPercent = Math.round(((Math.max(0, 12 - missingFields.length) / 12) * 100))
+  const draftCompletionPercent = Math.round((Math.max(0, 12 - missingFields.length) / 12) * 100)
 
   const hasMissingField = (label: string): false | 'required' | 'optional' => {
     if (!highlightMissing) return false
@@ -1029,6 +1062,21 @@ export function PactaDraftWorkbenchPage({
     [availableCustomerWarehouses],
   )
 
+  const shipFromQuickCandidates = useMemo(
+    () =>
+      bootstrap.catalog.shipFromWarehouses
+        .filter((w) => w.name.trim() !== draft.pickupWarehouseName.trim())
+        .slice(0, 4),
+    [bootstrap.catalog.shipFromWarehouses, draft.pickupWarehouseName],
+  )
+
+  const receivingQuickCandidates = useMemo(() => {
+    const currentName = (draft.receiverWarehouseName || draft.destinationName).trim()
+    return availableCustomerWarehouses
+      .filter((w) => w.id !== draft.receiverWarehouseId && w.name.trim() !== currentName)
+      .slice(0, 4)
+  }, [availableCustomerWarehouses, draft.receiverWarehouseId, draft.receiverWarehouseName, draft.destinationName])
+
   const upstreamCompanyOptions = useMemo(() => {
     const list = bootstrap.catalog.upstreamCompanies.map((u) => ({
       value: u.name,
@@ -1052,7 +1100,13 @@ export function PactaDraftWorkbenchPage({
     return docBootstrap.signingPresets.filter(
       (p) => p.kind === 'stamp' && isFormDeskShippingStamp(p) && (!companyId || p.serviceCompanyId === companyId),
     )
-  }, [docBootstrap.signingPresets, signingTargetSide, draft.pickupServiceCompanyId, draft.deliveryServiceCompanyId, draft.serviceCompanyId])
+  }, [
+    docBootstrap.signingPresets,
+    signingTargetSide,
+    draft.pickupServiceCompanyId,
+    draft.deliveryServiceCompanyId,
+    draft.serviceCompanyId,
+  ])
 
   const selectedLayer = useMemo(() => {
     if (!selectedSignatureLayer) return null
@@ -1111,7 +1165,15 @@ export function PactaDraftWorkbenchPage({
         return { value: c ? resolvePrintableContractRef(c.title, c.code) : o.value, label: o.label }
       }),
     }),
-    [docBootstrap.masterData, selectableProductOptions, upstreamCompanyOptions, purchaseOptions, saleOptions, purchaseContracts, saleContracts],
+    [
+      docBootstrap.masterData,
+      selectableProductOptions,
+      upstreamCompanyOptions,
+      purchaseOptions,
+      saleOptions,
+      purchaseContracts,
+      saleContracts,
+    ],
   )
 
   function updateDraftField<K extends keyof DraftFormValues>(field: K, value: DraftFormValues[K]) {
@@ -1128,8 +1190,12 @@ export function PactaDraftWorkbenchPage({
         next.shippingDate = value
       }
       if (value) {
-        next.arrivalDate = calculateArrivalDate(value, arrivalOffsetDays)
+        const offsetToKeep = arrivalOffsetDays ?? preferredOffsetDays
+        next.arrivalDate = calculateArrivalDate(value, offsetToKeep)
       }
+    }
+    if (field === 'arrivalDate' && typeof value === 'string' && current.pickupDate && value) {
+      setPreferredOffsetDays(readArrivalOffsetDays(current.pickupDate, value))
     }
     if (field === 'receiverWarehouseName' && typeof value === 'string') {
       next.destinationName = value
@@ -1262,10 +1328,16 @@ export function PactaDraftWorkbenchPage({
       ? bootstrap.catalog.entities.find((e) => e.id === upstreamEntityId)
       : null
     const upstreamName = upstreamEntity?.name || selected.counterpartyEntityNames[0] || current.upstreamCompanyName
-    const nextPickupSvc = current.pickupServiceCompanyId || selected.ownEntityIds[0] || ''
-    const nextProductId = current.productId || selected.productProgress[0]?.productId || ''
+    const nextPickupSvc = selected.ownEntityIds[0] || current.pickupServiceCompanyId || ''
+    const uniqueCommonProd = resolveUniqueCommonProductId(selected, effectiveSaleContract)
+    const nextProductId =
+      uniqueCommonProd || current.productId || selected.productProgress[0]?.productId || ''
+    const defaultShipFrom = !current.pickupWarehouseName
+      ? resolveDefaultShipFromWarehouse(bootstrap, selected)
+      : null
+
     const nextLineItems = current.lineItems.map((item, idx) =>
-      idx === 0 && !item.productId && nextProductId ? { ...item, productId: nextProductId } : item,
+      idx === 0 && nextProductId ? { ...item, productId: nextProductId } : item,
     )
     const next = syncDraftFromLineItems(
       {
@@ -1275,6 +1347,12 @@ export function PactaDraftWorkbenchPage({
         pickupServiceCompanyId: nextPickupSvc,
         serviceCompanyId: current.serviceCompanyId || nextPickupSvc,
         productId: nextProductId,
+        ...(defaultShipFrom
+          ? {
+              pickupWarehouseName: defaultShipFrom.name,
+              originName: defaultShipFrom.region || defaultShipFrom.name,
+            }
+          : {}),
         lineItems: nextLineItems,
       },
       docBootstrap,
@@ -1294,13 +1372,36 @@ export function PactaDraftWorkbenchPage({
     const nextCustomerId = selected.counterpartyEntityIds[0] || current.customerId
     const headerDefaults = nextCustomerId ? bootstrap.preferences?.customerHeaderDefaults?.[nextCustomerId] : undefined
     const nextDeliverySvc =
-      current.deliveryServiceCompanyId ||
       headerDefaults?.deliveryServiceEntityId ||
       selected.ownEntityIds[0] ||
+      current.deliveryServiceCompanyId ||
       ''
-    const nextProductId = current.productId || selected.productProgress[0]?.productId || ''
+    const uniqueCommonProd = resolveUniqueCommonProductId(purchaseContract, selected)
+    const nextProductId =
+      uniqueCommonProd || current.productId || selected.productProgress[0]?.productId || ''
+    const customerChanged = nextCustomerId && nextCustomerId !== current.customerId
+    const defaultReceiving =
+      (!current.receiverWarehouseName || customerChanged) && nextCustomerId
+        ? resolveDefaultReceivingWarehouse(bootstrap, nextCustomerId)
+        : null
+
     const nextLineItems = current.lineItems.map((item, idx) =>
-      idx === 0 && !item.productId && nextProductId ? { ...item, productId: nextProductId } : item,
+      idx === 0
+        ? {
+            ...item,
+            ...(nextProductId ? { productId: nextProductId } : {}),
+            ...(defaultReceiving
+              ? {
+                  receiverWarehouseId: defaultReceiving.id,
+                  receiverWarehouseName: defaultReceiving.name,
+                  destinationName: defaultReceiving.region || defaultReceiving.name,
+                  receiverName: defaultReceiving.receiverName || '',
+                  receiverPhone: defaultReceiving.receiverPhone || '',
+                  receiverAddress: defaultReceiving.receiverAddress || '',
+                }
+              : {}),
+          }
+        : item,
     )
     const next = syncDraftFromLineItems(
       {
@@ -1310,6 +1411,16 @@ export function PactaDraftWorkbenchPage({
         deliveryServiceCompanyId: nextDeliverySvc,
         serviceCompanyId: current.serviceCompanyId || nextDeliverySvc,
         productId: nextProductId,
+        ...(defaultReceiving
+          ? {
+              receiverWarehouseId: defaultReceiving.id,
+              receiverWarehouseName: defaultReceiving.name,
+              destinationName: defaultReceiving.region || defaultReceiving.name,
+              receiverName: defaultReceiving.receiverName || '',
+              receiverPhone: defaultReceiving.receiverPhone || '',
+              receiverAddress: defaultReceiving.receiverAddress || '',
+            }
+          : {}),
         lineItems: nextLineItems,
       },
       docBootstrap,
@@ -1473,6 +1584,7 @@ export function PactaDraftWorkbenchPage({
         driverName: '',
         driverPhone: '',
         driverIdCard: '',
+        pickupNotes: '',
       }
     })
     const synchronized = syncDraftFromLineItems(
@@ -1483,13 +1595,15 @@ export function PactaDraftWorkbenchPage({
         driverName: '',
         driverPhone: '',
         driverIdCard: '',
+        pickupNotes: '',
         lineItems: nextLineItems,
       },
       docBootstrap,
     )
     latestDraftRef.current = synchronized
     setDraft(synchronized)
-    toast('已清空承运车辆信息，可先保存待排车订单锁定合同余量', 'info')
+    setIsEditingVehicle(true)
+    toast('已清空承运车辆信息', 'info')
   }
 
   function createVehicleKey() {
@@ -1530,7 +1644,6 @@ export function PactaDraftWorkbenchPage({
     )
     setDraft(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, docBootstrap))
     setRawInputs((curr) => curr.map((v, idx) => (removed.includes(idx) ? '' : v)))
-    setVehicleRawInputs((curr) => curr.map((v, idx) => (removed.includes(idx) ? '' : v)))
   }
 
   function addCargoToVehicle(vehicleKey: string) {
@@ -1563,7 +1676,6 @@ export function PactaDraftWorkbenchPage({
       deliveryNotes: primary.deliveryNotes,
     }
     setDraft(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, docBootstrap))
-    setIsMultiLineMode(true)
   }
 
   function removeCargoFromVehicle(vehicleKey: string, index: number) {
@@ -1577,33 +1689,15 @@ export function PactaDraftWorkbenchPage({
     setDraft(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, docBootstrap))
   }
 
-  function handleMultiLineModeToggle() {
-    if (isMultiLineMode) {
-      setRawInputs(mergeRawInputsFromMultiLine(rawInputs, vehicleRawInputs, recognitionVehicleGroups))
-      setVehicleRawInputs(createEmptyRawInputs())
-      setIsMultiLineMode(false)
-      return
-    }
-    const sep = separateRawInputsForMultiLine(rawInputs, recognitionVehicleGroups)
-    const templated = applyMultiLineRawInputTemplates(sep.rawInputs, sep.vehicleRawInputs, recognitionVehicleGroups)
-    setRawInputs(templated.rawInputs)
-    setVehicleRawInputs(templated.vehicleRawInputs)
-    setIsMultiLineMode(true)
-  }
-
   function handleRecognitionModeChange(nextMode: RecognitionMode) {
     if (nextMode === recognitionMode) return
+    const emptyVehicleInputs = createEmptyRawInputs()
     const hasExtra = recognitionVehicleGroups
       .slice(1)
-      .some((g) => groupHasRecognitionContent(rawInputs, g, vehicleRawInputs))
+      .some((g) => groupHasRecognitionContent(rawInputs, g, emptyVehicleInputs))
     if (nextMode === 'single' && (vehicleGroups.length > 1 || hasExtra)) {
       toast('当前已有多辆车，请先删除多余车辆后再切换单车模式。', 'error')
       return
-    }
-    if (isMultiLineMode) {
-      setRawInputs(mergeRawInputsFromMultiLine(rawInputs, vehicleRawInputs, recognitionVehicleGroups))
-      setVehicleRawInputs(createEmptyRawInputs())
-      setIsMultiLineMode(false)
     }
     setRecognitionMode(nextMode)
     if (nextMode === 'multi') {
@@ -1611,36 +1705,104 @@ export function PactaDraftWorkbenchPage({
     }
   }
 
-  function handleRecognize() {
+  const runRecognitionOnText = useCallback(
+    (sourceRawInput: string, nextRawInputsSnapshot?: string[]) => {
+      if (!sourceRawInput.trim()) {
+        toast('请先粘贴派车原始文本。', 'error')
+        return
+      }
+      const baseDraft = latestDraftRef.current
+      const result = recognizeDraftFromRawInput(docBootstrap, baseDraft, sourceRawInput)
+      const distinctVehicles = new Set(
+        result.draftValues.lineItems
+          .map((item) => item.vehicleKey?.trim() || item.vehicleNumber?.trim())
+          .filter(Boolean),
+      )
+      const effectiveMode: RecognitionMode = distinctVehicles.size > 1 ? 'multi' : recognitionMode
+      if (effectiveMode !== recognitionMode) {
+        setRecognitionMode(effectiveMode)
+      }
+      const nextDraft = syncDraftFromLineItems(applyVehicleKeys(result.draftValues, effectiveMode), docBootstrap)
+      latestDraftRef.current = nextDraft
+      setDraft(nextDraft)
+
+      const sourceArray = nextRawInputsSnapshot ?? rawInputs
+      const compacted = compactRecognizedRawInputs(sourceArray, createEmptyRawInputs(), recognitionVehicleGroups)
+      setRawInputs(compacted.rawInputs)
+      setUnrecognizedItems(result.warnings)
+
+      const firstItem = nextDraft.lineItems[0]
+      const highlights: string[] = []
+      if (firstItem?.vehicleNumber) highlights.push(firstItem.vehicleNumber)
+      const parsedTon = parseNumericToken(stripTonUnit(firstItem?.pickupTonnage || nextDraft.pickupTonnage || ''))
+      const parsedBox = parseNumericToken(firstItem?.pickupQuantity || nextDraft.pickupQuantity || '')
+      if (parsedTon && parsedTon > 0) {
+        highlights.push(formatTonQty(parsedTon))
+      } else if (parsedBox && parsedBox > 0) {
+        highlights.push(formatBoxQty(parsedBox, primaryPackageUnit))
+      }
+
+      if (firstItem?.vehicleNumber && firstItem?.driverName) {
+        setDispatchMode('assigned')
+        setIsEditingVehicle(false)
+      }
+
+      setAppliedPasteReceipt({
+        matchedCount: result.stats.matchedCount,
+        totalCount: result.stats.recognizedCount,
+        highlights,
+      })
+      setPasteStage('applied')
+      const unmatchedCount = Math.max(result.stats.recognizedCount - result.stats.matchedCount, 0)
+      toast(
+        unmatchedCount > 0
+          ? `已识别填入 ${result.stats.matchedCount}/${result.stats.recognizedCount} 项，另有 ${unmatchedCount} 项待核对`
+          : `已识别填入 ${result.stats.matchedCount} 项`,
+        'success',
+      )
+    },
+    [docBootstrap, recognitionMode, rawInputs, recognitionVehicleGroups, primaryPackageUnit],
+  )
+
+  function handleRecognizeFromEditor() {
     const sourceRawInput = buildRawInputForRecognition(
       rawInputs,
-      vehicleRawInputs,
+      createEmptyRawInputs(),
       recognitionVehicleGroups,
       recognitionMode,
-      isMultiLineMode,
+      false,
     )
-    if (!sourceRawInput.trim()) {
-      toast('请先粘贴原始信息。', 'error')
+    runRecognitionOnText(sourceRawInput)
+  }
+
+  function handleClearPasteAndReset() {
+    setRawInputs(createEmptyRawInputs())
+    setAppliedPasteReceipt(null)
+    setPasteStage('idle')
+  }
+
+  // Global Cmd+V / Ctrl+V recognition when paste bar is idle and no input/modal holds focus
+  useEffect(() => {
+    if (pasteStage !== 'idle' || isPdfPreviewOpen || isSigningOpen || quickCreateTarget || unrecognizedItems.length > 0) {
       return
     }
-    const baseDraft = latestDraftRef.current
-    const result = recognizeDraftFromRawInput(docBootstrap, baseDraft, sourceRawInput)
-    const nextDraft = syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), docBootstrap)
-    latestDraftRef.current = nextDraft
-    setDraft(nextDraft)
-    const compacted = compactRecognizedRawInputs(rawInputs, vehicleRawInputs, recognitionVehicleGroups)
-    setRawInputs(compacted.rawInputs)
-    setVehicleRawInputs(compacted.vehicleRawInputs)
-    setUnrecognizedItems(result.warnings)
-    const totalCount = result.stats.recognizedCount
-    const unmatchedCount = Math.max(totalCount - result.stats.matchedCount, 0)
-    setLastRecognitionSummary(`已识别填入 ${result.stats.matchedCount}/${totalCount} 项`)
-    toast(`识别填入 ${result.stats.matchedCount}/${totalCount} 项，还有 ${unmatchedCount} 项未填入。`, 'success')
-  }
+    const handleGlobalPaste = (event: ClipboardEvent) => {
+      if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return
+      const text = event.clipboardData?.getData('text/plain')?.trim() ?? ''
+      if (!text) return
+      event.preventDefault()
+      const nextInputs = createEmptyRawInputs()
+      nextInputs[0] = text
+      setRawInputs(nextInputs)
+      runRecognitionOnText(text, nextInputs)
+    }
+    window.addEventListener('paste', handleGlobalPaste)
+    return () => window.removeEventListener('paste', handleGlobalPaste)
+  }, [pasteStage, isPdfPreviewOpen, isSigningOpen, quickCreateTarget, unrecognizedItems.length, runRecognitionOnText])
 
   function applyArrivalOffsetDays(days: number) {
     const clamped = Math.max(0, Math.min(30, days))
-    setArrivalOffsetInput(String(clamped))
+    setPreferredOffsetDays(clamped)
     if (draft.pickupDate) {
       updateDraftField('arrivalDate', calculateArrivalDate(draft.pickupDate, clamped))
     }
@@ -1654,11 +1816,12 @@ export function PactaDraftWorkbenchPage({
     setFulfillmentMode('direct')
     setDraft(createBlankDraftValues(docBootstrap))
     setRawInputs(createEmptyRawInputs())
-    setVehicleRawInputs(createEmptyRawInputs())
     setRecognitionMode('single')
-    setIsMultiLineMode(false)
+    setPasteStage('idle')
+    setAppliedPasteReceipt(null)
     setSignatureLayers(createEmptySignatureLayers())
-    setLastRecognitionSummary(null)
+    setDispatchMode('assigned')
+    setIsEditingVehicle(true)
     setExpandedLineItems(new Set([0]))
     try {
       window.sessionStorage.removeItem(storageKey)
@@ -1734,27 +1897,34 @@ export function PactaDraftWorkbenchPage({
       const vehicleGroupId = saved.batch.vehicles[0]?.id ?? null
       const exportDraft: DraftFormValues = { ...draft, dispatchSessionId: batchId }
       const deliveryCount = Math.max(resolved.deliveryDocuments.length, 1)
+      let exportedCount = 0
 
-      const pickupPdf = await api.exportDocumentPdf('pickup', {
-        dispatchBatchId: batchId,
-        vehicleGroupId,
-        draft: exportDraft,
-        signatureLayers: effectiveSignatureLayers,
-      })
-      triggerBlobDownload(pickupPdf.blob, pickupPdf.filename)
-
-      for (let i = 0; i < deliveryCount; i += 1) {
-        const deliveryPdf = await api.exportDocumentPdf('delivery', {
+      if (fulfillmentMode !== 'outbound') {
+        const pickupPdf = await api.exportDocumentPdf('pickup', {
           dispatchBatchId: batchId,
-          vehicleGroupId: saved.batch.vehicles[i]?.id ?? vehicleGroupId,
+          vehicleGroupId,
           draft: exportDraft,
           signatureLayers: effectiveSignatureLayers,
-          ...(deliveryCount > 1 ? { deliveryIndex: i } : {}),
         })
-        triggerBlobDownload(deliveryPdf.blob, deliveryPdf.filename)
+        triggerBlobDownload(pickupPdf.blob, pickupPdf.filename)
+        exportedCount += 1
       }
 
-      toast(`已导出 ${deliveryCount + 1} 份 PDF 并完成批次 ${saved.batchCode} 派车扣减`, 'success')
+      if (fulfillmentMode !== 'stockpile') {
+        for (let i = 0; i < deliveryCount; i += 1) {
+          const deliveryPdf = await api.exportDocumentPdf('delivery', {
+            dispatchBatchId: batchId,
+            vehicleGroupId: saved.batch.vehicles[i]?.id ?? vehicleGroupId,
+            draft: exportDraft,
+            signatureLayers: effectiveSignatureLayers,
+            ...(deliveryCount > 1 ? { deliveryIndex: i } : {}),
+          })
+          triggerBlobDownload(deliveryPdf.blob, deliveryPdf.filename)
+          exportedCount += 1
+        }
+      }
+
+      toast(`已导出 ${exportedCount} 份 PDF 并完成批次 ${saved.batchCode} 派车扣减`, 'success')
       handleResetBlank()
       await loadContracts()
       onDataChanged()
@@ -1833,25 +2003,24 @@ export function PactaDraftWorkbenchPage({
     if (['提货抬头', '上游公司', '填表日期'].includes(field)) setShowUpstreamParty(true)
     if (['送货抬头', '客户', '发货日期'].includes(field)) setShowDownstreamParty(true)
     if (['收货人', '收货电话', '收货地址', '客户收货时间'].includes(field)) setShowReceiverDetails(true)
-    if (['车牌号', '车型', '司机', '司机电话', '司机身份证'].includes(field)) setCarrierExpanded(true)
+    if (['车牌号', '车型', '司机', '司机电话', '司机身份证'].includes(field)) {
+      setDispatchMode('assigned')
+      setIsEditingVehicle(true)
+    }
 
     setIsSummaryOpen(false)
     window.requestAnimationFrame(() => {
-      const root = ledgerRef.current ?? document
-      const controls = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'input, textarea, .choice-select-trigger',
-        ),
-      )
+      const root = formCardsRef.current ?? document
+      const controls = Array.from(root.querySelectorAll<HTMLElement>('input, textarea, .choice-select-trigger'))
       const aliasMap: Record<string, string[]> = {
         合同编号: ['上游采购合同'],
         上游采购合同: ['上游采购合同'],
         提货仓: ['提货仓库', '提货仓'],
-        收货仓: ['收货仓库', '入库备库仓', '收货仓'],
+        收货仓: ['收货仓库', '入库备库仓', '调入仓库', '收货仓'],
         车牌号: ['车牌号', '第1车车号', '车号'],
         司机: ['司机姓名', '第1车司机', '司机'],
-        司机电话: ['司机电话', '第1车电话', '电话'],
-        司机身份证: ['司机身份证号', '第1车身份证', '身份证'],
+        司机电话: ['手机号', '司机电话', '第1车电话', '电话'],
+        司机身份证: ['身份证号', '司机身份证号', '第1车身份证', '身份证'],
         车型: ['车型', '第1车车型'],
         产品: ['产品', '产品名称'],
         批次: ['生产批次', '批次'],
@@ -1872,10 +2041,25 @@ export function PactaDraftWorkbenchPage({
     })
   }
 
-  function openPdfPreview(side: PreviewDocTab) {
-    setActivePreviewSide(side)
+  function openPdfPreview(side?: PreviewDocTab) {
+    const nextSide =
+      side ??
+      (fulfillmentMode === 'stockpile'
+        ? 'pickup'
+        : fulfillmentMode === 'outbound'
+          ? 'delivery'
+          : activePreviewSide)
+    setActivePreviewSide(nextSide)
     if (previewLayout === 'split') {
-      toast(`已在右侧预览切换至${side === 'pickup' ? '提货委托书' : side === 'delivery' ? '客户送货单' : '全部单据'}`, 'info')
+      const sideLabel =
+        nextSide === 'pickup'
+          ? '提货委托书'
+          : nextSide === 'delivery'
+            ? fulfillmentMode === 'transfer'
+              ? '移库调拨单'
+              : '客户送货单'
+            : '全部单据'
+      toast(`已在右侧预览切换至${sideLabel}`, 'info')
     } else {
       setIsPdfPreviewOpen(true)
     }
@@ -1909,7 +2093,6 @@ export function PactaDraftWorkbenchPage({
   const deliveryServiceCompany = docBootstrap.masterData.serviceCompanies.find(
     (c) => c.id === (draft.deliveryServiceCompanyId || draft.serviceCompanyId),
   )
-  const selectedCustomer = docBootstrap.masterData.customers.find((c) => c.id === draft.customerId)
 
   const dealAttributionLabel = (() => {
     if (fulfillmentMode === 'stockpile') return '备货与公共采购池'
@@ -1937,39 +2120,71 @@ export function PactaDraftWorkbenchPage({
     : primaryProduct?.specification || MISSING_VALUE
 
   const deliveryDocCount = Math.max(resolved.deliveryDocuments.length, 1)
-  const pdfDocEntries = [
-    {
-      key: 'pickup',
-      side: 'pickup' as PreviewDocTab,
-      name: '提货委托书.pdf',
-      meta: `${draft.pickupWarehouseName || '待填提货仓'} · ${draft.pickupStampEnabled !== false ? '已套印公章' : '未启用公章'}`,
-    },
-    ...Array.from({ length: deliveryDocCount }, (_, idx) => ({
-      key: `delivery-${idx}`,
-      side: 'delivery' as PreviewDocTab,
-      name: deliveryDocCount > 1 ? `客户送货单（第 ${idx + 1} 份）.pdf` : '客户送货单.pdf',
-      meta: `${draft.receiverWarehouseName || draft.destinationName || '待填收货仓'} · ${totalActiveBoxes > 0 ? formatBoxQty(totalActiveBoxes, primaryPackageUnit) : '待填数量'}`,
-    })),
-  ]
+  const expectedDocNames: string[] = []
+  if (fulfillmentMode !== 'outbound') expectedDocNames.push('提货委托书')
+  if (fulfillmentMode !== 'stockpile') {
+    const deliveryTitle = fulfillmentMode === 'transfer' ? '移库调拨单' : '客户送货单'
+    expectedDocNames.push(deliveryDocCount > 1 ? `${deliveryTitle} ×${deliveryDocCount}` : deliveryTitle)
+  }
+  const expectedDocCount =
+    (fulfillmentMode !== 'outbound' ? 1 : 0) + (fulfillmentMode !== 'stockpile' ? deliveryDocCount : 0)
+
+  const stampSummary = (() => {
+    const pickupStamped = draft.pickupStampEnabled !== false
+    const deliveryStamped = draft.deliveryStampEnabled !== false
+    if (fulfillmentMode === 'stockpile') return pickupStamped ? '已套章' : '未套章'
+    if (fulfillmentMode === 'outbound') return deliveryStamped ? '已套章' : '未套章'
+    if (pickupStamped && deliveryStamped) return '已套章'
+    if (!pickupStamped && !deliveryStamped) return '未套章'
+    return pickupStamped ? '仅提货单套章' : '仅送货单套章'
+  })()
+
+  const previewDocTabOptions: ReadonlyArray<{ value: PreviewDocTab; label: string }> =
+    fulfillmentMode === 'stockpile'
+      ? [{ value: 'pickup', label: '提货委托书' }]
+      : fulfillmentMode === 'outbound'
+        ? [{ value: 'delivery', label: '客户送货单' }]
+        : [
+            { value: 'pickup', label: '提货委托书' },
+            { value: 'delivery', label: fulfillmentMode === 'transfer' ? '移库调拨单' : '客户送货单' },
+            { value: 'both', label: '全部' },
+          ]
 
   const receiverContactSummary = [
     draft.receiverName,
-    draft.receiverPhone,
+    draft.receiverPhone ? formatMobilePhone(draft.receiverPhone) : '',
     draft.receiverAddress,
     draft.customerReceivingTime ? `收货时间 ${draft.customerReceivingTime}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
 
-  const dockCargoSummary = (() => {
-    const docProd = docBootstrap.masterData.products.find((p) => p.id === primaryProductId)
-    const prodName = docProd ? getProductFormalName(docProd) : primaryProduct?.officialName || '待选产品'
-    const qtyParts: string[] = []
-    if (totalActiveTons != null && totalActiveTons > 0) qtyParts.push(formatTonQty(totalActiveTons))
-    if (totalActiveBoxes > 0) qtyParts.push(formatBoxQty(totalActiveBoxes, primaryPackageUnit))
-    const qtyText = qtyParts.length > 0 ? qtyParts.join('（') + (qtyParts.length > 1 ? '）' : '') : '待填数量'
-    const routeText = `${draft.pickupWarehouseName || MISSING_VALUE} → ${draft.receiverWarehouseName || draft.destinationName || MISSING_VALUE}`
-    return { prodName, qtyText, routeText }
+  const hasAnyPrimaryVehicleInfo = Boolean(
+    primaryItem.vehicleNumber ||
+      primaryItem.vehicleType ||
+      primaryItem.driverName ||
+      primaryItem.driverPhone ||
+      primaryItem.driverIdCard ||
+      primaryItem.pickupNotes,
+  )
+
+  const primaryVehicleSummaryParts = [
+    primaryItem.vehicleType,
+    primaryItem.driverName,
+    primaryItem.driverPhone ? formatMobilePhone(primaryItem.driverPhone) : '',
+    primaryItem.driverIdCard ? '身份证已录' : '',
+    primaryItem.pickupNotes,
+  ].filter(Boolean)
+
+  const dockCargoHint = (() => {
+    const parts: string[] = []
+    if (totalActiveTons != null && totalActiveTons > 0) parts.push(formatTonQty(totalActiveTons))
+    else if (totalActiveBoxes > 0) parts.push(formatBoxQty(totalActiveBoxes, primaryPackageUnit))
+    const dest = draft.receiverWarehouseName || draft.destinationName
+    if (draft.pickupWarehouseName && dest) {
+      parts.push(`${draft.pickupWarehouseName} → ${dest}`)
+    }
+    return parts.join(' · ')
   })()
 
   const renderDocumentPreview = (inModal = false) => (
@@ -2067,7 +2282,7 @@ export function PactaDraftWorkbenchPage({
                 mode="group"
                 options={FULFILLMENT_MODE_OPTIONS}
                 value={fulfillmentMode}
-                onChange={setFulfillmentMode}
+                onChange={handleFulfillmentModeChange}
               />
               {editingBatch ? (
                 <span className="pacta-wb-context-meta" role="status">
@@ -2081,9 +2296,7 @@ export function PactaDraftWorkbenchPage({
                 </span>
               ) : dealAttributionLabel ? (
                 <span className="pacta-wb-context-meta">
-                  <span>
-                    归属业务：<strong>{dealAttributionLabel}</strong>
-                  </span>
+                  <strong>{dealAttributionLabel}</strong>
                   <span className="pacta-wb-context-meta__sep">{bootstrap.actor.displayName || bootstrap.actor.username}</span>
                 </span>
               ) : null}
@@ -2097,50 +2310,34 @@ export function PactaDraftWorkbenchPage({
                 value={previewLayout}
                 onChange={setPreviewLayout}
               />
-              <Button
-                icon={<Signature aria-hidden="true" size={14} />}
-                onClick={() => setIsSigningOpen(true)}
-              >
-                签章设置
-              </Button>
+              <Button onClick={() => setIsSigningOpen(true)}>签章设置</Button>
             </div>
           </header>
 
-          {/* Main Unified Ledger Panel + Optional Split Live A4 Paper Pane */}
+          {/* Main 3-Card Workspace + Optional Split Live A4 Paper Pane */}
           <div className={previewLayout === 'split' ? 'pacta-wb-workspace pacta-wb-workspace--split' : 'pacta-wb-workspace'}>
-            <div className="pacta-wb-ledger" ref={ledgerRef}>
-              {/* Band 0: Paste Recognition */}
-              <section className="pacta-wb-band--paste" aria-label="粘贴识别">
-                <div className="pacta-wb-paste__bar">
-                  <div className="pacta-wb-paste__title">
-                    <span className="pacta-wb-band-title">
-                      <ClipboardList aria-hidden="true" size={15} />
-                      <span>粘贴识别</span>
-                    </span>
-                    <SegmentedControl
-                      ariaLabel="车辆识别模式"
-                      mode="group"
-                      options={RECOGNITION_MODE_OPTIONS}
-                      value={recognitionMode}
-                      onChange={handleRecognitionModeChange}
-                    />
-                    {lastRecognitionSummary ? (
-                      <span className="pacta-wb-status-inline">
-                        <Check aria-hidden="true" size={14} />
-                        <span>{lastRecognitionSummary}</span>
+            <div className="pacta-wb-cards" ref={formCardsRef}>
+              {/* Top Slim Paste Strip (3-state machine: idle | editing | applied) */}
+              <section
+                aria-label="粘贴识别"
+                className={
+                  pasteStage === 'editing'
+                    ? 'pacta-wb-paste pacta-wb-paste--editing'
+                    : pasteStage === 'applied'
+                      ? 'pacta-wb-paste pacta-wb-paste--slim pacta-wb-paste--applied'
+                      : 'pacta-wb-paste pacta-wb-paste--slim'
+                }
+              >
+                {pasteStage === 'idle' ? (
+                  <>
+                    <div className="pacta-wb-paste__lead">
+                      <strong>粘贴微信派车信息自动填单</strong>
+                      <span className="pacta-wb-paste__hint">
+                        在页面空白处按 <kbd className="pacta-wb-kbd">⌘V</kbd> / <kbd className="pacta-wb-kbd">Ctrl+V</kbd> 直接识别
                       </span>
-                    ) : null}
-                  </div>
-
-                  <div className="pacta-wb-paste__actions">
-                    <TextAction
-                      aria-pressed={isMultiLineMode}
-                      icon={isMultiLineMode ? <Minus aria-hidden="true" size={13} /> : <Plus aria-hidden="true" size={13} />}
-                      onClick={handleMultiLineModeToggle}
-                    >
-                      {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
-                    </TextAction>
-                    {isMultiLineMode ? null : (
+                    </div>
+                    <div className="pacta-wb-paste__actions">
+                      <TextAction onClick={() => setPasteStage('editing')}>展开粘贴框</TextAction>
                       <CopyButton
                         copiedLabel="已复制"
                         getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
@@ -2148,1163 +2345,1188 @@ export function PactaDraftWorkbenchPage({
                         onCopied={() => toast('模板已复制。', 'success')}
                         onCopyError={() => toast('复制失败，请手动复制模板。', 'error')}
                       />
+                    </div>
+                  </>
+                ) : pasteStage === 'applied' && appliedPasteReceipt ? (
+                  <>
+                    <div className="pacta-wb-paste__lead" role="status">
+                      <strong>已从粘贴文本填入 {appliedPasteReceipt.matchedCount} 项</strong>
+                      {appliedPasteReceipt.highlights.length > 0 ? (
+                        <span>（{appliedPasteReceipt.highlights.join(' · ')}）</span>
+                      ) : null}
+                    </div>
+                    <div className="pacta-wb-paste__actions">
+                      <TextAction onClick={() => setPasteStage('editing')}>查看原文</TextAction>
+                      <TextAction onClick={handleClearPasteAndReset}>清空重填</TextAction>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="pacta-wb-paste__head">
+                      <div className="pacta-wb-paste__head-left">
+                        <span className="pacta-wb-section-title">粘贴识别</span>
+                        <SegmentedControl
+                          ariaLabel="车辆识别模式"
+                          mode="group"
+                          options={RECOGNITION_MODE_OPTIONS}
+                          value={recognitionMode}
+                          onChange={handleRecognitionModeChange}
+                        />
+                      </div>
+                      <div className="pacta-wb-paste__actions">
+                        <CopyButton
+                          copiedLabel="已复制"
+                          getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
+                          label="复制模板"
+                          onCopied={() => toast('模板已复制。', 'success')}
+                          onCopyError={() => toast('复制失败，请手动复制模板。', 'error')}
+                        />
+                        <TextAction onClick={() => setPasteStage(appliedPasteReceipt ? 'applied' : 'idle')}>
+                          收起
+                        </TextAction>
+                      </div>
+                    </div>
+
+                    {recognitionMode === 'single' ? (
+                      <TextAreaControl
+                        aria-label="原文识别"
+                        className="pacta-wb-raw-textarea"
+                        placeholder="粘贴派车原文（自动识别提货日期、起止仓库、产品、箱数/吨数、批次、车牌、司机电话与身份证）"
+                        rows={3}
+                        value={rawInputs[0] ?? ''}
+                        onChange={(event) =>
+                          setRawInputs((curr) => curr.map((item, idx) => (idx === 0 ? event.target.value : item)))
+                        }
+                      />
+                    ) : (
+                      <div className="pacta-wb-paste-multi">
+                        {recognitionVehicleGroups.slice(0, Math.max(vehicleGroups.length + 1, 2)).map((group, vehicleOffset) => {
+                          const vehicleIndex = vehicleOffset + 1
+                          const primaryLineIndex = group.lineIndexes[0] ?? vehicleOffset
+                          return (
+                            <div className="pacta-wb-paste-multi__group" key={group.key}>
+                              <div className="pacta-wb-paste-multi__head">
+                                <strong>第{vehicleIndex}车</strong>
+                                <span>{group.isPlaceholder ? '待粘贴车辆信息' : `${group.lineIndexes.length} 条货物`}</span>
+                              </div>
+                              <TextAreaControl
+                                aria-label={`第${vehicleIndex}车原文识别`}
+                                className="pacta-wb-raw-textarea"
+                                placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
+                                rows={2}
+                                value={rawInputs[primaryLineIndex] ?? ''}
+                                onChange={(event) =>
+                                  setRawInputs((curr) =>
+                                    curr.map((item, idx) => (idx === primaryLineIndex ? event.target.value : item)),
+                                  )
+                                }
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <div className="pacta-wb-paste__footer">
+                      <Button variant="secondary" onClick={handleRecognizeFromEditor}>
+                        填入表单
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              {/* Card 1: Contract Attribution & Separate Two-Tier Quota Meter */}
+              <section className="pacta-wb-card" aria-label="合同与额度归属">
+                <div className="pacta-wb-contracts-grid">
+                  {/* Left Column: Upstream Purchase Contract */}
+                  <div className="pacta-wb-contract-col">
+                    <div className="pacta-wb-field-head">
+                      <span className="pacta-wb-field-label">
+                        {fulfillmentMode === 'outbound'
+                          ? '货源采购合同（备库出仓）'
+                          : fulfillmentMode === 'transfer'
+                            ? '调拨货源采购合同'
+                            : '上游采购合同'}
+                      </span>
+                      <span className="pacta-wb-field-code">
+                        {purchaseContract?.code || (fulfillmentMode === 'outbound' ? '备库池核算' : MISSING_VALUE)}
+                      </span>
+                    </div>
+
+                    <ChoiceSelectControl
+                      allLabel="请选择上游采购合同"
+                      ariaLabel="上游采购合同"
+                      invalid={Boolean(hasMissingField('上游采购合同') || hasMissingField('合同编号'))}
+                      label="上游采购合同"
+                      options={purchaseOptions.map((o) => ({ value: o.value, label: o.label, group: o.group }))}
+                      selectedValues={purchaseContractId ? [purchaseContractId] : []}
+                      sortOptions={false}
+                      triggerClassName={
+                        hasMissingField('上游采购合同') || hasMissingField('合同编号')
+                          ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
+                          : 'choice-select-trigger pacta-wb-contract-trigger'
+                      }
+                      onSelectedValuesChange={(values) => handleSelectPurchaseContract(values[0] ?? '')}
+                    />
+
+                    <ContractQuotaMeter
+                      contract={purchaseContract}
+                      currentBoxes={totalActiveBoxes}
+                      currentTons={totalActiveTons}
+                      direction="purchase"
+                      primaryProductId={primaryProductId}
+                      progress={purchaseProductProgress}
+                      splitPreview={purchaseSplitPreview}
+                    />
+
+                    <div className="pacta-wb-meta-caption">
+                      <span className="pacta-wb-meta-caption__text">
+                        我方抬头：{pickupServiceCompany ? pickupServiceCompany.name : MISSING_VALUE}
+                        {hasMissingField('提货抬头') || hasMissingField('上游公司') ? (
+                          <span className="pacta-wb-meta-caption__warn">（待补）</span>
+                        ) : null}
+                      </span>
+                      <TextAction onClick={() => setShowUpstreamParty((prev) => !prev)}>
+                        {showUpstreamParty ? '收起' : '更改'}
+                      </TextAction>
+                    </div>
+
+                    {showUpstreamParty ? (
+                      <div className="pacta-wb-party-grid">
+                        <SelectField
+                          showEmptyOption={false}
+                          ariaLabel="提货抬头"
+                          createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('pickupServiceCompany') }}
+                          highlight={hasMissingField('提货抬头')}
+                          label="提货抬头"
+                          options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
+                          sortOptions={false}
+                          value={draft.pickupServiceCompanyId || draft.serviceCompanyId}
+                          onChange={(value) => updateDraftField('pickupServiceCompanyId', value)}
+                        />
+                        <SelectField
+                          showEmptyOption={false}
+                          ariaLabel="上游公司"
+                          createAction={{ label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') }}
+                          highlight={hasMissingField('上游公司')}
+                          label="上游公司"
+                          options={upstreamCompanyOptions}
+                          sortOptions={false}
+                          value={draft.upstreamCompanyName}
+                          onChange={(value) => updateDraftField('upstreamCompanyName', value)}
+                        />
+                        <TextField
+                          highlight={hasMissingField('填表日期')}
+                          label="填表日期"
+                          type="date"
+                          value={draft.fillDate}
+                          onChange={(value) => updateDraftField('fillDate', value)}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* Right Column: Downstream Sale Contract or Stockpile/Transfer Guidance */}
+                  {isSaleUnboundMode ? (
+                    <div className="pacta-wb-contract-col">
+                      <div className="pacta-wb-field-head">
+                        <span className="pacta-wb-field-label">下游去向归属</span>
+                        <span className="pacta-wb-field-code">
+                          {fulfillmentMode === 'stockpile' ? '暂不绑定销售单' : '仓间移库调拨'}
+                        </span>
+                      </div>
+                      <div className="pacta-wb-contract-note">
+                        <span>
+                          {fulfillmentMode === 'stockpile'
+                            ? '提货入我方备货与公共采购池，后续出库时再关联合同'
+                            : '我方仓库间移库调拨，不扣减下游销售合同额度'}
+                        </span>
+                        <TextAction onClick={() => handleFulfillmentModeChange('direct')}>关联销售合同</TextAction>
+                      </div>
+                      <div className="pacta-wb-quota" role="status">
+                        <div className="pacta-wb-quota__row pacta-wb-quota__row--muted">
+                          <span>不扣减下游销售合同余量</span>
+                          <span className="pacta-wb-quota__remain pacta-wb-quota__remain--muted">{MISSING_VALUE}</span>
+                        </div>
+                        <div className="pacta-wb-quota__track" aria-hidden="true" />
+                      </div>
+                      <div className="pacta-wb-meta-caption">
+                        <span className="pacta-wb-meta-caption__text">
+                          我方抬头：{deliveryServiceCompany ? deliveryServiceCompany.name : MISSING_VALUE}
+                        </span>
+                        <TextAction onClick={() => setShowDownstreamParty((prev) => !prev)}>
+                          {showDownstreamParty ? '收起' : '更改'}
+                        </TextAction>
+                      </div>
+                      {showDownstreamParty ? (
+                        <div className="pacta-wb-party-grid">
+                          <SelectField
+                            showEmptyOption={false}
+                            ariaLabel="送货抬头"
+                            createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') }}
+                            highlight={hasMissingField('送货抬头')}
+                            label="送货抬头"
+                            options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
+                            sortOptions={false}
+                            value={draft.deliveryServiceCompanyId || draft.serviceCompanyId}
+                            onChange={(value) => updateDraftField('deliveryServiceCompanyId', value)}
+                          />
+                          <SelectField
+                            showEmptyOption={false}
+                            ariaLabel="客户"
+                            createAction={{ label: '新增客户', onSelect: () => setQuickCreateTarget('customer') }}
+                            highlight={hasMissingField('客户')}
+                            label="客户"
+                            options={docBootstrap.masterData.customers.map((c) => ({
+                              value: c.id,
+                              label: c.shortName && c.shortName !== c.name ? `${c.shortName}（${c.name}）` : c.name,
+                            }))}
+                            sortOptions={false}
+                            value={draft.customerId}
+                            onChange={(value) => updateDraftField('customerId', value)}
+                          />
+                          <TextField
+                            highlight={hasMissingField('提货日期')}
+                            label="发货日期"
+                            type="date"
+                            value={draft.shippingDate}
+                            onChange={(value) => updateDraftField('shippingDate', value)}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="pacta-wb-contract-col">
+                      <div className="pacta-wb-field-head">
+                        <span className="pacta-wb-field-label">下游销售合同</span>
+                        <span className="pacta-wb-field-code">{saleContract?.code || MISSING_VALUE}</span>
+                      </div>
+
+                      <ChoiceSelectControl
+                        allLabel="不扣减销售合同（可选）"
+                        ariaLabel="下游销售合同"
+                        label="下游销售合同"
+                        options={saleOptions.map((o) => ({ value: o.value, label: o.label, group: o.group }))}
+                        selectedValues={saleContractId ? [saleContractId] : []}
+                        sortOptions={false}
+                        triggerClassName="choice-select-trigger pacta-wb-contract-trigger"
+                        onSelectedValuesChange={(values) => handleSelectSaleContract(values[0] ?? '')}
+                      />
+
+                      <ContractQuotaMeter
+                        contract={saleContract}
+                        currentBoxes={totalActiveBoxes}
+                        currentTons={totalActiveTons}
+                        direction="sale"
+                        primaryProductId={primaryProductId}
+                        progress={saleProductProgress}
+                        splitPreview={saleSplitPreview}
+                      />
+
+                      <div className="pacta-wb-meta-caption">
+                        <span className="pacta-wb-meta-caption__text">
+                          我方抬头：{deliveryServiceCompany ? deliveryServiceCompany.name : MISSING_VALUE}
+                          {hasMissingField('送货抬头') || hasMissingField('客户') ? (
+                            <span className="pacta-wb-meta-caption__warn">（待补）</span>
+                          ) : null}
+                        </span>
+                        <TextAction onClick={() => setShowDownstreamParty((prev) => !prev)}>
+                          {showDownstreamParty ? '收起' : '更改'}
+                        </TextAction>
+                      </div>
+
+                      {showDownstreamParty ? (
+                        <div className="pacta-wb-party-grid">
+                          <SelectField
+                            showEmptyOption={false}
+                            ariaLabel="送货抬头"
+                            createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') }}
+                            highlight={hasMissingField('送货抬头')}
+                            label="送货抬头"
+                            options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
+                            sortOptions={false}
+                            value={draft.deliveryServiceCompanyId || draft.serviceCompanyId}
+                            onChange={(value) => updateDraftField('deliveryServiceCompanyId', value)}
+                          />
+                          <SelectField
+                            showEmptyOption={false}
+                            ariaLabel="客户"
+                            createAction={{ label: '新增客户', onSelect: () => setQuickCreateTarget('customer') }}
+                            highlight={hasMissingField('客户')}
+                            label="客户"
+                            options={docBootstrap.masterData.customers.map((c) => ({
+                              value: c.id,
+                              label: c.shortName && c.shortName !== c.name ? `${c.shortName}（${c.name}）` : c.name,
+                            }))}
+                            sortOptions={false}
+                            value={draft.customerId}
+                            onChange={(value) => updateDraftField('customerId', value)}
+                          />
+                          <TextField
+                            highlight={hasMissingField('提货日期')}
+                            label="发货日期"
+                            type="date"
+                            value={draft.shippingDate}
+                            onChange={(value) => updateDraftField('shippingDate', value)}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Card 2: Cargo Quantities & Pickup / Delivery Route */}
+              <section className="pacta-wb-card" aria-label="货品数量与提送路线">
+                <div className="pacta-wb-cargo-grid">
+                  <div className="pacta-wb-cargo-col">
+                    <div className="pacta-wb-product-batch">
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <span className="pacta-wb-field-label">产品名称</span>
+                        </div>
+                        <ChoiceSelectControl
+                          showEmptyOption={false}
+                          ariaLabel="产品"
+                          invalid={Boolean(hasMissingField('产品'))}
+                          label="产品"
+                          options={selectableProductOptions}
+                          selectedValues={primaryProductId ? [primaryProductId] : []}
+                          sortOptions={false}
+                          triggerClassName={
+                            hasMissingField('产品')
+                              ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
+                              : 'choice-select-trigger pacta-wb-contract-trigger'
+                          }
+                          onSelectedValuesChange={(values) => updateDraftField('productId', values[0] ?? '')}
+                        />
+                      </div>
+
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <label className="pacta-wb-field-label" htmlFor="pacta-wb-batch-input">
+                            生产批次
+                          </label>
+                        </div>
+                        <input
+                          aria-label="生产批次"
+                          autoCorrect="off"
+                          className="pacta-wb-input"
+                          id="pacta-wb-batch-input"
+                          placeholder="如 20261201"
+                          spellCheck={false}
+                          type="text"
+                          value={primaryItem.batch}
+                          onChange={(event) => updateLineItem(0, 'batch', event.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pacta-wb-meta-caption">
+                      {recognitionMode === 'single' ? (
+                        <TextAction
+                          icon={<Plus aria-hidden="true" size={13} />}
+                          onClick={() => addCargoToVehicle(vehicleGroups[0]?.key || 'vehicle-1')}
+                        >
+                          一车多货
+                        </TextAction>
+                      ) : (
+                        <span>当前共 {vehicleGroups.length} 车 · {activeDraftLines.length} 条货物</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pacta-wb-cargo-col">
+                    {isSingleCargoDirect ? (
+                      <>
+                        <div className="pacta-wb-field-head">
+                          <span className="pacta-wb-field-label">发运数量</span>
+                          {primaryIsWholeBox === false && primaryExactBoxes !== null ? (
+                            <span className="pacta-wb-status-warn">
+                              <AlertCircle aria-hidden="true" size={13} />
+                              <span>
+                                非整{primaryPackageUnit} · 折合 {formatDecimal(primaryExactBoxes, { scale: 1 })} {primaryPackageUnit}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="pacta-wb-field-code">{specCaption}</span>
+                          )}
+                        </div>
+
+                        <div className="pacta-wb-coupled-scale">
+                          <div className="pacta-wb-metric-box">
+                            <input
+                              aria-label="发运吨数"
+                              inputMode="decimal"
+                              placeholder="0"
+                              type="text"
+                              value={primaryTonDisplay}
+                              onChange={(event) => handlePrimaryTonnageChange(event.target.value)}
+                            />
+                            <span className="pacta-wb-metric-unit">吨</span>
+                          </div>
+
+                          <div className="pacta-wb-coupled-icon" aria-hidden="true">
+                            <ArrowLeftRight size={14} />
+                          </div>
+
+                          <div className="pacta-wb-metric-box">
+                            <input
+                              aria-label="发运箱数"
+                              inputMode="numeric"
+                              placeholder="0"
+                              type="text"
+                              value={primaryBoxDisplay}
+                              onChange={(event) => handlePrimaryBoxChange(event.target.value)}
+                            />
+                            <span className="pacta-wb-metric-unit">{primaryPackageUnit}</span>
+                          </div>
+                        </div>
+
+                        <div className="pacta-wb-chip-row" role="group" aria-label="常用整车数量">
+                          {quickTruckPresets.map((preset) => (
+                            <button
+                              key={preset.boxes}
+                              aria-pressed={parsedPrimaryBoxes === preset.boxes}
+                              className="pacta-wb-choice-chip"
+                              type="button"
+                              onClick={() => handlePrimaryBoxChange(String(preset.boxes))}
+                            >
+                              {formatTonQty(preset.tons)}
+                            </button>
+                          ))}
+                          <TextAction onClick={() => setShowSplitQuantities((prev) => !prev)}>
+                            {showSplitQuantities ? '收起提送分项' : '提送分项微调'}
+                          </TextAction>
+                        </div>
+
+                        {showSplitQuantities ? (
+                          <div className="pacta-wb-split-qty-grid">
+                            <TextField
+                              label="提货件数"
+                              value={primaryItem.pickupQuantity}
+                              onChange={(value) => updateLineItem(0, 'pickupQuantity', value)}
+                            />
+                            <TextField
+                              label="送货件数"
+                              value={primaryItem.deliveryQuantity}
+                              onChange={(value) => updateLineItem(0, 'deliveryQuantity', value)}
+                            />
+                            <TextField
+                              label="提货吨数"
+                              value={primaryItem.pickupTonnage}
+                              onChange={(value) => updateLineItem(0, 'pickupTonnage', value)}
+                            />
+                            <TextField
+                              label="送货吨数"
+                              value={primaryItem.deliveryTonnage}
+                              onChange={(value) => updateLineItem(0, 'deliveryTonnage', value)}
+                            />
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <div className="pacta-wb-multi-summary">
+                          <div className="pacta-wb-field-col">
+                            <span className="pacta-wb-field-label">
+                              {recognitionMode === 'multi' ? '多车合计发运量' : '一车多货合计发运量'}
+                            </span>
+                            <div className="pacta-wb-multi-summary__nums">
+                              <strong>{totalActiveTons != null ? formatTonQty(totalActiveTons) : MISSING_VALUE}</strong>
+                              <span>{totalActiveBoxes > 0 ? formatBoxQty(totalActiveBoxes, primaryPackageUnit) : MISSING_VALUE}</span>
+                            </div>
+                          </div>
+                          {recognitionMode === 'single' ? (
+                            <Button
+                              icon={<Plus aria-hidden="true" size={14} />}
+                              onClick={() => addCargoToVehicle(vehicleGroups[0]?.key || 'vehicle-1')}
+                            >
+                              添加货物
+                            </Button>
+                          ) : null}
+                        </div>
+
+                        {recognitionMode === 'single' && vehicleGroups[0] ? (
+                          <div className="pacta-wb-cargo-rows" role="group" aria-label="第1车货物">
+                            {vehicleGroups[0].lineIndexes.map((lineIndex, cargoIndex) => {
+                              const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
+                              return (
+                                <div className="pacta-wb-cargo-row" key={lineIndex}>
+                                  <span className="pacta-wb-cargo-row__idx">货物 {cargoIndex + 1}</span>
+                                  <ChoiceSelectControl
+                                    showEmptyOption={false}
+                                    ariaLabel={`第1车货物${cargoIndex + 1}产品`}
+                                    label="产品"
+                                    options={selectableProductOptions}
+                                    selectedValues={item.productId ? [item.productId] : []}
+                                    sortOptions={false}
+                                    onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')}
+                                  />
+                                  <input
+                                    aria-label={`第1车货物${cargoIndex + 1}提货件数`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="提货件数"
+                                    type="text"
+                                    value={item.pickupQuantity}
+                                    onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={`第1车货物${cargoIndex + 1}送货件数`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="送货件数"
+                                    type="text"
+                                    value={item.deliveryQuantity}
+                                    onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={`第1车货物${cargoIndex + 1}提货吨数`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="提货吨数"
+                                    type="text"
+                                    value={item.pickupTonnage}
+                                    onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={`第1车货物${cargoIndex + 1}送货吨数`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="送货吨数"
+                                    type="text"
+                                    value={item.deliveryTonnage}
+                                    onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)}
+                                  />
+                                  <input
+                                    aria-label={`第1车货物${cargoIndex + 1}批次`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="批次"
+                                    type="text"
+                                    value={item.batch}
+                                    onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)}
+                                  />
+                                  <Button
+                                    aria-label="删除货物"
+                                    disabled={vehicleGroups[0]!.lineIndexes.length <= 1}
+                                    icon={<X aria-hidden="true" size={14} />}
+                                    title="删除货物"
+                                    variant="danger-subtle"
+                                    onClick={() => removeCargoFromVehicle(vehicleGroups[0]!.key, lineIndex)}
+                                  >
+                                    {null}
+                                  </Button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <div className="pacta-wb-meta-caption">
+                            <span>请在下方承运派车区分别维护每辆车的货物行与数量</span>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
 
-                {recognitionMode === 'single' && !isMultiLineMode ? (
-                  <div className="pacta-wb-paste__controls">
-                    <TextAreaControl
-                      aria-label="原文识别"
-                      className="pacta-wb-raw-textarea"
-                      placeholder="粘贴派车原文（支持识别提货日期、起止仓库、产品、箱数/吨数、批次、车牌、司机电话与身份证）"
-                      rows={2}
-                      value={rawInputs[0] ?? ''}
-                      onChange={(event) =>
-                        setRawInputs((curr) => curr.map((item, idx) => (idx === 0 ? event.target.value : item)))
-                      }
-                    />
-                    <Button
-                      className="pacta-wb-recognize-btn"
-                      icon={<FileText aria-hidden="true" size={14} />}
-                      onClick={handleRecognize}
-                    >
-                      识别填入
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="pacta-wb-paste-multi">
-                    {recognitionVehicleGroups.map((group, vehicleOffset) => {
-                      const vehicleIndex = vehicleOffset + 1
-                      const primaryLineIndex = group.lineIndexes[0] ?? 0
-                      return (
-                        <div className="pacta-wb-paste-multi__group" key={group.key}>
-                          <div className="pacta-wb-paste-multi__group-head">
-                            <strong>第{vehicleIndex}车</strong>
-                            <span>{group.isPlaceholder ? '待粘贴车辆信息' : `${group.lineIndexes.length} 条货物`}</span>
-                          </div>
-                          {isMultiLineMode ? (
-                            <div className="pacta-wb-paste-multi__grid">
-                              <RecognitionRawInputBox
-                                key={`${group.key}-vehicle`}
-                                ariaLabel={`第${vehicleIndex}车车辆信息原文识别`}
-                                className="pacta-wb-raw-textarea"
-                                copyAriaLabel={`复制第${vehicleIndex}车车辆信息模板`}
-                                label="车辆信息"
-                                placeholder={VEHICLE_RAW_INPUT_TEMPLATE}
-                                template={VEHICLE_RAW_INPUT_TEMPLATE}
-                                value={vehicleRawInputs[primaryLineIndex] ?? ''}
-                                onChange={(val) =>
-                                  setVehicleRawInputs((curr) => curr.map((item, idx) => (idx === primaryLineIndex ? val : item)))
-                                }
-                                onCopied={() => toast('模板已复制。', 'success')}
-                                onCopyError={() => toast('复制失败', 'error')}
-                              />
-                              {group.lineIndexes.map((lineIndex, cargoIndex) => (
-                                <RecognitionRawInputBox
-                                  key={`${group.key}-${lineIndex}`}
-                                  ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}原文识别`}
-                                  className="pacta-wb-raw-textarea"
-                                  copyAriaLabel={`复制第${vehicleIndex}车货物${cargoIndex + 1}模板`}
-                                  label={`货物 ${cargoIndex + 1}`}
-                                  placeholder={CARGO_RAW_INPUT_TEMPLATE}
-                                  template={CARGO_RAW_INPUT_TEMPLATE}
-                                  value={rawInputs[lineIndex] ?? ''}
-                                  onChange={(val) =>
-                                    setRawInputs((curr) => curr.map((item, idx) => (idx === lineIndex ? val : item)))
-                                  }
-                                  onCopied={() => toast('模板已复制。', 'success')}
-                                  onCopyError={() => toast('复制失败', 'error')}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <TextAreaControl
-                              aria-label={recognitionMode === 'single' && vehicleIndex === 1 ? '原文识别' : `第${vehicleIndex}车原文识别`}
-                              className="pacta-wb-raw-textarea"
-                              placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
-                              rows={2}
-                              value={rawInputs[primaryLineIndex] ?? ''}
-                              onChange={(event) =>
-                                setRawInputs((curr) =>
-                                  curr.map((item, idx) => (idx === primaryLineIndex ? event.target.value : item)),
-                                )
-                              }
+                <div className="pacta-wb-card-divider" aria-hidden="true" />
+
+                {/* Lower Row: Pickup Warehouse & Date | Delivery Warehouse & Arrival Date */}
+                <div className="pacta-wb-route-grid">
+                  <div className="pacta-wb-route-col">
+                    <div className="pacta-wb-wh-date-row">
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <label className="pacta-wb-field-label" htmlFor="pacta-wb-pickup-wh">
+                            提货仓库
+                          </label>
+                        </div>
+                        <input
+                          aria-label="提货仓库"
+                          className={
+                            hasMissingField('提货仓')
+                              ? 'pacta-wb-input pacta-wb-input--missing'
+                              : 'pacta-wb-input'
+                          }
+                          id="pacta-wb-pickup-wh"
+                          placeholder="输入或点选发货大仓"
+                          type="text"
+                          value={draft.pickupWarehouseName}
+                          onChange={(event) => updateDraftField('pickupWarehouseName', event.target.value)}
+                        />
+                      </div>
+
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <label className="pacta-wb-field-label" htmlFor="pacta-wb-pickup-date">
+                            提货日期
+                          </label>
+                        </div>
+                        <DateInput
+                          ariaInvalid={Boolean(hasMissingField('提货日期'))}
+                          ariaLabel="提货日期"
+                          className="pacta-wb-date-control"
+                          id="pacta-wb-pickup-date"
+                          value={draft.pickupDate}
+                          onChange={(value) => updateDraftField('pickupDate', value)}
+                        />
+                      </div>
+                    </div>
+
+                    {shipFromQuickCandidates.length > 0 || selectableShipFromOptions.length > 5 ? (
+                      <div className="pacta-wb-chip-row" role="group" aria-label="常用提货仓">
+                        {shipFromQuickCandidates.map((wh) => (
+                          <button
+                            key={wh.id}
+                            className="pacta-wb-choice-chip"
+                            type="button"
+                            onClick={() => selectShipFromWarehouse(wh.id)}
+                          >
+                            {wh.name}
+                          </button>
+                        ))}
+                        {selectableShipFromOptions.length > 5 ? (
+                          <div className="pacta-wb-wh-picker">
+                            <ChoiceSelectControl
+                              allLabel="更多发货大仓"
+                              ariaLabel="选择发货大仓"
+                              label="选择发货大仓"
+                              options={selectableShipFromOptions}
+                              selectedValues={selectedShipFromWarehouseId ? [selectedShipFromWarehouseId] : []}
+                              sortOptions={false}
+                              onSelectedValuesChange={(values) => {
+                                if (values[0]) selectShipFromWarehouse(values[0])
+                              }}
                             />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="pacta-wb-route-col">
+                    <div className="pacta-wb-wh-arrival-row">
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <label className="pacta-wb-field-label" htmlFor="pacta-wb-receiver-wh">
+                            {fulfillmentMode === 'stockpile'
+                              ? '入库备库仓'
+                              : fulfillmentMode === 'transfer'
+                                ? '调入仓库'
+                                : '收货仓库'}
+                          </label>
+                        </div>
+                        <input
+                          aria-label={
+                            fulfillmentMode === 'stockpile'
+                              ? '入库备库仓'
+                              : fulfillmentMode === 'transfer'
+                                ? '调入仓库'
+                                : '收货仓库'
+                          }
+                          className={
+                            hasMissingField('收货仓')
+                              ? 'pacta-wb-input pacta-wb-input--missing'
+                              : 'pacta-wb-input'
+                          }
+                          id="pacta-wb-receiver-wh"
+                          placeholder="输入或点选收货仓"
+                          type="text"
+                          value={draft.receiverWarehouseName || draft.destinationName}
+                          onChange={(event) => updateDraftField('receiverWarehouseName', event.target.value)}
+                        />
+                      </div>
+
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <label className="pacta-wb-field-label" htmlFor="pacta-wb-arrival-date">
+                            到货日期
+                          </label>
+                          <div className="pacta-wb-offset-chips" role="group" aria-label="快捷到货天数">
+                            {ARRIVAL_OFFSET_PRESETS.map((preset) => (
+                              <button
+                                key={preset.days}
+                                aria-pressed={arrivalOffsetDays === preset.days}
+                                className="pacta-wb-choice-chip pacta-wb-choice-chip--xs"
+                                type="button"
+                                onClick={() => applyArrivalOffsetDays(preset.days)}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <DateInput
+                          ariaInvalid={Boolean(hasMissingField('到货日期'))}
+                          ariaLabel="到货日期"
+                          className="pacta-wb-date-control"
+                          id="pacta-wb-arrival-date"
+                          value={draft.arrivalDate}
+                          onChange={(value) => updateDraftField('arrivalDate', value)}
+                        />
+                      </div>
+                    </div>
+
+                    {receivingQuickCandidates.length > 0 || selectableWarehouseOptions.length > 5 ? (
+                      <div className="pacta-wb-chip-row" role="group" aria-label="常用收货仓">
+                        {receivingQuickCandidates.map((wh) => (
+                          <button
+                            key={wh.id}
+                            className="pacta-wb-choice-chip"
+                            type="button"
+                            onClick={() => selectCustomerWarehouse(wh.id)}
+                          >
+                            {wh.name}
+                          </button>
+                        ))}
+                        {selectableWarehouseOptions.length > 5 ? (
+                          <div className="pacta-wb-wh-picker">
+                            <ChoiceSelectControl
+                              allLabel="更多收货仓"
+                              ariaLabel="选择客户收货仓"
+                              label="选择收货仓"
+                              options={selectableWarehouseOptions}
+                              selectedValues={draft.receiverWarehouseId ? [draft.receiverWarehouseId] : []}
+                              sortOptions={false}
+                              onSelectedValuesChange={(values) => {
+                                if (values[0]) selectCustomerWarehouse(values[0])
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <div className="pacta-wb-meta-caption">
+                      <span className="pacta-wb-meta-caption__text">
+                        收货联系：{receiverContactSummary || MISSING_VALUE}
+                        {hasMissingField('收货人') ? <span className="pacta-wb-meta-caption__warn">（待补收货人）</span> : null}
+                      </span>
+                      <TextAction onClick={() => setShowReceiverDetails((prev) => !prev)}>
+                        {showReceiverDetails ? '收起' : '编辑'}
+                      </TextAction>
+                    </div>
+
+                    {showReceiverDetails ? (
+                      <div className="pacta-wb-receiver-grid">
+                        <TextField
+                          highlight={hasMissingField('收货人')}
+                          label="收货人"
+                          value={draft.receiverName}
+                          onChange={(value) => updateDraftField('receiverName', value)}
+                        />
+                        <TextField
+                          highlight={hasMissingField('收货电话')}
+                          label="收货电话"
+                          value={draft.receiverPhone}
+                          onChange={(value) => updateDraftField('receiverPhone', value)}
+                        />
+                        <TextField
+                          highlight={hasMissingField('客户收货时间')}
+                          label="客户收货时间"
+                          value={draft.customerReceivingTime}
+                          onChange={(value) => updateDraftField('customerReceivingTime', value)}
+                        />
+                        <TextField
+                          label="送货备注"
+                          value={draft.deliveryNotes}
+                          onChange={(value) => updateLineItem(0, 'deliveryNotes', value)}
+                        />
+                        <div className="pacta-wb-receiver-grid__wide">
+                          <TextField
+                            highlight={hasMissingField('收货地址')}
+                            label="收货地址"
+                            value={draft.receiverAddress}
+                            onChange={(value) => updateDraftField('receiverAddress', value)}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 3: Carrier Dispatch (dispatchMode: assigned | pending_truck) */}
+              <section className="pacta-wb-card" aria-label="承运派车">
+                <div className="pacta-wb-carrier-head">
+                  <div className="pacta-wb-carrier-head__left">
+                    <span className="pacta-wb-section-title">
+                      {recognitionMode === 'multi' ? `承运派车（共 ${vehicleGroups.length} 车）` : '承运派车'}
+                    </span>
+                    <SegmentedControl
+                      ariaLabel="排车方式"
+                      mode="group"
+                      options={DISPATCH_MODE_OPTIONS}
+                      value={dispatchMode}
+                      onChange={setDispatchMode}
+                    />
+                  </div>
+
+                  {dispatchMode === 'assigned' ? (
+                    <div className="pacta-wb-carrier-head__right">
+                      {recognitionMode === 'single' ? (
+                        <>
+                          {isEditingVehicle ? (
+                            hasAnyPrimaryVehicleInfo ? (
+                              <TextAction onClick={() => setIsEditingVehicle(false)}>收起</TextAction>
+                            ) : null
+                          ) : (
+                            <TextAction onClick={() => setIsEditingVehicle(true)}>编辑</TextAction>
                           )}
-                          {isMultiLineMode ? (
-                            <div>
-                              <TextAction icon={<Plus aria-hidden="true" size={13} />} onClick={() => addCargoToVehicle(group.key)}>
-                                添加货物填写框
+                          {hasAnyPrimaryVehicleInfo ? (
+                            <TextAction onClick={clearPrimaryVehicle}>清空</TextAction>
+                          ) : null}
+                        </>
+                      ) : (
+                        <Button icon={<Plus aria-hidden="true" size={14} />} onClick={addVehicle}>
+                          添加车辆
+                        </Button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                {dispatchMode === 'pending_truck' ? (
+                  <p className="pacta-wb-carrier-notice" role="status">
+                    暂未指派车辆，保存后进入订单管理「待排车」队列
+                  </p>
+                ) : recognitionMode === 'single' ? (
+                  isEditingVehicle ? (
+                    <div className="pacta-wb-carrier-grid">
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-vehicle-number">
+                          车牌号
+                        </label>
+                        <input
+                          aria-label="车牌号"
+                          className={
+                            hasMissingField('车牌号')
+                              ? 'pacta-wb-input pacta-wb-input--sm pacta-wb-input--missing'
+                              : 'pacta-wb-input pacta-wb-input--sm'
+                          }
+                          id="pacta-wb-vehicle-number"
+                          placeholder="如 豫J27921"
+                          type="text"
+                          value={primaryItem.vehicleNumber}
+                          onChange={(event) => updateVehicleFields(0, 'vehicleNumber', event.target.value)}
+                        />
+                      </div>
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-vehicle-type">
+                          车型
+                        </label>
+                        <input
+                          aria-label="车型"
+                          className="pacta-wb-input pacta-wb-input--sm"
+                          id="pacta-wb-vehicle-type"
+                          placeholder="如 17.5米挂车"
+                          type="text"
+                          value={primaryItem.vehicleType}
+                          onChange={(event) => updateVehicleFields(0, 'vehicleType', event.target.value)}
+                        />
+                      </div>
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-driver-name">
+                          司机姓名
+                        </label>
+                        <input
+                          aria-label="司机姓名"
+                          className={
+                            hasMissingField('司机')
+                              ? 'pacta-wb-input pacta-wb-input--sm pacta-wb-input--missing'
+                              : 'pacta-wb-input pacta-wb-input--sm'
+                          }
+                          id="pacta-wb-driver-name"
+                          placeholder="司机姓名"
+                          type="text"
+                          value={primaryItem.driverName}
+                          onChange={(event) => updateVehicleFields(0, 'driverName', event.target.value)}
+                        />
+                      </div>
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-driver-phone">
+                          手机号
+                        </label>
+                        <input
+                          aria-label="手机号"
+                          className="pacta-wb-input pacta-wb-input--sm"
+                          id="pacta-wb-driver-phone"
+                          placeholder="司机联系电话"
+                          type="tel"
+                          value={primaryItem.driverPhone}
+                          onChange={(event) => updateVehicleFields(0, 'driverPhone', event.target.value)}
+                        />
+                      </div>
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-driver-id">
+                          身份证号
+                        </label>
+                        <input
+                          aria-label="身份证号"
+                          className="pacta-wb-input pacta-wb-input--sm"
+                          id="pacta-wb-driver-id"
+                          placeholder="18 位身份证号"
+                          type="text"
+                          value={primaryItem.driverIdCard}
+                          onChange={(event) => updateVehicleFields(0, 'driverIdCard', event.target.value)}
+                        />
+                      </div>
+                      <div className="pacta-wb-field-col">
+                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-pickup-notes">
+                          随车备注
+                        </label>
+                        <input
+                          aria-label="随车备注"
+                          className="pacta-wb-input pacta-wb-input--sm"
+                          id="pacta-wb-pickup-notes"
+                          placeholder="如 随货 COA"
+                          type="text"
+                          value={primaryItem.pickupNotes}
+                          onChange={(event) => updateVehicleFields(0, 'pickupNotes', event.target.value)}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pacta-wb-carrier-summary-line">
+                      <strong>{primaryItem.vehicleNumber || MISSING_VALUE}</strong>
+                      {primaryVehicleSummaryParts.length > 0 ? (
+                        <span className="pacta-wb-carrier-summary-line__muted">
+                          · {primaryVehicleSummaryParts.join(' · ')}
+                        </span>
+                      ) : null}
+                    </div>
+                  )
+                ) : (
+                  <div className="pacta-wb-multi-vehicles">
+                    {vehicleGroups.map((group, vehicleOffset) => {
+                      const primaryIndex = group.lineIndexes[0] ?? 0
+                      const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
+                      const isExpanded = expandedLineItems.has(primaryIndex)
+                      const vehicleIndex = vehicleOffset + 1
+                      const quantityLabel = group.lineIndexes.reduce(
+                        (total, lineIndex) =>
+                          total +
+                          (parseNumericToken(
+                            draft.lineItems[lineIndex]?.deliveryQuantity ||
+                              draft.lineItems[lineIndex]?.pickupQuantity ||
+                              '',
+                          ) ?? 0),
+                        0,
+                      )
+
+                      return (
+                        <div className="pacta-wb-vehicle-row" key={group.key}>
+                          <div className="pacta-wb-vehicle-row__head">
+                            <div className="pacta-wb-carrier-summary-line">
+                              <strong>第{vehicleIndex}车</strong>
+                              {!isExpanded ? (
+                                <span className="pacta-wb-carrier-summary-line__muted">
+                                  {primary.vehicleNumber || '待填车号'}
+                                  {' · '}
+                                  {primary.driverName || '待填司机'}
+                                  {' · '}
+                                  {group.lineIndexes.length} 条货物
+                                  {quantityLabel ? ` · ${formatBoxQty(quantityLabel, primaryPackageUnit)}` : ''}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="pacta-wb-carrier-head__right">
+                              <TextAction
+                                aria-expanded={isExpanded}
+                                aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`}
+                                icon={<ChevronDown aria-hidden="true" size={14} />}
+                                onClick={() =>
+                                  setExpandedLineItems((curr) => {
+                                    const next = new Set(curr)
+                                    if (next.has(primaryIndex)) next.delete(primaryIndex)
+                                    else next.add(primaryIndex)
+                                    return next
+                                  })
+                                }
+                              >
+                                {isExpanded ? '收起' : '展开'}
                               </TextAction>
+                              {vehicleGroups.length > 1 ? (
+                                <Button
+                                  icon={<Trash2 aria-hidden="true" size={13} />}
+                                  variant="danger-subtle"
+                                  onClick={() => removeVehicle(group.key)}
+                                >
+                                  删除车辆
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {isExpanded ? (
+                            <div className="pacta-wb-vehicle-row__body">
+                              <div className="pacta-wb-carrier-grid">
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">车牌号</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车车号`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="车牌号"
+                                    type="text"
+                                    value={primary.vehicleNumber}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleNumber', event.target.value)}
+                                  />
+                                </div>
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">车型</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车车型`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="车型"
+                                    type="text"
+                                    value={primary.vehicleType}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleType', event.target.value)}
+                                  />
+                                </div>
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">司机姓名</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车司机`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="司机姓名"
+                                    type="text"
+                                    value={primary.driverName}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'driverName', event.target.value)}
+                                  />
+                                </div>
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">手机号</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车电话`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="手机号"
+                                    type="tel"
+                                    value={primary.driverPhone}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'driverPhone', event.target.value)}
+                                  />
+                                </div>
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">身份证号</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车身份证`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="身份证号"
+                                    type="text"
+                                    value={primary.driverIdCard}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'driverIdCard', event.target.value)}
+                                  />
+                                </div>
+                                <div className="pacta-wb-field-col">
+                                  <span className="pacta-wb-field-label">送达仓</span>
+                                  <input
+                                    aria-label={`第${vehicleIndex}车送达仓`}
+                                    className="pacta-wb-input pacta-wb-input--sm"
+                                    placeholder="送达仓"
+                                    type="text"
+                                    value={primary.receiverWarehouseName || primary.destinationName}
+                                    onChange={(event) => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)}
+                                  />
+                                </div>
+                              </div>
+
+                              {selectableWarehouseOptions.length > 0 ? (
+                                <div className="pacta-wb-chip-row">
+                                  <div className="pacta-wb-wh-picker">
+                                    <ChoiceSelectControl
+                                      allLabel="选择该车送达仓"
+                                      ariaLabel={`第${vehicleIndex}车选择送达仓`}
+                                      label="送达仓"
+                                      options={selectableWarehouseOptions}
+                                      selectedValues={primary.receiverWarehouseId ? [primary.receiverWarehouseId] : []}
+                                      sortOptions={false}
+                                      onSelectedValuesChange={(values) => {
+                                        if (values[0]) selectVehicleWarehouse(primaryIndex, values[0])
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              <div className="pacta-wb-cargo-rows" role="group" aria-label={`第${vehicleIndex}车货物`}>
+                                {group.lineIndexes.map((lineIndex, cargoIndex) => {
+                                  const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
+                                  return (
+                                    <div className="pacta-wb-cargo-row" key={lineIndex}>
+                                      <span className="pacta-wb-cargo-row__idx">货物 {cargoIndex + 1}</span>
+                                      <ChoiceSelectControl
+                                        showEmptyOption={false}
+                                        ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`}
+                                        label="产品"
+                                        options={selectableProductOptions}
+                                        selectedValues={item.productId ? [item.productId] : []}
+                                        sortOptions={false}
+                                        onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')}
+                                      />
+                                      <input
+                                        aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`}
+                                        className="pacta-wb-input pacta-wb-input--sm"
+                                        placeholder="提货件数"
+                                        type="text"
+                                        value={item.pickupQuantity}
+                                        onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)}
+                                      />
+                                      <input
+                                        aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`}
+                                        className="pacta-wb-input pacta-wb-input--sm"
+                                        placeholder="送货件数"
+                                        type="text"
+                                        value={item.deliveryQuantity}
+                                        onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)}
+                                      />
+                                      <input
+                                        aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`}
+                                        className="pacta-wb-input pacta-wb-input--sm"
+                                        placeholder="提货吨数"
+                                        type="text"
+                                        value={item.pickupTonnage}
+                                        onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)}
+                                      />
+                                      <input
+                                        aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`}
+                                        className="pacta-wb-input pacta-wb-input--sm"
+                                        placeholder="送货吨数"
+                                        type="text"
+                                        value={item.deliveryTonnage}
+                                        onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)}
+                                      />
+                                      <input
+                                        aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`}
+                                        className="pacta-wb-input pacta-wb-input--sm"
+                                        placeholder="批次"
+                                        type="text"
+                                        value={item.batch}
+                                        onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)}
+                                      />
+                                      <Button
+                                        aria-label="删除货物"
+                                        disabled={group.lineIndexes.length <= 1}
+                                        icon={<X aria-hidden="true" size={14} />}
+                                        title="删除货物"
+                                        variant="danger-subtle"
+                                        onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
+                                      >
+                                        {null}
+                                      </Button>
+                                    </div>
+                                  )
+                                })}
+                                <div>
+                                  <TextAction icon={<Plus aria-hidden="true" size={13} />} onClick={() => addCargoToVehicle(group.key)}>
+                                    添加货物
+                                  </TextAction>
+                                </div>
+                              </div>
                             </div>
                           ) : null}
                         </div>
                       )
                     })}
-                    <div className="pacta-wb-paste-multi__footer">
-                      <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
-                        识别填入
-                      </Button>
-                    </div>
                   </div>
                 )}
-              </section>
-
-              {/* Band 1: Contract Attribution Dual Column + 24px Two-Step Solid Quota Meter */}
-              <section className="pacta-wb-band--contracts" aria-label="上下游合同归属">
-                {/* Left Column: Upstream Purchase Contract */}
-                <div className="pacta-wb-contract-col">
-                  <div className="pacta-wb-field-head">
-                    <span className="pacta-wb-field-label">
-                      {fulfillmentMode === 'outbound'
-                        ? '货源采购合同（备库出仓）'
-                        : fulfillmentMode === 'transfer'
-                          ? '调拨货源采购合同'
-                          : '上游采购合同'}
-                    </span>
-                    <span className="pacta-wb-field-code">
-                      {purchaseContract?.code || (fulfillmentMode === 'outbound' ? '现货备库池核算' : MISSING_VALUE)}
-                    </span>
-                  </div>
-
-                  <ChoiceSelectControl
-                    allLabel="请选择上游采购合同"
-                    ariaLabel="上游采购合同"
-                    invalid={Boolean(hasMissingField('上游采购合同') || hasMissingField('合同编号'))}
-                    label="上游采购合同"
-                    options={purchaseOptions.map((o) => ({ value: o.value, label: o.label }))}
-                    selectedValues={purchaseContractId ? [purchaseContractId] : []}
-                    sortOptions={false}
-                    triggerClassName={
-                      hasMissingField('上游采购合同') || hasMissingField('合同编号')
-                        ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
-                        : 'choice-select-trigger pacta-wb-contract-trigger'
-                    }
-                    onSelectedValuesChange={(values) => handleSelectPurchaseContract(values[0] ?? '')}
-                  />
-
-                  <ContractQuotaMeter
-                    contract={purchaseContract}
-                    currentBoxes={totalActiveBoxes}
-                    currentTons={totalActiveTons}
-                    direction="purchase"
-                    primaryProductId={primaryProductId}
-                    progress={purchaseProductProgress}
-                    splitPreview={purchaseSplitPreview}
-                  />
-
-                  <div className="pacta-wb-meta-caption">
-                    <span className="pacta-wb-meta-caption__text">
-                      提货抬头：{pickupServiceCompany ? (pickupServiceCompany.shortName || pickupServiceCompany.name) : MISSING_VALUE}
-                      {' · '}
-                      上游：{draft.upstreamCompanyName || MISSING_VALUE}
-                      {hasMissingField('提货抬头') || hasMissingField('上游公司') ? (
-                        <span className="pacta-wb-meta-caption__warn">（待补）</span>
-                      ) : null}
-                    </span>
-                    <TextAction onClick={() => setShowUpstreamParty((prev) => !prev)}>
-                      {showUpstreamParty ? '收起抬头' : '编辑抬头/上游'}
-                    </TextAction>
-                  </div>
-
-                  {showUpstreamParty ? (
-                    <div className="pacta-wb-party-grid">
-                      <SelectField
-                        showEmptyOption={false}
-                        ariaLabel="提货抬头"
-                        createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('pickupServiceCompany') }}
-                        highlight={hasMissingField('提货抬头')}
-                        label="提货抬头"
-                        options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
-                        sortOptions={false}
-                        value={draft.pickupServiceCompanyId || draft.serviceCompanyId}
-                        onChange={(value) => updateDraftField('pickupServiceCompanyId', value)}
-                      />
-                      <SelectField
-                        showEmptyOption={false}
-                        ariaLabel="上游公司"
-                        createAction={{ label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') }}
-                        highlight={hasMissingField('上游公司')}
-                        label="上游公司"
-                        options={upstreamCompanyOptions}
-                        sortOptions={false}
-                        value={draft.upstreamCompanyName}
-                        onChange={(value) => updateDraftField('upstreamCompanyName', value)}
-                      />
-                      <TextField
-                        highlight={hasMissingField('填表日期')}
-                        label="填表日期"
-                        type="date"
-                        value={draft.fillDate}
-                        onChange={(value) => updateDraftField('fillDate', value)}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* Right Column: Downstream Sale Contract or Stockpile/Transfer Guidance */}
-                {isSaleUnboundMode ? (
-                  <div className="pacta-wb-contract-col pacta-wb-contract-col--subtle">
-                    <div className="pacta-wb-field-head">
-                      <span className="pacta-wb-field-label">下游去向归属</span>
-                      <span className="pacta-wb-field-code">
-                        {fulfillmentMode === 'stockpile' ? '暂不绑定销售单' : '仓间移库调拨'}
-                      </span>
-                    </div>
-                    <div className="pacta-wb-contract-note">
-                      <span>
-                        {fulfillmentMode === 'stockpile'
-                          ? '提货入我方备货与公共采购池，后续出库时再关联合同'
-                          : '我方仓库间移库调拨，不扣减下游销售合同额度'}
-                      </span>
-                      <TextAction onClick={() => setFulfillmentMode('direct')}>关联销售合同</TextAction>
-                    </div>
-                    <div className="pacta-wb-quota" role="status">
-                      <div className="pacta-wb-quota__labels pacta-wb-quota__labels--muted">
-                        <span>不扣减下游销售合同余量</span>
-                        <span className="pacta-wb-quota__remain">{MISSING_VALUE}</span>
-                      </div>
-                    </div>
-                    <div className="pacta-wb-meta-caption">
-                      <span className="pacta-wb-meta-caption__text">
-                        送货抬头：{deliveryServiceCompany ? (deliveryServiceCompany.shortName || deliveryServiceCompany.name) : MISSING_VALUE}
-                        {' · '}
-                        接收方：{selectedCustomer ? (selectedCustomer.shortName || selectedCustomer.name) : MISSING_VALUE}
-                      </span>
-                      <TextAction onClick={() => setShowDownstreamParty((prev) => !prev)}>
-                        {showDownstreamParty ? '收起抬头' : '编辑抬头/客户'}
-                      </TextAction>
-                    </div>
-                    {showDownstreamParty ? (
-                      <div className="pacta-wb-party-grid">
-                        <SelectField
-                          showEmptyOption={false}
-                          ariaLabel="送货抬头"
-                          createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') }}
-                          highlight={hasMissingField('送货抬头')}
-                          label="送货抬头"
-                          options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
-                          sortOptions={false}
-                          value={draft.deliveryServiceCompanyId || draft.serviceCompanyId}
-                          onChange={(value) => updateDraftField('deliveryServiceCompanyId', value)}
-                        />
-                        <SelectField
-                          showEmptyOption={false}
-                          ariaLabel="客户"
-                          createAction={{ label: '新增客户', onSelect: () => setQuickCreateTarget('customer') }}
-                          highlight={hasMissingField('客户')}
-                          label="客户"
-                          options={docBootstrap.masterData.customers.map((c) => ({
-                            value: c.id,
-                            label: c.shortName && c.shortName !== c.name ? `${c.shortName}（${c.name}）` : c.name,
-                          }))}
-                          sortOptions={false}
-                          value={draft.customerId}
-                          onChange={(value) => updateDraftField('customerId', value)}
-                        />
-                        <TextField
-                          highlight={hasMissingField('提货日期')}
-                          label="发货日期"
-                          type="date"
-                          value={draft.shippingDate}
-                          onChange={(value) => updateDraftField('shippingDate', value)}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="pacta-wb-contract-col">
-                    <div className="pacta-wb-field-head">
-                      <span className="pacta-wb-field-label">下游销售合同</span>
-                      <span className="pacta-wb-field-code">{saleContract?.code || MISSING_VALUE}</span>
-                    </div>
-
-                    <ChoiceSelectControl
-                      allLabel="不扣减销售合同（可选）"
-                      ariaLabel="下游销售合同"
-                      label="下游销售合同"
-                      options={saleOptions.map((o) => ({ value: o.value, label: o.label }))}
-                      selectedValues={saleContractId ? [saleContractId] : []}
-                      sortOptions={false}
-                      triggerClassName="choice-select-trigger pacta-wb-contract-trigger"
-                      onSelectedValuesChange={(values) => handleSelectSaleContract(values[0] ?? '')}
-                    />
-
-                    <ContractQuotaMeter
-                      contract={saleContract}
-                      currentBoxes={totalActiveBoxes}
-                      currentTons={totalActiveTons}
-                      direction="sale"
-                      primaryProductId={primaryProductId}
-                      progress={saleProductProgress}
-                      splitPreview={saleSplitPreview}
-                    />
-
-                    <div className="pacta-wb-meta-caption">
-                      <span className="pacta-wb-meta-caption__text">
-                        送货抬头：{deliveryServiceCompany ? (deliveryServiceCompany.shortName || deliveryServiceCompany.name) : MISSING_VALUE}
-                        {' · '}
-                        客户：{selectedCustomer ? (selectedCustomer.shortName || selectedCustomer.name) : MISSING_VALUE}
-                        {hasMissingField('送货抬头') || hasMissingField('客户') ? (
-                          <span className="pacta-wb-meta-caption__warn">（待补）</span>
-                        ) : null}
-                      </span>
-                      <TextAction onClick={() => setShowDownstreamParty((prev) => !prev)}>
-                        {showDownstreamParty ? '收起抬头' : '编辑抬头/客户'}
-                      </TextAction>
-                    </div>
-
-                    {showDownstreamParty ? (
-                      <div className="pacta-wb-party-grid">
-                        <SelectField
-                          showEmptyOption={false}
-                          ariaLabel="送货抬头"
-                          createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') }}
-                          highlight={hasMissingField('送货抬头')}
-                          label="送货抬头"
-                          options={docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name }))}
-                          sortOptions={false}
-                          value={draft.deliveryServiceCompanyId || draft.serviceCompanyId}
-                          onChange={(value) => updateDraftField('deliveryServiceCompanyId', value)}
-                        />
-                        <SelectField
-                          showEmptyOption={false}
-                          ariaLabel="客户"
-                          createAction={{ label: '新增客户', onSelect: () => setQuickCreateTarget('customer') }}
-                          highlight={hasMissingField('客户')}
-                          label="客户"
-                          options={docBootstrap.masterData.customers.map((c) => ({
-                            value: c.id,
-                            label: c.shortName && c.shortName !== c.name ? `${c.shortName}（${c.name}）` : c.name,
-                          }))}
-                          sortOptions={false}
-                          value={draft.customerId}
-                          onChange={(value) => updateDraftField('customerId', value)}
-                        />
-                        <TextField
-                          highlight={hasMissingField('提货日期')}
-                          label="发货日期"
-                          type="date"
-                          value={draft.shippingDate}
-                          onChange={(value) => updateDraftField('shippingDate', value)}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </section>
-
-              {/* Band 2: Product, Batch & Signature Ton <-> Box Coupled Scale */}
-              <section className="pacta-wb-band--cargo" aria-label="发运货品与数量">
-                <div className="pacta-wb-cargo-col">
-                  <div className="pacta-wb-product-batch">
-                    <div className="pacta-wb-field-col">
-                      <div className="pacta-wb-field-head">
-                        <span className="pacta-wb-field-label">产品名称</span>
-                        <span className="pacta-wb-field-code">{specCaption}</span>
-                      </div>
-                      <ChoiceSelectControl
-                        showEmptyOption={false}
-                        ariaLabel="产品"
-                        invalid={Boolean(hasMissingField('产品'))}
-                        label="产品"
-                        options={selectableProductOptions}
-                        selectedValues={primaryProductId ? [primaryProductId] : []}
-                        sortOptions={false}
-                        triggerClassName={
-                          hasMissingField('产品')
-                            ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
-                            : 'choice-select-trigger pacta-wb-contract-trigger'
-                        }
-                        onSelectedValuesChange={(values) => updateDraftField('productId', values[0] ?? '')}
-                      />
-                    </div>
-
-                    <div className="pacta-wb-field-col">
-                      <div className="pacta-wb-field-head">
-                        <label className="pacta-wb-field-label" htmlFor="pacta-wb-batch-input">
-                          生产批次
-                        </label>
-                      </div>
-                      <input
-                        aria-label="生产批次"
-                        autoCorrect="off"
-                        className="pacta-wb-input"
-                        id="pacta-wb-batch-input"
-                        placeholder="如 20261201"
-                        spellCheck={false}
-                        type="text"
-                        value={primaryItem.batch}
-                        onChange={(event) => updateLineItem(0, 'batch', event.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pacta-wb-meta-caption">
-                    <span>
-                      我方提货抬头：{pickupServiceCompany ? pickupServiceCompany.name : MISSING_VALUE}
-                    </span>
-                    {recognitionMode === 'single' ? (
-                      <TextAction
-                        icon={<Plus aria-hidden="true" size={13} />}
-                        onClick={() => addCargoToVehicle(vehicleGroups[0]?.key || 'vehicle-1')}
-                      >
-                        一车多货
-                      </TextAction>
-                    ) : (
-                      <span>当前共 {vehicleGroups.length} 车 · {activeDraftLines.length} 条货物</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="pacta-wb-cargo-col">
-                  {isSingleCargoDirect ? (
-                    <>
-                      <div className="pacta-wb-field-head">
-                        <span className="pacta-wb-field-label">发运数量（吨与{primaryPackageUnit}实时互算）</span>
-                        {primaryIsWholeBox === true ? (
-                          <span className="pacta-wb-status-inline">
-                            <Check aria-hidden="true" size={14} />
-                            <span>整{primaryPackageUnit}无尾差</span>
-                          </span>
-                        ) : primaryIsWholeBox === false && primaryExactBoxes !== null ? (
-                          <span className="pacta-wb-status-inline pacta-wb-status-inline--warn">
-                            <AlertCircle aria-hidden="true" size={14} />
-                            <span>
-                              折合 {formatDecimal(primaryExactBoxes, { scale: 1 })} {primaryPackageUnit}，非整{primaryPackageUnit}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="pacta-wb-status-inline pacta-wb-status-inline--muted">
-                            {primaryUnitWeightKg ? '待填发运数量' : '未配置单件重量'}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="pacta-wb-coupled-scale">
-                        <div className="pacta-wb-metric-box">
-                          <input
-                            aria-label="发运吨数"
-                            inputMode="decimal"
-                            placeholder="0"
-                            type="text"
-                            value={primaryTonDisplay}
-                            onChange={(event) => handlePrimaryTonnageChange(event.target.value)}
-                          />
-                          <span className="pacta-wb-metric-unit">吨</span>
-                        </div>
-
-                        <div className="pacta-wb-coupled-icon" aria-hidden="true">
-                          <ArrowLeftRight size={16} />
-                        </div>
-
-                        <div className="pacta-wb-metric-box">
-                          <input
-                            aria-label="发运箱数"
-                            inputMode="numeric"
-                            placeholder="0"
-                            type="text"
-                            value={primaryBoxDisplay}
-                            onChange={(event) => handlePrimaryBoxChange(event.target.value)}
-                          />
-                          <span className="pacta-wb-metric-unit">{primaryPackageUnit}</span>
-                        </div>
-                      </div>
-
-                      <div className="pacta-wb-chip-row" role="group" aria-label="常用整车数量">
-                        {quickTruckPresets.length > 0 ? (
-                          <>
-                            <span className="pacta-wb-field-label">常用整车：</span>
-                            {quickTruckPresets.map((preset) => (
-                              <button
-                                key={preset.boxes}
-                                aria-pressed={parsedPrimaryBoxes === preset.boxes}
-                                className="pacta-wb-choice-chip"
-                                type="button"
-                                onClick={() => handlePrimaryBoxChange(String(preset.boxes))}
-                              >
-                                {formatTonQty(preset.tons)} / {formatBoxQty(preset.boxes, primaryPackageUnit)}
-                              </button>
-                            ))}
-                          </>
-                        ) : null}
-                        <TextAction onClick={() => setShowSplitQuantities((prev) => !prev)}>
-                          {showSplitQuantities ? '收起提送分项' : '提送分项微调'}
-                        </TextAction>
-                      </div>
-
-                      {showSplitQuantities ? (
-                        <div className="pacta-wb-split-qty-grid">
-                          <TextField
-                            label="提货件数"
-                            value={primaryItem.pickupQuantity}
-                            onChange={(value) => updateLineItem(0, 'pickupQuantity', value)}
-                          />
-                          <TextField
-                            label="送货件数"
-                            value={primaryItem.deliveryQuantity}
-                            onChange={(value) => updateLineItem(0, 'deliveryQuantity', value)}
-                          />
-                          <TextField
-                            label="提货吨数"
-                            value={primaryItem.pickupTonnage}
-                            onChange={(value) => updateLineItem(0, 'pickupTonnage', value)}
-                          />
-                          <TextField
-                            label="送货吨数"
-                            value={primaryItem.deliveryTonnage}
-                            onChange={(value) => updateLineItem(0, 'deliveryTonnage', value)}
-                          />
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <div className="pacta-wb-multi-summary">
-                        <div className="pacta-wb-field-col">
-                          <span className="pacta-wb-field-label">
-                            {recognitionMode === 'multi' ? '多车合计发运量' : '一车多货合计发运量'}
-                          </span>
-                          <div className="pacta-wb-multi-summary__nums">
-                            <strong>{totalActiveTons != null ? formatTonQty(totalActiveTons) : MISSING_VALUE}</strong>
-                            <span>{totalActiveBoxes > 0 ? formatBoxQty(totalActiveBoxes, primaryPackageUnit) : MISSING_VALUE}</span>
-                          </div>
-                        </div>
-                        {recognitionMode === 'single' ? (
-                          <Button
-                            icon={<Plus aria-hidden="true" size={14} />}
-                            onClick={() => addCargoToVehicle(vehicleGroups[0]?.key || 'vehicle-1')}
-                          >
-                            添加货物
-                          </Button>
-                        ) : null}
-                      </div>
-
-                      {recognitionMode === 'single' && vehicleGroups[0] ? (
-                        <div className="pacta-wb-cargo-rows" role="group" aria-label="第1车货物">
-                          {vehicleGroups[0].lineIndexes.map((lineIndex, cargoIndex) => {
-                            const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
-                            return (
-                              <div className="pacta-wb-cargo-row" key={lineIndex}>
-                                <span className="pacta-wb-cargo-row__idx">货物 {cargoIndex + 1}</span>
-                                <ChoiceSelectControl
-                                  showEmptyOption={false}
-                                  ariaLabel={`第1车货物${cargoIndex + 1}产品`}
-                                  label="产品"
-                                  options={selectableProductOptions}
-                                  selectedValues={item.productId ? [item.productId] : []}
-                                  sortOptions={false}
-                                  onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')}
-                                />
-                                <input
-                                  aria-label={`第1车货物${cargoIndex + 1}提货件数`}
-                                  className="pacta-wb-input pacta-wb-input--sm"
-                                  placeholder="提货件数"
-                                  type="text"
-                                  value={item.pickupQuantity}
-                                  onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)}
-                                />
-                                <input
-                                  aria-label={`第1车货物${cargoIndex + 1}送货件数`}
-                                  className="pacta-wb-input pacta-wb-input--sm"
-                                  placeholder="送货件数"
-                                  type="text"
-                                  value={item.deliveryQuantity}
-                                  onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)}
-                                />
-                                <input
-                                  aria-label={`第1车货物${cargoIndex + 1}提货吨数`}
-                                  className="pacta-wb-input pacta-wb-input--sm"
-                                  placeholder="提货吨数"
-                                  type="text"
-                                  value={item.pickupTonnage}
-                                  onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)}
-                                />
-                                <input
-                                  aria-label={`第1车货物${cargoIndex + 1}送货吨数`}
-                                  className="pacta-wb-input pacta-wb-input--sm"
-                                  placeholder="送货吨数"
-                                  type="text"
-                                  value={item.deliveryTonnage}
-                                  onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)}
-                                />
-                                <input
-                                  aria-label={`第1车货物${cargoIndex + 1}批次`}
-                                  className="pacta-wb-input pacta-wb-input--sm"
-                                  placeholder="批次"
-                                  type="text"
-                                  value={item.batch}
-                                  onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)}
-                                />
-                                <Button
-                                  aria-label="删除货物"
-                                  disabled={vehicleGroups[0]!.lineIndexes.length <= 1}
-                                  icon={<X aria-hidden="true" size={14} />}
-                                  title="删除货物"
-                                  variant="danger-subtle"
-                                  onClick={() => removeCargoFromVehicle(vehicleGroups[0]!.key, lineIndex)}
-                                >
-                                  {null}
-                                </Button>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <div className="pacta-wb-meta-caption">
-                          <span>请在下方承运车辆区分别维护每辆车的货物行与数量</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </section>
-
-              {/* Band 3: Pickup Warehouse -> Delivery Warehouse Direct Connection */}
-              <section className="pacta-wb-band--route" aria-label="提送仓库与日期">
-                <div className="pacta-wb-route-col">
-                  <div className="pacta-wb-wh-date-grid">
-                    <TextField
-                      highlight={hasMissingField('提货仓')}
-                      label="提货仓库"
-                      placeholder="输入或下方点选发货大仓"
-                      value={draft.pickupWarehouseName}
-                      onChange={(value) => updateDraftField('pickupWarehouseName', value)}
-                    />
-                    <TextField
-                      highlight={hasMissingField('提货日期')}
-                      label="提货日期"
-                      type="date"
-                      value={draft.pickupDate}
-                      onChange={(value) => updateDraftField('pickupDate', value)}
-                    />
-                  </div>
-
-                  {bootstrap.catalog.shipFromWarehouses.length > 0 ? (
-                    <div className="pacta-wb-chip-row" role="group" aria-label="常用提货仓">
-                      {bootstrap.catalog.shipFromWarehouses.slice(0, 5).map((wh) => (
-                        <button
-                          key={wh.id}
-                          aria-pressed={draft.pickupWarehouseName === wh.name}
-                          className="pacta-wb-choice-chip"
-                          type="button"
-                          onClick={() => selectShipFromWarehouse(wh.id)}
-                        >
-                          {wh.name}
-                        </button>
-                      ))}
-                      {selectableShipFromOptions.length > 5 ? (
-                        <div className="pacta-wb-wh-picker">
-                          <ChoiceSelectControl
-                            allLabel="选择更多发货大仓"
-                            ariaLabel="选择发货大仓"
-                            label="选择发货大仓"
-                            options={selectableShipFromOptions}
-                            selectedValues={selectedShipFromWarehouseId ? [selectedShipFromWarehouseId] : []}
-                            sortOptions={false}
-                            onSelectedValuesChange={(values) => {
-                              if (values[0]) selectShipFromWarehouse(values[0])
-                            }}
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="pacta-wb-route-connector" aria-hidden="true">
-                  <ArrowRight size={16} />
-                </div>
-
-                <div className="pacta-wb-route-col">
-                  <div className="pacta-wb-wh-arrival-grid">
-                    <TextField
-                      highlight={hasMissingField('收货仓')}
-                      label={fulfillmentMode === 'stockpile' ? '入库备库仓' : '收货仓库'}
-                      placeholder="输入或下方点选收货仓"
-                      value={draft.receiverWarehouseName || draft.destinationName}
-                      onChange={(value) => updateDraftField('receiverWarehouseName', value)}
-                    />
-                    <ArrivalDateField
-                      arrivalDate={draft.arrivalDate}
-                      highlight={hasMissingField('到货日期')}
-                      offsetDaysText={arrivalOffsetInput}
-                      onArrivalDateChange={(value) => updateDraftField('arrivalDate', value)}
-                      onOffsetDaysChange={(value) => {
-                        setArrivalOffsetInput(value)
-                        const parsed = Number.parseInt(value, 10)
-                        if (Number.isFinite(parsed) && parsed >= 0 && draft.pickupDate) {
-                          updateDraftField('arrivalDate', calculateArrivalDate(draft.pickupDate, parsed))
-                        }
-                      }}
-                      onOffsetStep={(step) => applyArrivalOffsetDays(arrivalOffsetDays + step)}
-                    />
-                  </div>
-
-                  {availableCustomerWarehouses.length > 0 ? (
-                    <div className="pacta-wb-chip-row" role="group" aria-label="常用收货仓">
-                      {availableCustomerWarehouses.slice(0, 5).map((wh) => (
-                        <button
-                          key={wh.id}
-                          aria-pressed={draft.receiverWarehouseId === wh.id || draft.receiverWarehouseName === wh.name}
-                          className="pacta-wb-choice-chip"
-                          type="button"
-                          onClick={() => selectCustomerWarehouse(wh.id)}
-                        >
-                          {wh.name}
-                        </button>
-                      ))}
-                      {selectableWarehouseOptions.length > 5 ? (
-                        <div className="pacta-wb-wh-picker">
-                          <ChoiceSelectControl
-                            allLabel="选择更多收货仓"
-                            ariaLabel="选择客户收货仓"
-                            label="选择收货仓"
-                            options={selectableWarehouseOptions}
-                            selectedValues={draft.receiverWarehouseId ? [draft.receiverWarehouseId] : []}
-                            sortOptions={false}
-                            onSelectedValuesChange={(values) => {
-                              if (values[0]) selectCustomerWarehouse(values[0])
-                            }}
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <div className="pacta-wb-meta-caption">
-                    <span className="pacta-wb-meta-caption__text">
-                      收货联系：{receiverContactSummary || MISSING_VALUE}
-                      {hasMissingField('收货人') ? <span className="pacta-wb-meta-caption__warn">（待补收货人）</span> : null}
-                    </span>
-                    <TextAction onClick={() => setShowReceiverDetails((prev) => !prev)}>
-                      {showReceiverDetails ? '收起收货信息' : '编辑收货信息'}
-                    </TextAction>
-                  </div>
-
-                  {showReceiverDetails ? (
-                    <div className="pacta-wb-receiver-grid">
-                      <TextField
-                        highlight={hasMissingField('收货人')}
-                        label="收货人"
-                        value={draft.receiverName}
-                        onChange={(value) => updateDraftField('receiverName', value)}
-                      />
-                      <TextField
-                        highlight={hasMissingField('收货电话')}
-                        label="收货电话"
-                        value={draft.receiverPhone}
-                        onChange={(value) => updateDraftField('receiverPhone', value)}
-                      />
-                      <TextField
-                        highlight={hasMissingField('客户收货时间')}
-                        label="客户收货时间"
-                        value={draft.customerReceivingTime}
-                        onChange={(value) => updateDraftField('customerReceivingTime', value)}
-                      />
-                      <TextField
-                        label="送货备注"
-                        value={draft.deliveryNotes}
-                        onChange={(value) => updateLineItem(0, 'deliveryNotes', value)}
-                      />
-                      <div className="pacta-wb-receiver-grid__wide">
-                        <TextField
-                          highlight={hasMissingField('收货地址')}
-                          label="收货地址"
-                          value={draft.receiverAddress}
-                          onChange={(value) => updateDraftField('receiverAddress', value)}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </section>
-
-              {/* Band 4: Secondary Carrier Section + Quiet PDF Document Preview List */}
-              <section className="pacta-wb-band--footer-split" aria-label="承运车辆与待出单据">
-                <div className="pacta-wb-carrier-col">
-                  {recognitionMode === 'single' ? (
-                    <>
-                      <div className="pacta-wb-carrier-summary">
-                        <div className="pacta-wb-carrier-facts">
-                          <span className="pacta-wb-band-title">承运车辆</span>
-                          {primaryItem.vehicleNumber || primaryItem.driverName ? (
-                            <span>
-                              <strong>{primaryItem.vehicleNumber || MISSING_VALUE}</strong>
-                              <span className="pacta-wb-carrier-facts__muted">
-                                {' · '}
-                                {primaryItem.vehicleType || MISSING_VALUE}
-                                {' · '}
-                                {primaryItem.driverName || MISSING_VALUE}
-                                {primaryItem.driverPhone ? ` ${primaryItem.driverPhone}` : ''}
-                                {primaryItem.driverIdCard ? ' · 身份证已录' : ''}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="pacta-wb-carrier-facts__empty">
-                              未填车号（可先保存待排车订单锁定合同额度）
-                            </span>
-                          )}
-                        </div>
-                        <div className="pacta-wb-carrier-actions">
-                          <TextAction
-                            aria-expanded={carrierExpanded}
-                            onClick={() => setCarrierExpanded((prev) => !prev)}
-                          >
-                            {carrierExpanded ? '收起明细' : '编辑明细'}
-                          </TextAction>
-                          {primaryItem.vehicleNumber || primaryItem.driverName ? (
-                            <TextAction onClick={clearPrimaryVehicle}>清空车号</TextAction>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {carrierExpanded ? (
-                        <div className="pacta-wb-carrier-grid">
-                          <input
-                            aria-label="车牌号"
-                            className={hasMissingField('车牌号') ? 'pacta-wb-input pacta-wb-input--sm pacta-wb-input--missing' : 'pacta-wb-input pacta-wb-input--sm'}
-                            placeholder="车牌号"
-                            type="text"
-                            value={primaryItem.vehicleNumber}
-                            onChange={(event) => updateVehicleFields(0, 'vehicleNumber', event.target.value)}
-                          />
-                          <input
-                            aria-label="车型"
-                            className="pacta-wb-input pacta-wb-input--sm"
-                            placeholder="车型"
-                            type="text"
-                            value={primaryItem.vehicleType}
-                            onChange={(event) => updateVehicleFields(0, 'vehicleType', event.target.value)}
-                          />
-                          <input
-                            aria-label="司机姓名"
-                            className={hasMissingField('司机') ? 'pacta-wb-input pacta-wb-input--sm pacta-wb-input--missing' : 'pacta-wb-input pacta-wb-input--sm'}
-                            placeholder="司机姓名"
-                            type="text"
-                            value={primaryItem.driverName}
-                            onChange={(event) => updateVehicleFields(0, 'driverName', event.target.value)}
-                          />
-                          <input
-                            aria-label="司机电话"
-                            className="pacta-wb-input pacta-wb-input--sm"
-                            placeholder="司机电话"
-                            type="tel"
-                            value={primaryItem.driverPhone}
-                            onChange={(event) => updateVehicleFields(0, 'driverPhone', event.target.value)}
-                          />
-                          <input
-                            aria-label="司机身份证号"
-                            className="pacta-wb-input pacta-wb-input--sm"
-                            placeholder="司机身份证号"
-                            type="text"
-                            value={primaryItem.driverIdCard}
-                            onChange={(event) => updateVehicleFields(0, 'driverIdCard', event.target.value)}
-                          />
-                          <input
-                            aria-label="提货备注"
-                            className="pacta-wb-input pacta-wb-input--sm"
-                            placeholder="随车 / 提货备注"
-                            type="text"
-                            value={primaryItem.pickupNotes}
-                            onChange={(event) => updateVehicleFields(0, 'pickupNotes', event.target.value)}
-                          />
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <div className="pacta-wb-carrier-summary">
-                        <span className="pacta-wb-band-title">承运车辆（共 {vehicleGroups.length} 车）</span>
-                        <Button icon={<Plus aria-hidden="true" size={14} />} onClick={addVehicle}>
-                          添加车辆
-                        </Button>
-                      </div>
-
-                      <div className="pacta-wb-multi-vehicles">
-                        {vehicleGroups.map((group, vehicleOffset) => {
-                          const primaryIndex = group.lineIndexes[0] ?? 0
-                          const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
-                          const isExpanded = expandedLineItems.has(primaryIndex)
-                          const vehicleIndex = vehicleOffset + 1
-                          const quantityLabel = group.lineIndexes.reduce(
-                            (total, lineIndex) =>
-                              total +
-                              (parseNumericToken(
-                                draft.lineItems[lineIndex]?.deliveryQuantity ||
-                                  draft.lineItems[lineIndex]?.pickupQuantity ||
-                                  '',
-                              ) ?? 0),
-                            0,
-                          )
-
-                          return (
-                            <div className="pacta-wb-vehicle-row" key={group.key}>
-                              <div className="pacta-wb-vehicle-row__head">
-                                <div className="pacta-wb-carrier-facts">
-                                  <strong>第{vehicleIndex}车</strong>
-                                  <span>{primary.vehicleNumber || '未填车号'}</span>
-                                  <span className="pacta-wb-carrier-facts__muted">
-                                    · {primary.receiverWarehouseName || primary.destinationName || '未填送达仓'}
-                                    {' · '}
-                                    {primary.driverName || '未填司机'}
-                                    {' · '}
-                                    {group.lineIndexes.length} 条货物
-                                    {' · '}
-                                    {quantityLabel ? formatBoxQty(quantityLabel, primaryPackageUnit) : '件数未填'}
-                                  </span>
-                                </div>
-                                <div className="pacta-wb-carrier-actions">
-                                  <TextAction
-                                    aria-expanded={isExpanded}
-                                    aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`}
-                                    icon={<ChevronDown aria-hidden="true" size={14} />}
-                                    onClick={() =>
-                                      setExpandedLineItems((curr) => {
-                                        const next = new Set(curr)
-                                        if (next.has(primaryIndex)) next.delete(primaryIndex)
-                                        else next.add(primaryIndex)
-                                        return next
-                                      })
-                                    }
-                                  >
-                                    {isExpanded ? '收起' : '展开'}
-                                  </TextAction>
-                                  {vehicleGroups.length > 1 ? (
-                                    <Button
-                                      icon={<Trash2 aria-hidden="true" size={13} />}
-                                      variant="danger-subtle"
-                                      onClick={() => removeVehicle(group.key)}
-                                    >
-                                      删除车辆
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </div>
-
-                              {isExpanded ? (
-                                <div className="pacta-wb-vehicle-row__body">
-                                  <div className="pacta-wb-carrier-grid">
-                                    <input
-                                      aria-label={`第${vehicleIndex}车车号`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="车号"
-                                      type="text"
-                                      value={primary.vehicleNumber}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleNumber', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车车型`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="车型"
-                                      type="text"
-                                      value={primary.vehicleType}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleType', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车司机`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="司机"
-                                      type="text"
-                                      value={primary.driverName}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'driverName', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车电话`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="电话"
-                                      type="tel"
-                                      value={primary.driverPhone}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'driverPhone', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车身份证`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="身份证"
-                                      type="text"
-                                      value={primary.driverIdCard}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'driverIdCard', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车提货备注`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="提货备注"
-                                      type="text"
-                                      value={primary.pickupNotes}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'pickupNotes', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车送达仓`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="送达仓"
-                                      type="text"
-                                      value={primary.receiverWarehouseName || primary.destinationName || ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)}
-                                    />
-                                    {selectableWarehouseOptions.length > 0 ? (
-                                      <ChoiceSelectControl
-                                        allLabel="从可用收货仓选择"
-                                        ariaLabel={`第${vehicleIndex}车选择客户收货仓`}
-                                        label="选择收货仓"
-                                        options={selectableWarehouseOptions}
-                                        selectedValues={primary.receiverWarehouseId ? [primary.receiverWarehouseId] : []}
-                                        sortOptions={false}
-                                        onSelectedValuesChange={(values) => {
-                                          if (values[0]) selectVehicleWarehouse(primaryIndex, values[0])
-                                        }}
-                                      />
-                                    ) : null}
-                                    <input
-                                      aria-label={`第${vehicleIndex}车收货人`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="收货人"
-                                      type="text"
-                                      value={primary.receiverName ?? ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车收货电话`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="收货电话"
-                                      type="tel"
-                                      value={primary.receiverPhone ?? ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'receiverPhone', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车客户收货时间`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="客户收货时间"
-                                      type="text"
-                                      value={primary.customerReceivingTime ?? ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'customerReceivingTime', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车收货地址`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="收货地址"
-                                      type="text"
-                                      value={primary.receiverAddress ?? ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'receiverAddress', event.target.value)}
-                                    />
-                                    <input
-                                      aria-label={`第${vehicleIndex}车送货备注`}
-                                      className="pacta-wb-input pacta-wb-input--sm"
-                                      placeholder="送货备注"
-                                      type="text"
-                                      value={primary.deliveryNotes ?? ''}
-                                      onChange={(event) => updateVehicleFields(primaryIndex, 'deliveryNotes', event.target.value)}
-                                    />
-                                  </div>
-
-                                  <div className="pacta-wb-cargo-rows" role="group" aria-label={`第${vehicleIndex}车货物`}>
-                                    {group.lineIndexes.map((lineIndex, cargoIndex) => {
-                                      const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
-                                      return (
-                                        <div className="pacta-wb-cargo-row" key={lineIndex}>
-                                          <span className="pacta-wb-cargo-row__idx">货物 {cargoIndex + 1}</span>
-                                          <ChoiceSelectControl
-                                            showEmptyOption={false}
-                                            ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`}
-                                            label="产品"
-                                            options={selectableProductOptions}
-                                            selectedValues={item.productId ? [item.productId] : []}
-                                            sortOptions={false}
-                                            onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')}
-                                          />
-                                          <input
-                                            aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`}
-                                            className="pacta-wb-input pacta-wb-input--sm"
-                                            placeholder="提货件数"
-                                            type="text"
-                                            value={item.pickupQuantity}
-                                            onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)}
-                                          />
-                                          <input
-                                            aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`}
-                                            className="pacta-wb-input pacta-wb-input--sm"
-                                            placeholder="送货件数"
-                                            type="text"
-                                            value={item.deliveryQuantity}
-                                            onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)}
-                                          />
-                                          <input
-                                            aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`}
-                                            className="pacta-wb-input pacta-wb-input--sm"
-                                            placeholder="提货吨数"
-                                            type="text"
-                                            value={item.pickupTonnage}
-                                            onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)}
-                                          />
-                                          <input
-                                            aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`}
-                                            className="pacta-wb-input pacta-wb-input--sm"
-                                            placeholder="送货吨数"
-                                            type="text"
-                                            value={item.deliveryTonnage}
-                                            onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)}
-                                          />
-                                          <input
-                                            aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`}
-                                            className="pacta-wb-input pacta-wb-input--sm"
-                                            placeholder="批次"
-                                            type="text"
-                                            value={item.batch}
-                                            onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)}
-                                          />
-                                          <Button
-                                            aria-label="删除货物"
-                                            disabled={group.lineIndexes.length <= 1}
-                                            icon={<X aria-hidden="true" size={14} />}
-                                            title="删除货物"
-                                            variant="danger-subtle"
-                                            onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
-                                          >
-                                            {null}
-                                          </Button>
-                                        </div>
-                                      )
-                                    })}
-                                    <div>
-                                      <TextAction icon={<Plus aria-hidden="true" size={13} />} onClick={() => addCargoToVehicle(group.key)}>
-                                        添加货物
-                                      </TextAction>
-                                    </div>
-                                  </div>
-                                </div>
-                              ) : null}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Right Column: Quiet PDF Document Preview List */}
-                <div className="pacta-wb-docs-col">
-                  <div className="pacta-wb-field-head">
-                    <span className="pacta-wb-band-title">单据 PDF 预览</span>
-                    <span className="pacta-wb-field-code">共 {pdfDocEntries.length} 份盖章 PDF</span>
-                  </div>
-                  <div className="pacta-wb-doc-list">
-                    {pdfDocEntries.map((doc) => (
-                      <button
-                        key={doc.key}
-                        className="pacta-wb-doc-row"
-                        type="button"
-                        onClick={() => openPdfPreview(doc.side)}
-                      >
-                        <span className="pacta-wb-doc-row__left">
-                          <FileText aria-hidden="true" size={15} />
-                          <span className="pacta-wb-doc-row__name">{doc.name}</span>
-                          <span className="pacta-wb-doc-row__meta">{doc.meta}</span>
-                        </span>
-                        <span className="pacta-wb-doc-row__action">预览</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </section>
             </div>
 
@@ -3315,7 +3537,7 @@ export function PactaDraftWorkbenchPage({
                   <SegmentedControl
                     ariaLabel="切换预览单据"
                     mode="group"
-                    options={PREVIEW_DOC_TAB_OPTIONS}
+                    options={previewDocTabOptions}
                     value={activePreviewSide}
                     onChange={setActivePreviewSide}
                   />
@@ -3340,13 +3562,23 @@ export function PactaDraftWorkbenchPage({
               <SegmentedControl
                 ariaLabel="弹窗切换预览单据"
                 mode="group"
-                options={PREVIEW_DOC_TAB_OPTIONS}
+                options={previewDocTabOptions}
                 value={activePreviewSide}
                 onChange={setActivePreviewSide}
               />
-              <span className="pacta-wb-pdf-modal__tip">
-                点击纸面字段可直接微调，支持拖动公章与签名图层
-              </span>
+              <div className="pacta-wb-pdf-modal__bar-right">
+                <span className="pacta-wb-pdf-modal__tip">
+                  点击纸面字段可直接微调，支持拖动公章与签名图层
+                </span>
+                <TextAction
+                  onClick={() => {
+                    setIsPdfPreviewOpen(false)
+                    setPreviewLayout('split')
+                  }}
+                >
+                  切至并排预览
+                </TextAction>
+              </div>
             </div>
             <div className="pacta-wb-pdf-modal__stage">{renderDocumentPreview(true)}</div>
           </Stack>
@@ -3356,7 +3588,6 @@ export function PactaDraftWorkbenchPage({
             </Button>
             <Button
               disabled={!canExport || exporting || savingPending}
-              icon={<Download aria-hidden="true" size={15} />}
               variant="primary"
               onClick={() => {
                 setIsPdfPreviewOpen(false)
@@ -3368,7 +3599,7 @@ export function PactaDraftWorkbenchPage({
           </ModalActions>
         </Modal>
 
-        {/* Signing Settings Modal (100% preserved) */}
+        {/* Signing Settings Modal */}
         <Modal
           className="draft-signing-modal"
           mobilePresentation="sheet"
@@ -3609,7 +3840,7 @@ export function PactaDraftWorkbenchPage({
         </Modal>
       </PreviewReturnScope>
 
-      {/* Bottom Sticky Delivery Dock (Exactly ONE primary button!) */}
+      {/* Bottom Sticky Delivery Dock: Pure-text actions, strictly ONE primary button */}
       <footer className="pacta-wb-dock" role="group" aria-label="制单工具">
         <div className="pacta-wb-dock__left">
           <button
@@ -3618,7 +3849,7 @@ export function PactaDraftWorkbenchPage({
             aria-haspopup="dialog"
             aria-label="制单检查"
             className={
-              missingFields.length > 0
+              missingFields.length > 0 && dispatchMode === 'assigned'
                 ? 'pacta-wb-dock__check-trigger pacta-wb-dock__check-trigger--warn'
                 : 'pacta-wb-dock__check-trigger pacta-wb-dock__check-trigger--ok'
             }
@@ -3632,58 +3863,66 @@ export function PactaDraftWorkbenchPage({
             }}
             onPointerDown={() => setSummaryInitialFocus(false)}
           >
-            {missingFields.length > 0 ? (
+            {dispatchMode === 'pending_truck' ? (
               <>
-                <AlertCircle aria-hidden="true" size={15} />
+                <CheckCircle2 aria-hidden="true" size={14} />
+                <span>{canSavePending ? '可存待排车' : '待补货量'}</span>
+              </>
+            ) : missingFields.length > 0 ? (
+              <>
+                <AlertCircle aria-hidden="true" size={14} />
                 <span>
-                  缺{' '}
+                  待补{' '}
                   <span aria-label={`缺少 ${missingFields.length} 项必填信息`} role="status">
                     {missingFields.length}
                   </span>{' '}
-                  项（{draftCompletionPercent}%）
+                  项
                 </span>
               </>
             ) : (
               <>
-                <CheckCircle2 aria-hidden="true" size={15} />
-                <span>制单检查通过</span>
+                <CheckCircle2 aria-hidden="true" size={14} />
+                <span>就绪</span>
               </>
             )}
           </button>
 
           <span className="pacta-wb-dock__summary">
-            <strong>{dockCargoSummary.prodName}</strong>
-            {' · '}
-            <strong>{dockCargoSummary.qtyText}</strong>
-            {' · '}
-            {dockCargoSummary.routeText}
+            将生成：<strong>{expectedDocNames.join('、')}</strong>（{stampSummary}）
+            {dockCargoHint ? ` · ${dockCargoHint}` : ''}
           </span>
         </div>
 
         <div className="pacta-wb-dock__actions">
-          <Button
-            icon={<Eye aria-hidden="true" size={15} />}
-            variant="secondary"
-            onClick={() => openPdfPreview(activePreviewSide)}
-          >
-            预览 PDF（{pdfDocEntries.length}）
+          <Button variant="secondary" onClick={() => openPdfPreview()}>
+            预览单据 ({expectedDocCount})
           </Button>
-          <Button
-            disabled={!canSavePending || savingPending || exporting}
-            icon={<ClipboardCheck aria-hidden="true" size={15} />}
-            variant="secondary"
-            onClick={() => void handleSavePendingOrder()}
-          >
-            {savingPending ? '保存中…' : editingBatch ? '更新待排车订单' : '保存待排车订单'}
-          </Button>
-          <Button
-            disabled={!canExport || exporting || savingPending}
-            icon={<Download aria-hidden="true" size={15} />}
-            variant="primary"
-            onClick={() => void handleExport()}
-          >
-            {exporting ? '导出中…' : '制单导出'}
-          </Button>
+          {dispatchMode === 'pending_truck' ? (
+            <Button
+              disabled={!canSavePending || savingPending || exporting}
+              variant="primary"
+              onClick={() => void handleSavePendingOrder()}
+            >
+              {savingPending ? '保存中…' : editingBatch ? '更新待排车订单' : '保存待排车订单'}
+            </Button>
+          ) : (
+            <>
+              <Button
+                disabled={!canSavePending || savingPending || exporting}
+                variant="secondary"
+                onClick={() => void handleSavePendingOrder()}
+              >
+                {savingPending ? '保存中…' : editingBatch ? '更新待排车' : '存为待排车'}
+              </Button>
+              <Button
+                disabled={!canExport || exporting || savingPending}
+                variant="primary"
+                onClick={() => void handleExport()}
+              >
+                {exporting ? '导出中…' : '制单并导出'}
+              </Button>
+            </>
+          )}
         </div>
       </footer>
 

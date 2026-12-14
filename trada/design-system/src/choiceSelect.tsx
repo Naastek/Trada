@@ -9,6 +9,7 @@ export type ChoiceSelectOption = {
   value: string
   label: string
   disabled?: boolean
+  group?: string
 }
 
 export type ChoiceSelectCreateAction = {
@@ -294,9 +295,9 @@ export function ChoiceSelectMenu({
         onPointerLeave={clearHighlight}
       >
       <span aria-hidden="true" className="choice-select-menu__highlight" ref={highlightRef} />
-      {multiSelect ? (
-        <>
-          {matchingOptions.map((option) => (
+      {(() => {
+        const renderItem = (option: ChoiceSelectOption) =>
+          multiSelect ? (
             <Checkbox
               ariaLabel={`选择${label} ${option.label}`}
               checked={selectedValueSet.has(option.value)}
@@ -308,11 +309,7 @@ export function ChoiceSelectMenu({
             >
               <span>{option.label}</span>
             </Checkbox>
-          ))}
-        </>
-      ) : (
-        <>
-          {matchingOptions.map((option) => (
+          ) : (
             <button
               aria-selected={singleSelectedValue === option.value}
               className={optionClassName(singleSelectedValue === option.value)}
@@ -328,9 +325,44 @@ export function ChoiceSelectMenu({
             >
               {option.label}
             </button>
-          ))}
-        </>
-      )}
+          )
+
+        const hasGroups = matchingOptions.some((option) => Boolean(option.group))
+        if (!hasGroups) {
+          return matchingOptions.map(renderItem)
+        }
+
+        const grouped: Array<{ label: string; items: ChoiceSelectOption[] }> = []
+        const groupMap = new Map<string, ChoiceSelectOption[]>()
+        for (const option of matchingOptions) {
+          const groupLabel = option.group?.trim() || ''
+          let bucket = groupMap.get(groupLabel)
+          if (!bucket) {
+            bucket = []
+            groupMap.set(groupLabel, bucket)
+            grouped.push({ label: groupLabel, items: bucket })
+          }
+          bucket.push(option)
+        }
+
+        return grouped.map((section, sectionIndex) =>
+          section.label ? (
+            <div
+              aria-label={section.label}
+              className={sectionIndex > 0 ? 'choice-select-menu__group choice-select-menu__group--separated' : 'choice-select-menu__group'}
+              key={section.label}
+              role="group"
+            >
+              <div className="choice-select-menu__group-label" role="presentation">
+                {section.label}
+              </div>
+              {section.items.map(renderItem)}
+            </div>
+          ) : (
+            section.items.map(renderItem)
+          ),
+        )
+      })()}
       {matchingOptions.length === 0 ? <span className="choice-select-menu__empty" role="status">没有匹配选项</span> : null}
       </div>
 

@@ -1185,14 +1185,14 @@ describe('Pacta App workspace', () => {
     await user.click(within(rowMenu).getByRole('menuitem', { name: '发起排车制单' }))
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('粘贴识别')).toBeInTheDocument()
+    expect(screen.getByText('粘贴微信派车信息自动填单')).toBeInTheDocument()
     expect(screen.getByText('上游采购合同')).toBeInTheDocument()
     expect(screen.getByText('下游销售合同')).toBeInTheDocument()
 
-    // Enter quantity without vehicle info and click「保存待排车订单」-> deducts both contracts
+    // Enter quantity without vehicle info and click「存为待排车」-> deducts both contracts
     const pickupQtyInput = await screen.findByLabelText('发运箱数')
     await user.type(pickupQtyInput, '120')
-    const savePendingBtn = await screen.findByRole('button', { name: '保存待排车订单' })
+    const savePendingBtn = await screen.findByRole('button', { name: '存为待排车' })
     await user.click(savePendingBtn)
 
     await waitFor(() => {

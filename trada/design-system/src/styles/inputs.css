@@ -518,6 +518,26 @@
 
 .choice-select-menu__empty { padding: 12px 8px; color: var(--color-text-muted); }
 
+.choice-select-menu__group {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choice-select-menu__group--separated {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.choice-select-menu__group-label {
+  padding: 2px 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
 .choice-select-option {
   position: relative;
   z-index: 1;
