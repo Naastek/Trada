@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { applyOverrideAddendumToParent, createFolioContract, updateFolioContract } from '@trada/core-db/folio-master'
+import { applyOverrideAddendumToParent, createFolioContract, ensureUnifiedBusinessCostSchema, updateFolioContract } from '@trada/core-db/folio-master'
 import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
@@ -12,12 +12,14 @@ import {
 } from '@trada/core-db/pacta-fulfillment'
 import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { listActiveOverrideRetroactiveGrants, type RicherFulfillmentFeedItem } from '@trada/core-db/richer-finance'
+import { loadBillableSourceValuations } from './arApSourceValuation.js'
 import { createApp } from './createApp.js'
 import type { Execution, LegalContract } from './domain.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { pairFeedItemAllocations } from './pactaFulfillment.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { PostgresProfileRepository } from './profileRepository.js'
+import { buildVerifiedProfitReview } from './verifiedProfit.js'
 
 const admin = { authUserId: 'admin-1', displayName: '管理员', role: 'admin' as const, isPlatformAdmin: true }
 const salesA = { authUserId: 'sales-a', displayName: '业务员甲', role: 'sales' as const, isPlatformAdmin: false }
@@ -3004,5 +3006,209 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     expect(latestPoolAfterE3).toBeTruthy()
     expect(latestPoolAfterE3!.runningPoolQty).toBe(110)
     expect(latestPoolAfterE3!.runningMwacUnitCost).toBe(13.913043)
+  })
+
+  it('keeps partial_receipt revenue/AR consistent (even on outbound saleBasis), reflects freight claim deduction in AP/margin/verifiedProfit, and includes standalone carrier claim without anti-double-deduction skip', async () => {
+    // 0) Verify real 0048 migration SQL file exists and is strictly additive
+    const migrationSql = readFileSync(
+      path.resolve(import.meta.dirname, '../drizzle/0048_partial_receipt_and_carrier_claims.sql'),
+      'utf8',
+    )
+    expect(migrationSql).toContain('ALTER TABLE "contract_amount_items" ALTER COLUMN "contract_id" DROP NOT NULL')
+    expect(migrationSql).toContain('ADD COLUMN IF NOT EXISTS "party_id"')
+    expect(migrationSql).toContain('partial_receipt')
+    expect(migrationSql).not.toMatch(/\b(?:drop\s+(?:table|column)|truncate)\b/i)
+
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('wh-1', 'locations', 'FL-000001', '{"仓库名称":"上海冷库"}'::jsonb) ON CONFLICT DO NOTHING`,
+    )
+    await ensureUnifiedBusinessCostSchema(pool)
+
+    // Create deal + Folio purchase (100/box) & sale (150/box) contracts and sync to Richer
+    const dealId = 'deal-partial-receipt-1'
+    await pool.query(
+      `INSERT INTO trade_deals (id, code, name, customer_group_id, owner_auth_user_id, status)
+       VALUES ($1, 'TD-PR-01', '部分签收账务闭环项目', 'grp-1', $2, 'active')`,
+      [dealId, admin.authUserId],
+    )
+    const folioPurchase = await createFolioContract(pool, {
+      title: '部分签收上游采购合同 PR-P1',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const folioSale = await createFolioContract(pool, {
+      title: '部分签收下游销售合同 PR-S1',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 150, lineTotalAmount: 75000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const contracts = await repo.listLegalContracts(admin)
+    const lcPurchase = contracts.find((c) => c.folioContractId === folioPurchase.id)!
+    const lcSale = contracts.find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET deal_id = $1, status = 'effective' WHERE id IN ($2, $3)`, [
+      dealId,
+      lcPurchase.id,
+      lcSale.id,
+    ])
+    // Configure sale contract with quota_deduction_basis = 'outbound' to test Bug #4 consistency
+    await pool.query(`UPDATE legal_contracts SET quota_deduction_basis = 'outbound' WHERE id = $1`, [lcSale.id])
+
+    const ids = {
+      dealId,
+      ownEntityId: 'own-1',
+      carrierPartyId: 'car-1',
+      saleContractId: lcSale.id,
+      purchaseContractId: lcPurchase.id,
+      folioPurchaseId: folioPurchase.id,
+      folioSaleId: folioSale.id,
+    }
+
+    // Create direct-ship order: 100 boxes picked up, 80 boxes received under partial_receipt (damaged_loss)
+    const batch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-1',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-08-01',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: ids.folioPurchaseId, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: ids.folioSaleId, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    const lineId = batch.lineIds[0]!
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-08-02',
+      vehicles: [{ vehicleNumber: '沪E66601', lineUpdates: [{ fulfillmentLineId: lineId, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, lineId, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-03',
+      varianceReason: '运输货损 20 箱',
+      varianceDisposition: 'keep_open',
+      receiptMode: 'partial_receipt',
+    })
+
+    // Sync Pacta fulfillment into Richer
+    const syncRes = await repo.syncPactaFulfillments({}, admin)
+    expect(syncRes.createdCount).toBe(1)
+    const exec = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === lineId)!
+    expect(exec).toBeTruthy()
+    // Sale price = 150, Purchase price = 100 (from fixture):
+    // Sale revenue MUST be 80 * 150 = 12,000.00 (NOT 15,000.00 even with saleBasis='outbound'!)
+    // Purchase cost MUST be 100 * 100 = 10,000.00 (100% pickup qty retained!)
+    expect(exec.profitSnapshot.revenueAmount).toBe('12000.00')
+    expect(exec.profitSnapshot.purchaseCostAmount).toBe('10000.00')
+    expect(exec.profitSnapshot.contributionMarginAmount).toBe('2000.00')
+
+    // Verify AR/AP source valuation matches execution revenue & purchase cost 100%!
+    const execValuations = await loadBillableSourceValuations(pool, { sourceIds: [exec.id] })
+    const saleAr = execValuations.find((v) => v.sourceType === 'execution_sale')!
+    const purchaseAp = execValuations.find((v) => v.sourceType === 'execution_purchase')!
+    expect(saleAr.billableAmount).toBe('12000.00')
+    expect(purchaseAp.billableAmount).toBe('10000.00')
+
+    // Channel A: Add actual company-borne freight cost (1000.00) + claim deduction offset (400.00)
+    await pool.query(
+      `INSERT INTO other_cost_items (
+         id, deal_id, cost_type, label, currency, allocation_scope, borne_by,
+         own_entity_id, payee_party_id, gross_amount, expected_payment_date, notes, created_by_auth_user_id
+       ) VALUES ('cost-freight-1', $1, 'freight', '主线冷链运费', 'CNY', 'contract_only', 'company',
+                 $2, $3, 600.00, '2026-08-25', '', 'admin-1')`,
+      [ids.dealId, ids.ownEntityId, ids.carrierPartyId],
+    )
+    await pool.query(
+      `INSERT INTO other_cost_entries (
+         id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+       ) VALUES
+         ('oce-act-1', 'cost-freight-1', 'actual', 1000.00, '2026-08-03', '原始运费', 'admin-1', 'k-act-1'),
+         ('oce-claim-1', 'cost-freight-1', 'offset', 400.00, '2026-08-04', '[货损扣减] 短少20箱扣减', 'admin-1', 'pacta-bc-claim:cost-freight-1:act_offset:claim')`,
+    )
+
+    // AP valuation for freight cost MUST equal net 600.00
+    const freightVal = (await loadBillableSourceValuations(pool, { sourceType: 'other_cost_item', sourceIds: ['cost-freight-1'] }))[0]!
+    expect(freightVal.billableAmount).toBe('600.00')
+
+    // Channel B: Add standalone carrier receivable claim (contract_id IS NULL, party_id = carrier, linked via variance_resolved_amount_item_id)
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-1', NULL, $1, $2, $3, $4, $5,
+         'compensation', 'increase_receivable', 1600.00, 'CNY', '2026-08-04', '2026-08-20',
+         'confirmed', '顺丰冷运货损余款赔付', '', 'admin-1'
+       )`,
+      [ids.carrierPartyId, ids.ownEntityId, ids.dealId, lineId, exec.id],
+    )
+    await pool.query(`UPDATE executions SET variance_resolved_amount_item_id = 'cai-carrier-1' WHERE id = $1`, [exec.id])
+
+    // Bug #1 regression: standalone carrier claim MUST appear in AR valuation (NOT skipped by variance_resolved_amount_item_id!)
+    const claimVal = (
+      await loadBillableSourceValuations(pool, { sourceType: 'contract_amount_item', sourceIds: ['cai-carrier-1'] })
+    )[0]!
+    expect(claimVal).toBeTruthy()
+    expect(claimVal.direction).toBe('receivable')
+    expect(claimVal.partyId).toBe(ids.carrierPartyId)
+    expect(claimVal.legalContractId).toBeNull()
+    expect(claimVal.productName).toBe('物流货损赔款')
+    expect(claimVal.billableAmount).toBe('1600.00')
+
+    // Operating margin: base 2000.00 - net freight 600.00 + carrier claim 1600.00 = 3000.00!
+    const summary = await repo.reportingSummary(admin, { dealId: ids.dealId, month: '2026-08' })
+    expect(summary.estimatedRevenueAmount).toBe('12000.00')
+    expect(summary.estimatedPurchaseCostAmount).toBe('10000.00')
+    expect(summary.contractAmountSummary.receivableAdjustmentAmount).toBe('1600.00')
+    expect(summary.estimatedContributionMarginAmount).toBe('3000.00')
+
+    // Verified profit review MUST reflect net freight 600.00 (1000 - 400 claim offset) & carrier claim 1600.00
+    await pool.query(`
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS month date;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS currency text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS revision integer;
+    `)
+    const contribData = await repo.contributionSourceData(admin)
+    const dealObj = contribData.deals.find((d) => d.id === ids.dealId)!
+    const review = buildVerifiedProfitReview(
+      { deal: dealObj, currency: 'CNY', executions: [exec] },
+      contribData,
+      '2026-08',
+    )
+    const freightCandidate = review.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(freightCandidate).toBeTruthy()
+    expect(freightCandidate.amount).toBe('600.00')
+    expect(review.components.adjustments.items.some((i) => i.id === 'cai-carrier-1' && i.amount === '1600.00')).toBe(true)
   })
 })

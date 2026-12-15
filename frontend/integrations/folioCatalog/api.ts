@@ -81,7 +81,7 @@ export type ContractFulfillmentOrderItem = {
   fulfillmentStatus: 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
   attributionStatus: 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
   pickupStatus: 'pending_pickup' | 'picked_up' | 'cancelled'
-  receiptStatus: 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+  receiptStatus: 'pending_receipt' | 'received' | 'partial_receipt' | 'partial_return' | 'rejected' | 'received_with_variance'
   returnDisposition?: 'reusable' | 'damaged_loss' | null
   contractDirection: 'purchase' | 'sale'
   allocationMode: 'single' | 'cross_contract_split'

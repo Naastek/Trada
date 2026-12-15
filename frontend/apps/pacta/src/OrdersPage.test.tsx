@@ -1474,15 +1474,15 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     ])
     expect(within(menu).getAllByRole('separator')).toHaveLength(3)
 
-    // 2. 在途待收订单（无未实现假按钮「部分签收」，作废批次保持长按确认）
+    // 2. 在途待收订单（一级菜单清晰分列 4 项：足额实收 / 部分签收 / 部分退货 / 整单拒收）
     const inTransitRow = (await screen.findByText('PD-000302')).closest('tr') as HTMLElement
     fireEvent.contextMenu(inTransitRow, { clientX: 200, clientY: 160 })
     menu = await screen.findByRole('menu', { name: '订单 PD-000302 操作菜单' })
     expect(menu.querySelector('.trada-context-menu__header')).toBeNull()
     expect(within(menu).queryByText('PD-000302')).not.toBeInTheDocument()
-    expect(within(menu).queryByRole('menuitem', { name: '部分签收' })).not.toBeInTheDocument()
     expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '足额实收',
+      '部分签收',
       '部分退货',
       '整单拒收',
     ])
@@ -1536,5 +1536,322 @@ describe('OrdersPage batch order entry & Excel paste', () => {
       expect(within(roMenu).queryAllByRole('group')).toHaveLength(0)
       expect(within(roMenu).queryAllByRole('separator')).toHaveLength(0)
     }
+  })
+
+  it('supports partial_receipt with sale vs stockpile adaptive copy, removes secondary toggle from partial_return, and visually distinguishes partial_receipt vs partial_return rows', async () => {
+    const user = userEvent.setup()
+    const recordReceiptSpy = vi.spyOn(api, 'recordReceipt').mockResolvedValue({
+      result: {
+        receiptStatus: 'partial_receipt',
+        varianceBoxQty: 20,
+        batchFulfillmentStatus: 'received',
+      },
+      batch: {} as never,
+    })
+
+    const mixedContracts: PactaContractSummary[] = [
+      {
+        ...mockContracts[0]!,
+        orders: [
+          {
+            allocationId: 'alloc-direct',
+            fulfillmentLineId: 'line-direct',
+            dispatchBatchId: 'batch-direct',
+            batchCode: 'PD-000401',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'dispatched',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 1,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '正新上海',
+            receivingCompanyName: '上海正新食品',
+            shipFromWarehouseName: '星双耀上海仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '昆山DC仓',
+            destinationCity: '江苏昆山',
+            vehicleGroupCode: 'PV-000401',
+            vehicleNumber: '沪A40001',
+            orderDate: '2026-08-10',
+            pickupDate: '2026-08-11',
+            shippingDate: '2026-08-11',
+            arrivalDate: '2026-08-12',
+            actualReceivedDate: null,
+            lineOrderedBoxQty: 100,
+            linePickupBoxQty: 100,
+            lineReceivedBoxQty: null,
+            allocatedOrderedBoxQty: 100,
+            allocatedOrderedQtyTon: 1.6,
+            allocatedPickupBoxQty: 100,
+            allocatedPickupQtyTon: 1.6,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            returnDisposition: null,
+            documentCount: 1,
+            receiptFileCount: 0,
+            receiptFiles: [],
+            notes: null,
+            createdByAuthUserId: 'u-1',
+            createdByDisplayName: '王晓燕',
+            createdAt: '2026-08-10T02:00:00.000Z',
+          },
+          {
+            allocationId: 'alloc-pr',
+            fulfillmentLineId: 'line-pr',
+            dispatchBatchId: 'batch-pr',
+            batchCode: 'PD-000402',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'received',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'partial_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 1,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '正新上海',
+            receivingCompanyName: '上海正新食品',
+            shipFromWarehouseName: '星双耀上海仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '昆山DC仓',
+            destinationCity: '江苏昆山',
+            vehicleGroupCode: 'PV-000402',
+            vehicleNumber: '沪A40002',
+            orderDate: '2026-08-10',
+            pickupDate: '2026-08-11',
+            shippingDate: '2026-08-11',
+            arrivalDate: '2026-08-12',
+            actualReceivedDate: '2026-08-12',
+            lineOrderedBoxQty: 100,
+            linePickupBoxQty: 100,
+            lineReceivedBoxQty: 80,
+            allocatedOrderedBoxQty: 100,
+            allocatedOrderedQtyTon: 1.6,
+            allocatedPickupBoxQty: 100,
+            allocatedPickupQtyTon: 1.6,
+            allocatedReceivedBoxQty: 80,
+            allocatedReceivedQtyTon: 1.28,
+            varianceBoxQty: 20,
+            varianceReason: '途中短少',
+            varianceDisposition: 'keep_open',
+            returnDisposition: 'damaged_loss',
+            documentCount: 1,
+            receiptFileCount: 0,
+            receiptFiles: [],
+            notes: null,
+            createdByAuthUserId: 'u-1',
+            createdByDisplayName: '王晓燕',
+            createdAt: '2026-08-10T02:00:00.000Z',
+          },
+          {
+            allocationId: 'alloc-ret',
+            fulfillmentLineId: 'line-ret',
+            dispatchBatchId: 'batch-ret',
+            batchCode: 'PD-000403',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'received',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'partial_return',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 1,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '正新上海',
+            receivingCompanyName: '上海正新食品',
+            shipFromWarehouseName: '星双耀上海仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '昆山DC仓',
+            destinationCity: '江苏昆山',
+            vehicleGroupCode: 'PV-000403',
+            vehicleNumber: '沪A40003',
+            orderDate: '2026-08-10',
+            pickupDate: '2026-08-11',
+            shippingDate: '2026-08-11',
+            arrivalDate: '2026-08-12',
+            actualReceivedDate: '2026-08-12',
+            lineOrderedBoxQty: 100,
+            linePickupBoxQty: 100,
+            lineReceivedBoxQty: 90,
+            allocatedOrderedBoxQty: 100,
+            allocatedOrderedQtyTon: 1.6,
+            allocatedPickupBoxQty: 100,
+            allocatedPickupQtyTon: 1.6,
+            allocatedReceivedBoxQty: 90,
+            allocatedReceivedQtyTon: 1.44,
+            varianceBoxQty: 10,
+            varianceReason: '爆仓退回',
+            varianceDisposition: 'keep_open',
+            returnDisposition: 'reusable',
+            documentCount: 1,
+            receiptFileCount: 0,
+            receiptFiles: [],
+            notes: null,
+            createdByAuthUserId: 'u-1',
+            createdByDisplayName: '王晓燕',
+            createdAt: '2026-08-10T02:00:00.000Z',
+          },
+        ],
+      },
+      {
+        ...mockContracts[0]!,
+        contractId: 'fc-purchase-sp',
+        code: 'FC-P-SP01',
+        title: '备库采购合同',
+        contractKind: 'purchase',
+        orders: [
+          {
+            allocationId: 'alloc-sp',
+            fulfillmentLineId: 'line-sp',
+            dispatchBatchId: 'batch-sp',
+            batchCode: 'PD-000404',
+            sourceKind: 'pacta_native',
+            businessType: 'stockpile',
+            fulfillmentStatus: 'dispatched',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'purchase',
+            allocationMode: 'single',
+            splitSequence: 1,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: null,
+            counterpartyName: '南侨食品',
+            receivingCompanyName: null,
+            shipFromWarehouseName: '南侨工厂',
+            shipFromWarehouseKind: 'supplier_factory',
+            shipToLocationName: '星双耀上海仓',
+            destinationCity: '上海',
+            vehicleGroupCode: 'PV-000404',
+            vehicleNumber: '沪A40004',
+            orderDate: '2026-08-10',
+            pickupDate: '2026-08-11',
+            shippingDate: '2026-08-11',
+            arrivalDate: '2026-08-12',
+            actualReceivedDate: null,
+            lineOrderedBoxQty: 100,
+            linePickupBoxQty: 100,
+            lineReceivedBoxQty: null,
+            allocatedOrderedBoxQty: 100,
+            allocatedOrderedQtyTon: 1.6,
+            allocatedPickupBoxQty: 100,
+            allocatedPickupQtyTon: 1.6,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            returnDisposition: null,
+            documentCount: 1,
+            receiptFileCount: 0,
+            receiptFiles: [],
+            notes: null,
+            createdByAuthUserId: 'u-1',
+            createdByDisplayName: '王晓燕',
+            createdAt: '2026-08-10T02:00:00.000Z',
+          },
+        ],
+      },
+    ]
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: mixedContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: [] })
+
+    render(
+      <OrdersPage
+        catalog={mockCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onOpenVariances={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // 1. Table clearly distinguishes 部分签收 (短少 20 箱) vs 部分退货 (退 10 箱)
+    expect(await screen.findByText('部分签收 (短少 20 箱)')).toBeInTheDocument()
+    expect(screen.getByText('部分退货 (退 10 箱)')).toBeInTheDocument()
+
+    // 2. Open 部分签收 on sale-side direct-ship row -> sale copy + submits partial_receipt & damaged_loss
+    const directRow = (await screen.findByText('PD-000401')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(directRow, { clientX: 200, clientY: 160 })
+    const menu1 = await screen.findByRole('menu', { name: '订单 PD-000401 操作菜单' })
+    await user.click(within(menu1).getByRole('menuitem', { name: '部分签收' }))
+
+    const saleDialog = await screen.findByRole('dialog', { name: /部分签收确认 · PD-000401/ })
+    expect(within(saleDialog).getByLabelText(/客户实签数量/)).toBeInTheDocument()
+    expect(within(saleDialog).getByLabelText(/短少\/货损数量/)).toBeInTheDocument()
+    expect(within(saleDialog).getByRole('combobox', { name: /销售合同余量处理/ })).toBeInTheDocument()
+    expect(within(saleDialog).getByText(/差额货款直接计入当单毛利损耗/)).toBeInTheDocument()
+    expect(within(saleDialog).queryByRole('radiogroup', { name: '退回货物处理口径' })).not.toBeInTheDocument()
+
+    await user.type(within(saleDialog).getByLabelText(/客户实签数量/), '80')
+    await user.click(within(saleDialog).getByRole('button', { name: '途中短少' }))
+    await user.click(within(saleDialog).getByRole('button', { name: '确认部分签收' }))
+
+    await waitFor(() => {
+      expect(recordReceiptSpy).toHaveBeenCalledWith(
+        'line-direct',
+        expect.objectContaining({
+          receivedBoxQty: 80,
+          receiptMode: 'partial_receipt',
+          returnDisposition: 'damaged_loss',
+        }),
+      )
+    })
+
+    // 3. Open 部分退货 on sale-side row -> confirms old secondary radio toggle is completely gone
+    fireEvent.contextMenu(directRow, { clientX: 200, clientY: 160 })
+    const menu2 = await screen.findByRole('menu', { name: '订单 PD-000401 操作菜单' })
+    await user.click(within(menu2).getByRole('menuitem', { name: '部分退货' }))
+    const retDialog = await screen.findByRole('dialog', { name: /部分退货确认 · PD-000401/ })
+    expect(within(retDialog).queryByRole('radiogroup', { name: '退回货物处理口径' })).not.toBeInTheDocument()
+    await user.click(within(retDialog).getByRole('button', { name: '关闭' }))
+
+    // 4. Open 部分签收 on pure purchase stockpile row -> adaptive stockpile copy & hides 销售合同余量处理
+    const spRow = (await screen.findByText('PD-000404')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(spRow, { clientX: 200, clientY: 160 })
+    const menu3 = await screen.findByRole('menu', { name: '订单 PD-000404 操作菜单' })
+    await user.click(within(menu3).getByRole('menuitem', { name: '部分签收' }))
+    const spDialog = await screen.findByRole('dialog', { name: /部分签收确认 · PD-000404/ })
+    expect(within(spDialog).getByLabelText(/实际入仓数量/)).toBeInTheDocument()
+    expect(within(spDialog).getByLabelText(/途损短少数量/)).toBeInTheDocument()
+    expect(within(spDialog).queryByRole('combobox', { name: /销售合同余量处理/ })).not.toBeInTheDocument()
+    expect(within(spDialog).getByText(/防止途损虚增库存/)).toBeInTheDocument()
   })
 })

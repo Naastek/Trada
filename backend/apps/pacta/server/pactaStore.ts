@@ -2522,7 +2522,14 @@ export class PactaStore {
         receivedBoxQty: input.receivedBoxQty,
         varianceBoxQty: recRes.varianceBoxQty,
         receiptStatus: recRes.receiptStatus,
-        returnDisposition: input.returnDisposition ?? 'reusable',
+        returnDisposition:
+          recRes.receiptStatus === 'received'
+            ? null
+            : recRes.receiptStatus === 'partial_receipt'
+              ? 'damaged_loss'
+              : recRes.receiptStatus === 'partial_return'
+                ? 'reusable'
+                : input.returnDisposition ?? 'reusable',
       })
       return recRes
     })

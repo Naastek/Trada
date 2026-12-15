@@ -1543,6 +1543,11 @@
   color: var(--color-danger);
 }
 
+.pacta-receipt-banner--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+}
+
 .pacta-reason-chips {
   display: flex;
   flex-wrap: wrap;

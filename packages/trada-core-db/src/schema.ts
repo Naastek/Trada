@@ -690,7 +690,7 @@ export const pactaFulfillmentLines = pactaSchema.table(
     check('chk_pacta_fulfillment_lines_pickup_status', sql`${table.pickupStatus} in ('pending_pickup', 'picked_up', 'cancelled')`),
     check(
       'chk_pacta_fulfillment_lines_receipt_status',
-      sql`${table.receiptStatus} in ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance')`,
+      sql`${table.receiptStatus} in ('pending_receipt', 'received', 'partial_receipt', 'partial_return', 'rejected', 'received_with_variance')`,
     ),
     check(
       'chk_pacta_fulfillment_lines_return_disposition',

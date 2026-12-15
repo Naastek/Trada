@@ -6,7 +6,7 @@ import type { AuditEvent,Category,ContributionFilters,ContributionReport,CreateV
 import { HttpError } from './httpError.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
-import { audit,loadContracts,loadDeals,loadExecutions,loadOtherCosts,Queryable,requestFingerprint,required,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,loadContracts,loadDeals,loadExecutions,loadOtherCosts,loadStandaloneAmountItems,Queryable,requestFingerprint,required,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
 export async function repo_loadVerifiedProfitDeclarations(this: PostgresRicherBusinessRepository, queryable: Queryable, actor: RicherActor, filters: { dealId?: string; month?: string; currency?: Currency } = {}) {
@@ -48,6 +48,7 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       freightOrders,
       settlements,
       otherCosts,
+      standaloneAmountItems,
       declarations,
     ] = await Promise.all([
       loadDeals(this.pool, actor),
@@ -56,6 +57,7 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       this.listFreight(actor),
       this.loadSettlementPeriods(this.pool, actor),
       loadOtherCosts(this.pool, actor),
+      loadStandaloneAmountItems(this.pool, actor),
       this.loadVerifiedProfitDeclarations(this.pool, actor),
     ])
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
@@ -96,6 +98,20 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       return item
     })
 
+    const executionDealIdMap = new Map(
+      executions
+        .filter((row) => Boolean(row.execution.dealId))
+        .map((row) => [row.execution.id, row.execution.dealId!]),
+    )
+    const standaloneContractAmounts = standaloneAmountItems.map((item) => {
+      const resolvedDealId =
+        (item.dealId && dealsById.has(item.dealId) ? item.dealId : null) ??
+        (item.executionId ? executionDealIdMap.get(item.executionId) ?? null : null) ??
+        DIRECT_UNGROUPED_DEAL_ID
+      if (resolvedDealId === DIRECT_UNGROUPED_DEAL_ID) hasDirectUngrouped = true
+      return { item, dealId: resolvedDealId }
+    })
+
     const effectiveDeals = hasDirectUngrouped
       ? [
           ...deals,
@@ -131,7 +147,10 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       freightOrders,
       settlements,
       otherCosts: normalizedOtherCosts,
-      contractAmountItems: contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
+      contractAmountItems: [
+        ...contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
+        ...standaloneContractAmounts,
+      ],
       declarations,
     }
   }

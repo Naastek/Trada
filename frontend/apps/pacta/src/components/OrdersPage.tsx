@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Ban, CheckCircle2, Coins, Edit3, FileText, GitBranch, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Coins, Edit3, FileText, GitBranch, Layers, PackageMinus, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
@@ -49,7 +49,7 @@ export type OrderVarianceClaimContext = Omit<VarianceClaimDeepLink, 'nonce'>
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type OrderLifecycleFilter = 'active' | 'deleted'
-type OrderStatusKey = 'pending_pickup' | 'in_transit' | 'received' | 'partial_return' | 'rejected'
+type OrderStatusKey = 'pending_pickup' | 'in_transit' | 'received' | 'partial_receipt' | 'partial_return' | 'rejected'
 type OrdersViewTab = 'list' | 'batch-entry'
 
 const FULFILLMENT_STATUS_LABELS: Record<string, string> = {
@@ -82,6 +82,7 @@ const ORDER_STATUS_LABELS: Record<OrderStatusKey, string> = {
   pending_pickup: '待排车',
   in_transit: '在途待收',
   received: '足额实收',
+  partial_receipt: '部分签收',
   partial_return: '部分退货',
   rejected: '整单拒收',
 }
@@ -107,10 +108,14 @@ const ORDER_PRESET_VIEWS: readonly TableViewPresetInput[] = [
 function classifyOrderStatus(order: PactaContractOrderItem): OrderStatusKey {
   if (order.receiptStatus === 'received') return 'received'
   if (order.receiptStatus === 'rejected') return 'rejected'
-  if (order.receiptStatus === 'partial_return') return 'partial_return'
+  if (order.receiptStatus === 'partial_receipt') return 'partial_receipt'
+  if (order.receiptStatus === 'partial_return') {
+    return order.returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
+  }
   if (order.receiptStatus === 'received_with_variance') {
     const rec = order.lineReceivedBoxQty ?? order.allocatedReceivedBoxQty
-    return rec === 0 ? 'rejected' : 'partial_return'
+    if (rec === 0) return 'rejected'
+    return order.returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
   }
   if (order.pickupStatus === 'picked_up') return 'in_transit'
   return 'pending_pickup'
@@ -182,11 +187,19 @@ export function OrdersPage({
     order: PactaContractOrderItem,
     mode: ReceiptModalMode,
   ) => {
+    const batch = batches.find((b) => b.id === order.dispatchBatchId)
+    const line = batch?.lines.find((l) => l.id === order.fulfillmentLineId)
+    const hasSaleContract =
+      order.contractDirection === 'sale' ||
+      Boolean(line?.allocations.some((a) => a.contractDirection === 'sale' && a.folioContractId))
     setReceiptTarget({
       mode,
       fulfillmentLineId: order.fulfillmentLineId,
       dispatchBatchId: order.dispatchBatchId,
       batchCode: order.batchCode,
+      businessType: order.businessType,
+      contractDirection: order.contractDirection,
+      hasSaleContract,
       productName: order.productName,
       packageUnit: order.packageUnit,
       orderedBoxQty: order.lineOrderedBoxQty ?? order.allocatedOrderedBoxQty,
@@ -908,7 +921,8 @@ export function OrdersPage({
                 key: 'status',
                 title: '状态',
                 width: 'status',
-                minWidth: 108,
+                pixelWidth: 184,
+                minWidth: 168,
                 filterType: 'enum',
                 getValue: ({ statusKey }) => ORDER_STATUS_LABELS[statusKey],
                 filterActive: statusFilter.length > 0,
@@ -930,14 +944,14 @@ export function OrdersPage({
                   const { order, statusKey } = row
                   const showClaimShortcut =
                     Boolean(onOpenVariances) &&
-                    (statusKey === 'partial_return' || statusKey === 'rejected')
+                    (statusKey === 'partial_receipt' || statusKey === 'partial_return' || statusKey === 'rejected')
                   return (
                     <div className="pacta-cell-stack">
                       <MicroStatus
                         tone={
                           statusKey === 'received'
                             ? 'ok'
-                            : statusKey === 'partial_return'
+                            : statusKey === 'partial_receipt' || statusKey === 'partial_return'
                               ? 'warning'
                               : statusKey === 'rejected'
                                 ? 'danger'
@@ -948,13 +962,15 @@ export function OrdersPage({
                       >
                         {statusKey === 'received'
                           ? '足额实收'
-                          : statusKey === 'partial_return'
-                            ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
-                            : statusKey === 'rejected'
-                              ? '整单拒收'
-                              : statusKey === 'in_transit'
-                                ? '在途待收'
-                                : '待排车'}
+                          : statusKey === 'partial_receipt'
+                            ? `部分签收 (短少 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                            : statusKey === 'partial_return'
+                              ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                              : statusKey === 'rejected'
+                                ? '整单拒收'
+                                : statusKey === 'in_transit'
+                                  ? '在途待收'
+                                  : '待排车'}
                       </MicroStatus>
                       {showClaimShortcut ? (
                         <TextAction
@@ -1213,6 +1229,13 @@ export function OrdersPage({
                         label: '足额实收',
                         icon: <CheckCircle2 size={14} aria-hidden="true" />,
                         onSelect: () => openReceiptModalForOrder(contract, order, 'full_receipt'),
+                      },
+                      {
+                        key: 'partial-receipt',
+                        group: '签收与调度',
+                        label: '部分签收',
+                        icon: <PackageMinus size={14} aria-hidden="true" />,
+                        onSelect: () => openReceiptModalForOrder(contract, order, 'partial_receipt'),
                       },
                       {
                         key: 'partial-return',

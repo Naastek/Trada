@@ -914,24 +914,34 @@ function evaluateUnitPricing(
   const saleBasis: QuotaDeductionBasis = saleContract?.quotaDeductionBasis ?? 'auto_direction'
 
   // Purchase costing precedence:
-  // 1. Explicit `damaged_loss` ALWAYS retains full pickup qty/cost (even when contract purchaseBasis is `received` or whole-order rejected).
+  // 1. Explicit `partial_receipt` or `damaged_loss` ALWAYS retains full pickup qty/cost (even when contract purchaseBasis is `received` or whole-order rejected).
   // 2. Explicit `reusable` ALWAYS follows received qty so re-dispatch never double-counts purchase cost.
   // 3. `null` (full receipt or legacy `received_with_variance` rows) preserves original purchaseBasis behavior.
+  const isDamagedLoss =
+    item.receiptStatus === 'partial_receipt' || item.returnDisposition === 'damaged_loss'
+  const isExplicitPartialOrReject =
+    item.receiptStatus === 'partial_receipt' ||
+    item.receiptStatus === 'partial_return' ||
+    item.receiptStatus === 'rejected'
   const purchasePricingBoxQty =
-    isReceived && item.returnDisposition === 'damaged_loss'
+    isReceived && isDamagedLoss
       ? pickupDec
       : isReceived && item.returnDisposition === 'reusable' && receivedDec !== null
         ? receivedDec
         : purchaseBasis === 'received' && receivedDec !== null
           ? receivedDec
           : pickupDec
-  // Sale defaults to ordered qty while in transit, and customer received qty once received; switches to pickup qty if `outbound`.
+  // Sale revenue MUST stay 100% consistent with customer AR valuation (`arApSourceValuation.ts`):
+  // whenever partial_receipt / partial_return / rejected is confirmed, customer revenue uses received qty;
+  // otherwise defaults to ordered qty while in transit, received qty once received, or pickup qty if `outbound`.
   const salePricingBoxQty =
-    saleBasis === 'outbound'
-      ? pickupDec
-      : receivedDec !== null
-        ? receivedDec
-        : orderedDec
+    isReceived && isExplicitPartialOrReject && receivedDec !== null
+      ? receivedDec
+      : saleBasis === 'outbound'
+        ? pickupDec
+        : receivedDec !== null
+          ? receivedDec
+          : orderedDec
 
   const purchaseQuote = purchaseContract
     ? matchContractQuoteForFulfillment(
@@ -979,7 +989,7 @@ function evaluateUnitPricing(
 
   // Execution display quantity must remain positive (DB check constraint quantity > 0).
   const preferredDisplayQty =
-    saleContract && isReceived && receivedDec && receivedDec.isGreaterThan(ZERO) && saleBasis !== 'outbound'
+    saleContract && isReceived && receivedDec && receivedDec.isGreaterThan(ZERO) && (isExplicitPartialOrReject || saleBasis !== 'outbound')
       ? receivedDec
       : pickupDec.isGreaterThan(ZERO)
         ? pickupDec

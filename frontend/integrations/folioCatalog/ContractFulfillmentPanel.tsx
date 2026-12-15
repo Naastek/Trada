@@ -37,6 +37,13 @@ function orderStatusLabel(item: ContractFulfillmentOrderItem): { label: string; 
   ) {
     return { label: '整单拒收', tone: 'danger' }
   }
+  if (
+    item.receiptStatus === 'partial_receipt'
+    || ((item.receiptStatus === 'partial_return' || item.receiptStatus === 'received_with_variance')
+      && item.returnDisposition === 'damaged_loss')
+  ) {
+    return { label: '部分签收', tone: 'warning' }
+  }
   if (item.receiptStatus === 'partial_return' || item.receiptStatus === 'received_with_variance') {
     return { label: '部分退货', tone: 'warning' }
   }

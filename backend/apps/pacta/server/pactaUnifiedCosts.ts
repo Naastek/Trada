@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, QueryResultRow } from 'pg'
 import {
   acquireCanonicalSourceAndBatchLocks,
+  allocateFenByWeights,
   computeBusinessCostOrderAllocations,
   findExecutionIdsForBusinessCost,
   formatFenToMoney,
@@ -15,6 +16,7 @@ import {
   type BusinessCostAllocationScope,
   type BusinessCostBorneBy,
   type BusinessCostCurrency,
+  type BusinessCostWeightSource,
   type ComputedOrderAllocationRow,
 } from '@trada/core-db/pacta-fulfillment'
 import {
@@ -118,6 +120,7 @@ export interface PactaBusinessExpenseView {
   estimatedAmount: string | null
   actualAmount: string | null
   offsetAmount: string | null
+  claimDeductionAmount?: string | null
   effectiveAmount: string | null
   /** Sum of visible order allocations within the caller's authorized scope */
   scopedAllocatedTotal: string | null
@@ -297,7 +300,15 @@ async function loadRicherToFolioGroupMap(client: Queryable): Promise<Map<string,
   return map
 }
 
-async function resolvePayeePartyId(
+export interface PactaApplyClaimDeductionInput {
+  deductionAmount: string | number
+  occurredOn: string
+  reason: string
+  fulfillmentLineId?: string | null
+  notes?: string
+}
+
+export async function resolvePayeePartyId(
   client: Queryable,
   rawId: string | null | undefined,
 ): Promise<string | null> {
@@ -366,7 +377,7 @@ async function resolvePayeePartyId(
   throw new HttpError(400, '所选收款服务商不存在')
 }
 
-async function resolveOwnEntityId(
+export async function resolveOwnEntityId(
   client: Queryable,
   rawId: string | null | undefined,
 ): Promise<string | null> {
@@ -1015,8 +1026,15 @@ export class PactaUnifiedCostService {
 
     const [entriesRows, allocRows, contractRows, projRows, richerToFolioGroup] = await Promise.all([
       this.pool
-        .query<QueryResultRow & { cost_item_id: string; entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>(
-          `SELECT cost_item_id, entry_type, amount
+        .query<
+          QueryResultRow & {
+            cost_item_id: string
+            entry_type: 'estimate' | 'actual' | 'offset'
+            amount: string
+            idempotency_key?: string | null
+          }
+        >(
+          `SELECT cost_item_id, entry_type, amount, idempotency_key
            FROM public.other_cost_entries
            WHERE cost_item_id IN (${ph})
            ORDER BY created_at ASC`,
@@ -1182,7 +1200,10 @@ export class PactaUnifiedCostService {
       }
     }
 
-    const entriesByItem = new Map<string, Array<{ entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>>()
+    const entriesByItem = new Map<
+      string,
+      Array<{ entry_type: 'estimate' | 'actual' | 'offset'; amount: string; idempotency_key?: string | null }>
+    >()
     for (const e of entriesRows) {
       const list = entriesByItem.get(e.cost_item_id) ?? []
       list.push(e)
@@ -1343,11 +1364,17 @@ export class PactaUnifiedCostService {
       let estFen = 0n
       let actFen = 0n
       let offFen = 0n
+      let claimDedFen = 0n
       for (const e of entries) {
         const fen = parseMoneyToFen(e.amount)
         if (e.entry_type === 'estimate') estFen += fen
         else if (e.entry_type === 'actual') actFen += fen
-        else if (e.entry_type === 'offset') offFen += fen
+        else if (e.entry_type === 'offset') {
+          offFen += fen
+          if (typeof e.idempotency_key === 'string' && e.idempotency_key.includes(':claim')) {
+            claimDedFen += fen
+          }
+        }
       }
       const effectiveFen = estFen + actFen - offFen
       const status: 'estimated' | 'actual' | 'reconciled' =
@@ -1443,6 +1470,7 @@ export class PactaUnifiedCostService {
         estimatedAmount: isScopeTruncated ? null : formatFenToMoney(estFen),
         actualAmount: isScopeTruncated ? null : formatFenToMoney(actFen),
         offsetAmount: isScopeTruncated ? null : formatFenToMoney(offFen),
+        claimDeductionAmount: isScopeTruncated ? null : formatFenToMoney(claimDedFen),
         effectiveAmount: isScopeTruncated ? null : formatFenToMoney(effectiveFen),
         scopedAllocatedTotal:
           visibleAllocs.length > 0
@@ -2357,6 +2385,227 @@ export class PactaUnifiedCostService {
         })
         const nextExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
         await refreshUnsealedSnapshotsForExecutions(client, [...new Set([...prevExecIds, ...nextExecIds])])
+      }
+    })
+
+    return this.getBusinessExpense(actor, costItemId)
+  }
+
+  /**
+   * Channel A: Apply a cargo-damage claim deduction directly against a company-borne payable
+   * logistics/freight expense (`other_cost_items` + `other_cost_entries` offset entry).
+   * Strictly validates `0 < deductionAmount <= current remaining net payable` so payables never go negative.
+   */
+  async applyDamageClaimDeduction(
+    actor: PactaActor,
+    costItemId: string,
+    input: PactaApplyClaimDeductionInput,
+  ): Promise<PactaBusinessExpenseView> {
+    if (!hasPactaPermission(actor, 'pacta.contracts.write')) {
+      throw new HttpError(403, '没有登记物流费用货损扣减的权限')
+    }
+    const deductionFen = requirePositiveMoneyFen(input.deductionAmount, '货损扣减金额')
+    const occurredOn = requireDate(input.occurredOn, '扣减发生日期')
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
+    if (!reason || reason.length > 500) {
+      throw new HttpError(400, '请填写货损扣减原因（1~500字）')
+    }
+    const extraNotes = (input.notes ?? '').trim().slice(0, 300)
+    const entryNotes = `[货损扣减] ${reason}${extraNotes ? `；${extraNotes}` : ''}`.slice(0, 500)
+
+    await this.store.withTransaction(async (client) => {
+      await acquireCanonicalSourceAndBatchLocks(client, [{ sourceType: 'other_cost_item', sourceId: costItemId }])
+
+      const item = (
+        await client.query<QueryResultRow>(
+          `SELECT * FROM public.other_cost_items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+          [costItemId],
+        )
+      ).rows[0]
+      if (!item) throw new HttpError(404, '业务费用记录不存在或已删除')
+
+      await assertActorCanAccessBusinessCostFully(client, actor, costItemId, '对该费用执行货损扣减')
+
+      if (String(item.borne_by ?? 'company') !== 'company') {
+        throw new HttpError(400, '仅我方承担的应付物流/业务费用支持直接做货损索赔扣减')
+      }
+
+      const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
+      if (lock.locked) {
+        throw new HttpError(409, lock.reason ?? '该费用已进入财务对账或核销锁定，无法直接扣减运费')
+      }
+
+      const closedLock = await inspectBusinessCostClosedPeriod(client, {
+        occurredOn,
+        currency: String(item.currency),
+        ownEntityId: item.own_entity_id ? String(item.own_entity_id) : null,
+        payeePartyId: item.payee_party_id ? String(item.payee_party_id) : null,
+        dealIds: item.deal_id ? [String(item.deal_id)] : [],
+        contractIds: item.contract_id ? [String(item.contract_id)] : [],
+      })
+      if (closedLock.locked) {
+        throw new HttpError(409, closedLock.reason ?? '扣减发生日期所属期间已关账，禁止修改')
+      }
+
+      const entryCols = await safeCoreTableColumns(client, 'public', 'other_cost_entries')
+      const entries = (
+        await client.query<
+          QueryResultRow & {
+            id: string
+            entry_type: string
+            amount: string
+            idempotency_key: string | null
+            reversal_of_entry_id?: string | null
+          }
+        >(
+          `SELECT id, entry_type, amount, idempotency_key
+                  ${entryCols.has('reversal_of_entry_id') ? ', reversal_of_entry_id' : ''}
+           FROM public.other_cost_entries
+           WHERE cost_item_id = $1
+           ORDER BY created_at ASC, id ASC`,
+          [costItemId],
+        )
+      ).rows
+      const { netActualFen, effectiveFen } = summarizeBusinessCostEntries(entries)
+      if (effectiveFen <= 0n) {
+        throw new HttpError(400, '该笔费用当前剩余净应付为 0.00，无法继续扣减；余款请登记独立应收物流赔款')
+      }
+      if (deductionFen > effectiveFen) {
+        throw new HttpError(
+          400,
+          `货损扣减金额（${formatFenToMoney(deductionFen)}）不能超过该笔费用当前剩余净应付（${formatFenToMoney(effectiveFen)}）；超出运费的余款请在「货损与扣款」登记独立应收物流赔款`,
+        )
+      }
+
+      const nextEffectiveFen = effectiveFen - deductionFen
+      const opKey = `pacta-bc-claim:${costItemId}:${Date.now()}:${randomUUID().slice(0, 8)}`
+      const entryId = randomUUID()
+      const idemKey = netActualFen > 0n ? `${opKey}:act_offset:claim` : `${opKey}:est_offset:claim`
+      await client.query(
+        `INSERT INTO public.other_cost_entries (
+           id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+         ) VALUES ($1,$2,'offset',$3,$4,$5,$6,$7)`,
+        [entryId, costItemId, formatFenToMoney(deductionFen), occurredOn, entryNotes, actor.authUserId, idemKey],
+      )
+
+      const extAmtFen = item.external_shared_amount != null ? parseMoneyToFen(item.external_shared_amount) : 0n
+      const nextGrossFen = nextEffectiveFen + (extAmtFen > 0n ? extAmtFen : 0n)
+      await client.query(
+        `UPDATE public.other_cost_items
+         SET gross_amount = $2,
+             updated_at = now()
+         WHERE id = $1`,
+        [costItemId, formatFenToMoney(nextGrossFen)],
+      )
+
+      const allocationScope = String(item.allocation_scope ?? 'contract_only')
+      if (allocationScope === 'order_allocated') {
+        const prevExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
+        const existingAllocs = (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              dispatch_batch_id: string | null
+              fulfillment_line_id: string | null
+              legacy_execution_id: string | null
+              weight_ton: string | null
+              weight_source: string
+              allocated_amount: string
+              is_manual_override: boolean
+            }
+          >(
+            `SELECT id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id,
+                    weight_ton, weight_source, allocated_amount, is_manual_override
+             FROM public.other_cost_order_allocations
+             WHERE cost_item_id = $1
+             ORDER BY id ASC`,
+            [costItemId],
+          )
+        ).rows
+
+        if (existingAllocs.length > 0) {
+          // Proportionally reduce allocations so total allocated matches nextEffectiveFen exactly.
+          // If a specific fulfillmentLineId was targeted and has enough allocated share, deduct from it first;
+          // otherwise allocate the new net total proportionally across existing shares.
+          const targetLineId = input.fulfillmentLineId?.trim() || null
+          const currentByAllocId = new Map<string, bigint>()
+          let totalCurrentFen = 0n
+          for (const a of existingAllocs) {
+            const fen = parseMoneyToFen(a.allocated_amount)
+            currentByAllocId.set(a.id, fen)
+            totalCurrentFen += fen
+          }
+
+          const nextShareByAllocId = new Map<string, bigint>()
+          const targetAlloc = targetLineId
+            ? existingAllocs.find((a) => a.fulfillment_line_id === targetLineId)
+            : undefined
+          if (targetAlloc && (currentByAllocId.get(targetAlloc.id) ?? 0n) >= deductionFen && totalCurrentFen === effectiveFen) {
+            for (const a of existingAllocs) {
+              const prev = currentByAllocId.get(a.id) ?? 0n
+              nextShareByAllocId.set(a.id, a.id === targetAlloc.id ? prev - deductionFen : prev)
+            }
+          } else {
+            const weights = existingAllocs.map((a) => {
+              const prev = currentByAllocId.get(a.id) ?? 0n
+              return { key: a.id, weight: prev > 0n ? prev : 1n }
+            })
+            const allocated = allocateFenByWeights(nextEffectiveFen, weights)
+            for (const a of existingAllocs) {
+              nextShareByAllocId.set(a.id, allocated.get(a.id) ?? 0n)
+            }
+          }
+
+          const computedRows: Array<{
+            key: string
+            dispatchBatchId: string | null
+            fulfillmentLineId: string | null
+            legacyExecutionId: string | null
+            weightTon: string | null
+            weightSource: BusinessCostWeightSource
+            allocatedAmount: string
+            allocatedFen: bigint
+            isManualOverride: boolean
+          }> = []
+          for (const a of existingAllocs) {
+            const nextFen = nextShareByAllocId.get(a.id) ?? 0n
+            const nextAmt = formatFenToMoney(nextFen)
+            await client.query(
+              `UPDATE public.other_cost_order_allocations
+               SET allocated_amount = $2, updated_at = now()
+               WHERE id = $1`,
+              [a.id, nextAmt],
+            )
+            computedRows.push({
+              key: a.fulfillment_line_id ?? a.legacy_execution_id ?? a.id,
+              dispatchBatchId: a.dispatch_batch_id,
+              fulfillmentLineId: a.fulfillment_line_id,
+              legacyExecutionId: a.legacy_execution_id,
+              weightTon: a.weight_ton,
+              weightSource: (a.weight_source || 'received_tonnage') as BusinessCostWeightSource,
+              allocatedAmount: nextAmt,
+              allocatedFen: nextFen,
+              isManualOverride: Boolean(a.is_manual_override),
+            })
+          }
+
+          const nextTargets = await buildLedgerTargets(
+            client,
+            computedRows,
+            item.deal_id ? String(item.deal_id) : null,
+          )
+          await recordBusinessCostAllocationLedgerDiffs(client, {
+            costItemId,
+            currency: toBusinessCostCurrency(item.currency),
+            effectiveMonth: occurredOn.slice(0, 7),
+            entryKind: 'reallocation',
+            idempotencyKey: opKey,
+            sourceEntryId: entryId,
+            nextTargets,
+          })
+          const nextExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
+          await refreshUnsealedSnapshotsForExecutions(client, [...new Set([...prevExecIds, ...nextExecIds])])
+        }
       }
     })
 

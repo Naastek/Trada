@@ -1076,4 +1076,213 @@ describe('CostsVariancesPage & InvoiceSubmissionComposer unified expenses', () =
     await screen.findByRole('button', { name: '刷新' })
     expect(screen.queryByRole('button', { name: /沙盘|工作流/ })).not.toBeInTheDocument()
   })
+
+  it('supports Channel A freight damage claim deduction and Channel B standalone carrier claim with PG-aligned enums', async () => {
+    const user = userEvent.setup()
+    const freightExpense: PactaBusinessExpenseView = {
+      id: 'exp-freight-1',
+      code: 'BC-202608-001',
+      referenceNo: 'SF-8899',
+      costType: 'freight',
+      label: '上海至昆山冷链运费',
+      allocationScope: 'order_allocated',
+      allocationBasis: 'auto_tonnage',
+      borneBy: 'company',
+      currency: 'CNY',
+      dealId: 'deal-1',
+      dealName: '正新主线业务',
+      deals: [{ dealId: 'deal-1', dealCode: 'D-001', dealName: '正新主线业务', customerGroupId: 'grp-zx' }],
+      ownEntityId: 'own-hw',
+      ownEntityName: '恒伟实创（上海）',
+      payeePartyId: 'carrier-1',
+      payeePartyName: '顺丰冷运有限公司',
+      periodStart: null,
+      periodEnd: null,
+      expectedPaymentDate: '2026-08-30',
+      externalTonnageNote: null,
+      notes: '',
+      status: 'actual',
+      grossAmount: '3000.00',
+      externalSharedTonnage: null,
+      externalSharedAmount: null,
+      estimatedAmount: '0.00',
+      actualAmount: '3000.00',
+      offsetAmount: '0.00',
+      claimDeductionAmount: '0.00',
+      effectiveAmount: '3000.00',
+      scopedAllocatedTotal: '3000.00',
+      orderAllocations: [
+        {
+          id: 'alloc-1',
+          dispatchBatchId: 'batch-1',
+          batchCode: 'PD-000501',
+          fulfillmentLineId: 'line-1',
+          productName: '紫维艺起酥油',
+          customerGroupId: 'grp-zx',
+          weightTon: '1.600',
+          weightSource: 'received_tonnage',
+          allocatedAmount: '3000.00',
+          isManualOverride: false,
+        },
+      ],
+      contracts: [],
+      financeStatus: {
+        reconciliationStatus: 'unreconciled',
+        invoiceStatus: 'uninvoiced',
+        settlementStatus: 'unsettled',
+        isLocked: false,
+      },
+      isScopeTruncated: false,
+      canEdit: true,
+      editBlockedReason: null,
+      createdAt: '2026-08-10T02:00:00.000Z',
+      updatedAt: '2026-08-10T02:00:00.000Z',
+    }
+
+    vi.spyOn(api, 'listBusinessExpenses').mockResolvedValue({ items: [freightExpense] })
+    vi.spyOn(api, 'listVariances').mockResolvedValue({
+      candidates: [
+        {
+          fulfillmentLineId: 'line-1',
+          executionId: 'exec-1',
+          dispatchBatchId: 'batch-1',
+          batchCode: 'PD-000501',
+          vehicleGroupCode: 'PV-000501',
+          productName: '紫维艺起酥油',
+          packageUnit: '箱',
+          pickupBoxQty: 100,
+          receivedBoxQty: 80,
+          varianceBoxQty: 20,
+          varianceReason: '途中短少',
+          receiptStatus: 'partial_receipt',
+          returnDisposition: 'damaged_loss',
+          actualReceivedDate: '2026-08-12',
+          purchaseContractId: 'lc-p1',
+          purchaseContractNumber: 'P-2026-01',
+          saleContractId: 'lc-s1',
+          saleContractNumber: 'S-2026-01',
+          dealId: 'deal-1',
+          ownEntityId: 'own-hw',
+          suggestedCarrierPartyId: 'carrier-1',
+          suggestedCarrierName: '顺丰冷运有限公司',
+          linkedFreightExpenses: [
+            {
+              costItemId: 'exp-freight-1',
+              code: 'BC-202608-001',
+              label: '上海至昆山冷链运费',
+              payeePartyId: 'carrier-1',
+              payeePartyName: '顺丰冷运有限公司',
+              ownEntityId: 'own-hw',
+              currency: 'CNY',
+              effectiveAmount: '3000.00',
+              canEdit: true,
+            },
+          ],
+          resolvedAmountItemId: null,
+        },
+      ],
+      amountItems: [],
+      contracts: [
+        { id: 'lc-p1', contractNumber: 'P-2026-01', title: '采购合同', direction: 'purchase' },
+      ],
+      carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }],
+      ownEntities: [{ id: 'own-hw', name: '恒伟实创（上海）' }],
+    })
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: sampleContracts })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: sampleBatches })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] })
+    vi.spyOn(api, 'listVehicleFreight').mockResolvedValue({
+      vehicleGroups: [],
+      carriers: [{ id: 'carrier-1', name: '顺丰冷运有限公司' }],
+    })
+    const deductSpy = vi.spyOn(api, 'applyBusinessExpenseClaimDeduction').mockResolvedValue({
+      item: { ...freightExpense, effectiveAmount: '1800.00', claimDeductionAmount: '1200.00' },
+    })
+    const createVarianceSpy = vi.spyOn(api, 'createVariance').mockResolvedValue({
+      item: {
+        id: 'cai-1',
+        claimTargetKind: 'carrier',
+        contractId: null,
+        contractNumber: null,
+        partyId: 'carrier-1',
+        partyName: '顺丰冷运有限公司',
+        ownEntityId: 'own-hw',
+        ownEntityName: '恒伟实创（上海）',
+        dealId: 'deal-1',
+        dealName: '正新主线业务',
+        executionId: 'exec-1',
+        fulfillmentLineId: 'line-1',
+        amountType: 'penalty',
+        financialEffect: 'increase_receivable',
+        amount: '800.00',
+        currency: 'CNY',
+        occurredOn: '2026-08-12',
+        expectedPaymentDate: null,
+        status: 'expected',
+        reason: '运费抵扣后向顺丰冷运追偿',
+        notes: '',
+        createdAt: '2026-08-12T00:00:00.000Z',
+      },
+    })
+
+    const { rerender } = render(
+      <CostsVariancesPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        activeTab="claims"
+        onTabChange={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // Channel A: Click 运费扣减 from待定损货损索赔待办
+    const deductBtn = await screen.findByRole('button', { name: '运费扣减' })
+    await user.click(deductBtn)
+    const deductDialog = await screen.findByRole('dialog', { name: /物流费用货损索赔扣减/ })
+    await user.type(within(deductDialog).getByLabelText(/货损扣减金额/), '1200')
+    await user.click(within(deductDialog).getByRole('button', { name: '确认扣减物流费' }))
+    await waitFor(() => {
+      expect(deductSpy).toHaveBeenCalledWith(
+        'exp-freight-1',
+        expect.objectContaining({
+          deductionAmount: '1200',
+          fulfillmentLineId: 'line-1',
+        }),
+      )
+    })
+
+    // Channel B: Click 登记赔付 / 扣款 -> defaults to 向物流承运商索赔 with PG-aligned enum options
+    rerender(
+      <CostsVariancesPage
+        actor={fullActor}
+        catalog={sampleCatalog}
+        activeTab="claims"
+        onTabChange={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+    await user.click(await screen.findByRole('button', { name: '登记赔付 / 扣款' }))
+    const claimDialog = await screen.findByRole('dialog', { name: '登记货损 / 差额与赔付' })
+    expect(within(claimDialog).getByRole('combobox', { name: '选择物流承运商 / 索赔对象' })).toHaveAttribute('data-choice-value', 'carrier-1')
+    expect(within(claimDialog).getByRole('combobox', { name: '选择我方收款主体' })).toHaveAttribute('data-choice-value', 'own-hw')
+    await user.click(within(claimDialog).getByRole('combobox', { name: '选择差额类型' }))
+    await user.click(await screen.findByRole('option', { name: /违约金 \/ 扣款/ }))
+    await user.type(within(claimDialog).getByLabelText('金额'), '800')
+    await user.click(within(claimDialog).getByRole('button', { name: '保存应收物流赔款' }))
+
+    await waitFor(() => {
+      expect(createVarianceSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          claimTargetKind: 'carrier',
+          contractId: null,
+          partyId: 'carrier-1',
+          ownEntityId: 'own-hw',
+          fulfillmentLineId: 'line-1',
+          amountType: 'penalty',
+          financialEffect: 'increase_receivable',
+          amount: '800',
+        }),
+      )
+    })
+  })
 })

@@ -34,6 +34,7 @@ export {
   type PactaOrderLineInput,
   type PactaPickupStatus,
   type PactaReceiptFileSummary,
+  type PactaReceiptMode,
   type PactaReceiptStatus,
   type PactaReturnDisposition,
   type PactaShipFromWarehouseKind,
@@ -51,6 +52,7 @@ export * from './arApBridge.js'
 export {
   BUSINESS_COST_TYPES,
   acquireCanonicalSourceAndBatchLocks,
+  allocateFenByWeights,
   computeBusinessCostOrderAllocations,
   findExecutionIdsForBusinessCost,
   formatFenToMoney,

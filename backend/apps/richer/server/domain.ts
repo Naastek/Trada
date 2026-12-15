@@ -360,7 +360,11 @@ export type ContractAmountEffect = 'increase_receivable' | 'decrease_receivable'
 export type ContractAmountStatus = 'expected' | 'confirmed' | 'received' | 'paid'
 export type ContractAmountItem = {
   id: string
-  contractId: string
+  contractId: string | null
+  partyId?: string | null
+  ownEntityId?: string | null
+  dealId?: string | null
+  fulfillmentLineId?: string | null
   legalEventId: string | null
   executionId: string | null
   settlementPeriodId: string | null
@@ -442,6 +446,7 @@ export type OtherCostEntry = {
   sourceStatementId?: string | null
   sourceStatementRevision?: number | null
   reversalOfEntryId?: string | null
+  idempotencyKey?: string | null
   notes: string
   createdByAuthUserId: string
   createdAt: string

@@ -491,7 +491,7 @@ type OtherCostContractRow = QueryResultRow & {
 
 type ContractAmountItemRow = QueryResultRow & {
   id: string
-  contract_id: string
+  contract_id: string | null
   execution_id: string | null
   amount_type: string
   financial_effect: string
@@ -2528,7 +2528,7 @@ async function fetchBoundedNeighborhood(
     for (const r of rows) {
       bundle.amountItems.set(r.id, r)
       amountItemIds.add(r.id)
-      contractIds.add(r.contract_id)
+      if (r.contract_id) contractIds.add(r.contract_id)
       if (r.execution_id) executionIds.add(r.execution_id)
     }
   }
@@ -2621,7 +2621,7 @@ async function fetchBoundedNeighborhood(
     } else if (preloadedAnchor.anchorType === 'contract_amount_item') {
       bundle.amountItems.set(preloadedAnchor.row.id, preloadedAnchor.row)
       amountItemIds.add(preloadedAnchor.row.id)
-      contractIds.add(preloadedAnchor.row.contract_id)
+      if (preloadedAnchor.row.contract_id) contractIds.add(preloadedAnchor.row.contract_id)
       if (preloadedAnchor.row.execution_id) executionIds.add(preloadedAnchor.row.execution_id)
     } else if (preloadedAnchor.anchorType === 'statement') {
       bundle.statements.set(preloadedAnchor.row.id, preloadedAnchor.row)
@@ -4591,7 +4591,12 @@ function buildEdgesForNodes(ctx: BuildContext, allNodes: Map<string, LineageNode
   // Contract Amount Items -> Execution / Contract
   for (const item of ctx.bundle.amountItems.values()) {
     const itemNode = pubId('contract_amount_item', item.id)
-    const srcNode = item.execution_id ? pubId('execution', item.execution_id) : pubId('contract', item.contract_id)
+    const srcNode = item.execution_id
+      ? pubId('execution', item.execution_id)
+      : item.contract_id
+        ? pubId('contract', item.contract_id)
+        : null
+    if (!srcNode) continue
     const m = isNodeMasked(srcNode) || isNodeMasked(itemNode)
     addEdge({
       id: makeEdgeId('src_amount_item', srcNode, itemNode, undefined, m),

@@ -360,7 +360,9 @@ function evaluateExecutionSide(input: {
       const receivedQty = parseOptionalDec(liveReceivedRaw, { nonNegative: true })
       const purchaseBasis = contract.quota_deduction_basis ?? 'auto_direction'
 
-      if (isReceiptConfirmed && exec.pacta_return_disposition === 'damaged_loss') {
+      const isDamagedLoss =
+        exec.pacta_receipt_status === 'partial_receipt' || exec.pacta_return_disposition === 'damaged_loss'
+      if (isReceiptConfirmed && isDamagedLoss) {
         confirmedBoxQty = pickupQty
       } else if (isReceiptConfirmed && exec.pacta_return_disposition === 'reusable') {
         confirmedBoxQty = receivedQty
@@ -510,14 +512,24 @@ export async function loadBillableSourceValuations(
     pactaAllocCols.has('allocated_received_box_qty') &&
     pactaAllocCols.has('allocated_pickup_box_qty')
 
-  // Track contract_amount_items already reflected by execution received quantity variance (prevent double deduction!)
-  const reflectedAmountItemIds = new Set<string>()
+  // Track executions linked to variance_resolved_amount_item_id so we ONLY skip contract_amount_items
+  // whose reduction is ALREADY reflected by execution received quantity (never skipping carrier claims,
+  // increase_receivable, or damaged_loss / partial_receipt supplier deductions!).
+  const varianceReflectedExecByItemId = new Map<
+    string,
+    {
+      saleContractId: string | null
+      purchaseContractId: string | null
+      purchaseSettledByReceived: boolean
+    }
+  >()
 
   // 1. Executions -> execution_sale (receivable) & execution_purchase (payable)
   const needExecutions =
     !filter.sourceType ||
     filter.sourceType === 'execution_sale' ||
-    filter.sourceType === 'execution_purchase'
+    filter.sourceType === 'execution_purchase' ||
+    filter.sourceType === 'contract_amount_item'
 
   if (needExecutions && execCols.size > 0) {
     const execRows = (
@@ -568,12 +580,6 @@ export async function loadBillableSourceValuations(
       )
     ).rows
 
-    for (const e of execRows) {
-      if (e.variance_resolved_amount_item_id) {
-        reflectedAmountItemIds.add(e.variance_resolved_amount_item_id)
-      }
-    }
-
     const contractRows = (
       await client.query<QueryResultRow & ContractPricingRow>(
         `SELECT lc.id AS contract_id, lc.folio_contract_id, lc.deal_id, lc.direction,
@@ -586,6 +592,21 @@ export async function loadBillableSourceValuations(
       )
     ).rows
     const contractMap = new Map(contractRows.map((c) => [c.contract_id, c]))
+
+    for (const e of execRows) {
+      if (!e.variance_resolved_amount_item_id) continue
+      const isDamagedLoss =
+        e.pacta_receipt_status === 'partial_receipt' || e.pacta_return_disposition === 'damaged_loss'
+      const purchaseContract = e.purchase_contract_id ? contractMap.get(e.purchase_contract_id) : undefined
+      const purchaseBasis = purchaseContract?.quota_deduction_basis ?? 'auto_direction'
+      const purchaseSettledByReceived =
+        !isDamagedLoss && (e.pacta_return_disposition === 'reusable' || purchaseBasis === 'received')
+      varianceReflectedExecByItemId.set(e.variance_resolved_amount_item_id, {
+        saleContractId: e.sale_contract_id,
+        purchaseContractId: e.purchase_contract_id,
+        purchaseSettledByReceived,
+      })
+    }
 
     const revCols = await getTableColumns(client, 'public', 'legal_contract_revisions')
     const revisionRows =
@@ -1079,22 +1100,28 @@ export async function loadBillableSourceValuations(
     }
   }
 
-  // 3. Contract amount items (receivable / payable adjustments, excluding variance items already deducted via execution qty)
+  // 3. Contract amount items (contract adjustments & independent carrier/logistics damage claims)
   if (!filter.sourceType || filter.sourceType === 'contract_amount_item') {
     const itemCols = await getTableColumns(client, 'public', 'contract_amount_items')
     if (itemCols.size > 0) {
       const hasSoftDeleteItems = itemCols.has('deleted_at')
+      const hasPartyCol = itemCols.has('party_id')
+      const hasOwnEntityCol = itemCols.has('own_entity_id')
+      const hasDealCol = itemCols.has('deal_id')
+      const hasFulfillmentLineCol = itemCols.has('fulfillment_line_id')
+      const hasCreatedByCol = itemCols.has('created_by_auth_user_id')
       const itemRows = (
         await client.query<
           QueryResultRow & {
             id: string
-            contract_id: string
+            contract_id: string | null
             folio_contract_id: string | null
             deal_id: string | null
             own_entity_id: string | null
-            party_id: string
+            party_id: string | null
             customer_title_id: string | null
             owner_auth_user_id: string | null
+            fulfillment_line_id: string | null
             financial_effect: string
             amount: string
             currency: string
@@ -1104,22 +1131,41 @@ export async function loadBillableSourceValuations(
             status: string
           }
         >(
-          `SELECT cai.id, cai.contract_id, lc.folio_contract_id, lc.deal_id,
-                  lc.own_entity_id, lc.party_id, lc.customer_title_id,
-                  COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id) AS owner_auth_user_id,
+          `SELECT cai.id,
+                  cai.contract_id,
+                  lc.folio_contract_id,
+                  ${hasDealCol ? 'COALESCE(cai.deal_id, lc.deal_id)' : 'lc.deal_id'} AS deal_id,
+                  ${hasOwnEntityCol ? 'COALESCE(cai.own_entity_id, lc.own_entity_id)' : 'lc.own_entity_id'} AS own_entity_id,
+                  ${hasPartyCol ? 'COALESCE(cai.party_id, lc.party_id)' : 'lc.party_id'} AS party_id,
+                  lc.customer_title_id,
+                  ${hasCreatedByCol ? 'COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id, cai.created_by_auth_user_id)' : 'COALESCE(lc.owner_auth_user_id, td.owner_auth_user_id)'} AS owner_auth_user_id,
+                  ${hasFulfillmentLineCol ? 'cai.fulfillment_line_id' : 'NULL::text AS fulfillment_line_id'},
                   cai.financial_effect, cai.amount, cai.currency,
                   cai.occurred_on, cai.expected_payment_date, cai.reason, cai.status
            FROM contract_amount_items cai
-           JOIN legal_contracts lc ON lc.id = cai.contract_id
-           LEFT JOIN trade_deals td ON td.id = lc.deal_id
+           LEFT JOIN legal_contracts lc ON lc.id = cai.contract_id
+           LEFT JOIN trade_deals td ON td.id = ${hasDealCol ? 'COALESCE(cai.deal_id, lc.deal_id)' : 'lc.deal_id'}
            ${hasSoftDeleteItems ? 'WHERE cai.deleted_at IS NULL' : ''}`,
         )
       ).rows
 
       for (const item of itemRows) {
         if (filter.sourceIds && !filter.sourceIds.includes(item.id)) continue
-        // P0-2: Never double-deduct returns/damage already reflected in execution received quantity!
-        if (reflectedAmountItemIds.has(item.id)) continue
+        // P0-2 anti-double-deduction: ONLY skip items whose reduction is already reflected by execution received qty:
+        // - Sale `decrease_receivable` on the same sale contract
+        // - Purchase `decrease_payable` on the same purchase contract ONLY when purchase was already settled by received qty
+        // NEVER skip independent carrier claims (contract_id IS NULL), `increase_receivable`, `increase_payable`,
+        // or `damaged_loss` / `partial_receipt` supplier deductions (where purchase payable stayed 100% pickup qty)!
+        const reflectedExec = varianceReflectedExecByItemId.get(item.id)
+        if (reflectedExec && item.contract_id !== null) {
+          const alreadyReflectedSaleDecrease =
+            item.financial_effect === 'decrease_receivable' && item.contract_id === reflectedExec.saleContractId
+          const alreadyReflectedPurchaseDecrease =
+            item.financial_effect === 'decrease_payable' &&
+            item.contract_id === reflectedExec.purchaseContractId &&
+            reflectedExec.purchaseSettledByReceived
+          if (alreadyReflectedSaleDecrease || alreadyReflectedPurchaseDecrease) continue
+        }
 
         const isReceivable =
           item.financial_effect === 'increase_receivable' || item.financial_effect === 'decrease_receivable'
@@ -1131,6 +1177,22 @@ export async function loadBillableSourceValuations(
         const raw = roundToMoney(DecimalValue.parse(toDecStr(item.amount) ?? '0', { nonNegative: true }))
         const signed = isDecrease ? ZERO_DEC.subtract(raw) : raw
         const currency = isCurrency(item.currency) ? item.currency : null
+        const valuationStatus: BillableValuationStatus = !item.own_entity_id
+          ? 'pending_own_entity'
+          : !item.party_id
+            ? 'pending_party'
+            : !currency
+              ? 'pending_currency'
+              : 'ready'
+        const valuationNote = !item.own_entity_id
+          ? item.contract_id
+            ? '合同缺少我方主体，待补齐'
+            : '物流索赔单缺少我方收款主体，待补齐'
+          : !item.party_id
+            ? '缺少往来方/物流承运商主体，待补齐'
+            : !currency
+              ? '缺少结算币种，待补齐'
+              : null
 
         results.push({
           sourceType: 'contract_amount_item',
@@ -1148,8 +1210,8 @@ export async function loadBillableSourceValuations(
           dueDate: toDateStr(item.expected_payment_date),
           dueDateBasis: item.expected_payment_date ? 'contract_amount_expected_date' : null,
           reference: item.reason || item.id.slice(0, 8),
-          productName: '合同增减项',
-          billableAmount: item.own_entity_id && currency ? signed.toString(2) : null,
+          productName: item.contract_id ? '合同增减项' : '物流货损赔款',
+          billableAmount: valuationStatus === 'ready' ? signed.toString(2) : null,
           taxExclusiveAmount: null,
           taxAmount: null,
           taxBasis: 'tax_inclusive',
@@ -1157,9 +1219,9 @@ export async function loadBillableSourceValuations(
           settledQuantity: null,
           quantityUnit: null,
           unitPrice: null,
-          valuationStatus: !item.own_entity_id ? 'pending_own_entity' : !currency ? 'pending_currency' : 'ready',
-          valuationNote: !item.own_entity_id ? '合同缺少我方主体，待补齐' : null,
-          pactaFulfillmentLineId: null,
+          valuationStatus,
+          valuationNote,
+          pactaFulfillmentLineId: item.fulfillment_line_id,
           pactaVehicleGroupId: null,
           pactaDispatchBatchId: null,
           legacySettlementConflict: false,

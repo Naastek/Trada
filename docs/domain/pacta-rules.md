@@ -5,6 +5,7 @@
 ## 业务口径与财务可见三层边界
 
 - **核心定位**：业务员 100% 日常履约闭环主工作台（合同录入与管理、订单发运 `PD-xxxxxx`/`PV-xxxxxx`、同源制单、统一业务费用 `BC-xxxxxx` 与货损差额、按卡批量交票协同）。未指派物理仓显式标「待定仓库」；`deriveExpenseAttribution` 按「订单→合同→归组」唯一推导，跨多归组留空不猜。
+- **一级收货状态与物流索赔双通道**：订单右键菜单「签收与调度」并列提供 `足额实收`、`部分签收`（`receipt_status = 'partial_receipt'`，固定 `return_disposition = 'damaged_loss'`）、`部分退货`（`partial_return`，固定 `reusable`，无易误触二级开关）、`整单拒收`（保留 `reusable` / `damaged_loss` 二选一），锁账前支持四态更正重算、锁账后 `409` 拦截；历史 `partial_return + damaged_loss` 平滑视同部分签收。「部分签收」全场景开放（直发/备库出仓/纯采购入仓自适应文案）：上游应付、采购合同额度与备库大仓出库按 100% 原实提量全额结算，纯采购入仓单备库可用库存仅按实际入仓量记账防途损虚增，下游客户仅按实签量计收；货损索赔支持双通道——① 从每单应付物流费（`other_cost_items`）直接做「货损扣减」（`POST /api/costs/expenses/:id/claim-deduction`，严格 `> 0` 且不超当前净应付），② 在「货损与扣款」选择「向物流承运商索赔」登记无须绑货品合同的独立应收物流赔款（`contract_amount_items` 可空 `contract_id` + `party_id` / `own_entity_id` / `deal_id` / `fulfillment_line_id`）。
 - **严禁读取 Richer 财务敏感表（`public.*` / `public.ar_ap_*`）**，按三层服务端强制校验权限与汇报树（`subordinateAccountIds`）：
   1. **授权商业条款**：合同报价与条款仅对具备商业条款权限账号开放；
   2. **费用原始输入**：统一业务费用与货损差额受费用细分权限控制，锁账期拒绝在 Pacta 改写历史；

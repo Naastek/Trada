@@ -91,6 +91,7 @@ export {
   ensurePactaCoreSchema,
   ensurePactaReceiptAdjustmentSchema,
   ensureSigningAssetSchema,
+  ensureContractAmountItemCarrierClaimSchema,
   ensureUnifiedBusinessCostSchema,
   extractSequenceNumber,
   formatFolioCode,

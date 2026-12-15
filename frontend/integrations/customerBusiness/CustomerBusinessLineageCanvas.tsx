@@ -128,6 +128,7 @@ const PICKUP_STATUS_LABELS: Record<string, string> = {
 const RECEIPT_STATUS_LABELS: Record<string, string> = {
   pending_receipt: '待签收',
   received: '已实收一致',
+  partial_receipt: '部分签收',
   partial_return: '部分退货',
   rejected: '已拒收',
   received_with_variance: '实收有差额',

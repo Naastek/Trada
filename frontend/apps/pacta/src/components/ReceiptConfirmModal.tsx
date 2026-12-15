@@ -23,12 +23,20 @@ import type {
 const MAX_RECEIPT_FILE_BYTES = 10 * 1024 * 1024
 const ALLOWED_RECEIPT_MIME_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg'])
 
+const QUICK_PARTIAL_RECEIPT_REASONS = [
+  '途中短少',
+  '外箱破损',
+  '温控/品质受损',
+  '装卸压损',
+  '清点差异',
+] as const
+
 const QUICK_RETURN_REASONS = [
   '外箱破损',
   '温控/品质异常',
   '效期不符',
   '客户仓爆仓拒收部分',
-  '途中短少',
+  '客户减量退回',
 ] as const
 
 const QUICK_REJECT_REASONS = [
@@ -39,7 +47,7 @@ const QUICK_REJECT_REASONS = [
   '送货超期/取消需求',
 ] as const
 
-export type ReceiptActionKind = 'full_receipt' | 'partial_return' | 'rejected'
+export type ReceiptActionKind = 'full_receipt' | 'partial_receipt' | 'partial_return' | 'rejected'
 export type ReceiptModalMode = ReceiptActionKind | 'files_only' | 'edit'
 
 export interface ReceiptModalTarget {
@@ -47,6 +55,9 @@ export interface ReceiptModalTarget {
   fulfillmentLineId: string
   dispatchBatchId: string
   batchCode: string
+  businessType?: 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
+  contractDirection?: 'purchase' | 'sale'
+  hasSaleContract?: boolean
   productName: string
   packageUnit: string
   orderedBoxQty: number
@@ -79,13 +90,22 @@ function inferMimeType(file: File): string {
 }
 
 function inferActionFromTarget(target: ReceiptModalTarget): ReceiptActionKind {
-  if (target.mode === 'full_receipt' || target.mode === 'partial_return' || target.mode === 'rejected') {
+  if (
+    target.mode === 'full_receipt' ||
+    target.mode === 'partial_receipt' ||
+    target.mode === 'partial_return' ||
+    target.mode === 'rejected'
+  ) {
     return target.mode
   }
   if (target.receiptStatus === 'rejected') return 'rejected'
-  if (target.receiptStatus === 'partial_return') return 'partial_return'
+  if (target.receiptStatus === 'partial_receipt') return 'partial_receipt'
+  if (target.receiptStatus === 'partial_return') {
+    return target.returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
+  }
   if (target.receiptStatus === 'received_with_variance') {
-    return target.receivedBoxQty === 0 ? 'rejected' : 'partial_return'
+    if (target.receivedBoxQty === 0) return 'rejected'
+    return target.returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
   }
   return 'full_receipt'
 }
@@ -94,6 +114,7 @@ function modalTitleFor(target: ReceiptModalTarget, actionKind: ReceiptActionKind
   if (target.mode === 'files_only') return `收货单据 · ${target.batchCode}`
   if (target.mode === 'edit') return `更正收货结果 · ${target.batchCode}`
   if (actionKind === 'full_receipt') return `足额实收确认 · ${target.batchCode}`
+  if (actionKind === 'partial_receipt') return `部分签收确认 · ${target.batchCode}`
   if (actionKind === 'partial_return') return `部分退货确认 · ${target.batchCode}`
   return `整单拒收确认 · ${target.batchCode}`
 }
@@ -101,6 +122,7 @@ function modalTitleFor(target: ReceiptModalTarget, actionKind: ReceiptActionKind
 function filesSectionTitleFor(mode: ReceiptModalMode, actionKind: ReceiptActionKind): string {
   if (mode === 'files_only') return '收货单据附件'
   if (actionKind === 'full_receipt') return '签收单附件'
+  if (actionKind === 'partial_receipt') return '签收单 / 短少货损凭证'
   if (actionKind === 'partial_return') return '签收单 / 部分退货凭证'
   return '整单拒收单 / 现场凭证'
 }
@@ -165,7 +187,13 @@ export function ReceiptConfirmModal({
     setActualReceivedDate(target.actualReceivedDate || todayDateString())
     setVarianceReason(target.varianceReason || '')
     setVarianceDisposition(target.varianceDisposition || 'keep_open')
-    setReturnDisposition(target.returnDisposition || 'reusable')
+    setReturnDisposition(
+      initialAction === 'partial_receipt'
+        ? 'damaged_loss'
+        : initialAction === 'partial_return'
+          ? 'reusable'
+          : target.returnDisposition || 'reusable',
+    )
     setFiles(target.receiptFiles ?? [])
     setPreviewFileId(null)
     setError('')
@@ -177,10 +205,12 @@ export function ReceiptConfirmModal({
     if (next === 'full_receipt') {
       setReceivedBoxQty(String(effectivePickupQty))
       setReturnBoxQty('0')
+      setReturnDisposition('reusable')
     } else if (next === 'rejected') {
       setReceivedBoxQty('0')
       setReturnBoxQty(String(effectivePickupQty))
     } else {
+      setReturnDisposition(next === 'partial_receipt' ? 'damaged_loss' : 'reusable')
       const currentRec = Number.parseInt(receivedBoxQty, 10)
       if (!Number.isInteger(currentRec) || currentRec <= 0 || currentRec >= effectivePickupQty) {
         setReceivedBoxQty('')
@@ -315,6 +345,10 @@ export function ReceiptConfirmModal({
     }
   }
 
+  const isStockpileOnly = Boolean(
+    target && (target.businessType === 'stockpile' || (target.hasSaleContract === false && target.contractDirection === 'purchase')),
+  )
+
   const handleSubmit = async () => {
     if (!target || target.mode === 'files_only') return
 
@@ -327,6 +361,19 @@ export function ReceiptConfirmModal({
         setError('请填写整单拒收原因')
         return
       }
+    } else if (actionKind === 'partial_receipt') {
+      const qty = Number.parseInt(receivedBoxQty, 10)
+      if (!Number.isInteger(qty) || qty <= 0 || qty >= effectivePickupQty) {
+        setError(
+          `部分签收的${isStockpileOnly ? '实际入仓' : '客户实签'}数量须在 1 至 ${Math.max(1, effectivePickupQty - 1)} ${target.packageUnit}之间`,
+        )
+        return
+      }
+      if (!varianceReason.trim()) {
+        setError('请填写短少/货损原因')
+        return
+      }
+      finalQty = qty
     } else {
       const qty = Number.parseInt(receivedBoxQty, 10)
       if (!Number.isInteger(qty) || qty <= 0 || qty >= effectivePickupQty) {
@@ -340,6 +387,13 @@ export function ReceiptConfirmModal({
       finalQty = qty
     }
 
+    const effectiveReturnDisposition: PactaReturnDisposition =
+      actionKind === 'partial_receipt'
+        ? 'damaged_loss'
+        : actionKind === 'partial_return' || actionKind === 'full_receipt'
+          ? 'reusable'
+          : returnDisposition
+
     setSaving(true)
     setError('')
     try {
@@ -347,15 +401,19 @@ export function ReceiptConfirmModal({
         receivedBoxQty: finalQty,
         actualReceivedDate: actualReceivedDate || todayDateString(),
         varianceReason: varianceReason.trim() || null,
-        varianceDisposition: actionKind === 'full_receipt' ? 'keep_open' : varianceDisposition,
-        returnDisposition: actionKind === 'full_receipt' ? 'reusable' : returnDisposition,
+        varianceDisposition:
+          actionKind === 'full_receipt' || isStockpileOnly ? 'keep_open' : varianceDisposition,
+        receiptMode: actionKind,
+        returnDisposition: effectiveReturnDisposition,
       })
       const successMsg =
         actionKind === 'full_receipt'
           ? `已确认足额实收 ${finalQty} ${target.packageUnit}，合同余量已同步更新`
           : actionKind === 'rejected'
             ? `已确认整单拒收（实收 0 ${target.packageUnit}），合同余量已同步更新`
-            : `已确认部分退货（实收 ${finalQty} / 退回 ${effectivePickupQty - finalQty} ${target.packageUnit}）`
+            : actionKind === 'partial_receipt'
+              ? `已确认部分签收（${isStockpileOnly ? '实入' : '实签'} ${finalQty} / 短少 ${effectivePickupQty - finalQty} ${target.packageUnit}）`
+              : `已确认部分退货（实收 ${finalQty} / 退回 ${effectivePickupQty - finalQty} ${target.packageUnit}）`
       toast(successMsg)
       onClose()
       await onSaved()
@@ -369,7 +427,12 @@ export function ReceiptConfirmModal({
   const previewFile = previewFileId ? files.find((f) => f.fileId === previewFileId) ?? null : null
   const isFilesOnly = target?.mode === 'files_only'
   const isEditMode = target?.mode === 'edit'
-  const reasonChips = actionKind === 'rejected' ? QUICK_REJECT_REASONS : QUICK_RETURN_REASONS
+  const reasonChips =
+    actionKind === 'rejected'
+      ? QUICK_REJECT_REASONS
+      : actionKind === 'partial_receipt'
+        ? QUICK_PARTIAL_RECEIPT_REASONS
+        : QUICK_RETURN_REASONS
 
   return (
     <Modal
@@ -421,6 +484,7 @@ export function ReceiptConfirmModal({
                   onChange={(v) => handleSwitchActionKind(v as ReceiptActionKind)}
                   options={[
                     { value: 'full_receipt', label: '足额实收' },
+                    { value: 'partial_receipt', label: '部分签收' },
                     { value: 'partial_return', label: '部分退货' },
                     { value: 'rejected', label: '整单拒收' },
                   ]}
@@ -430,14 +494,14 @@ export function ReceiptConfirmModal({
               {actionKind === 'full_receipt' ? (
                 <>
                   <div className="pacta-receipt-banner">
-                    <span>客户实收数量（锁定足额）</span>
+                    <span>{isStockpileOnly ? '实际入仓数量（锁定足额）' : '客户实收数量（锁定足额）'}</span>
                     <strong>
                       {effectivePickupQty} {target.packageUnit}（足额实收）
                     </strong>
                   </div>
                   <FormGrid>
                     <Field
-                      label="实际签收日期"
+                      label={isStockpileOnly ? '实际入仓日期' : '实际签收日期'}
                       type="date"
                       value={actualReceivedDate}
                       onChange={setActualReceivedDate}
@@ -453,8 +517,80 @@ export function ReceiptConfirmModal({
                 </>
               ) : null}
 
+              {actionKind === 'partial_receipt' ? (
+                <>
+                  <div className="pacta-receipt-banner pacta-receipt-banner--warning" role="note">
+                    <span>
+                      {isStockpileOnly
+                        ? '上游供应商仍按原实提量全额结算，备库仓仅按实际入仓数量入账（防止途损虚增库存），差额途损可向物流单独索赔。'
+                        : '上游应付 / 备库出库仍按原发运量足额结算，差额货款直接计入当单毛利损耗，可在订单费用或货损索赔中向物流单独追偿。'}
+                    </span>
+                  </div>
+                  <FormGrid>
+                    <NumericField
+                      label={`${isStockpileOnly ? '实际入仓数量' : '客户实签数量'}（${target.packageUnit}）`}
+                      value={receivedBoxQty}
+                      onChange={handleReceivedQtyChange}
+                      required
+                    />
+                    <NumericField
+                      label={`${isStockpileOnly ? '途损短少数量' : '短少/货损数量'}（${target.packageUnit}）`}
+                      value={returnBoxQty}
+                      onChange={handleReturnQtyChange}
+                      required
+                    />
+                    <Field
+                      label={isStockpileOnly ? '实际入仓日期' : '实际签收日期'}
+                      type="date"
+                      value={actualReceivedDate}
+                      onChange={setActualReceivedDate}
+                    />
+                    {!isStockpileOnly ? (
+                      <SelectField
+                        label="销售合同余量处理"
+                        value={varianceDisposition}
+                        onChange={(v) => setVarianceDisposition((v as PactaVarianceDisposition) || 'keep_open')}
+                        options={[
+                          { value: 'keep_open', label: '保留待补发（释放未签收余量）' },
+                          { value: 'close_as_fulfilled', label: '视同履约结清（不再补发）' },
+                        ]}
+                        showEmptyOption={false}
+                      />
+                    ) : null}
+                  </FormGrid>
+
+                  <div>
+                    <div className="pacta-reason-chips" aria-label="快捷短少/货损原因">
+                      {reasonChips.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          className={`pacta-reason-chip${varianceReason === chip ? ' pacta-reason-chip--active' : ''}`}
+                          onClick={() => setVarianceReason(chip)}
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                    <TextAreaField
+                      label={isStockpileOnly ? '途损/短少原因' : '短少/货损原因'}
+                      value={varianceReason}
+                      onChange={setVarianceReason}
+                      rows={2}
+                      required
+                      placeholder="请点选上方标签或填写具体短少/货损原因"
+                    />
+                  </div>
+                </>
+              ) : null}
+
               {actionKind === 'partial_return' ? (
                 <>
+                  <div className="pacta-receipt-banner" role="note">
+                    <span>
+                      好货退回上游或拉回仓库待重发，上下游采购/销售按实收数量同步缩量并回冲港口仓可用库存。
+                    </span>
+                  </div>
                   <FormGrid>
                     <NumericField
                       label={`退货数量（${target.packageUnit}）`}
@@ -474,57 +610,19 @@ export function ReceiptConfirmModal({
                       value={actualReceivedDate}
                       onChange={setActualReceivedDate}
                     />
-                    <SelectField
-                      label="销售合同余量处理"
-                      value={varianceDisposition}
-                      onChange={(v) => setVarianceDisposition((v as PactaVarianceDisposition) || 'keep_open')}
-                      options={[
-                        { value: 'keep_open', label: '释放未收货余量（后续需补发）' },
-                        { value: 'close_as_fulfilled', label: '不再补发（按已履约结清）' },
-                      ]}
-                      showEmptyOption={false}
-                    />
+                    {!isStockpileOnly ? (
+                      <SelectField
+                        label="销售合同余量处理"
+                        value={varianceDisposition}
+                        onChange={(v) => setVarianceDisposition((v as PactaVarianceDisposition) || 'keep_open')}
+                        options={[
+                          { value: 'keep_open', label: '释放未收货余量（后续需补发）' },
+                          { value: 'close_as_fulfilled', label: '不再补发（按已履约结清）' },
+                        ]}
+                        showEmptyOption={false}
+                      />
+                    ) : null}
                   </FormGrid>
-
-                  <div className="pacta-return-disposition" role="radiogroup" aria-label="退回货物处理口径">
-                    <span className="pacta-return-disposition__label">退回货物处理（上游采购口径）</span>
-                    <div className="pacta-return-disposition__options">
-                      <label
-                        className={`pacta-return-disposition__card${returnDisposition === 'reusable' ? ' pacta-return-disposition__card--selected' : ''}`}
-                      >
-                        <input
-                          type="radio"
-                          name="returnDisposition"
-                          value="reusable"
-                          checked={returnDisposition === 'reusable'}
-                          onChange={() => setReturnDisposition('reusable')}
-                        />
-                        <span>
-                          <strong>退回可用</strong>
-                          <span className="pacta-return-disposition__card-desc">
-                            拉回仓库待重发或退供应商，同步释放采购额度与当单采购成本
-                          </span>
-                        </span>
-                      </label>
-                      <label
-                        className={`pacta-return-disposition__card${returnDisposition === 'damaged_loss' ? ' pacta-return-disposition__card--selected' : ''}`}
-                      >
-                        <input
-                          type="radio"
-                          name="returnDisposition"
-                          value="damaged_loss"
-                          checked={returnDisposition === 'damaged_loss'}
-                          onChange={() => setReturnDisposition('damaged_loss')}
-                        />
-                        <span>
-                          <strong>破损折损</strong>
-                          <span className="pacta-return-disposition__card-desc">
-                            货毁报废无法重发，保留全额采购应付并推入货损索赔待办
-                          </span>
-                        </span>
-                      </label>
-                    </div>
-                  </div>
 
                   <div>
                     <div className="pacta-reason-chips" aria-label="快捷退货原因">
@@ -790,9 +888,11 @@ export function ReceiptConfirmModal({
                   ? '保存更正并同步合同余量'
                   : actionKind === 'full_receipt'
                     ? '确认足额实收'
-                    : actionKind === 'partial_return'
-                      ? '确认部分退货'
-                      : '确认整单拒收'}
+                    : actionKind === 'partial_receipt'
+                      ? '确认部分签收'
+                      : actionKind === 'partial_return'
+                        ? '确认部分退货'
+                        : '确认整单拒收'}
               </Button>
             ) : null}
           </ModalActions>

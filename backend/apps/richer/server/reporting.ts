@@ -36,7 +36,7 @@ export type ReportingExecutionContext = {
 
 export type ReportingContractAmountContext = {
   item: ContractAmountItem
-  deal: TradeDeal
+  deal: TradeDeal | null
 }
 
 export type ReportingOtherCostContext = {
@@ -419,7 +419,7 @@ export function calculateEstimatedPeakCashOccupation(
     const direction = item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable' ? 'inflow' : 'outflow'
     const amount = DecimalValue.parse(item.amount)
     addFlow(cashDate, direction === 'outflow' ? amount.multiply(DecimalValue.parse('-1')) : amount)
-    includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal.id, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
+    includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal?.id ?? null, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
   }
 
   if (!excludedFreight.isZero()) {
@@ -702,7 +702,7 @@ export function buildReportingAnalytics(
       return context.deal?.id === deal.id
     })
     const cash = first.currency === 'CNY'
-      ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === deal.id), dealCashOtherCosts, freightOrders)
+      ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal?.id === deal.id), dealCashOtherCosts, freightOrders)
       : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {

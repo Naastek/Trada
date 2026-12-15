@@ -120,6 +120,30 @@ function actualEntriesForMonth(item: OtherCostItem, month: string) {
   return item.entries.filter(entry => entry.entryType === 'actual' && (fixedToMonth || entry.occurredOn.startsWith(`${month}-`)))
 }
 
+function actualOffsetsForMonth(item: OtherCostItem, month: string) {
+  const fixedToMonth = item.periodStart?.startsWith(`${month}-`) && item.periodEnd?.startsWith(`${month}-`)
+  const entryTypeById = new Map(item.entries.map(e => [e.id, e.entryType]))
+  return item.entries.filter(entry => {
+    if (entry.entryType !== 'offset') return false
+    if (!(fixedToMonth || entry.occurredOn.startsWith(`${month}-`))) return false
+    const key = entry.idempotencyKey ?? ''
+    const reversedType = entry.reversalOfEntryId ? entryTypeById.get(entry.reversalOfEntryId) : undefined
+    const isExplicitEstimateOffset =
+      key.includes(':est_offset') ||
+      key.includes(':reopen_rev_estimate:') ||
+      key.includes(':void_rev_estimate:') ||
+      reversedType === 'estimate'
+    if (isExplicitEstimateOffset) return false
+    const isExplicitActualOffset =
+      key.includes(':act_offset') ||
+      key.includes(':reopen_rev_actual:') ||
+      key.includes(':void_rev_actual:') ||
+      key.includes(':claim') ||
+      reversedType === 'actual'
+    return isExplicitActualOffset
+  })
+}
+
 function verifiedSources(
   scope: DealScope,
   data: ContributionSourceData,
@@ -168,7 +192,15 @@ function verifiedSources(
   const actualCosts = attributedCosts.filter(item => actualEntriesForMonth(item, month).length)
   const freightOtherCosts = actualCosts.filter(item => item.costType === 'freight')
   const otherCosts = actualCosts.filter(item => item.costType !== 'freight')
-  const actualAmount = (items: OtherCostItem[]) => sumDecimals(items.flatMap(item => actualEntriesForMonth(item, month).map(entry => DecimalValue.parse(entry.amount))))
+  const actualAmount = (items: OtherCostItem[]) =>
+    sumDecimals(
+      items.flatMap((item) => {
+        const gross = sumDecimals(actualEntriesForMonth(item, month).map((entry) => DecimalValue.parse(entry.amount)))
+        const offsets = sumDecimals(actualOffsetsForMonth(item, month).map((entry) => DecimalValue.parse(entry.amount)))
+        const net = gross.subtract(offsets)
+        return [net.isGreaterThan(zero()) ? net : zero()]
+      }),
+    )
 
   const directSnapshots = scope.executions.filter(execution => !DecimalValue.parse(execution.profitSnapshot.allocatedDirectCostAmount).isZero())
   const adjustmentItems = data.contractAmountItems.filter(context => context.dealId === scope.deal.id && context.item.currency === scope.currency && context.item.occurredOn.startsWith(`${month}-`)).map(context => context.item)

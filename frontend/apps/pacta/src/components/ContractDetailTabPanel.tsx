@@ -959,15 +959,21 @@ export function ContractDetailTabPanel({
                       order.receiptStatus === 'rejected' ||
                       (order.receiptStatus === 'received_with_variance' &&
                         (order.lineReceivedBoxQty ?? order.allocatedReceivedBoxQty) === 0)
+                    const isPartialReceipt =
+                      order.receiptStatus === 'partial_receipt' ||
+                      ((order.receiptStatus === 'partial_return' ||
+                        (order.receiptStatus === 'received_with_variance' && !isRejected)) &&
+                        order.returnDisposition === 'damaged_loss')
                     const isPartialReturn =
-                      order.receiptStatus === 'partial_return' ||
-                      (order.receiptStatus === 'received_with_variance' && !isRejected)
+                      !isPartialReceipt &&
+                      (order.receiptStatus === 'partial_return' ||
+                        (order.receiptStatus === 'received_with_variance' && !isRejected))
                     return (
                       <MicroStatus
                         tone={
                           order.receiptStatus === 'received'
                             ? 'ok'
-                            : isPartialReturn
+                            : isPartialReceipt || isPartialReturn
                               ? 'warning'
                               : isRejected
                                 ? 'danger'
@@ -978,13 +984,15 @@ export function ContractDetailTabPanel({
                       >
                         {order.receiptStatus === 'received'
                           ? '足额实收'
-                          : isPartialReturn
-                            ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
-                            : isRejected
-                              ? '整单拒收'
-                              : order.pickupStatus === 'picked_up'
-                                ? '在途待收'
-                                : '待排车'}
+                          : isPartialReceipt
+                            ? `部分签收 (短少 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                            : isPartialReturn
+                              ? `部分退货 (退 ${order.varianceBoxQty ?? 0} ${order.packageUnit})`
+                              : isRejected
+                                ? '整单拒收'
+                                : order.pickupStatus === 'picked_up'
+                                  ? '在途待收'
+                                  : '待排车'}
                       </MicroStatus>
                     )
                   },

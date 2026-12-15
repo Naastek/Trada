@@ -2067,19 +2067,22 @@ export async function loadScopedGraph(
   }
 
   if (hasPactaAllocations && hasPactaLines && hasPactaBatches && visibleFolioIdList.length > 0) {
-    const [dbCols, caCols] = await Promise.all([
+    const [dbCols, caCols, flCols] = await Promise.all([
       safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
       safeCoreTableColumns(pool, 'pacta', 'contract_allocations'),
+      safeCoreTableColumns(pool, 'pacta', 'fulfillment_lines'),
     ])
     const hasDbDeleted = dbCols.has('deleted_at')
     const hasPairedAllocCol = caCols.has('paired_allocation_id')
+    const hasFlReturnDisp = flCols.has('return_disposition')
     const allocRes = await pool.query<QueryResultRow>(
       `SELECT ca.id AS allocation_id, ca.folio_contract_id, ca.contract_direction, ca.fulfillment_line_id,
               ${hasPairedAllocCol ? 'ca.paired_allocation_id' : 'NULL::text AS paired_allocation_id'},
               ca.allocated_ordered_box_qty,
               ca.allocated_ordered_qty_ton, ca.allocated_pickup_box_qty, ca.allocated_pickup_qty_ton,
               ca.allocated_received_box_qty, ca.allocated_received_qty_ton,
-              fl.pickup_status, fl.receipt_status
+              fl.pickup_status, fl.receipt_status,
+              ${hasFlReturnDisp ? 'fl.return_disposition' : 'NULL::text AS return_disposition'}
        FROM pacta.contract_allocations ca
        JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
        JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
@@ -2114,6 +2117,9 @@ export async function loadScopedGraph(
       const pickupTon = toNumberOrNull(r.allocated_pickup_qty_ton) ?? orderedTon
       const receivedBox = toNumberOrNull(r.allocated_received_box_qty) ?? 0
       const receivedTon = toNumberOrNull(r.allocated_received_qty_ton) ?? 0
+      const isPurchaseDamagedLoss =
+        r.contract_direction === 'purchase' &&
+        (r.receipt_status === 'partial_receipt' || r.return_disposition === 'damaged_loss')
 
       if (r.pickup_status === 'pending_pickup') {
         entry.pendingPickupBoxQty += orderedBox
@@ -2121,15 +2127,19 @@ export async function loadScopedGraph(
       } else if (r.receipt_status === 'pending_receipt') {
         entry.inTransitBoxQty += pickupBox
         entry.inTransitTon = round3(entry.inTransitTon + pickupTon)
+      } else if (isPurchaseDamagedLoss) {
+        entry.receivedBoxQty += pickupBox
+        entry.receivedTon = round3(entry.receivedTon + pickupTon)
       } else {
         entry.receivedBoxQty += receivedBox
         entry.receivedTon = round3(entry.receivedTon + receivedTon)
       }
 
-      const effTon =
-        toNumberOrNull(r.allocated_received_qty_ton) ??
-        toNumberOrNull(r.allocated_pickup_qty_ton) ??
-        toNumberOrNull(r.allocated_ordered_qty_ton)
+      const effTon = isPurchaseDamagedLoss
+        ? (toNumberOrNull(r.allocated_pickup_qty_ton) ?? toNumberOrNull(r.allocated_ordered_qty_ton))
+        : (toNumberOrNull(r.allocated_received_qty_ton) ??
+            toNumberOrNull(r.allocated_pickup_qty_ton) ??
+            toNumberOrNull(r.allocated_ordered_qty_ton))
       const sides = lineAllocSides.get(lineId) ?? { purchases: [], sales: [] }
       const item: LineAllocEntry = {
         allocationId: String(r.allocation_id ?? `${lineId}:${fid}`),
