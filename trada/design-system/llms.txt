@@ -15,6 +15,7 @@
 | Entry | Key Exports | Use When |
 |---|---|---|
 | `@trada/ui/floating` | `FloatingPopover`, `FloatingToolbar`, `FloatingAction`, `FloatingInteractionScope`, `createOverlayHandle`, `useOverlayHandle`, `createOverlayCloseEvent`, `registerOverlayLayer`, `getTopOverlayLayerId`, `isComposingEvent`, `useBottomSheetDrag`, `useMenuKeyboardNavigation` | Popovers, menus, tooltips, mobile bottom sheets, nested overlay Escape unwinding, single-overlay multi-trigger row controllers |
+| `@trada/ui/contextMenu` | `ContextMenu`, `ContextMenuItem`, `ContextMenuProps` | Compact grouped context menus (`group` section headings, `dividerBefore` hairline separators, lightweight menuitem rows, quiet danger hover, mobile sheet touch targets) |
 | `@trada/ui/surfaces` | `Page`, `Section`, `Panel`, `CollapsiblePanel`, `HelpTip`, `Modal`, `ModalActions`, `Drawer`, `ConfirmDialog`, `useConfirmDialog`, `useDialogFocusLifecycle` | Page layout, panels, dialogs (`mobilePresentation="sheet"`), drawers (`side`, `mobilePlacement`), confirmation dialogs |
 | `@trada/ui/form` | `Field`, `SelectField`, `TextAreaField`, `DisplayField`, `DateInput`, `MonthInput`, `NumericField`, `FileInput`, `SearchField`, `CheckboxField`, `isComposingEvent`, `focusFirstInvalidField` | Operational forms, controlled search, numeric/date/month inputs, uploads |
 | `@trada/ui/choiceSelect` | `ChoiceSelectControl`, `ChoiceSelectField`, `ChoiceSelectMenu` | Single/multi choice dropdowns (>7 options auto-enable Chinese pinyin-initial quick search) |

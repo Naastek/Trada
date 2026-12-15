@@ -1337,7 +1337,7 @@ export function DataTable<Row = Record<string, unknown>>({
           returnFocusRef={contextMenuAnchorRef}
           subtitle={builtInContextMenu ? rowContextMenu.subtitle?.(builtInContextMenu.row) : undefined}
           title={builtInContextMenu ? rowContextMenu.title?.(builtInContextMenu.row) : undefined}
-          width={rowContextMenu.width ?? 236}
+          width={rowContextMenu.width}
         />
       ) : null}
     </div>

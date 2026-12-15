@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Coins, Edit3, FileText, GitBranch, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Coins, Edit3, FileText, GitBranch, Layers, PackageX, Paperclip, Plus, Receipt, RefreshCw, RotateCcw, Trash2, Truck, Undo2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
@@ -1178,6 +1178,9 @@ export function OrdersPage({
                 subtitle: ({ contract, order }) => `${order.productName} · ${contract.title || contract.code}`,
                 label: ({ order }) => `批次 ${order.batchCode} 操作`,
                 items: ({ contract, order, statusKey, invoiceStatus, settlementStatus }) => {
+                  const row: OrderRow = { contract, order, statusKey, invoiceStatus, settlementStatus }
+                  const isConfirmedReceipt =
+                    order.pickupStatus !== 'pending_pickup' && order.receiptStatus !== 'pending_receipt'
                   const items: DataTableRowContextMenuItem[] = [
                     {
                       key: 'lineage',
@@ -1191,28 +1194,15 @@ export function OrdersPage({
                         }),
                     },
                   ]
-                  if (!readOnlyPreview) {
-                    items.push({
-                      key: 'register-expense',
-                      label: '登记关联费用',
-                      icon: <Coins size={14} aria-hidden="true" />,
-                      onSelect: () =>
-                        openBusinessExpenseModalForOrders([
-                          { contract, order, statusKey, invoiceStatus, settlementStatus },
-                        ]),
-                    })
+
+                  if (readOnlyPreview) {
+                    return items
                   }
-                  if (!readOnlyPreview && hasInvoicePermission) {
-                    items.push({
-                      key: 'submit-invoice',
-                      label: '提交关联发票',
-                      icon: <Receipt size={14} aria-hidden="true" />,
-                      onSelect: () => openInvoiceModalForOrders([{ contract, order, statusKey, invoiceStatus, settlementStatus }]),
-                    })
-                  }
+
                   if (order.pickupStatus === 'pending_pickup') {
                     items.push({
                       key: 'dispatch',
+                      group: '签收与调度',
                       label: '排车制单',
                       icon: <Truck size={14} aria-hidden="true" />,
                       onSelect: () => onOpenDispatchBatch(order.dispatchBatchId),
@@ -1221,18 +1211,21 @@ export function OrdersPage({
                     items.push(
                       {
                         key: 'full-receipt',
+                        group: '签收与调度',
                         label: '足额实收',
                         icon: <CheckCircle2 size={14} aria-hidden="true" />,
                         onSelect: () => openReceiptModalForOrder(contract, order, 'full_receipt'),
                       },
                       {
                         key: 'partial-return',
+                        group: '签收与调度',
                         label: '部分退货',
                         icon: <Undo2 size={14} aria-hidden="true" />,
                         onSelect: () => openReceiptModalForOrder(contract, order, 'partial_return'),
                       },
                       {
                         key: 'rejected',
+                        group: '签收与调度',
                         label: '整单拒收',
                         icon: <PackageX size={14} aria-hidden="true" />,
                         onSelect: () => openReceiptModalForOrder(contract, order, 'rejected'),
@@ -1241,39 +1234,52 @@ export function OrdersPage({
                   } else {
                     items.push(
                       {
-                        key: 'receipt-files',
-                        label: '查看 / 补传收货单据',
-                        icon: <Paperclip size={14} aria-hidden="true" />,
-                        onSelect: () => openReceiptModalForOrder(contract, order, 'files_only'),
-                      },
-                      {
                         key: 'edit-receipt',
+                        group: '签收与调度',
                         label: '更正收货结果',
                         icon: <Edit3 size={14} aria-hidden="true" />,
                         onSelect: () => openReceiptModalForOrder(contract, order, 'edit'),
                       },
+                      {
+                        key: 'receipt-files',
+                        group: '签收与调度',
+                        label: '查看 / 补传收货单据',
+                        icon: <Paperclip size={14} aria-hidden="true" />,
+                        onSelect: () => openReceiptModalForOrder(contract, order, 'files_only'),
+                      },
                     )
-                    if (onOpenVariances) {
-                      items.push({
-                        key: 'variances',
-                        label: '登记货损赔付',
-                        icon: <AlertTriangle size={14} aria-hidden="true" />,
-                        onSelect: () =>
-                          onOpenVariances(
-                            buildVarianceClaimContext({
-                              contract,
-                              order,
-                              statusKey,
-                              invoiceStatus,
-                              settlementStatus,
-                            }),
-                          ),
-                      })
-                    }
                   }
+
+                  items.push({
+                    key: 'register-expense',
+                    group: '费用与票据',
+                    label: '登记关联费用',
+                    icon: <Coins size={14} aria-hidden="true" />,
+                    onSelect: () => openBusinessExpenseModalForOrders([row]),
+                  })
+                  if (hasInvoicePermission) {
+                    items.push({
+                      key: 'submit-invoice',
+                      group: '费用与票据',
+                      label: '提交关联发票',
+                      icon: <Receipt size={14} aria-hidden="true" />,
+                      onSelect: () => openInvoiceModalForOrders([row]),
+                    })
+                  }
+                  if (isConfirmedReceipt && onOpenVariances) {
+                    items.push({
+                      key: 'variances',
+                      group: '费用与票据',
+                      label: '登记货损赔付',
+                      icon: <AlertTriangle size={14} aria-hidden="true" />,
+                      onSelect: () => onOpenVariances(buildVarianceClaimContext(row)),
+                    })
+                  }
+
                   items.push(
                     {
                       key: 'delete-batch',
+                      dividerBefore: true,
                       label: '删除订单（移入回收站）',
                       icon: <Trash2 size={14} aria-hidden="true" />,
                       variant: 'danger',
@@ -1282,7 +1288,7 @@ export function OrdersPage({
                     {
                       key: 'cancel-batch',
                       label: '作废批次',
-                      icon: <Trash2 size={14} aria-hidden="true" />,
+                      icon: <Ban size={14} aria-hidden="true" />,
                       variant: 'danger',
                       onSelect: () => void handleCancelBatch(order.dispatchBatchId, order.batchCode),
                     },

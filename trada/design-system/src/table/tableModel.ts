@@ -142,7 +142,7 @@ export interface DataTableRowContextMenuConfig<Row = Record<string, unknown>> {
   label?: (row: Row) => string
   /** Menu items for the right-clicked or keyboard-invoked row. Empty array suppresses opening. */
   items: (row: Row) => readonly DataTableRowContextMenuItem[]
-  /** Popover width in pixels (defaults to 236). */
+  /** Popover width in pixels (defaults to 212). */
   width?: number
   /** Exclusive group name for FloatingPopover (defaults to `'trada-data-table-row-menu'`). */
   exclusiveGroup?: string

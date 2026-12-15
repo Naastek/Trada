@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as browserTransport from '@trada/shared/browserTransport'
 import { api } from './api'
 import { clearAllPactaCaches } from './dataCache'
 import { OrdersPage } from './components/OrdersPage'
@@ -1280,5 +1281,252 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     const receiptDialog = await screen.findByRole('dialog', { name: '收货单据 · PD-000202' })
     await user.click(within(receiptDialog).getByRole('button', { name: '登记货损赔付' }))
     expect(onOpenVariances).toHaveBeenCalledTimes(4)
+  })
+
+  it('groups order row context menu by business category across pending_pickup, in_transit, confirmed receipt, and enforces readOnlyPreview protection', async () => {
+    const user = userEvent.setup()
+    const onOpenVariances = vi.fn()
+    const contractsWithThreeStates: PactaContractSummary[] = [
+      {
+        ...mockContracts[0]!,
+        orders: [
+          {
+            allocationId: 'alloc-ctx-1',
+            fulfillmentLineId: 'line-ctx-1',
+            dispatchBatchId: 'batch-ctx-1',
+            batchCode: 'PD-000301',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'ordered',
+            attributionStatus: 'matched',
+            pickupStatus: 'pending_pickup',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: null,
+            vehicleNumber: null,
+            orderDate: '2026-11-01',
+            pickupDate: null,
+            shippingDate: null,
+            arrivalDate: null,
+            actualReceivedDate: null,
+            allocatedOrderedBoxQty: 60,
+            allocatedOrderedQtyTon: 0.96,
+            allocatedPickupBoxQty: null,
+            allocatedPickupQtyTon: null,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 0,
+            notes: null,
+          },
+          {
+            allocationId: 'alloc-ctx-2',
+            fulfillmentLineId: 'line-ctx-2',
+            dispatchBatchId: 'batch-ctx-2',
+            batchCode: 'PD-000302',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'dispatched',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: 'PV-000302',
+            vehicleNumber: '沪A66666',
+            orderDate: '2026-11-02',
+            pickupDate: '2026-11-02',
+            shippingDate: '2026-11-02',
+            arrivalDate: '2026-11-03',
+            actualReceivedDate: null,
+            allocatedOrderedBoxQty: 120,
+            allocatedOrderedQtyTon: 1.92,
+            allocatedPickupBoxQty: 120,
+            allocatedPickupQtyTon: 1.92,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 1,
+            notes: null,
+          },
+          {
+            allocationId: 'alloc-ctx-3',
+            fulfillmentLineId: 'line-ctx-3',
+            dispatchBatchId: 'batch-ctx-3',
+            batchCode: 'PD-000303',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'received',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'received',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: 'PV-000303',
+            vehicleNumber: '沪A77777',
+            orderDate: '2026-11-04',
+            pickupDate: '2026-11-04',
+            shippingDate: '2026-11-04',
+            arrivalDate: '2026-11-05',
+            actualReceivedDate: '2026-11-05',
+            allocatedOrderedBoxQty: 80,
+            allocatedOrderedQtyTon: 1.28,
+            allocatedPickupBoxQty: 80,
+            allocatedPickupQtyTon: 1.28,
+            allocatedReceivedBoxQty: 80,
+            allocatedReceivedQtyTon: 1.28,
+            varianceBoxQty: 0,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 1,
+            receiptFileCount: 1,
+            receiptFiles: [],
+            notes: null,
+          },
+        ],
+      },
+    ]
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: contractsWithThreeStates })
+    vi.spyOn(api, 'listDispatches').mockResolvedValue({ batches: [] })
+
+    const { unmount } = render(
+      <OrdersPage
+        catalog={mockCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onOpenVariances={onOpenVariances}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // 1. 待排车订单
+    const pendingRow = (await screen.findByText('PD-000301')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(pendingRow, { clientX: 200, clientY: 160 })
+    let menu = await screen.findByRole('menu', { name: '批次 PD-000301 操作' })
+    expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '查看履约链路',
+      '排车制单',
+      '登记关联费用',
+      '提交关联发票',
+      '删除订单（移入回收站）',
+      '作废批次',
+    ])
+    expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '排车制单',
+    ])
+    expect(within(within(menu).getByRole('group', { name: '费用与票据' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '登记关联费用',
+      '提交关联发票',
+    ])
+    expect(within(menu).getAllByRole('separator')).toHaveLength(3)
+
+    // 2. 在途待收订单（无未实现假按钮「部分签收」，作废批次保持长按确认）
+    const inTransitRow = (await screen.findByText('PD-000302')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(inTransitRow, { clientX: 200, clientY: 160 })
+    menu = await screen.findByRole('menu', { name: '批次 PD-000302 操作' })
+    expect(within(menu).queryByRole('menuitem', { name: '部分签收' })).not.toBeInTheDocument()
+    expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '足额实收',
+      '部分退货',
+      '整单拒收',
+    ])
+    expect(within(within(menu).getByRole('group', { name: '费用与票据' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '登记关联费用',
+      '提交关联发票',
+    ])
+    expect(within(menu).getAllByRole('separator')).toHaveLength(3)
+
+    // 3. 已确认收货订单
+    const receivedRow = (await screen.findByText('PD-000303')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(receivedRow, { clientX: 200, clientY: 160 })
+    menu = await screen.findByRole('menu', { name: '批次 PD-000303 操作' })
+    expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '更正收货结果',
+      '查看 / 补传收货单据',
+    ])
+    expect(within(within(menu).getByRole('group', { name: '费用与票据' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '登记关联费用',
+      '提交关联发票',
+      '登记货损赔付',
+    ])
+    // Verify 作废批次 still triggers hold-confirm dialog
+    await user.click(within(menu).getByRole('menuitem', { name: '作废批次' }))
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认作废发运批次' })
+    expect(within(cancelDialog).getByRole('button', { name: /按住作废批次/ })).toBeInTheDocument()
+    await user.click(within(cancelDialog).getByRole('button', { name: '取消' }))
+
+    unmount()
+
+    // 4. 只读模拟下所有写操作均不可触发（无空分组与多余分隔线）
+    vi.spyOn(browserTransport, 'isReadOnlyPreviewActive').mockReturnValue(true)
+    render(
+      <OrdersPage
+        catalog={mockCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onOpenVariances={onOpenVariances}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    for (const batchCode of ['PD-000301', 'PD-000302', 'PD-000303']) {
+      const targetRow = (await screen.findByText(batchCode)).closest('tr') as HTMLElement
+      fireEvent.contextMenu(targetRow, { clientX: 200, clientY: 160 })
+      const roMenu = await screen.findByRole('menu', { name: `批次 ${batchCode} 操作` })
+      expect(within(roMenu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['查看履约链路'])
+      expect(within(roMenu).queryAllByRole('group')).toHaveLength(0)
+      expect(within(roMenu).queryAllByRole('separator')).toHaveLength(0)
+    }
   })
 })
