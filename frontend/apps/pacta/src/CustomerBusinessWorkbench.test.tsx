@@ -939,7 +939,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     // Plain language check: zero technical jargon leaks
     expect(modalBody.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对/)
 
-    // Expand purchase destinations ("看供给了谁") and verify plain-language out-of-scope note
+    // Expand Lane 1 (default 0-click state zooms Lane 2) to inspect purchase destinations ("看供给了谁") and verify plain-language out-of-scope note
+    expect(within(modalBody).getByTestId('cbp-ln-ledger-sheet')).toHaveAttribute('data-zoom', '2')
+    await user.click(within(modalBody).getByTestId('cbp-ln-zoom-btn-1'))
     await user.click(within(modalBody).getByTestId('cbp-ln-dest-toggle-purchase:fc-p1'))
     expect(within(modalBody).getByTestId('cbp-ln-dest-masked-purchase:fc-p1')).toHaveTextContent(
       '另有 1 笔其他客户订单（不在当前查看范围）',
@@ -1294,6 +1296,10 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(board).getByText('买进合同 / 现货备库池')).toBeInTheDocument()
     expect(within(board).getByText('履约订单（分模式 · 数量 · 司机 · 费用）')).toBeInTheDocument()
     expect(within(board).getByText('卖出合同（客户交付）')).toBeInTheDocument()
+    // 0-click default opens with Lane 2 zoomed; click 三栏平铺 to inspect full Lane 1 & Lane 3 cards together
+    expect(within(board).getByTestId('cbp-ln-ledger-sheet')).toHaveAttribute('data-zoom', '2')
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-2'))
+    expect(within(board).getByTestId('cbp-ln-ledger-sheet')).toHaveAttribute('data-zoom', '0')
     expect(within(board).getByTestId('cbp-ln-reanchor-purchase:fc-p2')).toHaveTextContent('查看此单链路')
 
     // Unshipped framework sale displays "待排车 · 框架协议" & "尚无排车记录 · 框架不限量" and NEVER fakes "0%" or "同业务采购"
@@ -1718,7 +1724,8 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
       )
     })
 
-    // Click customer shortcut button on Col 3 sale row -> switches directly to 正新集团 single-customer view!
+    // Expand Lane 3 (default 0-click state zooms Lane 2) then click customer shortcut button on Col 3 sale row -> switches directly to 正新集团 single-customer view!
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-3'))
     await user.click(within(board).getByTestId('cbp-ln-sale-customer-sale:fc-s1'))
 
     // ② Single customer with 1 sub-business + 6 signing entities + zero costs:
@@ -2102,7 +2109,11 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
 
     const board = await screen.findByTestId('customer-business-lineage-board')
 
-    // 1. Wide inline-text progress bars: finite shows exact percentage (499.2/5000 = 10.0%), framework NEVER fakes 0%
+    // 0. 0-click first load zooms Lane 2 (fulfillment) by default so modular order cards are immediately expanded
+    expect(await within(board).findByTestId('cbp-ln-ledger-sheet')).toHaveAttribute('data-zoom', '2')
+
+    // 1. Expand Lane 1 & Lane 3 (via 三栏平铺) to verify wide inline-text progress bars: finite shows exact percentage (499.2/5000 = 10.0%), framework NEVER fakes 0%
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-2'))
     const buyProg = await within(board).findByTestId('cbp-ln-wide-progress-purchase:fc-p1')
     expect(buyProg).toHaveTextContent('已提 499.2 吨 / 总量 5,000 吨')
     expect(buyProg).toHaveTextContent('10.0%')
@@ -2181,7 +2192,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(onOpenDispatchBatch).toHaveBeenCalledWith('batch-out')
   })
 
-  it('[Focus #1] CustomerBusinessWorkbench switches cleanly between 2-column overview and 3-column inline drilldown, switches contracts in middle rail, and exits via button or Escape', async () => {
+  it('[Focus #1] CustomerBusinessWorkbench mounts directly in 3-pane horizontal accordion (0 clicks), glides open Pane 01 & Pane 03 on pillar clicks, switches contracts in middle rail, and exits via button or Escape', async () => {
     const user = userEvent.setup()
     const api = buildMockApi()
 
@@ -2192,14 +2203,44 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
       expect(screen.getByTestId('cbp-workspace-title')).toHaveTextContent('华东烘焙集团')
     })
 
-    // Default 2-column full-width overview
+    // 0-click first load: permanent 3-pane Dew accordion with Pane 02 (contracts) active + Pane 01 & Pane 03 visible narrow pillars!
+    expect(wb).toHaveAttribute('data-active-pane', 'contracts')
     expect(wb).toHaveAttribute('data-focus', 'overview')
+    expect(wb.querySelector('[data-accordion-pane="customers"]')).toHaveAttribute('data-active', 'false')
+    expect(wb.querySelector('[data-accordion-pane="contracts"]')).toHaveAttribute('data-active', 'true')
+    expect(wb.querySelector('[data-accordion-pane="fulfillment"]')).toHaveAttribute('data-active', 'false')
+    expect(screen.getByTestId('cbp-dir-rail')).toBeInTheDocument()
+    const fulfillmentRail = screen.getByTestId('cbp-fulfillment-rail')
+    expect(fulfillmentRail).toBeInTheDocument()
+    expect(fulfillmentRail).toHaveTextContent('2 笔')
     expect(screen.queryByTestId('cbp-detail-stage')).toBeNull()
 
-    // Click contract cost pill -> enters 3-column inline drilldown (left customer rail + middle anchor rail + right detail stage)
+    // Click Pane 01 collapsed pillar -> glides open full customer directory (Pane 01 active, Pane 02 & 03 contracted)
+    await user.click(screen.getByTestId('cbp-rail-expand-dir'))
+    expect(wb).toHaveAttribute('data-active-pane', 'customers')
+    expect(screen.getByTestId('cbp-dir-stage')).toBeInTheDocument()
+    expect(screen.getByTestId('cbp-contracts-rail')).toBeInTheDocument()
+    expect(screen.getByTestId('cbp-fulfillment-rail')).toBeInTheDocument()
+
+    // Click 查看子业务与合同 on customer card -> glides Pane 02 back open
+    await user.click(screen.getByTestId('cbp-dir-enter-group:grp-hd'))
+    expect(wb).toHaveAttribute('data-active-pane', 'contracts')
+
+    // Click Pane 03 collapsed pillar directly -> glides Pane 03 open with default sub-business orders/costs!
+    await user.click(screen.getByTestId('cbp-fulfillment-rail'))
+    expect(wb).toHaveAttribute('data-active-pane', 'fulfillment')
+    expect(wb).toHaveAttribute('data-focus', 'detail')
+    expect(await screen.findByTestId('cbp-detail-stage')).toBeInTheDocument()
+
+    // Return to Pane 02 via Escape
+    await user.keyboard('{Escape}')
+    expect(wb).toHaveAttribute('data-active-pane', 'contracts')
+
+    // Click contract cost pill -> enters Pane 03 inline drilldown anchored to that contract
     const salesTable = screen.getByRole('table', { name: '销售合同列表' })
     await user.click(within(salesTable).getByRole('button', { name: '费 1' }))
 
+    expect(wb).toHaveAttribute('data-active-pane', 'fulfillment')
     expect(wb).toHaveAttribute('data-focus', 'detail')
     expect(screen.getByTestId('cbp-dir-rail')).toBeInTheDocument()
     expect(screen.getByTestId('cbp-contracts-rail')).toBeInTheDocument()
@@ -2225,20 +2266,21 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
       )
     })
 
-    // Exit 3-column mode via Escape key -> back to full-width 2-column overview
+    // Exit Pane 03 via Escape key -> back to Pane 02 active
     await user.keyboard('{Escape}')
+    expect(wb).toHaveAttribute('data-active-pane', 'contracts')
     expect(wb).toHaveAttribute('data-focus', 'overview')
     expect(screen.queryByTestId('cbp-detail-stage')).toBeNull()
     expect(screen.getByRole('table', { name: '销售合同列表' })).toBeInTheDocument()
 
     // Re-enter via sub-business orders pill and exit via stage collapse button
     await user.click(screen.getByTestId('cbp-sub-orders-deal-1'))
-    expect(wb).toHaveAttribute('data-focus', 'detail')
+    expect(wb).toHaveAttribute('data-active-pane', 'fulfillment')
     await user.click(screen.getByTestId('cbp-stage-collapse'))
-    expect(wb).toHaveAttribute('data-focus', 'overview')
+    expect(wb).toHaveAttribute('data-active-pane', 'contracts')
   })
 
-  it('[Focus #2] CustomerBusinessLineageBoard supports per-lane zoom (buttons & 1/2/3/Esc), compact anchor cards with linked-first sorting, and redacted inline order details', async () => {
+  it('[Focus #2] CustomerBusinessLineageBoard defaults to 0-click Lane 2 accordion focus, glides open collapsed pillars on whole-lane click & 1/2/3/Esc, and honors linked-first sorting & redaction', async () => {
     const user = userEvent.setup()
     const baseApi = buildMockApi()
 
@@ -2327,20 +2369,17 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     const board = await screen.findByTestId('customer-business-lineage-board')
     const sheet = await within(board).findByTestId('cbp-ln-ledger-sheet')
 
-    // 1. Default balanced 3-column state
-    expect(sheet).toHaveAttribute('data-zoom', '0')
-    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveTextContent('放大此栏')
-
-    // 2. Click 放大此栏 on lane 2 -> zooms lane 2, converts lanes 1 & 3 into compact anchor cards
-    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-2'))
+    // 1. 0-click first load: Lane 2 (履约订单) is already expanded as main stage, Lanes 1 & 3 are compact pillars
     expect(sheet).toHaveAttribute('data-zoom', '2')
-    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveTextContent('恢复三栏')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveTextContent('三栏平铺')
     expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveAttribute('aria-pressed', 'true')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-1')).toHaveTextContent('展开')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-3')).toHaveTextContent('展开')
     expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveAttribute('data-compact', 'true')
     expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveAttribute('data-compact', 'true')
     expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).not.toHaveAttribute('data-compact')
 
-    // 3. Selecting order card floats linked purchase card (fc-p1) above unlinked card (fc-p-unlinked) in contracted lane 1
+    // 2. Selecting order card floats linked purchase card (fc-p1) above unlinked card (fc-p-unlinked) in contracted lane 1
     await user.click(within(board).getByTestId('cbp-lineage-node-batch:line-masked'))
     const lane1 = sheet.querySelector('[data-lane="1"]') as HTMLElement
     const lane1Cards = Array.from(lane1.querySelectorAll('[data-card-id]')).map((el) =>
@@ -2350,7 +2389,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(lane1Cards[1]).toBe('purchase:fc-p-unlinked')
     expect(within(lane1).getByTestId('cbp-lineage-node-purchase:fc-p-unlinked')).toHaveClass('is-dimmed')
 
-    // 4. Inline detail on redacted/mixed order strictly honors masking (no leaked customer warehouse, no phone copy button, plain out-of-scope counts)
+    // 3. Inline detail on redacted/mixed order strictly honors masking (no leaked customer warehouse, no phone copy button, plain out-of-scope counts)
     await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-masked'))
     const detail = await within(board).findByTestId('cbp-ln-order-inline-detail-batch:line-masked')
     expect(detail).toHaveTextContent('其他客户收货仓')
@@ -2359,15 +2398,21 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(detail).queryByRole('button', { name: /复制/ })).toBeNull()
     expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|聚焦主干/)
 
-    // 5. Escape restores 3-column balance first (while keeping or before clearing selection), then keyboard '1' zooms lane 1 and '1' toggles back
+    // 4. Clicking collapsed lane 1 whole pillar glides lane 1 open and contracts lane 2
+    await user.click(lane1)
+    expect(sheet).toHaveAttribute('data-zoom', '1')
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).not.toHaveAttribute('data-compact')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).toHaveAttribute('data-compact', 'true')
+
+    // 5. Escape switches to 三栏平铺 (data-zoom="0"), then keyboard '3' zooms lane 3 and '3' toggles back
     await user.keyboard('{Escape}')
     expect(sheet).toHaveAttribute('data-zoom', '0')
-    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).not.toHaveAttribute('data-compact')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).not.toHaveAttribute('data-compact')
 
-    await user.keyboard('1')
-    expect(sheet).toHaveAttribute('data-zoom', '1')
+    await user.keyboard('3')
+    expect(sheet).toHaveAttribute('data-zoom', '3')
     expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).toHaveAttribute('data-compact', 'true')
-    await user.keyboard('1')
+    await user.keyboard('3')
     expect(sheet).toHaveAttribute('data-zoom', '0')
   })
 })

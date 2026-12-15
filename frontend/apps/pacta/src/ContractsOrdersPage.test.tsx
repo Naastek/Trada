@@ -286,15 +286,17 @@ describe('ContractsOrdersPage CustomerBusinessWorkbench & keep-alive tabs', () =
       />,
     )
 
-    await waitFor(() => {
-      expect(screen.getByText('采购合同2026041004')).toBeTruthy()
+    const purchaseTable = await waitFor(() => {
+      const table = screen.getByRole('table', { name: '配套采购合同列表' })
+      expect(within(table).getByText('采购合同2026041004')).toBeTruthy()
+      return table
     })
 
     expect(screen.getByRole('tab', { name: '合同管理' })).toHaveAttribute('aria-selected', 'true')
     expect(container.querySelector('.trada-workspace-tabs__add')?.getAttribute('aria-label')).toBe('新录入合同')
 
     // Context menu opens keep-alive contract detail tab
-    fireEvent.contextMenu(screen.getByText('采购合同2026041004').closest('tr') as HTMLElement, { clientX: 160, clientY: 160 })
+    fireEvent.contextMenu(within(purchaseTable).getByText('采购合同2026041004').closest('tr') as HTMLElement, { clientX: 160, clientY: 160 })
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开合同详情页签' }))
     expect(await screen.findByRole('tab', { name: '采 · 采购合同2026041004' })).toHaveAttribute('aria-selected', 'true')
   })

@@ -202,11 +202,24 @@
 @media (prefers-reduced-motion: no-preference) {
   .wf-stage-col {
     transition:
-      flex-grow 240ms cubic-bezier(0.2, 0, 0, 1),
-      flex-basis 240ms cubic-bezier(0.2, 0, 0, 1),
-      background-color 180ms ease-out,
-      border-color 180ms ease-out,
-      box-shadow 180ms ease-out;
+      flex-grow 260ms cubic-bezier(0.23, 1, 0.32, 1),
+      flex-basis 260ms cubic-bezier(0.23, 1, 0.32, 1),
+      background-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      border-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  @keyframes wfStageFocusIn {
+    from {
+      opacity: 0.72;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .wf-focus-stage-wrap {
+    animation: wfStageFocusIn 220ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 
@@ -216,12 +229,12 @@
 
 .wf-board[data-mode="focus"] .wf-stage-col[data-active="false"] {
   flex: 12 1 0%;
-  min-width: 122px;
+  min-width: 108px;
 }
 
 .wf-board[data-mode="focus"] .wf-stage-col[data-active="true"] {
   flex: 52 1 0%;
-  min-width: 480px;
+  min-width: 440px;
   background: var(--color-surface);
   border-color: var(--color-brand);
   box-shadow: var(--shadow-raised);
@@ -229,18 +242,19 @@
 
 .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="false"] {
   flex: 15 1 0%;
-  min-width: 136px;
+  min-width: 120px;
 }
 
 .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="true"] {
   flex: 55 1 0%;
-  min-width: 480px;
+  min-width: 440px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .wf-board[data-mode="overview"] .wf-stage-col:hover,
   .wf-board[data-mode="focus"] .wf-stage-col[data-active="false"]:hover {
     border-color: var(--color-border-strong);
+    background: var(--color-surface-subtle);
   }
 }
 
@@ -1488,8 +1502,39 @@
   color: var(--color-text-muted);
 }
 
-/* 窄屏适配：纵向堆叠各阶段列，保持可读宽度与零横溢 */
-@media (max-width: 1040px) {
+/* 13/14 寸笔记本视口（841px–1279px）：紧凑间距保横向手风琴零裁切 */
+@media (max-width: 1279px) and (min-width: 841px) {
+  .app-shell:has(.wf-sidebar-nav):not(.app-shell--sidebar-collapsed) {
+    --sidebar-width: 196px;
+  }
+
+  .wf-board {
+    gap: 6px;
+  }
+
+  .wf-board[data-mode="focus"] .wf-stage-col[data-active="false"] {
+    flex: 11 1 0%;
+    min-width: 80px;
+  }
+
+  .wf-board[data-mode="focus"] .wf-stage-col[data-active="true"] {
+    flex: 56 1 0%;
+    min-width: 340px;
+  }
+
+  .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="false"] {
+    flex: 14 1 0%;
+    min-width: 96px;
+  }
+
+  .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="true"] {
+    flex: 58 1 0%;
+    min-width: 340px;
+  }
+}
+
+/* 窄屏适配（<= 840px）：纵向堆叠各阶段列，保持可读宽度与零横溢 */
+@media (max-width: 840px) {
   .wf-page {
     height: auto;
     overflow: visible;

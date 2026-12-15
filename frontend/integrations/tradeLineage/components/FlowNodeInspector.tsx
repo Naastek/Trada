@@ -104,7 +104,13 @@ export function FlowNodeInspector({
     const prev = previousChain
 
     switch (activeNode.engineNodeKey) {
-      case 'N1':
+      case 'N1': {
+        const presentApps = new Set(allNodes.map((item) => item.appKey))
+        const downstreamTargets = [
+          presentApps.has('pacta') ? 'Pacta 合同订单' : null,
+          presentApps.has('stoka') ? 'Stoka 库存计划' : null,
+          presentApps.has('richer') ? 'Richer 财务核算' : null,
+        ].filter(Boolean)
         return (
           <EquationSlip
             title="基础资料写入与全站读取规则"
@@ -133,12 +139,16 @@ export function FlowNodeInspector({
                 id: 'n1-read',
                 operator: '读',
                 label: '向下游统一提供只读资料',
-                value: 'Pacta 合同订单 · Stoka 库存计划 · Richer 财务核算',
+                value:
+                  downstreamTargets.length > 0
+                    ? downstreamTargets.join(' · ')
+                    : '下游合同、计划与财务单据',
                 isResult: true,
               },
             ]}
           />
         )
+      }
 
       case 'N2':
         return (

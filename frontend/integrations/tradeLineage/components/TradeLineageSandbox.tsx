@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Lock, RotateCcw } from 'lucide-react'
 import { Button, SegmentedControl } from '@trada/ui/controls'
 import {
@@ -9,7 +9,6 @@ import {
   type SandboxChainResult,
 } from '../sandboxEngine'
 import {
-  isNodeInWorkflow,
   normalizeFlowNodeId,
   resolveSandboxReturnTarget,
 } from '../sandboxLinks'
@@ -63,7 +62,25 @@ const TRACK_ROW_RANK: Record<WorkflowTrackRow, number> = {
   lower: 2,
 }
 
-const BASELINE_CHAIN = computeSandboxChain(createDefaultSandboxState())
+const DEFAULT_SANDBOX_STATE = createDefaultSandboxState()
+const BASELINE_CHAIN = computeSandboxChain(DEFAULT_SANDBOX_STATE)
+
+function resolveDefaultStage1LeadNodeId(flowId: WorkflowId): FlowNodeId | null {
+  const def = getWorkflowDefinition(flowId)
+  const firstCol = def.stages[0]?.col
+  if (firstCol === undefined) return null
+  const flowNodes = buildWorkflowNodesForFlow(
+    flowId,
+    DEFAULT_SANDBOX_STATE,
+    BASELINE_CHAIN,
+    BASELINE_CHAIN,
+  )
+  const stageNodes = flowNodes
+    .filter((item) => item.col === firstCol)
+    .sort((a, b) => TRACK_ROW_RANK[a.trackRow] - TRACK_ROW_RANK[b.trackRow])
+  const lead = stageNodes.find((item) => !item.isSupport) ?? stageNodes[0] ?? null
+  return lead?.id ?? null
+}
 
 interface StageColumnGroup {
   stage: WorkflowStageColumn
@@ -99,8 +116,8 @@ export function WorkflowDataflowPage({
 }: WorkflowDataflowPageProps) {
   const workflow = useMemo(() => getWorkflowDefinition(flowId), [flowId])
   const [roleLens, setRoleLens] = useState<WorkflowRoleLens>(initialRoleLens)
-  const [selectedNodeId, setSelectedNodeId] = useState<FlowNodeId | null>(() =>
-    normalizeFlowNodeId(initialNodeId, flowId),
+  const [selectedNodeId, setSelectedNodeId] = useState<FlowNodeId | null>(
+    () => normalizeFlowNodeId(initialNodeId, flowId) ?? resolveDefaultStage1LeadNodeId(flowId),
   )
   const [hoveredNodeId, setHoveredNodeId] = useState<FlowNodeId | null>(null)
   const [sandboxState, setSandboxState] = useState<SandboxState>(createDefaultSandboxState)
@@ -110,17 +127,41 @@ export function WorkflowDataflowPage({
     Partial<Record<EngineNodeKey, string>>
   >({})
 
+  const prevFlowIdRef = useRef<WorkflowId>(flowId)
+  const prevInitialNodeIdRef = useRef<FlowNodeId | null>(initialNodeId)
+  const skipNextNullInitialSyncRef = useRef(false)
+  const lastNodeByColRef = useRef<Partial<Record<number, FlowNodeId>>>({})
+
   useEffect(() => {
     setRoleLens(initialRoleLens)
   }, [initialRoleLens])
 
   useEffect(() => {
+    const flowChanged = prevFlowIdRef.current !== flowId
+    const initialNodeChanged = prevInitialNodeIdRef.current !== initialNodeId
+    prevFlowIdRef.current = flowId
+    prevInitialNodeIdRef.current = initialNodeId
+    if (!flowChanged && !initialNodeChanged) return
+
     const validForFlow = normalizeFlowNodeId(initialNodeId, flowId)
-    setSelectedNodeId((prev) => {
-      if (validForFlow) return validForFlow
-      if (prev && !isNodeInWorkflow(flowId, prev)) return null
-      return initialNodeId === null ? null : prev
-    })
+    if (flowChanged) {
+      lastNodeByColRef.current = {}
+      skipNextNullInitialSyncRef.current = false
+      setSelectedNodeId(validForFlow ?? resolveDefaultStage1LeadNodeId(flowId))
+      setHoveredNodeId(null)
+      return
+    }
+
+    if (validForFlow) {
+      skipNextNullInitialSyncRef.current = false
+      setSelectedNodeId(validForFlow)
+    } else if (initialNodeId === null) {
+      if (skipNextNullInitialSyncRef.current) {
+        skipNextNullInitialSyncRef.current = false
+      } else {
+        setSelectedNodeId(resolveDefaultStage1LeadNodeId(flowId))
+      }
+    }
     setHoveredNodeId(null)
   }, [flowId, initialNodeId])
 
@@ -180,14 +221,20 @@ export function WorkflowDataflowPage({
 
   const handleSelectNode = useCallback(
     (nodeId: FlowNodeId) => {
+      skipNextNullInitialSyncRef.current = false
+      const targetNode = nodes.find((n) => n.id === nodeId)
+      if (targetNode) {
+        lastNodeByColRef.current[targetNode.col] = nodeId
+      }
       setSelectedNodeId(nodeId)
       setHoveredNodeId(null)
       syncUrlState(roleLens, nodeId)
     },
-    [roleLens, syncUrlState],
+    [nodes, roleLens, syncUrlState],
   )
 
   const handleExitFocus = useCallback(() => {
+    skipNextNullInitialSyncRef.current = true
     setSelectedNodeId(null)
     setHoveredNodeId(null)
     syncUrlState(roleLens, null)
@@ -196,8 +243,14 @@ export function WorkflowDataflowPage({
   const handleFocusStage = useCallback(
     (col: number) => {
       const targetGroup = stageGroups.find((g) => g.stage.col === col)
-      if (!targetGroup?.leadNodeId) return
-      handleSelectNode(targetGroup.leadNodeId)
+      if (!targetGroup) return
+      const remembered = lastNodeByColRef.current[col]
+      const targetId =
+        remembered && targetGroup.nodes.some((n) => n.id === remembered)
+          ? remembered
+          : targetGroup.leadNodeId
+      if (!targetId) return
+      handleSelectNode(targetId)
     },
     [stageGroups, handleSelectNode],
   )
@@ -207,11 +260,11 @@ export function WorkflowDataflowPage({
       handleExitFocus()
       return
     }
-    const firstLead = stageGroups.find((g) => g.leadNodeId)?.leadNodeId
-    if (firstLead) handleSelectNode(firstLead)
-  }, [viewMode, handleExitFocus, stageGroups, handleSelectNode])
+    const firstStage = stageGroups.find((g) => g.leadNodeId)
+    if (firstStage) handleFocusStage(firstStage.stage.col)
+  }, [viewMode, handleExitFocus, stageGroups, handleFocusStage])
 
-  // 键盘快捷键：1..N 聚焦对应阶段列，Esc 一键退回全览态
+  // 键盘快捷键：1..N 聚焦对应阶段列，Esc 一键切平铺全览
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isEditableKeyboardTarget(event.target)) return
@@ -230,15 +283,15 @@ export function WorkflowDataflowPage({
       if (Number.isInteger(stageIndex) && stageIndex >= 1 && stageIndex <= stageGroups.length) {
         event.preventDefault()
         const targetGroup = stageGroups[stageIndex - 1]
-        if (targetGroup?.leadNodeId) {
-          handleSelectNode(targetGroup.leadNodeId)
+        if (targetGroup) {
+          handleFocusStage(targetGroup.stage.col)
         }
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedNodeId, stageGroups, handleExitFocus, handleSelectNode])
+  }, [selectedNodeId, stageGroups, handleExitFocus, handleFocusStage])
 
   const commitStateUpdate = useCallback(
     (updater: (prev: SandboxState) => SandboxState, presetId?: string | null) => {
@@ -314,7 +367,7 @@ export function WorkflowDataflowPage({
               ))}
             </div>
             <Button variant="secondary" onClick={handleToggleViewMode}>
-              {viewMode === 'focus' ? '恢复全览' : '单阶段聚焦'}
+              {viewMode === 'focus' ? (colCount === 5 ? '五列平铺' : '全列平铺') : '单阶段聚焦'}
             </Button>
           </div>
 
@@ -412,7 +465,7 @@ export function WorkflowDataflowPage({
                   type="button"
                   className="wf-stage-col__hdr"
                   aria-expanded={isFocusedCol}
-                  title={isFocusedCol ? '点击恢复全览' : `点击聚焦 ${group.stage.label}`}
+                  title={isFocusedCol ? '点击切换全列平铺' : `点击聚焦 ${group.stage.label}`}
                   onClick={() => {
                     if (isFocusedCol) handleExitFocus()
                     else handleFocusStage(group.stage.col)
@@ -427,7 +480,7 @@ export function WorkflowDataflowPage({
                   </span>
                   {isFocusedCol ? (
                     <span className="wf-stage-col__action wf-stage-col__action--brand">
-                      恢复全览 (Esc)
+                      {colCount === 5 ? '五列平铺 (Esc)' : '全列平铺 (Esc)'}
                     </span>
                   ) : !isCondensedRail ? (
                     <span

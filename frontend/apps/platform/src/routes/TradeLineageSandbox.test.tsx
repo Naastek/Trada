@@ -21,7 +21,8 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     vi.restoreAllMocks()
   })
 
-  it('renders global workflow in 5-column overview mode with 11 4-layer cards, zero overlay drawer, and zero jargon', () => {
+  it('renders global workflow in 0-click stage-01 horizontal accordion focus mode, supports switching to 5-column overview with 11 4-layer cards, zero overlay drawer, and zero jargon', async () => {
+    const user = userEvent.setup()
     render(
       <WorkflowDataflowPage
         flowId="global"
@@ -31,20 +32,27 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     )
 
     const root = screen.getByTestId('workflow-dataflow-page')
-    expect(root).toHaveAttribute('data-view-mode', 'overview')
+    // 0-click first load: already in focus accordion mode on Stage 01 (lead node G2)
+    expect(root).toHaveAttribute('data-view-mode', 'focus')
     expect(screen.getByRole('heading', { name: '全局业务总流程' })).toBeInTheDocument()
 
-    // Zero legacy lane containers, zero overlay drawer, zero legacy stream filter pills
+    // Zero legacy lane containers, zero overlay drawer
     expect(root.querySelectorAll('.wf-lanes, .wf-lane, [data-lane-id]')).toHaveLength(0)
-    expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重置试算基准' })).not.toBeInTheDocument()
 
-    // 5 stage columns present in overview mode
     const board = screen.getByTestId('workflow-stage-board')
-    expect(board).toHaveAttribute('data-mode', 'overview')
+    expect(board).toHaveAttribute('data-mode', 'focus')
     expect(board).toHaveAttribute('data-cols', '5')
-    expect(screen.getAllByTestId('workflow-stage-col')).toHaveLength(5)
+    expect(board).toHaveAttribute('data-focused-col', '1')
+    const stageCols = screen.getAllByTestId('workflow-stage-col')
+    expect(stageCols).toHaveLength(5)
+    expect(stageCols[0]).toHaveAttribute('data-active', 'true')
+    expect(stageCols[1]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[2]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[3]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[4]).toHaveAttribute('data-condensed', 'true')
+    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G2')
 
     // Active apps badges for global = Folio, Pacta, Stoka, Richer
     const activeApps = within(screen.getByTestId('workflow-active-apps'))
@@ -53,7 +61,13 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(activeApps.getByText('Stoka')).toBeInTheDocument()
     expect(activeApps.getByText('Richer')).toBeInTheDocument()
 
-    // All 11 global nodes present and each renders modulePath, actorRole, and workAction
+    // Zero forbidden jargon on default focus first screen
+    expect(root.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
+
+    // Switch to 五列平铺 (overview) -> all 11 global 4-layer cards present
+    await user.click(screen.getByRole('button', { name: '五列平铺' }))
+    expect(board).toHaveAttribute('data-mode', 'overview')
+    expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
     const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-node-id]'))
     expect(nodes).toHaveLength(11)
     for (const nodeEl of nodes) {
@@ -66,7 +80,7 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(root.querySelector('[data-node-id="G1"]')).toHaveAttribute('data-support', 'true')
     expect(root.querySelector('[data-node-id="G5"]')).toHaveAttribute('data-support', 'true')
 
-    // Zero forbidden jargon across entire first screen
+    // Zero forbidden jargon across overview screen
     expect(root.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
   })
 
@@ -113,8 +127,9 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
       forbiddenApps: ['stoka'],
     },
   ])(
-    'renders specialized workflow $flowId with strict app scoping, stage columns, and zero jargon',
-    ({ flowId, expectedNodeCount, expectedStageCount, expectedApps, forbiddenApps }) => {
+    'renders specialized workflow $flowId in 0-click stage-01 focus accordion with strict app scoping, stage columns, and zero jargon',
+    async ({ flowId, expectedNodeCount, expectedStageCount, expectedApps, forbiddenApps }) => {
+      const user = userEvent.setup()
       const def = getWorkflowDefinition(flowId)
       render(
         <WorkflowDataflowPage
@@ -124,23 +139,34 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
       )
 
       const root = screen.getByTestId('workflow-dataflow-page')
+      const board = screen.getByTestId('workflow-stage-board')
       expect(screen.getByRole('heading', { name: def.title })).toBeInTheDocument()
+      expect(board).toHaveAttribute('data-mode', 'focus')
+      expect(board).toHaveAttribute('data-focused-col', '1')
+      expect(screen.getByTestId('workflow-node-inspector')).toBeInTheDocument()
       expect(screen.getAllByTestId('workflow-stage-col')).toHaveLength(expectedStageCount)
-
-      const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-node-id]'))
-      expect(nodes).toHaveLength(expectedNodeCount)
 
       const appBadges = Array.from(
         screen.getByTestId('workflow-active-apps').querySelectorAll<HTMLElement>('[data-app-badge]'),
       ).map((el) => el.dataset.appBadge)
       expect(appBadges).toEqual(expectedApps)
 
-      const renderedNodeApps = new Set(nodes.map((el) => el.dataset.appKey))
+      // Strict app scoping holds even in 0-click focus mode
       for (const forbidden of forbiddenApps) {
         expect(appBadges).not.toContain(forbidden)
-        expect(renderedNodeApps.has(forbidden)).toBe(false)
         const capitalName = forbidden[0]!.toUpperCase() + forbidden.slice(1)
         expect(root.textContent ?? '').not.toContain(capitalName)
+      }
+      expect(root.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
+
+      // Switch to 全列平铺 to verify every 4-layer node card in overview
+      await user.click(screen.getByRole('button', { name: '全列平铺' }))
+      const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-node-id]'))
+      expect(nodes).toHaveLength(expectedNodeCount)
+
+      const renderedNodeApps = new Set(nodes.map((el) => el.dataset.appKey))
+      for (const forbidden of forbiddenApps) {
+        expect(renderedNodeApps.has(forbidden)).toBe(false)
       }
 
       for (const nodeEl of nodes) {
@@ -205,10 +231,10 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(board).toHaveAttribute('data-mode', 'overview')
     expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
 
-    // Topbar button enters focus, and 恢复全览 exits back to overview
+    // Topbar button enters focus, and 五列平铺 exits back to overview
     await user.click(screen.getByRole('button', { name: '单阶段聚焦' }))
     expect(board).toHaveAttribute('data-mode', 'focus')
-    await user.click(screen.getAllByRole('button', { name: '恢复全览' })[0]!)
+    await user.click(screen.getByRole('button', { name: '五列平铺' }))
     expect(board).toHaveAttribute('data-mode', 'overview')
   })
 
@@ -221,8 +247,11 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
       />,
     )
 
-    // Switch to 业务员 lens
-    await user.click(screen.getByRole('tab', { name: '业务员' }))
+    const roleLensTabs = screen.getByRole('tablist', { name: '岗位视角切换' })
+
+    // Switch to 五列平铺 first to check full 4-layer cards under 业务员 lens
+    await user.click(screen.getByRole('button', { name: '五列平铺' }))
+    await user.click(within(roleLensTabs).getByRole('tab', { name: '业务员' }))
     const g5 = document.querySelector('[data-node-id="G5"]')!
     const g8 = document.querySelector('[data-node-id="G8"]')!
     const g9 = document.querySelector('[data-node-id="G9"]')!
@@ -240,7 +269,7 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(g11).toHaveAttribute('data-role-state', 'masked')
 
     // Switch to 制单与物流 lens -> verify zero-amount isolation on financial nodes in both overview and focus rails
-    await user.click(screen.getByRole('tab', { name: '制单与物流' }))
+    await user.click(within(roleLensTabs).getByRole('tab', { name: '制单与物流' }))
     expect(document.querySelector('[data-node-id="G4"]')).toHaveAttribute('data-role-state', 'operate')
     expect(document.querySelector('[data-node-id="G4"]')).toHaveTextContent('送货隐 /')
     expect(document.querySelector('[data-node-id="G7"]')).toHaveAttribute('data-role-state', 'masked')

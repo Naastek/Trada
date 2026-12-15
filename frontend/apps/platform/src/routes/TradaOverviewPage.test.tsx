@@ -110,15 +110,16 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
     expect(within(flowNav).getByRole('button', { name: '交票核销、锁单与毛利' })).toBeInTheDocument()
 
-    // Switching to a specialized workflow updates URL (?view=workflow&flow=cost_alloc) & exits unrelated in-place focus
+    // First load opens directly in stage 01 accordion focus (G2), and switching to cost_alloc immediately focuses stage 01 (E1)
+    expect(await screen.findByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G2')
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G7"]')!)
-    expect(await screen.findByTestId('workflow-node-inspector')).toBeInTheDocument()
+    expect(await screen.findByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G7')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await user.click(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' }))
     expect(window.location.search).toBe('?view=workflow&flow=cost_alloc')
     expect(await screen.findByRole('heading', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
+      expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'E1')
     })
 
     await user.click(within(flowSidebar).getByRole('button', { name: '所有应用' }))

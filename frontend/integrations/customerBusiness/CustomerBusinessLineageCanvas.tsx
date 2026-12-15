@@ -774,7 +774,7 @@ export function CustomerBusinessLineageCanvas({
   const [error, setError] = useState<string | null>(null)
   const [batchLimit, setBatchLimit] = useState(10)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
-  const [zoomedLane, setZoomedLane] = useState<ColumnIndex | null>(null)
+  const [zoomedLane, setZoomedLane] = useState<ColumnIndex | null>(2)
   const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({})
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({})
   const [showHubCosts, setShowHubCosts] = useState(false)
@@ -789,7 +789,7 @@ export function CustomerBusinessLineageCanvas({
       setPayload(null)
       setError(null)
       setSelectedNodeId(null)
-      setZoomedLane(null)
+      setZoomedLane(2)
       setExpandedOrderIds({})
       return
     }
@@ -1188,7 +1188,10 @@ export function CustomerBusinessLineageCanvas({
           data-testid={`cbp-lineage-node-${node.nodeId}`}
           data-card-id={node.nodeId}
           data-compact="true"
-          onClick={() => toggleSelectNode(node.nodeId)}
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleSelectNode(node.nodeId)
+          }}
           onKeyDown={handleCardKeyDown(node.nodeId)}
           className={['cbp-ln-item', 'cbp-ln-item--compact', focusClass].filter(Boolean).join(' ')}
         >
@@ -1548,7 +1551,10 @@ export function CustomerBusinessLineageCanvas({
           data-card-id={batch.nodeId}
           data-fulfillment-mode={mode}
           data-compact="true"
-          onClick={() => toggleSelectNode(batch.nodeId)}
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleSelectNode(batch.nodeId)
+          }}
           onKeyDown={handleCardKeyDown(batch.nodeId)}
           className={['cbp-ln-item', 'cbp-ln-item--compact', focusClass].filter(Boolean).join(' ')}
         >
@@ -1832,7 +1838,10 @@ export function CustomerBusinessLineageCanvas({
           data-testid={`cbp-lineage-node-${node.nodeId}`}
           data-card-id={node.nodeId}
           data-compact="true"
-          onClick={() => toggleSelectNode(node.nodeId)}
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleSelectNode(node.nodeId)
+          }}
           onKeyDown={handleCardKeyDown(node.nodeId)}
           className={['cbp-ln-item', 'cbp-ln-item--compact', focusClass].filter(Boolean).join(' ')}
         >
@@ -2863,8 +2872,13 @@ export function CustomerBusinessLineageCanvas({
                   .join(' ')}
                 data-ring="upstream"
                 data-lane="1"
+                data-active={zoomedLane === 1 ? 'true' : 'false'}
+                onClick={compactLane1 ? () => setZoomedLane(1) : undefined}
               >
-                <header className="cbp-ln-ledger-col__head">
+                <header
+                  className="cbp-ln-ledger-col__head"
+                  title={compactLane1 ? '点击展开 1 买进合同主舞台（快捷键 1）' : undefined}
+                >
                   <span className="cbp-ln-ledger-col__title">
                     <span className="cbp-ln-role cbp-ln-role--pur" aria-hidden="true">
                       1
@@ -2880,9 +2894,12 @@ export function CustomerBusinessLineageCanvas({
                       className="cbp-ln-zoom-btn"
                       aria-pressed={zoomedLane === 1}
                       data-testid="cbp-ln-zoom-btn-1"
-                      onClick={() => toggleZoomLane(1)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleZoomLane(1)
+                      }}
                     >
-                      {zoomedLane === 1 ? '恢复三栏' : '放大此栏'}
+                      {zoomedLane === 1 ? '三栏平铺' : compactLane1 ? '展开' : '放大此栏'}
                     </button>
                   </div>
                 </header>
@@ -2904,8 +2921,13 @@ export function CustomerBusinessLineageCanvas({
                   .join(' ')}
                 data-ring="hub"
                 data-lane="2"
+                data-active={zoomedLane === 2 ? 'true' : 'false'}
+                onClick={compactLane2 ? () => setZoomedLane(2) : undefined}
               >
-                <header className="cbp-ln-ledger-col__head">
+                <header
+                  className="cbp-ln-ledger-col__head"
+                  title={compactLane2 ? '点击展开 2 履约订单主舞台（快捷键 2）' : undefined}
+                >
                   <span className="cbp-ln-ledger-col__title">
                     <span className="cbp-ln-role cbp-ln-role--bat" aria-hidden="true">
                       2
@@ -2921,9 +2943,12 @@ export function CustomerBusinessLineageCanvas({
                       className="cbp-ln-zoom-btn"
                       aria-pressed={zoomedLane === 2}
                       data-testid="cbp-ln-zoom-btn-2"
-                      onClick={() => toggleZoomLane(2)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleZoomLane(2)
+                      }}
                     >
-                      {zoomedLane === 2 ? '恢复三栏' : '放大此栏'}
+                      {zoomedLane === 2 ? '三栏平铺' : compactLane2 ? '展开' : '放大此栏'}
                     </button>
                   </div>
                 </header>
@@ -2965,7 +2990,10 @@ export function CustomerBusinessLineageCanvas({
                           data-testid={`cbp-lineage-node-${plan.nodeId}`}
                           data-card-id={plan.nodeId}
                           data-compact="true"
-                          onClick={() => toggleSelectNode(plan.nodeId)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleSelectNode(plan.nodeId)
+                          }}
                           onKeyDown={handleCardKeyDown(plan.nodeId)}
                           className={['cbp-ln-item', 'cbp-ln-item--compact', focusClass]
                             .filter(Boolean)
@@ -3038,7 +3066,10 @@ export function CustomerBusinessLineageCanvas({
                           data-testid={`cbp-lineage-node-${bridge.nodeId}`}
                           data-card-id={bridge.nodeId}
                           data-compact="true"
-                          onClick={() => toggleSelectNode(bridge.nodeId)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleSelectNode(bridge.nodeId)
+                          }}
                           onKeyDown={handleCardKeyDown(bridge.nodeId)}
                           className={['cbp-ln-item', 'cbp-ln-item--compact', focusClass]
                             .filter(Boolean)
@@ -3103,8 +3134,13 @@ export function CustomerBusinessLineageCanvas({
                   .join(' ')}
                 data-ring="downstream"
                 data-lane="3"
+                data-active={zoomedLane === 3 ? 'true' : 'false'}
+                onClick={compactLane3 ? () => setZoomedLane(3) : undefined}
               >
-                <header className="cbp-ln-ledger-col__head">
+                <header
+                  className="cbp-ln-ledger-col__head"
+                  title={compactLane3 ? '点击展开 3 卖出合同主舞台（快捷键 3）' : undefined}
+                >
                   <span className="cbp-ln-ledger-col__title">
                     <span className="cbp-ln-role cbp-ln-role--sal" aria-hidden="true">
                       3
@@ -3120,9 +3156,12 @@ export function CustomerBusinessLineageCanvas({
                       className="cbp-ln-zoom-btn"
                       aria-pressed={zoomedLane === 3}
                       data-testid="cbp-ln-zoom-btn-3"
-                      onClick={() => toggleZoomLane(3)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleZoomLane(3)
+                      }}
                     >
-                      {zoomedLane === 3 ? '恢复三栏' : '放大此栏'}
+                      {zoomedLane === 3 ? '三栏平铺' : compactLane3 ? '展开' : '放大此栏'}
                     </button>
                   </div>
                 </header>

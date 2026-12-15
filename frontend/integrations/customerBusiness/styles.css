@@ -25,31 +25,201 @@
   color: var(--color-text);
 }
 
-/* ---------- Left Customer Directory Sidebar ---------- */
-.cbp-sidebar {
-  width: 224px;
-  flex: 0 0 224px;
+/* Dew-style Permanent 3-Pane Horizontal Accordion (>= 840px) */
+.cbp-workbench--accordion {
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.cbp-pane {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface-subtle) 82%, var(--color-app-bg));
   display: flex;
   flex-direction: column;
-  background: var(--color-surface-subtle);
-  border-right: 1px solid var(--color-border-hairline);
+  overflow: hidden;
+  transition:
+    flex-grow 260ms cubic-bezier(0.23, 1, 0.32, 1),
+    flex-basis 260ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cbp-pane[data-active="false"] {
+  cursor: pointer;
+}
+
+.cbp-pane[data-active="true"] {
+  background: var(--color-surface);
+  border-color: var(--color-brand);
+  box-shadow: var(--shadow-raised);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-pane[data-active="false"]:hover {
+    background: var(--color-surface-subtle);
+    border-color: var(--color-border-strong);
+  }
+}
+
+/* Pane flex proportions: 1 wide main stage + 2 semantic narrow pillars */
+.cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="customers"] {
+  flex: 0 0 148px;
+}
+
+.cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="contracts"] {
+  flex: 1 1 0%;
+}
+
+.cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="fulfillment"] {
+  flex: 0 0 168px;
+}
+
+.cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="customers"] {
+  flex: 1 1 0%;
+}
+
+.cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="contracts"] {
+  flex: 0 0 184px;
+}
+
+.cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="fulfillment"] {
+  flex: 0 0 168px;
+}
+
+.cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="customers"] {
+  flex: 0 0 140px;
+}
+
+.cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="contracts"] {
+  flex: 0 0 184px;
+}
+
+.cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="fulfillment"] {
+  flex: 1 1 0%;
+}
+
+@media (max-width: 1180px) and (min-width: 840px) {
+  .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="customers"] {
+    flex: 0 0 138px;
+  }
+
+  .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="fulfillment"] {
+    flex: 0 0 148px;
+  }
+
+  .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="contracts"] {
+    flex: 0 0 156px;
+  }
+
+  .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="fulfillment"] {
+    flex: 0 0 144px;
+  }
+
+  .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="customers"] {
+    flex: 0 0 128px;
+  }
+
+  .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="contracts"] {
+    flex: 0 0 156px;
+  }
+}
+
+/* Shared Accordion Fold Badge & Rail Header */
+.cbp-pane-badge {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cbp-pane-rail-head {
+  width: 100%;
+  padding: 2px 2px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: transparent;
+  color: var(--color-heading);
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.cbp-pane-rail-head:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.cbp-pane-rail-head__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cbp-pane-rail-head__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-pane-rail-head__hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-brand);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes cbpPaneStageIn {
+    from {
+      opacity: 0.72;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .cbp-contracts-stage,
+  .cbp-dir-stage,
+  .cbp-drawer-content--inline {
+    animation: cbpPaneStageIn 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+/* ---------- Pane 01: Customer Directory (Rail + Expanded Full Directory) ---------- */
+.cbp-sidebar {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  transition: width 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
-    flex-basis 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-.cbp-sidebar--collapsed {
-  width: 44px;
-  flex: 0 0 44px;
-  align-items: center;
-  padding: 10px 4px;
-}
-
-.cbp-sidebar--rail {
-  width: 124px;
-  flex: 0 0 124px;
-  background: var(--color-surface-subtle);
 }
 
 .cbp-dir-rail {
@@ -57,9 +227,220 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 6px 8px;
-  gap: 6px;
+  padding: 10px 8px 8px;
+  gap: 7px;
   overflow: hidden;
+}
+
+.cbp-dir-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cbp-dir-stage__head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cbp-dir-stage__title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cbp-dir-stage__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-dir-stage__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cbp-dir-stage__search {
+  width: 210px;
+  max-width: 100%;
+}
+
+.cbp-dir-stage__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cbp-dir-summary-row {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cbp-dir-summary-row--active {
+  background: color-mix(in srgb, var(--color-brand-soft) 45%, var(--color-surface));
+  box-shadow: inset 0 0 0 1.5px var(--color-brand);
+}
+
+.cbp-dir-summary-row__info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.cbp-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 10px;
+}
+
+.cbp-dir-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-dir-card:hover {
+    background: var(--color-surface-control);
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  }
+}
+
+.cbp-dir-card--active {
+  background: color-mix(in srgb, var(--color-brand-soft) 36%, var(--color-surface));
+  box-shadow: inset 0 0 0 1.5px var(--color-brand);
+}
+
+.cbp-dir-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cbp-dir-card__name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-dir-card__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-dir-card__metrics strong {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+.cbp-dir-card__foot {
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cbp-dir-card__amounts {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cbp-dir-buckets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.cbp-dir-buckets__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.cbp-dir-bucket-card {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-dir-bucket-card:hover {
+    background: var(--color-surface-control);
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  }
+}
+
+.cbp-dir-bucket-card--active {
+  background: color-mix(in srgb, var(--color-brand-soft) 40%, var(--color-surface));
+  box-shadow: inset 0 0 0 1.5px var(--color-brand);
+}
+
+.cbp-dir-bucket-card__name {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .cbp-dir-rail__head {
@@ -315,27 +696,47 @@
   color: var(--color-warning);
 }
 
-/* ---------- Right Main Canvas (Full 2-col OR 212px Anchor Rail in 3-col Focus Mode) ---------- */
+/* ---------- Pane 02: Contracts Main Stage OR Anchor Rail ---------- */
 .cbp-main {
-  flex: 1 1 auto;
   min-width: 0;
-  overflow-y: auto;
-  padding: 18px 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  background: var(--color-surface);
-  transition: width 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
-    flex-basis 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  overflow: hidden;
+}
+
+.cbp-contracts-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  container-type: inline-size;
+}
+
+@container (max-width: 660px) {
+  .cbp-contracts-stage {
+    padding: 14px 14px 18px;
+    gap: 14px;
+  }
+
+  .cbp-sub-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .cbp-sub-row__metrics,
+  .cbp-sub-row__actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
 }
 
 .cbp-main--rail {
-  width: 212px;
-  flex: 0 0 212px;
   padding: 0;
   gap: 0;
-  background: var(--color-surface-subtle);
-  border-right: 1px solid var(--color-border-hairline);
   overflow: hidden;
 }
 
@@ -541,14 +942,166 @@
   transition: width 200ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* ---------- Column 3: Inline Orders & Costs Stage (Desktop >= 1100px) ---------- */
+/* ---------- Pane 03: Orders & Costs (Collapsed Metric Pillar <-> Expanded Inline Stage, Desktop >= 840px) ---------- */
+.cbp-detail-pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .cbp-detail-stage {
-  flex: 1 1 0%;
   min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--color-surface);
+}
+
+.cbp-fulfillment-rail {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+}
+
+.cbp-fulfillment-rail__scope {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+
+.cbp-fulfillment-rail__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cbp-fulfillment-metric {
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-fulfillment-metric:hover {
+    background: var(--color-surface-control);
+    box-shadow: inset 0 0 0 1px var(--color-brand);
+  }
+}
+
+.cbp-fulfillment-metric__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.cbp-fulfillment-metric__value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-fulfillment-metric__sub {
+  font-size: 10.5px;
+  color: var(--color-warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-fulfillment-rail__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.cbp-fulfillment-quick-row {
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-fulfillment-quick-row:hover {
+    background: var(--color-surface);
+  }
+}
+
+.cbp-fulfillment-quick-row__code {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbp-fulfillment-quick-row__meta {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.cbp-fulfillment-rail__cta {
+  margin-top: auto;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--color-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-brand);
+  white-space: nowrap;
+}
+
+.cbp-stage-head__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .cbp-drawer-content--inline {
@@ -1297,8 +1850,8 @@
   line-height: 1.5;
 }
 
-/* ---------- Responsive (Narrow screens <= 920px) ---------- */
-@media (max-width: 920px) {
+/* ---------- Responsive (Narrow screens < 840px) ---------- */
+@media (max-width: 839px) {
   .cbp-workbench {
     flex-direction: column;
     width: 100%;
@@ -1312,7 +1865,8 @@
     flex: 1 1 100%;
   }
 
-  .cbp-sidebar {
+  .cbp-sidebar,
+  .cbp-detail-pane {
     display: none;
   }
 
@@ -1344,6 +1898,10 @@
   }
 
   .cbp-main {
+    overflow: visible;
+  }
+
+  .cbp-contracts-stage {
     overflow-y: visible;
     padding: 14px;
     gap: 14px;
@@ -1949,9 +2507,10 @@
   padding: 10px;
   container-type: inline-size;
   transition:
-    flex-grow 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
-    flex-basis 220ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)),
-    box-shadow 180ms var(--trada-motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+    flex-grow 260ms cubic-bezier(0.23, 1, 0.32, 1),
+    flex-basis 260ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .cbp-ln-ledger-sheet[data-zoom="0"] .cbp-ln-ledger-col[data-lane="1"] {
@@ -1967,36 +2526,30 @@
 }
 
 .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="1"] {
-  flex: 60 1 0%;
+  flex: 62 1 0%;
 }
 
-.cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="2"] {
-  flex: 22 0 0%;
-}
-
+.cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="2"],
 .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 18 0 0%;
+  flex: 19 1 0%;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="1"],
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 18 0 0%;
+  flex: 19 1 0%;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="2"] {
-  flex: 64 1 0%;
+  flex: 62 1 0%;
 }
 
-.cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="1"] {
-  flex: 18 0 0%;
-}
-
+.cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="1"],
 .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="2"] {
-  flex: 22 0 0%;
+  flex: 19 1 0%;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 60 1 0%;
+  flex: 62 1 0%;
 }
 
 .cbp-ln-shell--board .cbp-ln-ledger-col {
@@ -2015,9 +2568,24 @@
   box-shadow: inset 0 0 0 1px var(--color-border-hairline);
 }
 
+.cbp-ln-ledger-col.is-compact {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cbp-ln-shell--board .cbp-ln-ledger-col.is-compact:hover,
+  .cbp-ln-shell:not(.cbp-ln-shell--board) .cbp-ln-ledger-col.is-compact:hover {
+    background: var(--color-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  }
+}
+
 .cbp-ln-shell--board .cbp-ln-ledger-col.is-zoomed,
 .cbp-ln-shell:not(.cbp-ln-shell--board) .cbp-ln-ledger-col.is-zoomed {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-brand) 42%, transparent);
+  background: var(--color-surface);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--color-brand) 48%, transparent),
+    var(--shadow-raised);
 }
 
 .cbp-ln-ledger-col__head {
@@ -3323,7 +3891,7 @@
   justify-content: center;
 }
 
-@media (max-width: 1160px) {
+@media (max-width: 840px) {
   .cbp-ln-ledger-sheet {
     flex-direction: column;
     gap: 14px;
@@ -3338,11 +3906,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cbp-pane,
   .cbp-sidebar,
   .cbp-main,
   .cbp-ln-ledger-col,
   .cbp-mini-bar > span {
     transition: none;
+  }
+
+  .cbp-contracts-stage,
+  .cbp-dir-stage,
+  .cbp-drawer-content--inline {
+    animation: none;
   }
 }
 

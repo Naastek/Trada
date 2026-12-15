@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, ChevronUp, ExternalLink, GitBranch, Lock, Plus } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { MISSING_VALUE, formatDate, formatMoney, formatQuantity } from '@trada/ui/format'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Drawer } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { CustomerBusinessLineageAnchor } from './CustomerBusinessLineageModal'
@@ -689,7 +689,10 @@ export function OrdersCostsDrawer({
     >
       {isInline ? (
         <header className="cbp-stage-head">
-          {breadcrumbNav}
+          <div className="cbp-stage-head__left">
+            <span className="cbp-pane-badge" aria-hidden="true">03</span>
+            {breadcrumbNav}
+          </div>
           {actionButtons}
         </header>
       ) : (
@@ -839,6 +842,40 @@ export function OrdersCostsDrawer({
   ) : null
 
   if (isInline) {
+    if (!anchor) {
+      return (
+        <div
+          className="cbp-drawer-content cbp-drawer-content--inline"
+          data-testid="cbp-orders-costs-drawer"
+        >
+          <header className="cbp-stage-head">
+            <div className="cbp-stage-head__left">
+              <span className="cbp-pane-badge" aria-hidden="true">03</span>
+              <span className="cbp-breadcrumb__current">履约订单与关联费用</span>
+            </div>
+            <button
+              type="button"
+              className="cbp-pill-btn"
+              data-testid="cbp-stage-collapse"
+              onClick={onClose}
+            >
+              <ArrowLeft size={13} aria-hidden="true" />
+              <span>展开合同表</span>
+            </button>
+          </header>
+          <div className="cbp-stage-body">
+            {loadingOverride ? (
+              <LoadingState message="正在加载订单与费用明细..." />
+            ) : (
+              <EmptyState
+                title="暂无履约订单或关联费用"
+                message="当前客户或子业务范围内尚未关联可展开的履约明细，可切换左侧客户或返回合同表新建业务。"
+              />
+            )}
+          </div>
+        </div>
+      )
+    }
     return innerContent
   }
 
