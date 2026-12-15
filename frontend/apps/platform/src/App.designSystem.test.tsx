@@ -237,18 +237,22 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain('.passauth-sidebar-footer')
   })
 
-  it('shows the PassAuth sub-version above the software switch', async () => {
+  it('places the compact single-row dock in the sidebar and shows the PassAuth sub-version in the user menu footer', async () => {
     mockFetchForAdmin()
+    const user = userEvent.setup()
     render(<App />)
 
     const sidebar = await screen.findByRole('complementary', { name: /^PassAuth 侧边栏$/i })
-    const version = within(sidebar).getByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)
-    const switchLabel = within(sidebar).getByText('所有应用')
+    expect(sidebar.querySelector('.sidebar-dock')).toBeInTheDocument()
+    const switchButton = within(sidebar).getByRole('button', { name: '所有应用' })
+    expect(switchButton).toHaveAttribute('title', '所有应用')
+    expect(within(sidebar).queryByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)).not.toBeInTheDocument()
 
+    await user.click(within(sidebar).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    const version = within(userMenu).getByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)
     expect(version).toHaveTextContent(formatAppReleaseVersionLabel(getAppReleaseVersion('passauth')))
-    expect(version.compareDocumentPosition(switchLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)
-    expect(within(sidebar).queryByText(formatTradaReleaseVersionLabel())).not.toBeInTheDocument()
-    expect(sidebar.querySelector('.sidebar-switch-cluster')).toBeInTheDocument()
+    expect(within(userMenu).queryByText(formatTradaReleaseVersionLabel())).not.toBeInTheDocument()
   })
 
   it('uses shared motion for account modals and floating menus', () => {

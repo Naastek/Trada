@@ -682,7 +682,9 @@ it('shows the effective administrator identity alongside the label user name', a
   render(<App />)
   const menu = await screen.findByRole('button', { name: '用户菜单' })
   expect(menu).toHaveTextContent('管理员验收')
-  expect(menu).toHaveTextContent('系统管理员')
+  expect(menu).toHaveAttribute('title', '管理员验收 · 系统管理员')
+  fireEvent.click(menu)
+  expect(screen.getByRole('menu', { name: '用户菜单' })).toHaveTextContent('系统管理员')
 })
 
 it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog, and binds the field', async () => {
