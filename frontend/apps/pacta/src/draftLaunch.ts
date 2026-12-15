@@ -193,6 +193,61 @@ export function resolveDefaultReceivingWarehouse(
   return pool.length === 1 ? pool[0]! : null
 }
 
+function resolveCompactEntityName(
+  entityId: string | undefined,
+  fallbackName: string | undefined,
+  entityById: Map<string, { id: string; name: string; shortName?: string }>,
+): string {
+  const entity = entityId ? entityById.get(entityId) : undefined
+  return (entity?.shortName || entity?.name || fallbackName || '').trim()
+}
+
+export function applyContractLockedFields(
+  draft: DraftFormValues,
+  input: {
+    purchaseContract: PactaContractSummary | null
+    saleContract: PactaContractSummary | null
+    isSaleUnbound?: boolean
+    catalog: PactaCatalog
+  },
+): DraftFormValues {
+  const { purchaseContract, saleContract, isSaleUnbound = false, catalog } = input
+  const effectiveSale = isSaleUnbound ? null : saleContract
+
+  const upstreamEntityId = purchaseContract?.counterpartyEntityIds[0] ?? ''
+  const upstreamEntity = upstreamEntityId
+    ? catalog.entities.find((e) => e.id === upstreamEntityId)
+    : null
+  const upstreamCompanyName = purchaseContract
+    ? upstreamEntity?.name || purchaseContract.counterpartyEntityNames[0] || ''
+    : ''
+  const pickupServiceCompanyId = purchaseContract?.ownEntityIds[0] || ''
+  const upstreamContractNumber = purchaseContract
+    ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code)
+    : ''
+
+  const deliveryServiceCompanyId = isSaleUnbound
+    ? pickupServiceCompanyId
+    : effectiveSale?.ownEntityIds[0] || ''
+  const customerId = isSaleUnbound ? '' : effectiveSale?.counterpartyEntityIds[0] || ''
+  const downstreamContractNumber = effectiveSale
+    ? resolvePrintableContractRef(effectiveSale.title, effectiveSale.code)
+    : ''
+  const serviceCompanyId =
+    pickupServiceCompanyId && deliveryServiceCompanyId ? deliveryServiceCompanyId : ''
+
+  return {
+    ...draft,
+    serviceCompanyId,
+    pickupServiceCompanyId,
+    deliveryServiceCompanyId,
+    upstreamCompanyName,
+    customerId,
+    upstreamContractNumber,
+    downstreamContractNumber,
+  }
+}
+
 export function sortAndFormatPactaContractOptions(
   candidates: PactaContractSummary[],
   oppositeAnchor: PactaContractSummary | null,
@@ -225,13 +280,18 @@ export function sortAndFormatPactaContractOptions(
     })
     .map((c) => {
       const isSameDeal = Boolean(anchorDealId && c.dealId === anchorDealId)
-      const numberLabel = c.title || c.code
-      const entity = c.counterpartyEntityIds[0] ? entityById.get(c.counterpartyEntityIds[0]) : undefined
-      const party = (entity?.shortName || entity?.name || c.counterpartyEntityNames[0] || '').trim()
-      const label =
-        party && party !== numberLabel && !numberLabel.includes(party)
-          ? `${numberLabel} · ${party}`
-          : numberLabel
+      const contractRef = (c.title || c.code || '').trim()
+      const ownLabel = resolveCompactEntityName(c.ownEntityIds[0], c.ownEntityNames[0], entityById)
+      const partyLabel = resolveCompactEntityName(
+        c.counterpartyEntityIds[0],
+        c.counterpartyEntityNames[0],
+        entityById,
+      )
+      const parts: string[] = []
+      if (contractRef) parts.push(contractRef)
+      if (ownLabel && !parts.includes(ownLabel)) parts.push(ownLabel)
+      if (partyLabel && !parts.includes(partyLabel)) parts.push(partyLabel)
+      const label = parts.join(' · ')
       return {
         value: c.contractId,
         label,
@@ -305,32 +365,14 @@ export function buildPrefilledDraftFromContracts(input: {
   purchaseContract: PactaContractSummary | null
   saleContract: PactaContractSummary | null
   productId: string
+  isSaleUnbound?: boolean
 }): DraftFormValues {
-  const { docBootstrap, bootstrap, purchaseContract, saleContract, productId } = input
+  const { docBootstrap, bootstrap, purchaseContract, saleContract, productId, isSaleUnbound = false } = input
   const blank = createBlankDraftValues(docBootstrap)
-  const customerId = saleContract?.counterpartyEntityIds[0] ?? ''
-  const headerDefaults = customerId ? bootstrap.preferences?.customerHeaderDefaults?.[customerId] : undefined
+  const effectiveSale = isSaleUnbound ? null : saleContract
+  const customerId = effectiveSale?.counterpartyEntityIds[0] ?? ''
 
-  const pickupServiceCompanyId =
-    headerDefaults?.pickupServiceEntityId ||
-    purchaseContract?.ownEntityIds[0] ||
-    saleContract?.ownEntityIds[0] ||
-    ''
-  const deliveryServiceCompanyId =
-    headerDefaults?.deliveryServiceEntityId ||
-    saleContract?.ownEntityIds[0] ||
-    purchaseContract?.ownEntityIds[0] ||
-    ''
-  const serviceCompanyId = pickupServiceCompanyId || deliveryServiceCompanyId
-
-  const upstreamEntityId = purchaseContract?.counterpartyEntityIds[0] ?? ''
-  const upstreamEntity = upstreamEntityId
-    ? bootstrap.catalog.entities.find((e) => e.id === upstreamEntityId)
-    : null
-  const upstreamCompanyName =
-    upstreamEntity?.name || purchaseContract?.counterpartyEntityNames[0] || ''
-
-  const defaultShipFrom = resolveDefaultShipFromWarehouse(bootstrap, purchaseContract)
+  const defaultShipFrom = purchaseContract ? resolveDefaultShipFromWarehouse(bootstrap, purchaseContract) : null
   const defaultReceiving = customerId ? resolveDefaultReceivingWarehouse(bootstrap, customerId) : null
 
   const lineItems = blank.lineItems.map((item, idx) =>
@@ -353,15 +395,10 @@ export function buildPrefilledDraftFromContracts(input: {
       : item,
   )
 
-  return syncDraftFromLineItems(
+  const withLockedHeaders = applyContractLockedFields(
     {
       ...blank,
-      serviceCompanyId,
-      pickupServiceCompanyId,
-      deliveryServiceCompanyId,
-      customerId,
       productId: productId || '',
-      upstreamCompanyName,
       ...(defaultShipFrom
         ? {
             pickupWarehouseName: defaultShipFrom.name,
@@ -378,16 +415,17 @@ export function buildPrefilledDraftFromContracts(input: {
             receiverAddress: defaultReceiving.receiverAddress || '',
           }
         : {}),
-      upstreamContractNumber: purchaseContract
-        ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code)
-        : '',
-      downstreamContractNumber: saleContract
-        ? resolvePrintableContractRef(saleContract.title, saleContract.code)
-        : '',
       lineItems,
     },
-    docBootstrap,
+    {
+      purchaseContract,
+      saleContract,
+      isSaleUnbound,
+      catalog: bootstrap.catalog,
+    },
   )
+
+  return syncDraftFromLineItems(withLockedHeaders, docBootstrap)
 }
 
 export function hydrateDraftFromBatch(input: {
@@ -499,28 +537,43 @@ export function hydrateDraftFromBatch(input: {
   })
 
   const first = paddedLineItems[0]
-  const pickupServiceCompanyId = batch.pickupServiceEntityId || batch.deliveryServiceEntityId || ''
-  const deliveryServiceCompanyId = batch.deliveryServiceEntityId || batch.pickupServiceEntityId || ''
+  const isSaleUnbound = batch.businessType === 'stockpile' || batch.businessType === 'transfer'
+  const pickupServiceCompanyId =
+    purchaseContract?.ownEntityIds[0] || batch.pickupServiceEntityId || batch.deliveryServiceEntityId || ''
+  const deliveryServiceCompanyId = isSaleUnbound
+    ? pickupServiceCompanyId
+    : saleContract?.ownEntityIds[0] || batch.deliveryServiceEntityId || batch.pickupServiceEntityId || ''
+  const purchaseUpstreamEntityId = purchaseContract?.counterpartyEntityIds[0] ?? ''
+  const purchaseUpstreamEntity = purchaseUpstreamEntityId
+    ? catalog.entities.find((e) => e.id === purchaseUpstreamEntityId)
+    : null
   const upstreamContractNumber =
     (purchaseContract ? resolvePrintableContractRef(purchaseContract.title, purchaseContract.code) : '') ||
     batch.rawUpstreamContractNumber ||
     ''
-  const downstreamContractNumber =
-    (saleContract ? resolvePrintableContractRef(saleContract.title, saleContract.code) : '') ||
-    batch.rawDownstreamContractNumber ||
-    ''
+  const downstreamContractNumber = isSaleUnbound
+    ? ''
+    : (saleContract ? resolvePrintableContractRef(saleContract.title, saleContract.code) : '') ||
+      batch.rawDownstreamContractNumber ||
+      ''
 
   const draft = syncDraftFromLineItems(
     {
       ...blank,
       dispatchSessionId: batch.id,
-      serviceCompanyId: pickupServiceCompanyId || deliveryServiceCompanyId,
+      serviceCompanyId: pickupServiceCompanyId && deliveryServiceCompanyId ? deliveryServiceCompanyId : '',
       pickupServiceCompanyId,
       deliveryServiceCompanyId,
-      customerId: batch.customerEntityId || saleContract?.counterpartyEntityIds[0] || '',
+      customerId: isSaleUnbound
+        ? ''
+        : saleContract?.counterpartyEntityIds[0] || batch.customerEntityId || '',
       productId: first?.productId || '',
       upstreamCompanyName:
-        upstreamEntity?.name || batch.upstreamEntityName || purchaseContract?.counterpartyEntityNames[0] || '',
+        purchaseUpstreamEntity?.name ||
+        purchaseContract?.counterpartyEntityNames[0] ||
+        upstreamEntity?.name ||
+        batch.upstreamEntityName ||
+        '',
       pickupWarehouseName,
       originName,
       destinationName,
@@ -696,6 +749,9 @@ export function buildPactaOrderPayloadFromDraft(input: {
   if (!purchaseContract) {
     return { payload: null, error: '请先选择上游采购合同' }
   }
+  if (businessType === 'normal_trade' && !saleContract) {
+    return { payload: null, error: '请先选择下游销售合同' }
+  }
 
   const shipFromName = draft.pickupWarehouseName.trim()
   const matchedShipFrom = shipFromName
@@ -709,16 +765,22 @@ export function buildPactaOrderPayloadFromDraft(input: {
       ? catalog.locations.find((l) => l.name === draft.receiverWarehouseName.trim()) ?? null
       : null
 
-  const customerEntity = draft.customerId
-    ? catalog.customers.find((c) => c.id === draft.customerId) ??
-      catalog.entities.find((e) => e.id === draft.customerId) ??
+  const lockedCustomerId = saleContract?.counterpartyEntityIds[0] || draft.customerId
+  const customerEntity = lockedCustomerId
+    ? catalog.customers.find((c) => c.id === lockedCustomerId) ??
+      catalog.entities.find((e) => e.id === lockedCustomerId) ??
       null
     : null
-  const upstreamEntity = draft.upstreamCompanyName.trim()
-    ? catalog.upstreamCompanies.find((u) => u.name === draft.upstreamCompanyName.trim()) ??
-      catalog.entities.find((e) => e.name === draft.upstreamCompanyName.trim()) ??
+  const lockedUpstreamId = purchaseContract.counterpartyEntityIds[0] ?? ''
+  const upstreamEntity = lockedUpstreamId
+    ? catalog.upstreamCompanies.find((u) => u.id === lockedUpstreamId) ??
+      catalog.entities.find((e) => e.id === lockedUpstreamId) ??
       null
-    : null
+    : draft.upstreamCompanyName.trim()
+      ? catalog.upstreamCompanies.find((u) => u.name === draft.upstreamCompanyName.trim()) ??
+        catalog.entities.find((e) => e.name === draft.upstreamCompanyName.trim()) ??
+        null
+      : null
 
   const useSingleLineSplit = activeLines.length === 1
   const lines = activeLines.map((line) => {
@@ -777,11 +839,14 @@ export function buildPactaOrderPayloadFromDraft(input: {
     attributionStatus,
     attributionReason,
     customerGroupId,
-    customerEntityId: customerEntity?.id ?? saleContract?.counterpartyEntityIds[0] ?? null,
-    receivingCompanyName: customerEntity?.name ?? saleContract?.counterpartyEntityNames[0] ?? null,
-    upstreamEntityId: upstreamEntity?.id ?? purchaseContract?.counterpartyEntityIds[0] ?? null,
-    pickupServiceEntityId: draft.pickupServiceCompanyId || draft.serviceCompanyId || null,
-    deliveryServiceEntityId: draft.deliveryServiceCompanyId || draft.serviceCompanyId || null,
+    customerEntityId: saleContract ? (saleContract.counterpartyEntityIds[0] ?? customerEntity?.id ?? null) : null,
+    receivingCompanyName: saleContract ? (customerEntity?.name ?? saleContract.counterpartyEntityNames[0] ?? null) : null,
+    upstreamEntityId: purchaseContract.counterpartyEntityIds[0] ?? upstreamEntity?.id ?? null,
+    pickupServiceEntityId:
+      purchaseContract.ownEntityIds[0] || draft.pickupServiceCompanyId || draft.serviceCompanyId || null,
+    deliveryServiceEntityId: saleContract
+      ? saleContract.ownEntityIds[0] || draft.deliveryServiceCompanyId || draft.serviceCompanyId || null
+      : purchaseContract.ownEntityIds[0] || draft.deliveryServiceCompanyId || draft.serviceCompanyId || null,
     shipFromWarehouseId: matchedShipFrom?.id ?? null,
     shipFromWarehouseKind: matchedShipFrom?.locationKind ?? 'external_other',
     shipFromWarehouseRaw: shipFromName || null,

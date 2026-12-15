@@ -38,20 +38,29 @@ const mockBootstrap: PactaBootstrapResponse = {
     phone: '13800001111',
   },
   catalog: {
-    groups: [{ id: 'g-1', code: 'FG-001', name: '正新集团' }],
+    groups: [
+      { id: 'g-1', code: 'FG-001', name: '正新集团' },
+      { id: 'g-2', code: 'FG-002', name: '华莱士集团' },
+    ],
     entities: [
       { id: 'own-1', code: 'FE-1', name: '恒伟实创（上海）有限公司', shortName: '恒伟实创', usage: ['我方主体'], roles: ['我方'], groupIds: [] },
+      { id: 'own-2', code: 'FE-4', name: '安邦贸易（上海）有限公司', shortName: '安邦贸易', usage: ['我方主体'], roles: ['我方'], groupIds: [] },
       { id: 'sup-1', code: 'FE-2', name: '星双耀食品供应链有限公司', shortName: '星双耀', usage: ['往来主体'], roles: ['供应商'], groupIds: [] },
+      { id: 'sup-2', code: 'FE-5', name: '益海嘉里（上海）有限公司', shortName: '益海嘉里', usage: ['往来主体'], roles: ['供应商'], groupIds: [] },
       { id: 'cust-1', code: 'FE-3', name: '上海正新食品集团有限公司', shortName: '上海正新', usage: ['往来主体'], roles: ['客户'], groupIds: ['g-1'] },
+      { id: 'cust-2', code: 'FE-6', name: '华莱士供应链管理有限公司', shortName: '华莱士', usage: ['往来主体'], roles: ['客户'], groupIds: ['g-2'] },
     ],
     serviceCompanies: [
       { id: 'own-1', code: 'FE-1', name: '恒伟实创（上海）有限公司', shortName: '恒伟实创', usage: ['我方主体'], roles: ['我方'], groupIds: [] },
+      { id: 'own-2', code: 'FE-4', name: '安邦贸易（上海）有限公司', shortName: '安邦贸易', usage: ['我方主体'], roles: ['我方'], groupIds: [] },
     ],
     customers: [
       { id: 'cust-1', code: 'FE-3', name: '上海正新食品集团有限公司', shortName: '上海正新', usage: ['往来主体'], roles: ['客户'], groupIds: ['g-1'] },
+      { id: 'cust-2', code: 'FE-6', name: '华莱士供应链管理有限公司', shortName: '华莱士', usage: ['往来主体'], roles: ['客户'], groupIds: ['g-2'] },
     ],
     upstreamCompanies: [
       { id: 'sup-1', code: 'FE-2', name: '星双耀食品供应链有限公司', shortName: '星双耀', usage: ['往来主体'], roles: ['供应商'], groupIds: [] },
+      { id: 'sup-2', code: 'FE-5', name: '益海嘉里（上海）有限公司', shortName: '益海嘉里', usage: ['往来主体'], roles: ['供应商'], groupIds: [] },
     ],
     products: [
       { id: 'prod-1', code: 'FP-1', officialName: '紫维艺起酥油', aliasName: '紫维艺', specification: '16 kg/箱', packageUnit: '箱', unitWeightKg: 16, requiresContract: true },
@@ -109,6 +118,32 @@ const mockBootstrap: PactaBootstrapResponse = {
         receiverPhone: '13957112233',
         receiverAddress: '杭州市萧山区物流园 2 号仓',
       },
+      {
+        id: 'wh-from-3',
+        code: 'FL-5',
+        name: '益海嘉里张家港库',
+        region: '张家港',
+        address: '张家港保税港区',
+        locationKind: 'supplier_factory',
+        entityIds: ['sup-2'],
+        groupIds: [],
+        receiverName: '',
+        receiverPhone: '',
+        receiverAddress: '',
+      },
+      {
+        id: 'wh-to-3',
+        code: 'FL-6',
+        name: '华莱士福州冷链仓',
+        region: '福州',
+        address: '福州市仓山区金山园区',
+        locationKind: 'external_other',
+        entityIds: ['cust-2'],
+        groupIds: ['g-2'],
+        receiverName: '吴经理',
+        receiverPhone: '13705918899',
+        receiverAddress: '福州市仓山区金山园区 8 号库',
+      },
     ],
     shipFromWarehouses: [
       {
@@ -132,6 +167,19 @@ const mockBootstrap: PactaBootstrapResponse = {
         address: '天津港',
         locationKind: 'xsy_port_warehouse',
         entityIds: [],
+        groupIds: [],
+        receiverName: '',
+        receiverPhone: '',
+        receiverAddress: '',
+      },
+      {
+        id: 'wh-from-3',
+        code: 'FL-5',
+        name: '益海嘉里张家港库',
+        region: '张家港',
+        address: '张家港保税港区',
+        locationKind: 'supplier_factory',
+        entityIds: ['sup-2'],
         groupIds: [],
         receiverName: '',
         receiverPhone: '',
@@ -164,6 +212,19 @@ const mockBootstrap: PactaBootstrapResponse = {
         receiverName: '陈主管',
         receiverPhone: '13957112233',
         receiverAddress: '杭州市萧山区物流园 2 号仓',
+      },
+      {
+        id: 'wh-to-3',
+        code: 'FL-6',
+        name: '华莱士福州冷链仓',
+        region: '福州',
+        address: '福州市仓山区金山园区',
+        locationKind: 'external_other',
+        entityIds: ['cust-2'],
+        groupIds: ['g-2'],
+        receiverName: '吴经理',
+        receiverPhone: '13705918899',
+        receiverAddress: '福州市仓山区金山园区 8 号库',
       },
     ],
   },
@@ -245,14 +306,14 @@ const mockContracts: PactaContractSummary[] = [
     documentNature: 'formal',
     status: 'active',
     customerGroupId: 'g-2',
-    customerGroupName: '其他集团',
+    customerGroupName: '华莱士集团',
     parentContractId: null,
     effectiveDate: '2026-12-01',
     expiryDate: '2026-12-31',
-    ownEntityIds: ['own-1'],
-    ownEntityNames: ['恒伟实创'],
-    counterpartyEntityIds: ['sup-1'],
-    counterpartyEntityNames: ['星双耀食品供应链有限公司'],
+    ownEntityIds: ['own-2'],
+    ownEntityNames: ['安邦贸易'],
+    counterpartyEntityIds: ['sup-2'],
+    counterpartyEntityNames: ['益海嘉里（上海）有限公司'],
     dealId: 'deal-other',
     dealCode: 'D-009',
     dealName: '通用采购池',
@@ -284,6 +345,58 @@ const mockContracts: PactaContractSummary[] = [
         closedVarianceTon: 0,
         remainingAvailableQty: 31250,
         remainingAvailableTon: 500,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
+  {
+    contractId: 'c-sale-hls',
+    code: 'FC-000031',
+    title: '华莱士销售合同20261208',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'g-2',
+    customerGroupName: '华莱士集团',
+    parentContractId: null,
+    effectiveDate: '2026-12-08',
+    expiryDate: '2026-12-31',
+    ownEntityIds: ['own-2'],
+    ownEntityNames: ['安邦贸易'],
+    counterpartyEntityIds: ['cust-2'],
+    counterpartyEntityNames: ['华莱士供应链管理有限公司'],
+    dealId: 'deal-other',
+    dealCode: 'D-009',
+    dealName: '华莱士-起酥油',
+    productProgress: [
+      {
+        quotaId: 'q-sale-hls',
+        productId: 'prod-1',
+        productCode: 'FP-1',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 25000,
+        agreedUnit: '箱',
+        agreedQtyTon: 400,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 0,
+        actualPickedUpTon: 0,
+        receivedBoxQty: 0,
+        receivedTon: 0,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 25000,
+        remainingAvailableTon: 400,
       },
     ],
     orders: [],
@@ -519,12 +632,18 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     expect(screen.getByRole('heading', { level: 2, name: '送货单信息' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息' })).toBeInTheDocument()
 
-    // Flat fields directly visible without hidden「更改/编辑」toggles
-    expect(screen.getByRole('combobox', { name: '提货抬头' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '上游公司' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '送货抬头' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '客户' })).toBeInTheDocument()
+    // 4 contract-locked dropdowns are completely removed; contract selectors directly display 合同编号 · 我方抬头 · 供应商/客户
+    expect(screen.queryByRole('combobox', { name: '提货抬头' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '上游公司' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '送货抬头' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
     await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: '上游采购合同' })).toHaveTextContent(
+        '采购合同2026112003 · 恒伟实创 · 星双耀',
+      )
+      expect(screen.getByRole('combobox', { name: '下游销售合同' })).toHaveTextContent(
+        '正新起酥油报价单148-20261120 · 恒伟实创 · 上海正新',
+      )
       expect(screen.getByLabelText('收货人')).toHaveValue('林主管')
     })
     expect(screen.getByLabelText('收货电话')).toHaveValue('15857726012')
@@ -570,13 +689,16 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     await user.type(tonInput, '17.5')
     expect(screen.getByText(/非整箱/)).toBeInTheDocument()
 
-    // Grouped contract dropdown without ★ or truncated box remaining
+    // Grouped contract dropdown without ★, truncated box remaining, or meaningless empty/optional button
     await user.click(screen.getByRole('combobox', { name: '下游销售合同' }))
     expect(await screen.findByRole('group', { name: '同业务归组合同' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '其他可执行合同' })).toBeInTheDocument()
+    expect(screen.queryByText(/不扣减下游销售合同/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/暂不选择合同/)).not.toBeInTheDocument()
     for (const option of screen.getAllByRole('option')) {
       expect(option.textContent).not.toContain('★')
       expect(option.textContent).not.toMatch(/余\s*\d/)
+      expect(option.textContent).toMatch(/·/)
     }
 
     // Framework unlimited contract shows honest 框架不限量 & — (never fake 0%)
@@ -1054,5 +1176,134 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     await user.click(within(accordion).getByRole('button', { name: '移除第5车' }))
     expect(accordion).toHaveAttribute('data-open', 'true')
     expect(within(accordion).getByRole('group', { name: '多车分列粘贴区' })).toHaveAttribute('data-columns', '4')
+  })
+
+  it('never renders the 4 header/counterparty dropdowns in any mode when contracts are unselected, and strictly blocks export without required contracts', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'direct', nonce: 11 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // Unselected state in 采销同车直发
+    expect(await screen.findByRole('combobox', { name: '上游采购合同' })).toHaveTextContent('请选择上游采购合同')
+    expect(screen.getByRole('combobox', { name: '下游销售合同' })).toHaveTextContent('请选择下游销售合同')
+    expect(screen.queryByRole('combobox', { name: '提货抬头' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '上游公司' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '送货抬头' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
+
+    // Bottom dock clearly warns contracts are required & disables export button
+    expect(screen.getByText(/无合同不可出单/)).toBeInTheDocument()
+    expect(screen.getByText(/上游采购合同 \/ 下游销售合同/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '制单并导出' })).toBeDisabled()
+
+    // Verify none of the 4 dropdowns appear in the other 3 fulfillment modes either
+    for (const modeLabel of ['提货入备库仓', '备库出仓送货', '移库调拨']) {
+      await user.click(screen.getByRole('button', { name: modeLabel }))
+      expect(screen.queryByRole('combobox', { name: '提货抬头' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: '上游公司' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: '送货抬头' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '制单并导出' })).toBeDisabled()
+    }
+
+    // Back to direct mode: fill non-contract fields, still blocked until BOTH contracts are selected
+    await user.click(screen.getByRole('button', { name: '采销同车直发' }))
+    await user.click(screen.getByRole('combobox', { name: '产品' }))
+    await user.click(await screen.findByRole('option', { name: /紫维艺/ }))
+    await user.type(screen.getByLabelText('发运箱数'), '500')
+    await user.type(screen.getByLabelText('提货仓库'), '星双耀上海洋山港大仓')
+    await user.type(screen.getByLabelText('收货仓库'), '正新集团温州DC总仓')
+    await user.type(screen.getByLabelText('收货人'), '林主管')
+    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
+    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
+    expect(screen.getByRole('button', { name: '制单并导出' })).toBeDisabled()
+
+    // Selecting ONLY purchase contract is still blocked in direct mode (needs sale contract too)
+    await user.click(screen.getByRole('combobox', { name: '上游采购合同' }))
+    await user.click(await screen.findByRole('option', { name: /采购合同2026112003 · 恒伟实创 · 星双耀/ }))
+    const dock = screen.getByRole('group', { name: '制单工具' })
+    expect(within(dock).getByRole('button', { name: '制单并导出' })).toBeDisabled()
+    expect(within(dock).getByText(/下游销售合同/)).toBeInTheDocument()
+
+    // Selecting sale contract unlocks export
+    await user.click(screen.getByRole('combobox', { name: '下游销售合同' }))
+    await user.click(await screen.findByRole('option', { name: /正新起酥油报价单148-20261120 · 恒伟实创 · 上海正新/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '制单并导出' })).not.toBeDisabled())
+  })
+
+  it('auto-syncs A4 preview headers, counterparties, and default warehouses on contract switch, and blocks paper-edit or paste overrides of locked fields', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 12 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const previewSection = await screen.findByRole('region', { name: '单据预览' })
+    const pickupSheet = previewSection.querySelector('[data-export-sheet="pickup"]') as HTMLElement
+    const deliverySheet = previewSection.querySelector('[data-export-sheet="delivery"]') as HTMLElement
+
+    // Initial A4 sheets reflect c-buy-1 & c-sale-1
+    await waitFor(() => {
+      expect(pickupSheet).toHaveTextContent('恒伟实创（上海）有限公司')
+      expect(pickupSheet).toHaveTextContent('星双耀食品供应链有限公司')
+      expect(deliverySheet).toHaveTextContent('恒伟实创（上海）有限公司')
+      expect(deliverySheet).toHaveTextContent('上海正新食品集团有限公司')
+    })
+
+    // Paper direct-edit clicks on locked fields (上游公司 / 客户 / 合同编号) must NOT open inline editor or mutate values
+    const upstreamPaperBtn = within(pickupSheet).getByRole('button', { name: /上游公司：星双耀食品供应链有限公司/ })
+    await user.click(upstreamPaperBtn)
+    expect(within(pickupSheet).queryByLabelText('快速填写-上游公司')).not.toBeInTheDocument()
+
+    const customerPaperBtn = within(deliverySheet).getByRole('button', { name: /客户：上海正新食品集团有限公司/ })
+    await user.click(customerPaperBtn)
+    expect(within(deliverySheet).queryByLabelText('快速选择-客户')).not.toBeInTheDocument()
+
+    // Global WeChat paste mentioning another customer/supplier must NOT override contract-locked headers or counterparties
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        getData: () => '客户：华莱士\n上游公司：益海嘉里\n车号：沪C12345\n司机姓名：周师傅\n装运数量：800箱',
+      },
+    })
+    fireEvent(window, pasteEvent)
+    await waitFor(() => expect(screen.getByLabelText('车牌号')).toHaveValue('沪C12345'))
+    expect(screen.getByLabelText('司机姓名')).toHaveValue('周师傅')
+    expect(pickupSheet).toHaveTextContent('恒伟实创（上海）有限公司')
+    expect(pickupSheet).toHaveTextContent('星双耀食品供应链有限公司')
+    expect(deliverySheet).toHaveTextContent('恒伟实创（上海）有限公司')
+    expect(deliverySheet).toHaveTextContent('上海正新食品集团有限公司')
+
+    // Switch purchase contract to c-buy-other (安邦贸易 · 益海嘉里) -> A4 pickup sheet & default warehouse switch immediately
+    await user.click(screen.getByRole('combobox', { name: '上游采购合同' }))
+    await user.click(await screen.findByRole('option', { name: /采购合同2026120108 · 安邦贸易 · 益海嘉里/ }))
+    await waitFor(() => {
+      expect(pickupSheet).toHaveTextContent('安邦贸易（上海）有限公司')
+      expect(pickupSheet).toHaveTextContent('益海嘉里（上海）有限公司')
+      expect(screen.getByLabelText('提货仓库')).toHaveValue('益海嘉里张家港库')
+    })
+
+    // Switch sale contract to c-sale-hls (安邦贸易 · 华莱士) -> A4 delivery sheet & default warehouse/receiver switch immediately
+    await user.click(screen.getByRole('combobox', { name: '下游销售合同' }))
+    await user.click(await screen.findByRole('option', { name: /华莱士销售合同20261208 · 安邦贸易 · 华莱士/ }))
+    await waitFor(() => {
+      expect(deliverySheet).toHaveTextContent('安邦贸易（上海）有限公司')
+      expect(deliverySheet).toHaveTextContent('华莱士供应链管理有限公司')
+      expect(screen.getByLabelText('收货仓库')).toHaveValue('华莱士福州冷链仓')
+      expect(screen.getByLabelText('收货人')).toHaveValue('吴经理')
+      expect(screen.getByLabelText('收货电话')).toHaveValue('13705918899')
+    })
   })
 })

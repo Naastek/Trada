@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyContractLockedFields,
   buildDocumentBootstrapFromPacta,
   buildPactaOrderPayloadFromDraft,
   buildPrefilledDraftFromContracts,
@@ -153,7 +154,82 @@ describe('draftLaunch', () => {
     for (const option of options) {
       expect(option.label).not.toContain('★')
       expect(option.label).not.toMatch(/余\s*\d/)
+      expect(option.label).toContain('恒伟实创')
     }
+    expect(options[0]!.label).toBe('CG-001 · 恒伟实创 · 上海正新')
+  })
+
+  it('rejects normal_trade export when purchase or sale contract is missing, while allowing stockpile with purchase contract only', () => {
+    const sale = makeContract({ contractId: 'sale-1', contractKind: 'sale', title: 'XS-001' })
+    const purchase = makeContract({
+      contractId: 'pur-1',
+      contractKind: 'purchase',
+      title: 'CG-001',
+      counterpartyEntityIds: ['sup-1'],
+      counterpartyEntityNames: ['益海嘉里'],
+    })
+    const docBootstrap = buildDocumentBootstrapFromPacta(baseBootstrap, [sale, purchase])
+    const draft = buildPrefilledDraftFromContracts({
+      docBootstrap,
+      bootstrap: baseBootstrap,
+      purchaseContract: purchase,
+      saleContract: null,
+      productId: 'prod-1',
+    })
+    draft.lineItems[0]!.pickupQuantity = '200'
+    draft.lineItems[0]!.deliveryQuantity = '200'
+
+    const missingPurchase = buildPactaOrderPayloadFromDraft({
+      draft,
+      catalog: baseBootstrap.catalog,
+      purchaseContract: null,
+      saleContract: sale,
+      purchaseSplitPreview: null,
+      saleSplitPreview: null,
+      includeVehicles: false,
+      businessType: 'normal_trade',
+    })
+    expect(missingPurchase.payload).toBeNull()
+    expect(missingPurchase.error).toBe('请先选择上游采购合同')
+
+    const missingSale = buildPactaOrderPayloadFromDraft({
+      draft,
+      catalog: baseBootstrap.catalog,
+      purchaseContract: purchase,
+      saleContract: null,
+      purchaseSplitPreview: null,
+      saleSplitPreview: null,
+      includeVehicles: false,
+      businessType: 'normal_trade',
+    })
+    expect(missingSale.payload).toBeNull()
+    expect(missingSale.error).toBe('请先选择下游销售合同')
+
+    const stockpileOk = buildPactaOrderPayloadFromDraft({
+      draft,
+      catalog: baseBootstrap.catalog,
+      purchaseContract: purchase,
+      saleContract: null,
+      purchaseSplitPreview: null,
+      saleSplitPreview: null,
+      includeVehicles: false,
+      businessType: 'stockpile',
+    })
+    expect(stockpileOk.error).toBeNull()
+    expect(stockpileOk.payload).not.toBeNull()
+    expect(stockpileOk.payload?.pickupServiceEntityId).toBe('own-1')
+    expect(stockpileOk.payload?.deliveryServiceEntityId).toBe('own-1')
+
+    const lockedUnbound = applyContractLockedFields(draft, {
+      purchaseContract: purchase,
+      saleContract: sale,
+      isSaleUnbound: true,
+      catalog: baseBootstrap.catalog,
+    })
+    expect(lockedUnbound.pickupServiceCompanyId).toBe('own-1')
+    expect(lockedUnbound.deliveryServiceCompanyId).toBe('own-1')
+    expect(lockedUnbound.customerId).toBe('')
+    expect(lockedUnbound.downstreamContractNumber).toBe('')
   })
 
   it('builds pending order payload without vehicles and deducts final switched contract', () => {

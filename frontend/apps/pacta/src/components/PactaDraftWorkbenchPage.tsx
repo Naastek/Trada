@@ -1,4 +1,4 @@
-import { resolvePrintableContractRef } from '@trada/formdesk-domain/contractRef'
+import { resolvePrintableContractRef, titleContainsContractToken } from '@trada/formdesk-domain/contractRef'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -89,10 +89,10 @@ import {
 } from '../../../../integrations/logisticsDraftWorkbench'
 import '../../../../integrations/logisticsDraftWorkbench/draftWorkbench.css'
 import './pactaDraftWorkbench.css'
-import { FolioRecordEditorModal, type FolioRecord } from '../../../../integrations/folioCatalog'
-import { api, ApiError, TOAST_EVENT, toast } from '../api'
+import { api, ApiError, toast } from '../api'
 import { getContractsCache } from '../dataCache'
 import {
+  applyContractLockedFields,
   buildDocumentBootstrapFromPacta,
   buildPactaOrderPayloadFromDraft,
   buildPrefilledDraftFromContracts,
@@ -117,16 +117,26 @@ import { PactaContractQuotaBar } from './PactaContractQuotaBar'
 import { PactaPasteAccordion, type AppliedPasteReceipt } from './PactaPasteAccordion'
 import { PactaWarehouseCombobox, type PactaWarehouseOption } from './PactaWarehouseCombobox'
 
-type QuickCreateEntityTarget = 'pickupServiceCompany' | 'deliveryServiceCompany' | 'upstreamCompany' | 'customer'
 type FulfillmentMode = 'direct' | 'stockpile' | 'outbound' | 'transfer'
 type PreviewDocTab = 'both' | 'pickup' | 'delivery'
 
-const QUICK_CREATE_ENTITY_INITIAL_FIELDS: Record<QuickCreateEntityTarget, Record<string, unknown>> = {
-  pickupServiceCompany: { 角色: ['我方'] },
-  deliveryServiceCompany: { 角色: ['我方'] },
-  upstreamCompany: { 角色: ['供应商'], 供应商细分: ['货品'] },
-  customer: { 角色: ['客户'] },
-}
+const CONTRACT_LOCKED_FIELDS = new Set<string>([
+  'serviceCompanyId',
+  'pickupServiceCompanyId',
+  'deliveryServiceCompanyId',
+  'upstreamCompanyName',
+  'customerId',
+  'upstreamContractNumber',
+  'downstreamContractNumber',
+])
+
+const CONTRACT_DERIVED_MISSING_LABELS = new Set<string>([
+  '提货抬头',
+  '送货抬头',
+  '客户',
+  '上游公司',
+  '合同编号',
+])
 
 const SESSION_PREFIX = 'pacta:draft-session:'
 
@@ -380,7 +390,6 @@ export function PactaDraftWorkbenchPage({
   const [operatorPhoneDraft, setOperatorPhoneDraft] = useState(bootstrap.preferences?.phone || bootstrap.actor.phone || '')
   const [savingOperatorPhone, setSavingOperatorPhone] = useState(false)
   const [uploadingOwnSignature, setUploadingOwnSignature] = useState(false)
-  const [quickCreateTarget, setQuickCreateTarget] = useState<QuickCreateEntityTarget | null>(null)
 
   const [purchaseSplitPreview, setPurchaseSplitPreview] = useState<CrossContractSplitPreview | null>(null)
   const [saleSplitPreview, setSaleSplitPreview] = useState<CrossContractSplitPreview | null>(null)
@@ -424,17 +433,6 @@ export function PactaDraftWorkbenchPage({
   const appliedLaunchNonceRef = useRef<number | null>(null)
   const vehicleKeySequence = useRef(1)
 
-  const handleFulfillmentModeChange = (nextMode: FulfillmentMode) => {
-    setFulfillmentMode(nextMode)
-    if (nextMode === 'stockpile') {
-      setActivePreviewSide('pickup')
-    } else if (nextMode === 'outbound') {
-      setActivePreviewSide('delivery')
-    } else {
-      setActivePreviewSide('both')
-    }
-  }
-
   const loadContracts = async (options?: { background?: boolean }): Promise<PactaContractSummary[]> => {
     const background = Boolean(options?.background && contractsCache.read())
     try {
@@ -473,17 +471,43 @@ export function PactaDraftWorkbenchPage({
       const parsed = JSON.parse(raw) as Partial<PersistedPactaDraftSession> | null
       if (!parsed || parsed.version !== 1 || !parsed.draft) return
       const blank = createBlankDraftValues(docBootstrap)
+      const restoredMode: FulfillmentMode = parsed.fulfillmentMode ?? 'direct'
+      const restoredPurchaseId = parsed.purchaseContractId ?? ''
+      const restoredSaleId = parsed.saleContractId ?? ''
+      const restoredPurchase = contracts.find(
+        (c) =>
+          c.contractId === restoredPurchaseId &&
+          c.contractKind === 'purchase' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ) ?? null
+      const restoredSale = contracts.find(
+        (c) =>
+          c.contractId === restoredSaleId &&
+          c.contractKind === 'sale' &&
+          c.documentNature !== 'framework' &&
+          c.addendumMode !== 'override',
+      ) ?? null
       const mergedDraft = syncDraftFromLineItems(
-        {
-          ...blank,
-          ...parsed.draft,
-          lineItems: normalizeLineItems(docBootstrap, parsed.draft),
-        },
+        applyContractLockedFields(
+          {
+            ...blank,
+            ...parsed.draft,
+            lineItems: normalizeLineItems(docBootstrap, parsed.draft),
+          },
+          {
+            purchaseContract: restoredPurchase,
+            saleContract: restoredSale,
+            isSaleUnbound: restoredMode === 'stockpile' || restoredMode === 'transfer',
+            catalog: bootstrap.catalog,
+          },
+        ),
         docBootstrap,
       )
+      latestDraftRef.current = mergedDraft
       setDraft(mergedDraft)
-      setPurchaseContractId(parsed.purchaseContractId ?? '')
-      setSaleContractId(parsed.saleContractId ?? '')
+      setPurchaseContractId(restoredPurchase?.contractId ?? '')
+      setSaleContractId(restoredSale?.contractId ?? '')
       if (parsed.fulfillmentMode) {
         setFulfillmentMode(parsed.fulfillmentMode)
         if (parsed.fulfillmentMode === 'stockpile') setActivePreviewSide('pickup')
@@ -495,7 +519,7 @@ export function PactaDraftWorkbenchPage({
     } catch {
       // ignore corrupted storage
     }
-  }, [loadingContracts, launch, persistSession, storageKey, docBootstrap])
+  }, [loadingContracts, launch, persistSession, storageKey, docBootstrap, contracts, bootstrap.catalog])
 
   // Apply external launch (from purchase contract, sale contract, contract group, or historical pending batch)
   useEffect(() => {
@@ -662,6 +686,32 @@ export function PactaDraftWorkbenchPage({
   const isSaleUnboundMode = fulfillmentMode === 'stockpile' || fulfillmentMode === 'transfer'
   const effectiveSaleContract = isSaleUnboundMode ? null : saleContract
 
+  const handleFulfillmentModeChange = (nextMode: FulfillmentMode) => {
+    setFulfillmentMode(nextMode)
+    if (nextMode === 'stockpile') {
+      setActivePreviewSide('pickup')
+    } else if (nextMode === 'outbound') {
+      setActivePreviewSide('delivery')
+    } else {
+      setActivePreviewSide('both')
+    }
+    const nextIsSaleUnbound = nextMode === 'stockpile' || nextMode === 'transfer'
+    const current = latestDraftRef.current
+    if (!editingBatch || purchaseContract || saleContract) {
+      const synced = syncDraftFromLineItems(
+        applyContractLockedFields(current, {
+          purchaseContract,
+          saleContract,
+          isSaleUnbound: nextIsSaleUnbound,
+          catalog: bootstrap.catalog,
+        }),
+        docBootstrap,
+      )
+      latestDraftRef.current = synced
+      setDraft(synced)
+    }
+  }
+
   const primaryItem = draft.lineItems[0] ?? createEmptyLineItem()
   const primaryProductId = primaryItem.productId || draft.productId || ''
   const primaryProduct = useMemo(
@@ -797,24 +847,44 @@ export function PactaDraftWorkbenchPage({
     [docBootstrap, draft, effectiveSignatureLayers],
   )
 
+  const purchaseContractLabel =
+    fulfillmentMode === 'outbound'
+      ? '货源采购合同'
+      : fulfillmentMode === 'transfer'
+        ? '调拨货源合同'
+        : '上游采购合同'
+
   const effectiveDateAnchor = draft.shippingDate || draft.pickupDate
   const arrivalOffsetDays =
     effectiveDateAnchor && draft.arrivalDate ? readArrivalOffsetDays(effectiveDateAnchor, draft.arrivalDate) : null
-  const baseMissingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products)
-  const missingFields = purchaseContractId
-    ? baseMissingFields
-    : baseMissingFields.includes('合同编号')
-      ? baseMissingFields
-      : [...baseMissingFields, '上游采购合同']
-  const baseAttentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products)
-  const attentionMissingFields = purchaseContractId
-    ? baseAttentionMissingFields
-    : baseAttentionMissingFields.includes('合同编号') || baseAttentionMissingFields.includes('上游采购合同')
-      ? baseAttentionMissingFields
-      : [...baseAttentionMissingFields, '上游采购合同']
+  const missingRequiredContracts: string[] = []
+  if (!purchaseContract) missingRequiredContracts.push(purchaseContractLabel)
+  if (!isSaleUnboundMode && !effectiveSaleContract) missingRequiredContracts.push('下游销售合同')
+
+  const baseMissingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products).filter((field) => {
+    if (CONTRACT_DERIVED_MISSING_LABELS.has(field)) return false
+    if (fulfillmentMode === 'stockpile' && field === '收货人') return false
+    return true
+  })
+  const missingFields = [...missingRequiredContracts, ...baseMissingFields]
+
+  const baseAttentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products).filter(
+    (field) => {
+      if (CONTRACT_DERIVED_MISSING_LABELS.has(field)) return false
+      if (
+        fulfillmentMode === 'stockpile' &&
+        (field === '收货人' || field === '收货电话' || field === '收货地址' || field === '客户收货时间')
+      ) {
+        return false
+      }
+      if (fulfillmentMode === 'outbound' && field === '填表日期') return false
+      return true
+    },
+  )
+  const attentionMissingFields = Array.from(new Set([...missingRequiredContracts, ...baseAttentionMissingFields]))
   const canExport = missingFields.length === 0
   const highlightMissing = attentionMissingFields.length > 0
-  const draftCompletionPercent = Math.round((Math.max(0, 12 - missingFields.length) / 12) * 100)
+  const draftCompletionPercent = Math.round((Math.max(0, 10 - missingFields.length) / 10) * 100)
 
   const hasMissingField = (label: string): false | 'required' | 'optional' => {
     if (!highlightMissing) return false
@@ -878,6 +948,9 @@ export function PactaDraftWorkbenchPage({
   )
 
   const selectedUpstreamEntityId = useMemo(() => {
+    if (purchaseContract?.counterpartyEntityIds[0]) {
+      return purchaseContract.counterpartyEntityIds[0]
+    }
     const trimmed = draft.upstreamCompanyName.trim()
     if (trimmed) {
       const matched =
@@ -885,8 +958,8 @@ export function PactaDraftWorkbenchPage({
         bootstrap.catalog.entities.find((e) => e.name === trimmed || e.shortName === trimmed)
       if (matched) return matched.id
     }
-    return purchaseContract?.counterpartyEntityIds[0] ?? ''
-  }, [draft.upstreamCompanyName, bootstrap.catalog.upstreamCompanies, bootstrap.catalog.entities, purchaseContract])
+    return ''
+  }, [purchaseContract, draft.upstreamCompanyName, bootstrap.catalog.upstreamCompanies, bootstrap.catalog.entities])
 
   const pickupWarehouseOptions = useMemo<PactaWarehouseOption[]>(() => {
     const isOwnStockMode = fulfillmentMode === 'outbound' || fulfillmentMode === 'transfer'
@@ -988,7 +1061,7 @@ export function PactaDraftWorkbenchPage({
 
   const receivingWarehouseOptions = useMemo<PactaWarehouseOption[]>(() => {
     const isStockTargetMode = fulfillmentMode === 'stockpile' || fulfillmentMode === 'transfer'
-    const effectiveCustomerId = draft.customerId || effectiveSaleContract?.counterpartyEntityIds[0] || ''
+    const effectiveCustomerId = effectiveSaleContract?.counterpartyEntityIds[0] || draft.customerId || ''
     const customerEntity = effectiveCustomerId
       ? bootstrap.catalog.entities.find((e) => e.id === effectiveCustomerId)
       : null
@@ -1105,31 +1178,6 @@ export function PactaDraftWorkbenchPage({
     purchaseContract,
   ])
 
-  const upstreamCompanyOptions = useMemo(() => {
-    const list = bootstrap.catalog.upstreamCompanies.map((u) => ({
-      value: u.name,
-      label: u.shortName && u.shortName !== u.name ? `${u.shortName}（${u.name}）` : u.name,
-    }))
-    if (draft.upstreamCompanyName && !list.some((o) => o.value === draft.upstreamCompanyName)) {
-      return [{ value: draft.upstreamCompanyName, label: draft.upstreamCompanyName }, ...list]
-    }
-    return list
-  }, [bootstrap.catalog.upstreamCompanies, draft.upstreamCompanyName])
-
-  const serviceCompanyOptions = useMemo(
-    () => docBootstrap.masterData.serviceCompanies.map((c) => ({ value: c.id, label: c.shortName || c.name })),
-    [docBootstrap.masterData.serviceCompanies],
-  )
-
-  const customerOptions = useMemo(
-    () =>
-      docBootstrap.masterData.customers.map((c) => ({
-        value: c.id,
-        label: c.shortName && c.shortName !== c.name ? `${c.shortName}（${c.name}）` : c.name,
-      })),
-    [docBootstrap.masterData.customers],
-  )
-
   const signaturePresets = useMemo(
     () => docBootstrap.signingPresets.filter((p) => p.kind === 'signature'),
     [docBootstrap.signingPresets],
@@ -1194,40 +1242,17 @@ export function PactaDraftWorkbenchPage({
 
   const previewFieldOptions = useMemo<Partial<Record<PreviewEditableField, PreviewFieldOption[]>>>(
     () => ({
-      serviceCompanyId: serviceCompanyOptions,
-      customerId: docBootstrap.masterData.customers.map((c) => ({ value: c.id, label: c.shortName || c.name })),
       productId: selectableProductOptions,
-      upstreamCompanyName: upstreamCompanyOptions,
-      upstreamContractNumber: purchaseOptions.map((o) => {
-        const c = purchaseContracts.find((item) => item.contractId === o.value)
-        return { value: c ? resolvePrintableContractRef(c.title, c.code) : o.value, label: o.label }
-      }),
-      downstreamContractNumber: saleOptions.map((o) => {
-        const c = saleContracts.find((item) => item.contractId === o.value)
-        return { value: c ? resolvePrintableContractRef(c.title, c.code) : o.value, label: o.label }
-      }),
     }),
-    [
-      serviceCompanyOptions,
-      docBootstrap.masterData.customers,
-      selectableProductOptions,
-      upstreamCompanyOptions,
-      purchaseOptions,
-      saleOptions,
-      purchaseContracts,
-      saleContracts,
-    ],
+    [selectableProductOptions],
   )
 
   function updateDraftField<K extends keyof DraftFormValues>(field: K, value: DraftFormValues[K]) {
+    if (CONTRACT_LOCKED_FIELDS.has(field as string)) {
+      return
+    }
     const current = latestDraftRef.current
     let next: DraftFormValues = { ...current, [field]: value }
-    if (field === 'pickupServiceCompanyId' && !current.serviceCompanyId) {
-      next.serviceCompanyId = String(value)
-    }
-    if (field === 'deliveryServiceCompanyId' && !current.serviceCompanyId) {
-      next.serviceCompanyId = String(value)
-    }
     if (field === 'pickupDate' && typeof value === 'string') {
       if (!current.shippingDate || current.shippingDate === current.pickupDate) {
         next.shippingDate = value
@@ -1406,32 +1431,40 @@ export function PactaDraftWorkbenchPage({
     const selected = purchaseContracts.find((c) => c.contractId === nextContractId) ?? null
     const current = latestDraftRef.current
     if (!selected) {
-      updateDraftField('upstreamContractNumber', '')
+      const cleared = syncDraftFromLineItems(
+        applyContractLockedFields(current, {
+          purchaseContract: null,
+          saleContract,
+          isSaleUnbound: isSaleUnboundMode,
+          catalog: bootstrap.catalog,
+        }),
+        docBootstrap,
+      )
+      latestDraftRef.current = cleared
+      setDraft(cleared)
       return
     }
     const upstreamEntityId = selected.counterpartyEntityIds[0] ?? ''
     const upstreamEntity = upstreamEntityId
       ? bootstrap.catalog.entities.find((e) => e.id === upstreamEntityId)
       : null
-    const upstreamName = upstreamEntity?.name || selected.counterpartyEntityNames[0] || current.upstreamCompanyName
-    const nextPickupSvc = selected.ownEntityIds[0] || current.pickupServiceCompanyId || ''
+    const nextUpstreamName = upstreamEntity?.name || selected.counterpartyEntityNames[0] || ''
+    const upstreamChanged = nextUpstreamName !== current.upstreamCompanyName
+    const contractChanged = nextContractId !== purchaseContractId
     const uniqueCommonProd = resolveUniqueCommonProductId(selected, effectiveSaleContract)
     const nextProductId =
       uniqueCommonProd || current.productId || selected.productProgress[0]?.productId || ''
-    const defaultShipFrom = !current.pickupWarehouseName
-      ? resolveDefaultShipFromWarehouse(bootstrap, selected)
-      : null
+    const defaultShipFrom =
+      !current.pickupWarehouseName || upstreamChanged || contractChanged
+        ? resolveDefaultShipFromWarehouse(bootstrap, selected)
+        : null
 
     const nextLineItems = current.lineItems.map((item, idx) =>
       idx === 0 && nextProductId ? { ...item, productId: nextProductId } : item,
     )
-    const next = syncDraftFromLineItems(
+    const locked = applyContractLockedFields(
       {
         ...current,
-        upstreamContractNumber: resolvePrintableContractRef(selected.title, selected.code),
-        upstreamCompanyName: upstreamName,
-        pickupServiceCompanyId: nextPickupSvc,
-        serviceCompanyId: current.serviceCompanyId || nextPickupSvc,
         productId: nextProductId,
         ...(defaultShipFrom
           ? {
@@ -1441,8 +1474,14 @@ export function PactaDraftWorkbenchPage({
           : {}),
         lineItems: nextLineItems,
       },
-      docBootstrap,
+      {
+        purchaseContract: selected,
+        saleContract,
+        isSaleUnbound: isSaleUnboundMode,
+        catalog: bootstrap.catalog,
+      },
     )
+    const next = syncDraftFromLineItems(locked, docBootstrap)
     latestDraftRef.current = next
     setDraft(next)
   }
@@ -1452,23 +1491,47 @@ export function PactaDraftWorkbenchPage({
     const selected = saleContracts.find((c) => c.contractId === nextContractId) ?? null
     const current = latestDraftRef.current
     if (!selected) {
-      updateDraftField('downstreamContractNumber', '')
+      const cleared = syncDraftFromLineItems(
+        applyContractLockedFields(current, {
+          purchaseContract,
+          saleContract: null,
+          isSaleUnbound: isSaleUnboundMode,
+          catalog: bootstrap.catalog,
+        }),
+        docBootstrap,
+      )
+      latestDraftRef.current = cleared
+      setDraft(cleared)
       return
     }
-    const nextCustomerId = selected.counterpartyEntityIds[0] || current.customerId
-    const headerDefaults = nextCustomerId ? bootstrap.preferences?.customerHeaderDefaults?.[nextCustomerId] : undefined
-    const nextDeliverySvc =
-      headerDefaults?.deliveryServiceEntityId ||
-      selected.ownEntityIds[0] ||
-      current.deliveryServiceCompanyId ||
-      ''
+    const nextCustomerId = selected.counterpartyEntityIds[0] || ''
     const uniqueCommonProd = resolveUniqueCommonProductId(purchaseContract, selected)
     const nextProductId =
       uniqueCommonProd || current.productId || selected.productProgress[0]?.productId || ''
-    const customerChanged = nextCustomerId && nextCustomerId !== current.customerId
+    const customerChanged = Boolean(nextCustomerId && nextCustomerId !== current.customerId)
     const defaultReceiving =
       (!current.receiverWarehouseName || customerChanged) && nextCustomerId
         ? resolveDefaultReceivingWarehouse(bootstrap, nextCustomerId)
+        : null
+
+    const receiverPatch = defaultReceiving
+      ? {
+          receiverWarehouseId: defaultReceiving.id,
+          receiverWarehouseName: defaultReceiving.name,
+          destinationName: defaultReceiving.region || defaultReceiving.name,
+          receiverName: defaultReceiving.receiverName || '',
+          receiverPhone: defaultReceiving.receiverPhone || '',
+          receiverAddress: defaultReceiving.receiverAddress || '',
+        }
+      : customerChanged
+        ? {
+            receiverWarehouseId: undefined,
+            receiverWarehouseName: '',
+            destinationName: '',
+            receiverName: '',
+            receiverPhone: '',
+            receiverAddress: '',
+          }
         : null
 
     const nextLineItems = current.lineItems.map((item, idx) =>
@@ -1476,41 +1539,25 @@ export function PactaDraftWorkbenchPage({
         ? {
             ...item,
             ...(nextProductId ? { productId: nextProductId } : {}),
-            ...(defaultReceiving
-              ? {
-                  receiverWarehouseId: defaultReceiving.id,
-                  receiverWarehouseName: defaultReceiving.name,
-                  destinationName: defaultReceiving.region || defaultReceiving.name,
-                  receiverName: defaultReceiving.receiverName || '',
-                  receiverPhone: defaultReceiving.receiverPhone || '',
-                  receiverAddress: defaultReceiving.receiverAddress || '',
-                }
-              : {}),
+            ...(receiverPatch ?? {}),
           }
         : item,
     )
-    const next = syncDraftFromLineItems(
+    const locked = applyContractLockedFields(
       {
         ...current,
-        downstreamContractNumber: resolvePrintableContractRef(selected.title, selected.code),
-        customerId: nextCustomerId,
-        deliveryServiceCompanyId: nextDeliverySvc,
-        serviceCompanyId: current.serviceCompanyId || nextDeliverySvc,
         productId: nextProductId,
-        ...(defaultReceiving
-          ? {
-              receiverWarehouseId: defaultReceiving.id,
-              receiverWarehouseName: defaultReceiving.name,
-              destinationName: defaultReceiving.region || defaultReceiving.name,
-              receiverName: defaultReceiving.receiverName || '',
-              receiverPhone: defaultReceiving.receiverPhone || '',
-              receiverAddress: defaultReceiving.receiverAddress || '',
-            }
-          : {}),
+        ...(receiverPatch ?? {}),
         lineItems: nextLineItems,
       },
-      docBootstrap,
+      {
+        purchaseContract,
+        saleContract: selected,
+        isSaleUnbound: isSaleUnboundMode,
+        catalog: bootstrap.catalog,
+      },
     )
+    const next = syncDraftFromLineItems(locked, docBootstrap)
     latestDraftRef.current = next
     setDraft(next)
   }
@@ -1913,6 +1960,65 @@ export function PactaDraftWorkbenchPage({
       const prepared = splitImplicitMultiVehiclePaste(sourceRawInput)
       const baseDraft = latestDraftRef.current
       const result = recognizeDraftFromRawInput(docBootstrap, baseDraft, prepared.text)
+
+      // Assist matching contracts from pasted contract ref or unambiguous single-contract company match
+      // ONLY when the corresponding contract side is not yet selected; never override a selected contract.
+      let matchedPurchaseContract = purchaseContract
+      if (!matchedPurchaseContract) {
+        const pastedUpRef = result.draftValues.upstreamContractNumber.trim()
+        if (pastedUpRef) {
+          const matched = purchaseContracts.find(
+            (c) =>
+              resolvePrintableContractRef(c.title, c.code) === pastedUpRef ||
+              c.code === pastedUpRef ||
+              c.title === pastedUpRef ||
+              titleContainsContractToken(c.title, pastedUpRef),
+          )
+          if (matched) {
+            matchedPurchaseContract = matched
+            setPurchaseContractId(matched.contractId)
+          }
+        } else if (result.draftValues.upstreamCompanyName.trim()) {
+          const upName = result.draftValues.upstreamCompanyName.trim()
+          const upEntity = bootstrap.catalog.entities.find((e) => e.name === upName || e.shortName === upName)
+          const candidates = purchaseContracts.filter(
+            (c) =>
+              (upEntity && c.counterpartyEntityIds.includes(upEntity.id)) ||
+              c.counterpartyEntityNames.includes(upName),
+          )
+          if (candidates.length === 1) {
+            matchedPurchaseContract = candidates[0]!
+            setPurchaseContractId(matchedPurchaseContract.contractId)
+          }
+        }
+      }
+
+      let matchedSaleContract = saleContract
+      if (!isSaleUnboundMode && !matchedSaleContract) {
+        const pastedDownRef = result.draftValues.downstreamContractNumber.trim()
+        if (pastedDownRef) {
+          const matched = saleContracts.find(
+            (c) =>
+              resolvePrintableContractRef(c.title, c.code) === pastedDownRef ||
+              c.code === pastedDownRef ||
+              c.title === pastedDownRef ||
+              titleContainsContractToken(c.title, pastedDownRef),
+          )
+          if (matched) {
+            matchedSaleContract = matched
+            setSaleContractId(matched.contractId)
+          }
+        } else if (result.draftValues.customerId) {
+          const candidates = saleContracts.filter((c) =>
+            c.counterpartyEntityIds.includes(result.draftValues.customerId),
+          )
+          if (candidates.length === 1) {
+            matchedSaleContract = candidates[0]!
+            setSaleContractId(matchedSaleContract.contractId)
+          }
+        }
+      }
+
       const distinctVehicles = new Set(
         result.draftValues.lineItems
           .filter((item) => Boolean(item.vehicleNumber?.trim() || item.driverName?.trim() || lineHasCargoContent(item)))
@@ -1923,7 +2029,16 @@ export function PactaDraftWorkbenchPage({
       if (effectiveMode !== recognitionMode) {
         setRecognitionMode(effectiveMode)
       }
-      const nextDraft = syncDraftFromLineItems(applyVehicleKeys(result.draftValues, effectiveMode), docBootstrap)
+      const lockedDraft = applyContractLockedFields(
+        applyVehicleKeys(result.draftValues, effectiveMode),
+        {
+          purchaseContract: matchedPurchaseContract,
+          saleContract: matchedSaleContract,
+          isSaleUnbound: isSaleUnboundMode,
+          catalog: bootstrap.catalog,
+        },
+      )
+      const nextDraft = syncDraftFromLineItems(lockedDraft, docBootstrap)
       latestDraftRef.current = nextDraft
       setDraft(nextDraft)
 
@@ -1993,7 +2108,19 @@ export function PactaDraftWorkbenchPage({
         'success',
       )
     },
-    [docBootstrap, recognitionMode, rawInputs, recognitionVehicleGroups, primaryPackageUnit, bootstrap.catalog],
+    [
+      docBootstrap,
+      recognitionMode,
+      rawInputs,
+      recognitionVehicleGroups,
+      primaryPackageUnit,
+      bootstrap.catalog,
+      purchaseContract,
+      saleContract,
+      purchaseContracts,
+      saleContracts,
+      isSaleUnboundMode,
+    ],
   )
 
   function handleRecognizeFromEditor() {
@@ -2024,7 +2151,7 @@ export function PactaDraftWorkbenchPage({
 
   // Global Cmd+V / Ctrl+V recognition when accordion is collapsed and no input/modal holds focus
   useEffect(() => {
-    if (isPasteOpen || isPdfPreviewOpen || isSigningOpen || quickCreateTarget || unrecognizedItems.length > 0) {
+    if (isPasteOpen || isPdfPreviewOpen || isSigningOpen || unrecognizedItems.length > 0) {
       return
     }
     const handleGlobalPaste = (event: ClipboardEvent) => {
@@ -2039,7 +2166,7 @@ export function PactaDraftWorkbenchPage({
     }
     window.addEventListener('paste', handleGlobalPaste)
     return () => window.removeEventListener('paste', handleGlobalPaste)
-  }, [isPasteOpen, isPdfPreviewOpen, isSigningOpen, quickCreateTarget, unrecognizedItems.length, runRecognitionOnText])
+  }, [isPasteOpen, isPdfPreviewOpen, isSigningOpen, unrecognizedItems.length, runRecognitionOnText])
 
   function applyArrivalOffsetDays(days: number) {
     const clamped = Math.max(0, Math.min(30, days))
@@ -2074,6 +2201,10 @@ export function PactaDraftWorkbenchPage({
   }
 
   async function handleExport() {
+    if (missingRequiredContracts.length > 0) {
+      toast(`请先选择${missingRequiredContracts.join(' / ')}`, 'error')
+      return
+    }
     if (!canExport) {
       toast(`请先补全：${missingFields.join('、')}`, 'error')
       return
@@ -2213,6 +2344,9 @@ export function PactaDraftWorkbenchPage({
       const aliasMap: Record<string, string[]> = {
         合同编号: ['上游采购合同'],
         上游采购合同: ['上游采购合同'],
+        货源采购合同: ['上游采购合同'],
+        调拨货源合同: ['上游采购合同'],
+        下游销售合同: ['下游销售合同'],
         提货仓: ['提货仓库', '出库备库仓', '调出仓库', '提货仓'],
         收货仓: ['收货仓库', '入库备库仓', '调入仓库', '收货仓'],
         车牌号: ['车牌号', '第1车车号', '车号'],
@@ -2246,18 +2380,6 @@ export function PactaDraftWorkbenchPage({
 
   function scrollToPreview() {
     previewSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-  }
-
-  async function handleQuickCreateSaved(record: FolioRecord) {
-    const target = quickCreateTarget
-    setQuickCreateTarget(null)
-    onDataChanged()
-    if (!target) return
-    const name = typeof record.fields['全名'] === 'string' ? record.fields['全名'].trim() : ''
-    if (target === 'pickupServiceCompany') updateDraftField('pickupServiceCompanyId', record.id)
-    else if (target === 'deliveryServiceCompany') updateDraftField('deliveryServiceCompanyId', record.id)
-    else if (target === 'customer') updateDraftField('customerId', record.id)
-    else if (target === 'upstreamCompany' && name) updateDraftField('upstreamCompanyName', name)
   }
 
   if (loadingContracts) {
@@ -2420,13 +2542,6 @@ export function PactaDraftWorkbenchPage({
         ? '调出信息'
         : '提货单信息'
 
-  const purchaseContractLabel =
-    fulfillmentMode === 'outbound'
-      ? '货源采购合同'
-      : fulfillmentMode === 'transfer'
-        ? '调拨货源合同'
-        : '上游采购合同'
-
   const pickupWarehouseLabel =
     fulfillmentMode === 'outbound'
       ? '出库备库仓'
@@ -2469,8 +2584,23 @@ export function PactaDraftWorkbenchPage({
       missingFields={attentionMissingFields}
       requiredMissingFields={missingFields}
       visibleSide={effectivePreviewVisibleSide}
-      onActivateField={setActivePreviewField}
+      onActivateField={(fieldKey) => {
+        if (!fieldKey) {
+          setActivePreviewField(null)
+          return
+        }
+        const fieldName = fieldKey.split(':')[0] ?? ''
+        if (CONTRACT_LOCKED_FIELDS.has(fieldName)) {
+          setActivePreviewField(null)
+          toast('抬头、往来公司与合同编号由所选合同锁定，请通过上方合同选择框切换', 'info')
+          return
+        }
+        setActivePreviewField(fieldKey)
+      }}
       onChangeField={(field, value) => {
+        if (CONTRACT_LOCKED_FIELDS.has(field)) {
+          return
+        }
         if (field in draft) {
           updateDraftField(field as keyof DraftFormValues, value as never)
         }
@@ -2612,15 +2742,16 @@ export function PactaDraftWorkbenchPage({
                 <div className="pacta-wb-contract-band">
                   <span className="pacta-wb-contract-band__label">{purchaseContractLabel}</span>
                   <ChoiceSelectControl
-                    allLabel="请选择上游采购合同"
+                    allLabel={`请选择${purchaseContractLabel}`}
                     ariaLabel="上游采购合同"
-                    invalid={Boolean(hasMissingField('上游采购合同') || hasMissingField('合同编号'))}
-                    label="上游采购合同"
+                    invalid={Boolean(hasMissingField(purchaseContractLabel))}
+                    label={purchaseContractLabel}
                     options={purchaseOptions.map((o) => ({ value: o.value, label: o.label, group: o.group }))}
                     selectedValues={purchaseContractId ? [purchaseContractId] : []}
+                    showEmptyOption={false}
                     sortOptions={false}
                     triggerClassName={
-                      hasMissingField('上游采购合同') || hasMissingField('合同编号')
+                      hasMissingField(purchaseContractLabel)
                         ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
                         : 'choice-select-trigger pacta-wb-contract-trigger'
                     }
@@ -2651,36 +2782,9 @@ export function PactaDraftWorkbenchPage({
                   className={
                     fulfillmentMode === 'outbound'
                       ? 'pacta-wb-field-grid pacta-wb-field-grid--2'
-                      : 'pacta-wb-field-grid pacta-wb-field-grid--5'
+                      : 'pacta-wb-field-grid pacta-wb-field-grid--pickup-3'
                   }
                 >
-                  {fulfillmentMode !== 'outbound' ? (
-                    <>
-                      <SelectField
-                        ariaLabel="提货抬头"
-                        createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('pickupServiceCompany') }}
-                        highlight={hasMissingField('提货抬头')}
-                        label="提货抬头"
-                        options={serviceCompanyOptions}
-                        showEmptyOption={false}
-                        sortOptions={false}
-                        value={draft.pickupServiceCompanyId || draft.serviceCompanyId}
-                        onChange={(value) => updateDraftField('pickupServiceCompanyId', value)}
-                      />
-                      <SelectField
-                        ariaLabel="上游公司"
-                        createAction={{ label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') }}
-                        highlight={hasMissingField('上游公司')}
-                        label="上游公司"
-                        options={upstreamCompanyOptions}
-                        showEmptyOption={false}
-                        sortOptions={false}
-                        value={draft.upstreamCompanyName}
-                        onChange={(value) => updateDraftField('upstreamCompanyName', value)}
-                      />
-                    </>
-                  ) : null}
-
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
                       <span className="pacta-wb-field-label">{pickupWarehouseLabel}</span>
@@ -2742,13 +2846,19 @@ export function PactaDraftWorkbenchPage({
                     <div className="pacta-wb-contract-band">
                       <span className="pacta-wb-contract-band__label">下游销售合同</span>
                       <ChoiceSelectControl
-                        allLabel="不扣减下游销售合同（可选）"
+                        allLabel="请选择下游销售合同"
                         ariaLabel="下游销售合同"
+                        invalid={Boolean(hasMissingField('下游销售合同'))}
                         label="下游销售合同"
                         options={saleOptions.map((o) => ({ value: o.value, label: o.label, group: o.group }))}
                         selectedValues={saleContractId ? [saleContractId] : []}
+                        showEmptyOption={false}
                         sortOptions={false}
-                        triggerClassName="choice-select-trigger pacta-wb-contract-trigger"
+                        triggerClassName={
+                          hasMissingField('下游销售合同')
+                            ? 'choice-select-trigger pacta-wb-contract-trigger pacta-wb-contract-trigger--missing'
+                            : 'choice-select-trigger pacta-wb-contract-trigger'
+                        }
                         onSelectedValuesChange={(values) => handleSelectSaleContract(values[0] ?? '')}
                       />
                       <PactaContractQuotaBar
@@ -2782,57 +2892,33 @@ export function PactaDraftWorkbenchPage({
                   }
                 >
                   {!isSaleUnboundMode ? (
-                    <>
-                      <SelectField
-                        ariaLabel="送货抬头"
-                        createAction={{ label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') }}
-                        highlight={hasMissingField('送货抬头')}
-                        label="送货抬头"
-                        options={serviceCompanyOptions}
-                        showEmptyOption={false}
-                        sortOptions={false}
-                        value={draft.deliveryServiceCompanyId || draft.serviceCompanyId}
-                        onChange={(value) => updateDraftField('deliveryServiceCompanyId', value)}
-                      />
-                      <SelectField
-                        ariaLabel="客户"
-                        createAction={{ label: '新增客户', onSelect: () => setQuickCreateTarget('customer') }}
-                        highlight={hasMissingField('客户')}
-                        label="客户"
-                        options={customerOptions}
-                        showEmptyOption={false}
-                        sortOptions={false}
-                        value={draft.customerId}
-                        onChange={(value) => updateDraftField('customerId', value)}
-                      />
-                      <div className="pacta-wb-field-col">
-                        <div className="pacta-wb-field-head">
-                          <span className="pacta-wb-field-label">发货日期</span>
-                          <div className="pacta-wb-chip-row pacta-wb-chip-row--nowrap" role="group" aria-label="快捷发货日期">
-                            {SHIPPING_DATE_PRESETS.map((preset) => {
-                              const targetDate = getLocalDateString(preset.offsetDays)
-                              return (
-                                <Button
-                                  key={preset.label}
-                                  aria-pressed={draft.shippingDate === targetDate}
-                                  className="pacta-wb-chip"
-                                  onClick={() => updateDraftField('shippingDate', targetDate)}
-                                >
-                                  {preset.label}
-                                </Button>
-                              )
-                            })}
-                          </div>
+                    <div className="pacta-wb-field-col">
+                      <div className="pacta-wb-field-head">
+                        <span className="pacta-wb-field-label">发货日期</span>
+                        <div className="pacta-wb-chip-row pacta-wb-chip-row--nowrap" role="group" aria-label="快捷发货日期">
+                          {SHIPPING_DATE_PRESETS.map((preset) => {
+                            const targetDate = getLocalDateString(preset.offsetDays)
+                            return (
+                              <Button
+                                key={preset.label}
+                                aria-pressed={draft.shippingDate === targetDate}
+                                className="pacta-wb-chip"
+                                onClick={() => updateDraftField('shippingDate', targetDate)}
+                              >
+                                {preset.label}
+                              </Button>
+                            )
+                          })}
                         </div>
-                        <DateInput
-                          ariaInvalid={Boolean(hasMissingField('提货日期'))}
-                          ariaLabel="发货日期"
-                          className="pacta-wb-date-control"
-                          value={draft.shippingDate}
-                          onChange={(value) => updateDraftField('shippingDate', value)}
-                        />
                       </div>
-                    </>
+                      <DateInput
+                        ariaInvalid={Boolean(hasMissingField('提货日期'))}
+                        ariaLabel="发货日期"
+                        className="pacta-wb-date-control"
+                        value={draft.shippingDate}
+                        onChange={(value) => updateDraftField('shippingDate', value)}
+                      />
+                    </div>
                   ) : null}
 
                   <div className="pacta-wb-field-col">
@@ -3857,10 +3943,16 @@ export function PactaDraftWorkbenchPage({
             </TextAction>
           </span>
 
-          <span className="pacta-wb-dock__summary">
-            将生成：<strong>{expectedDocNames.join('、')}</strong>（{stampSummary}）
-            {dockCargoHint ? ` · ${dockCargoHint}` : ''}
-          </span>
+          {missingRequiredContracts.length > 0 ? (
+            <span className="pacta-wb-dock__summary pacta-wb-dock__summary--warn" role="status">
+              请先选择<strong>{missingRequiredContracts.join(' / ')}</strong>（无合同不可出单）
+            </span>
+          ) : (
+            <span className="pacta-wb-dock__summary">
+              将生成：<strong>{expectedDocNames.join('、')}</strong>（{stampSummary}）
+              {dockCargoHint ? ` · ${dockCargoHint}` : ''}
+            </span>
+          )}
         </div>
 
         <div className="pacta-wb-dock__actions">
@@ -3874,18 +3966,6 @@ export function PactaDraftWorkbenchPage({
           </Button>
         </div>
       </footer>
-
-      <FolioRecordEditorModal
-        catalogKey="entities"
-        initialFields={quickCreateTarget ? QUICK_CREATE_ENTITY_INITIAL_FIELDS[quickCreateTarget] : undefined}
-        open={quickCreateTarget !== null}
-        recordId={null}
-        toastEventName={TOAST_EVENT}
-        onClose={() => setQuickCreateTarget(null)}
-        onSaved={(record) => {
-          void handleQuickCreateSaved(record)
-        }}
-      />
     </Page>
   )
 }

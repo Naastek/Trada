@@ -31,7 +31,7 @@ export function PactaContractQuotaBar({
       <div className="pacta-wb-quota-bar pacta-wb-quota-bar--muted" role="status">
         <div className="pacta-wb-quota-bar__content">
           <span className="pacta-wb-quota-bar__left">未选定{directionLabel}合同</span>
-          <span className="pacta-wb-quota-bar__right">不扣减 {MISSING_VALUE}</span>
+          <span className="pacta-wb-quota-bar__right">待选合同 · {MISSING_VALUE}</span>
         </div>
       </div>
     )
