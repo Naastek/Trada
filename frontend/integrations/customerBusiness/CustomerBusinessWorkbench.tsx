@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   ChevronDown,
   ExternalLink,
   FilePlus2,
@@ -21,14 +22,18 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { FloatingPopover, useOverlayHandle } from '@trada/ui/floating'
 import { SearchField } from '@trada/ui/form'
-import { MISSING_VALUE, formatMoney, formatQuantity } from '@trada/ui/format'
+import { MISSING_VALUE, formatMoney, formatPercent, formatQuantity } from '@trada/ui/format'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn, type DataTableRowClickMeta } from '@trada/ui/table'
 import {
   CustomerBusinessLineageModal,
   type CustomerBusinessLineageAnchor,
 } from './CustomerBusinessLineageModal'
-import { OrdersCostsDrawer, type OrdersCostsDrawerAnchor } from './OrdersCostsDrawer'
+import {
+  OrdersCostsDrawer,
+  type DrawerTabKey,
+  type OrdersCostsDrawerAnchor,
+} from './OrdersCostsDrawer'
 import { ShareBandSection } from './ShareBandSection'
 import {
   ALL_CUSTOMERS_KEY,
@@ -79,6 +84,16 @@ const NATURE_LABELS: Record<PanoramaContractRow['documentNature'], string> = {
   other: '其他',
 }
 
+const WIDE_DESKTOP_MEDIA_QUERY = '(min-width: 1100px)'
+
+function readIsWideDesktop(): boolean {
+  if (typeof window === 'undefined') return true
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(WIDE_DESKTOP_MEDIA_QUERY).matches
+  }
+  return window.innerWidth >= 1024
+}
+
 export function CustomerBusinessWorkbench({
   host,
   api,
@@ -120,13 +135,51 @@ export function CustomerBusinessWorkbench({
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [drawerAnchor, setDrawerAnchor] = useState<OrdersCostsDrawerAnchor | null>(null)
+  const [activeDetailTab, setActiveDetailTab] = useState<DrawerTabKey>('orders')
   const [lineageAnchor, setLineageAnchor] = useState<CustomerBusinessLineageAnchor | null>(null)
+  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(readIsWideDesktop)
+  const pendingAutoDrillRef = useRef<{ customerKey: string; tab: DrawerTabKey } | null>(null)
 
   const createMenuRef = useRef<HTMLSpanElement | null>(null)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
 
   const subMenu = useOverlayHandle<SubBusinessShareItem>()
   const contractMenu = useOverlayHandle<PanoramaContractRow>()
+
+  const isInlineDetailMode = Boolean(drawerAnchor) && isWideDesktop
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(WIDE_DESKTOP_MEDIA_QUERY)
+    const sync = () => setIsWideDesktop(mq.matches)
+    sync()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync)
+      return () => mq.removeEventListener('change', sync)
+    }
+    mq.addListener(sync)
+    return () => mq.removeListener(sync)
+  }, [])
+
+  // Escape exits 3-column inline detail mode when no modal or popover is open
+  useEffect(() => {
+    if (!isInlineDetailMode || lineageAnchor || createMenuOpen || subMenu.open || contractMenu.open) {
+      return
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return
+      const target = event.target as HTMLElement | null
+      if (target && target.matches('input, textarea, select')) {
+        target.blur()
+        return
+      }
+      pendingAutoDrillRef.current = null
+      setDrawerAnchor(null)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isInlineDetailMode, lineageAnchor, createMenuOpen, subMenu.open, contractMenu.open])
 
   // Sync external deep-link changes
   useEffect(() => {
@@ -195,6 +248,43 @@ export function CustomerBusinessWorkbench({
           return
         }
         setWorkspace(res)
+        const pending = pendingAutoDrillRef.current
+        if (pending && pending.customerKey === selectedCustomerKey) {
+          pendingAutoDrillRef.current = null
+          const firstWritableSub = res.subBusinesses.find((s) => !s.isVirtual)
+          if (firstWritableSub) {
+            setDrawerAnchor({
+              scopeKind: 'deal',
+              scopeId: firstWritableSub.id,
+              scopeLabel: firstWritableSub.name,
+              customerKey: res.customer.key,
+              customerName: res.customer.name,
+              parentDeal: null,
+              initialTab: pending.tab,
+            })
+          } else {
+            const firstContract = res.salesContracts[0] ?? res.purchaseContracts[0] ?? null
+            if (firstContract) {
+              setDrawerAnchor({
+                scopeKind: 'contract',
+                scopeId: firstContract.folioContractId,
+                scopeLabel: firstContract.contractNumber || firstContract.code,
+                customerKey: res.customer.key,
+                customerName: res.customer.name,
+                parentDeal: firstContract.dealId
+                  ? {
+                      id: firstContract.dealId,
+                      code: firstContract.dealCode || '',
+                      name: firstContract.dealName || firstContract.dealCode || '所属子业务',
+                    }
+                  : null,
+                initialTab: pending.tab,
+              })
+            } else {
+              setDrawerAnchor(null)
+            }
+          }
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -210,6 +300,7 @@ export function CustomerBusinessWorkbench({
 
   const handleSelectCustomer = useCallback(
     (nextKey: string) => {
+      pendingAutoDrillRef.current = null
       setSelectedCustomerKey(nextKey)
       setSelectedSubBusinessId(null)
       setSelectedProductId('')
@@ -217,6 +308,32 @@ export function CustomerBusinessWorkbench({
     },
     [onSelectionChange],
   )
+
+  const handleSelectCustomerFromRail = useCallback(
+    (nextKey: string) => {
+      if (nextKey === selectedCustomerKey) return
+      if (nextKey === ALL_CUSTOMERS_KEY || nextKey === PENDING_ATTRIBUTION_BUCKET_KEY) {
+        pendingAutoDrillRef.current = null
+        setDrawerAnchor(null)
+        setSelectedCustomerKey(nextKey)
+        setSelectedSubBusinessId(null)
+        setSelectedProductId('')
+        onSelectionChange?.({ customerKey: nextKey, subBusinessId: null })
+        return
+      }
+      pendingAutoDrillRef.current = { customerKey: nextKey, tab: activeDetailTab }
+      setSelectedCustomerKey(nextKey)
+      setSelectedSubBusinessId(null)
+      setSelectedProductId('')
+      onSelectionChange?.({ customerKey: nextKey, subBusinessId: null })
+    },
+    [selectedCustomerKey, activeDetailTab, onSelectionChange],
+  )
+
+  const handleCloseDetailStage = useCallback(() => {
+    pendingAutoDrillRef.current = null
+    setDrawerAnchor(null)
+  }, [])
 
   const handleToggleSubBusiness = useCallback(
     (subId: string) => {
@@ -683,8 +800,33 @@ export function CustomerBusinessWorkbench({
   const activeSubMenuPayload = subMenu.payload
   const activeContractMenuPayload = contractMenu.payload
 
+  const railSubBusinesses = useMemo(
+    () => (workspace?.subBusinesses ?? []).filter((s) => !s.isVirtual),
+    [workspace],
+  )
+
+  const railContracts = useMemo(() => {
+    if (!workspace) return []
+    return [
+      ...workspace.salesContracts.map((row) => ({ kind: 'sale' as const, row })),
+      ...workspace.purchaseContracts.map((row) => ({ kind: 'purchase' as const, row })),
+    ]
+  }, [workspace])
+
+  const isSwitchingCustomerInDetail =
+    isInlineDetailMode &&
+    Boolean(selectedCustomerKey) &&
+    workspace?.customer.key !== selectedCustomerKey
+
   return (
-    <div className="cbp-workbench" data-testid="customer-business-workbench" data-host={host}>
+    <div
+      className={['cbp-workbench', isInlineDetailMode ? 'cbp-workbench--detail' : '']
+        .filter(Boolean)
+        .join(' ')}
+      data-testid="customer-business-workbench"
+      data-host={host}
+      data-focus={isInlineDetailMode ? 'detail' : 'overview'}
+    >
       {/* Mobile Customer Selector Bar */}
       <div className="cbp-mobile-customer-bar" data-testid="cbp-mobile-customer-bar">
         <div style={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -701,14 +843,106 @@ export function CustomerBusinessWorkbench({
         </div>
       </div>
 
-      {/* Desktop Collapsible Left Customer Sidebar */}
+      {/* Column 1: Left Customer Directory (224px full directory OR 124px compact switch rail in 3-column focus mode) */}
       <aside
-        className={['cbp-sidebar', sidebarCollapsed ? 'cbp-sidebar--collapsed' : '']
+        className={[
+          'cbp-sidebar',
+          isInlineDetailMode ? 'cbp-sidebar--rail' : sidebarCollapsed ? 'cbp-sidebar--collapsed' : '',
+        ]
           .filter(Boolean)
           .join(' ')}
         aria-label="客户名录"
       >
-        {sidebarCollapsed ? (
+        {isInlineDetailMode ? (
+          <div className="cbp-dir-rail" data-testid="cbp-dir-rail">
+            <div className="cbp-dir-rail__head">
+              <span className="cbp-dir-rail__label">客户切换</span>
+              <button
+                type="button"
+                className="cbp-dir-rail__expand-btn"
+                data-testid="cbp-rail-expand-dir"
+                title="展开完整客户名录与合同表"
+                onClick={() => {
+                  setSidebarCollapsed(false)
+                  handleCloseDetailStage()
+                }}
+              >
+                展开
+              </button>
+            </div>
+            <div className="cbp-dir-rail__list" role="listbox" aria-label="快速切换客户">
+              {(directory?.customers ?? []).map((cust) => {
+                const active = selectedCustomerKey === cust.key
+                const metricText =
+                  cust.saleTotalTon !== null
+                    ? formatQuantity(cust.saleTotalTon, { scale: 1, trimZeros: true, unit: '吨' })
+                    : `${cust.saleContractCount} 销`
+                return (
+                  <button
+                    key={cust.key}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    data-testid={`cbp-rail-customer-${cust.key}`}
+                    title={`${cust.name} · ${metricText}`}
+                    className={['cbp-rail-cust', active ? 'cbp-rail-cust--active' : '']
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={() => handleSelectCustomerFromRail(cust.key)}
+                  >
+                    <span className="cbp-rail-cust__name">{cust.name}</span>
+                    <span className="cbp-rail-cust__meta cbp-num">{metricText}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {directory ? (
+              <div className="cbp-dir-rail__pools">
+                <div className="cbp-dir-rail__label">专项池</div>
+                <button
+                  type="button"
+                  data-testid="cbp-rail-bucket-stockpile"
+                  aria-selected={selectedCustomerKey === STOCKPILE_PURCHASE_BUCKET_KEY}
+                  title={directory.specialBuckets.stockpilePurchase.label}
+                  className={[
+                    'cbp-rail-cust',
+                    selectedCustomerKey === STOCKPILE_PURCHASE_BUCKET_KEY ? 'cbp-rail-cust--active' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => handleSelectCustomerFromRail(STOCKPILE_PURCHASE_BUCKET_KEY)}
+                >
+                  <span className="cbp-rail-cust__name">
+                    {directory.specialBuckets.stockpilePurchase.label}
+                  </span>
+                  <span className="cbp-rail-cust__meta cbp-num">
+                    {directory.specialBuckets.stockpilePurchase.contractCount} 份
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="cbp-rail-bucket-pending"
+                  aria-selected={selectedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY}
+                  title={directory.specialBuckets.pendingAttribution.label}
+                  className={[
+                    'cbp-rail-cust',
+                    selectedCustomerKey === PENDING_ATTRIBUTION_BUCKET_KEY ? 'cbp-rail-cust--active' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => handleSelectCustomerFromRail(PENDING_ATTRIBUTION_BUCKET_KEY)}
+                >
+                  <span className="cbp-rail-cust__name">
+                    {directory.specialBuckets.pendingAttribution.label}
+                  </span>
+                  <span className="cbp-rail-cust__meta cbp-num">
+                    {directory.specialBuckets.pendingAttribution.contractCount} 份
+                  </span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : sidebarCollapsed ? (
           <IconButton
             icon={<PanelLeftOpen size={16} />}
             label="展开客户名录"
@@ -872,8 +1106,161 @@ export function CustomerBusinessWorkbench({
         )}
       </aside>
 
-      {/* Right Main Canvas */}
-      <main className="cbp-main">
+      {/* Column 2: Full-Width Contracts Canvas OR 212px Sub-Business & Contract Anchor Rail */}
+      <main className={['cbp-main', isInlineDetailMode ? 'cbp-main--rail' : ''].filter(Boolean).join(' ')}>
+        {isInlineDetailMode ? (
+          <div className="cbp-contracts-rail" data-testid="cbp-contracts-rail">
+            <button
+              type="button"
+              className="cbp-rail-back-btn"
+              data-testid="cbp-rail-back-btn"
+              onClick={handleCloseDetailStage}
+            >
+              <span className="cbp-rail-back-btn__left">
+                <ArrowLeft size={13} aria-hidden="true" />
+                <span>展开合同表</span>
+              </span>
+              <kbd className="cbp-kbd-tag">Esc</kbd>
+            </button>
+
+            {workspaceLoading && (!workspace || workspace.customer.key !== selectedCustomerKey) ? (
+              <div style={{ padding: '12px 4px' }}>
+                <LoadingState message="切换客户中..." />
+              </div>
+            ) : (
+              <>
+                {railSubBusinesses.length > 0 &&
+                workspace?.customer.kind !== 'stockpile_purchase' &&
+                workspace?.customer.kind !== 'pending_attribution' ? (
+                  <div className="cbp-rail-group">
+                    <div className="cbp-rail-group__label">子业务占比 ({railSubBusinesses.length})</div>
+                    {railSubBusinesses.map((sub) => {
+                      const isActive =
+                        drawerAnchor?.scopeKind === 'deal' && drawerAnchor.scopeId === sub.id
+                      const pctNum =
+                        metric === 'sale_tonnage'
+                          ? sub.saleTonSharePercent
+                          : (sub.saleAmountsByCurrency[0]?.sharePercent ?? null)
+                      const pctText =
+                        pctNum !== null
+                          ? formatPercent(pctNum, { scale: 1, input: 'percent' })
+                          : MISSING_VALUE
+                      const valText =
+                        metric === 'sale_tonnage'
+                          ? sub.saleTon !== null
+                            ? formatQuantity(sub.saleTon, { scale: 2, trimZeros: true, unit: '吨' })
+                            : MISSING_VALUE
+                          : sub.saleAmountsByCurrency[0]
+                            ? formatMoney(sub.saleAmountsByCurrency[0].amount, {
+                                currency: sub.saleAmountsByCurrency[0].currency,
+                                scale: 0,
+                              })
+                            : MISSING_VALUE
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          aria-selected={isActive}
+                          data-testid={`cbp-anchor-sub-${sub.id}`}
+                          className={[
+                            'cbp-anchor-card',
+                            isActive ? 'cbp-anchor-card--active' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          onClick={() => openSubBusinessDrawer(sub, activeDetailTab)}
+                        >
+                          <div className="cbp-anchor-card__top">
+                            <span className="cbp-anchor-card__name" title={sub.name}>
+                              {sub.name}
+                            </span>
+                            <span className="cbp-anchor-card__pct cbp-num">{pctText}</span>
+                          </div>
+                          <div className="cbp-mini-bar" aria-hidden="true">
+                            <span
+                              style={{
+                                width: `${pctNum !== null ? Math.min(100, Math.max(0, pctNum)) : 0}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="cbp-anchor-card__foot">
+                            <span className="cbp-num">{valText}</span>
+                            <span className="cbp-num">
+                              单 {sub.orderCount} · 费 {sub.costCount}
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+
+                <div className="cbp-rail-group">
+                  <div className="cbp-rail-group__label">名下采销合同 ({railContracts.length})</div>
+                  {railContracts.length > 0 ? (
+                    railContracts.map(({ kind, row }) => {
+                      const isActive =
+                        drawerAnchor?.scopeKind === 'contract' &&
+                        drawerAnchor.scopeId === row.folioContractId
+                      const tonText =
+                        row.agreedTon !== null
+                          ? formatQuantity(row.agreedTon, { scale: 1, trimZeros: true, unit: '吨' })
+                          : row.isFrameworkUnlimited
+                            ? '框架'
+                            : MISSING_VALUE
+                      return (
+                        <button
+                          key={row.folioContractId}
+                          type="button"
+                          aria-selected={isActive}
+                          data-testid={`cbp-anchor-contract-${row.folioContractId}`}
+                          className={[
+                            'cbp-anchor-card',
+                            isActive ? 'cbp-anchor-card--active' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          onClick={() => openContractDrawer(row, activeDetailTab)}
+                        >
+                          <div className="cbp-anchor-card__top">
+                            <span className="cbp-anchor-card__code-wrap">
+                              <span
+                                className={`cbp-micro-tag ${kind === 'sale' ? 'cbp-micro-tag--ok' : 'cbp-micro-tag--brand'}`}
+                              >
+                                {kind === 'sale' ? '销' : '采'}
+                              </span>
+                              <span
+                                className="cbp-anchor-card__code cbp-num"
+                                title={row.contractNumber || row.code}
+                              >
+                                {row.contractNumber || row.code}
+                              </span>
+                            </span>
+                            <span className="cbp-anchor-card__ton cbp-num">{tonText}</span>
+                          </div>
+                          <div className="cbp-anchor-card__title" title={row.title}>
+                            {row.title}
+                          </div>
+                          <div className="cbp-anchor-card__foot">
+                            <span className="cbp-anchor-card__deal" title={row.dealName || '未归组'}>
+                              {row.dealName || '未归组'}
+                            </span>
+                            <span className="cbp-num">
+                              单 {row.orderCount} · 费 {row.costCount}
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    })
+                  ) : (
+                    <div className="cbp-rail-empty">当前范围暂无合同</div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
         {/* Top Customer Header + Unique Metric Dropdown + Single Primary Action */}
         <header className="cbp-header">
           <div className="cbp-header__identity">
@@ -1162,7 +1549,33 @@ export function CustomerBusinessWorkbench({
             </section>
           </>
         )}
+          </>
+        )}
       </main>
+
+      {/* Column 3: Inline Orders & Costs Stage (Desktop >= 1100px, zero overlay covering contract rail!) */}
+      {isInlineDetailMode ? (
+        <section
+          className="cbp-detail-stage"
+          aria-label="履约订单与关联费用明细"
+          data-testid="cbp-detail-stage"
+        >
+          <OrdersCostsDrawer
+            host={host}
+            api={api}
+            anchor={drawerAnchor}
+            onClose={handleCloseDetailStage}
+            onSwitchAnchor={(next) => setDrawerAnchor(next)}
+            onOpenLineageModal={openLineageModal}
+            onActiveTabChange={setActiveDetailTab}
+            loadingOverride={isSwitchingCustomerInDetail}
+            hostActions={hostActions}
+            canAccessPacta={canAccessPacta}
+            canWrite={canWrite}
+            presentation="inline"
+          />
+        </section>
+      ) : null}
 
       {/* Single-Instance Sub-business Overflow Menu */}
       <FloatingPopover
@@ -1587,18 +2000,22 @@ export function CustomerBusinessWorkbench({
         ) : null}
       </FloatingPopover>
 
-      {/* 960px Wide Orders & Costs Drawer */}
-      <OrdersCostsDrawer
-        host={host}
-        api={api}
-        anchor={drawerAnchor}
-        onClose={() => setDrawerAnchor(null)}
-        onSwitchAnchor={(next) => setDrawerAnchor(next)}
-        onOpenLineageModal={openLineageModal}
-        hostActions={hostActions}
-        canAccessPacta={canAccessPacta}
-        canWrite={canWrite}
-      />
+      {/* Narrow-screen (< 1100px) Fallback Orders & Costs Drawer */}
+      {!isWideDesktop ? (
+        <OrdersCostsDrawer
+          host={host}
+          api={api}
+          anchor={drawerAnchor}
+          onClose={handleCloseDetailStage}
+          onSwitchAnchor={(next) => setDrawerAnchor(next)}
+          onOpenLineageModal={openLineageModal}
+          onActiveTabChange={setActiveDetailTab}
+          hostActions={hostActions}
+          canAccessPacta={canAccessPacta}
+          canWrite={canWrite}
+          presentation="drawer"
+        />
+      ) : null}
 
       {/* Wide Centered 4-Ring Customer Business Lineage Modal */}
       <CustomerBusinessLineageModal

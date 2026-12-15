@@ -923,7 +923,8 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(costDetail).toHaveTextContent('4,500.00 CNY')
     expect(costDetail).toHaveTextContent('范围外拼车分摊（已脱敏')
 
-    // 3. Open Scheme 01 Lineage Modal -> shows slim single-row attribution banner + 3-column borderless ledger with plain business labels
+    // 3. Return from 3-column inline detail to full 2-column table, then open Scheme 01 Lineage Modal -> shows slim single-row attribution banner + 3-column borderless ledger with plain business labels
+    await user.click(screen.getByTestId('cbp-rail-back-btn'))
     await user.click(screen.getByTestId('cbp-contract-lineage-fc-s1'))
     const modalBody = await screen.findByTestId('cbp-lineage-modal-body')
     expect(within(modalBody).queryByTestId('cbp-lineage-svg')).toBeNull()
@@ -2151,28 +2152,222 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     await user.click(screen.getByTestId('lineage-filter-reset'))
     expect(await within(board).findByTestId('cbp-lineage-node-batch:line-out')).toBeInTheDocument()
 
-    // 4. Open Order Detail Modal on multi-vehicle stockpile order -> shows BOTH vehicles
+    // 4. Expand inline Order Detail inside multi-vehicle stockpile order card -> shows BOTH vehicles (no modal overlay!)
     await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk'))
-    const stkModal = await screen.findByTestId('cbp-ln-order-detail-modal')
-    expect(stkModal).toHaveTextContent('共 2 辆车')
-    expect(stkModal).toHaveTextContent('鲁AL2516')
-    expect(stkModal).toHaveTextContent('鲁VY7260')
-    expect(stkModal).toHaveTextContent('15064021198')
-    expect(stkModal).toHaveTextContent('18653694402')
-    await user.click(screen.getByRole('button', { name: '关闭' }))
+    const stkDetail = await within(board).findByTestId('cbp-ln-order-inline-detail-batch:line-stk')
+    expect(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk')).toHaveTextContent('收起详情')
+    expect(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk')).toHaveAttribute('aria-expanded', 'true')
+    expect(stkDetail).toHaveTextContent('共 2 辆车')
+    expect(stkDetail).toHaveTextContent('第 1 车')
+    expect(stkDetail).toHaveTextContent('第 2 车')
+    expect(stkDetail).toHaveTextContent('鲁AL2516')
+    expect(stkDetail).toHaveTextContent('鲁VY7260')
+    expect(stkDetail).toHaveTextContent('15064021198')
+    expect(stkDetail).toHaveTextContent('18653694402')
+    // Collapse inline detail cleanly
+    await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk'))
+    expect(within(board).queryByTestId('cbp-ln-order-inline-detail-batch:line-stk')).toBeNull()
+    expect(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-stk')).toHaveTextContent('打开订单详情')
 
-    // 5. Open Order Detail Modal on outbound order -> shows handover, variance, and triggers onOpenDispatchBatch callback!
+    // 5. Expand inline Order Detail on outbound order -> shows handover, variance, and triggers onOpenDispatchBatch callback!
     await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-out'))
-    const outModal = await screen.findByTestId('cbp-ln-order-detail-modal')
-    expect(outModal).toHaveTextContent('浙江正新供应链')
-    expect(outModal).toHaveTextContent('林主管')
-    expect(outModal).toHaveTextContent('外箱破损退回5箱')
+    const outDetail = await within(board).findByTestId('cbp-ln-order-inline-detail-batch:line-out')
+    expect(outDetail).toHaveTextContent('浙江正新供应链')
+    expect(outDetail).toHaveTextContent('林主管')
+    expect(outDetail).toHaveTextContent('外箱破损退回5箱')
 
-    await user.click(screen.getByTestId('cbp-ln-order-modal-edit-draft'))
+    await user.click(within(outDetail).getByTestId('cbp-ln-order-edit-draft-batch:line-out'))
     expect(onOpenDispatchBatch).toHaveBeenCalledTimes(1)
     expect(onOpenDispatchBatch).toHaveBeenCalledWith('batch-out')
+  })
+
+  it('[Focus #1] CustomerBusinessWorkbench switches cleanly between 2-column overview and 3-column inline drilldown, switches contracts in middle rail, and exits via button or Escape', async () => {
+    const user = userEvent.setup()
+    const api = buildMockApi()
+
+    render(<CustomerBusinessWorkbench host="pacta" api={api} />)
+
+    const wb = await screen.findByTestId('customer-business-workbench')
     await waitFor(() => {
-      expect(screen.queryByTestId('cbp-ln-order-detail-modal')).toBeNull()
+      expect(screen.getByTestId('cbp-workspace-title')).toHaveTextContent('华东烘焙集团')
     })
+
+    // Default 2-column full-width overview
+    expect(wb).toHaveAttribute('data-focus', 'overview')
+    expect(screen.queryByTestId('cbp-detail-stage')).toBeNull()
+
+    // Click contract cost pill -> enters 3-column inline drilldown (left customer rail + middle anchor rail + right detail stage)
+    const salesTable = screen.getByRole('table', { name: '销售合同列表' })
+    await user.click(within(salesTable).getByRole('button', { name: '费 1' }))
+
+    expect(wb).toHaveAttribute('data-focus', 'detail')
+    expect(screen.getByTestId('cbp-dir-rail')).toBeInTheDocument()
+    expect(screen.getByTestId('cbp-contracts-rail')).toBeInTheDocument()
+    const stage = await screen.findByTestId('cbp-detail-stage')
+    expect(within(stage).getByTestId('cbp-orders-costs-drawer')).toBeInTheDocument()
+    expect(screen.getByTestId('cbp-anchor-contract-fc-s1')).toHaveAttribute('aria-selected', 'true')
+
+    // Switch to another contract directly in middle anchor rail without collapsing back
+    await user.click(screen.getByTestId('cbp-anchor-contract-fc-p1'))
+    expect(screen.getByTestId('cbp-anchor-contract-fc-p1')).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(api.fetchCosts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scopeKind: 'contract', scopeId: 'fc-p1' }),
+      )
+    })
+
+    // Switch to sub-business anchor card in middle rail -> loads full sub-business bundle
+    await user.click(screen.getByTestId('cbp-anchor-sub-deal-1'))
+    expect(screen.getByTestId('cbp-anchor-sub-deal-1')).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(api.fetchCosts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scopeKind: 'deal', scopeId: 'deal-1' }),
+      )
+    })
+
+    // Exit 3-column mode via Escape key -> back to full-width 2-column overview
+    await user.keyboard('{Escape}')
+    expect(wb).toHaveAttribute('data-focus', 'overview')
+    expect(screen.queryByTestId('cbp-detail-stage')).toBeNull()
+    expect(screen.getByRole('table', { name: '销售合同列表' })).toBeInTheDocument()
+
+    // Re-enter via sub-business orders pill and exit via stage collapse button
+    await user.click(screen.getByTestId('cbp-sub-orders-deal-1'))
+    expect(wb).toHaveAttribute('data-focus', 'detail')
+    await user.click(screen.getByTestId('cbp-stage-collapse'))
+    expect(wb).toHaveAttribute('data-focus', 'overview')
+  })
+
+  it('[Focus #2] CustomerBusinessLineageBoard supports per-lane zoom (buttons & 1/2/3/Esc), compact anchor cards with linked-first sorting, and redacted inline order details', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+
+    const fetchLineageMock = vi.fn(async (params): Promise<CustomerBusinessLineagePayload> => {
+      const base = await baseApi.fetchLineage!(params)
+      return {
+        ...base,
+        upstreamPurchases: [
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p-unlinked',
+            isAnchor: false,
+            folioContractId: 'fc-p-unlinked',
+            code: 'PO-UNLINKED',
+            title: '无关采购合同（测试排在下方）',
+          },
+          {
+            ...base.upstreamPurchases[0]!,
+            nodeId: 'purchase:fc-p1',
+            isAnchor: false,
+            folioContractId: 'fc-p1',
+            code: 'PO-2026-01',
+            title: '关联采购主合同',
+          },
+        ],
+        fulfillmentHub: {
+          ...base.fulfillmentHub,
+          batches: [
+            {
+              ...base.fulfillmentHub.batches[0]!,
+              nodeId: 'batch:line-masked',
+              batchCode: 'PD-MASKED-01',
+              shipFromWarehouseName: '太仓监管仓',
+              shipToWarehouseName: null,
+              vehicles: [
+                {
+                  id: 'v-masked',
+                  code: 'PV-001',
+                  vehicleNumber: '苏E99881',
+                  vehicleType: '厢式货车',
+                  driverName: '张师傅',
+                  driverPhone: null,
+                  externalSharedTonnage: null,
+                  isAssignedToLine: true,
+                },
+              ],
+              purchaseAllocations: [
+                {
+                  ...base.fulfillmentHub.batches[0]!.purchaseAllocations[0]!,
+                  folioContractId: 'fc-p1',
+                  contractCode: 'PO-2026-01',
+                },
+              ],
+              maskedPurchaseAllocationCount: 1,
+              saleAllocations: [],
+              maskedSaleAllocationCount: 2,
+            },
+          ],
+          totalBatchCount: 1,
+          supplyPlans: [],
+        },
+        edges: [
+          { id: 'e:p1->bm', fromNodeId: 'purchase:fc-p1', toNodeId: 'batch:line-masked', kind: 'fulfilled', label: '12.5吨' },
+        ],
+      }
+    })
+
+    const api: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: fetchLineageMock,
+      fetchLineageOptions: vi.fn().mockResolvedValue({
+        customers: [],
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: {
+          anchorKind: 'customer',
+          anchorId: ALL_CUSTOMERS_KEY,
+          label: '全部客户',
+          customerKey: ALL_CUSTOMERS_KEY,
+        },
+      }),
+    }
+
+    render(<CustomerBusinessLineageBoard host="pacta" api={api} active />)
+    const board = await screen.findByTestId('customer-business-lineage-board')
+    const sheet = await within(board).findByTestId('cbp-ln-ledger-sheet')
+
+    // 1. Default balanced 3-column state
+    expect(sheet).toHaveAttribute('data-zoom', '0')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveTextContent('放大此栏')
+
+    // 2. Click 放大此栏 on lane 2 -> zooms lane 2, converts lanes 1 & 3 into compact anchor cards
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-2'))
+    expect(sheet).toHaveAttribute('data-zoom', '2')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveTextContent('恢复三栏')
+    expect(within(board).getByTestId('cbp-ln-zoom-btn-2')).toHaveAttribute('aria-pressed', 'true')
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveAttribute('data-compact', 'true')
+    expect(within(board).getByTestId('cbp-lineage-node-sale:fc-s1')).toHaveAttribute('data-compact', 'true')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).not.toHaveAttribute('data-compact')
+
+    // 3. Selecting order card floats linked purchase card (fc-p1) above unlinked card (fc-p-unlinked) in contracted lane 1
+    await user.click(within(board).getByTestId('cbp-lineage-node-batch:line-masked'))
+    const lane1 = sheet.querySelector('[data-lane="1"]') as HTMLElement
+    const lane1Cards = Array.from(lane1.querySelectorAll('[data-card-id]')).map((el) =>
+      el.getAttribute('data-card-id'),
+    )
+    expect(lane1Cards[0]).toBe('purchase:fc-p1')
+    expect(lane1Cards[1]).toBe('purchase:fc-p-unlinked')
+    expect(within(lane1).getByTestId('cbp-lineage-node-purchase:fc-p-unlinked')).toHaveClass('is-dimmed')
+
+    // 4. Inline detail on redacted/mixed order strictly honors masking (no leaked customer warehouse, no phone copy button, plain out-of-scope counts)
+    await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-masked'))
+    const detail = await within(board).findByTestId('cbp-ln-order-inline-detail-batch:line-masked')
+    expect(detail).toHaveTextContent('其他客户收货仓')
+    expect(detail).toHaveTextContent('另含 1 笔范围外采购配货（不在当前查看范围）')
+    expect(detail).toHaveTextContent('另含 2 笔范围外销售配货（不在当前查看范围）')
+    expect(within(detail).queryByRole('button', { name: /复制/ })).toBeNull()
+    expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|聚焦主干/)
+
+    // 5. Escape restores 3-column balance first (while keeping or before clearing selection), then keyboard '1' zooms lane 1 and '1' toggles back
+    await user.keyboard('{Escape}')
+    expect(sheet).toHaveAttribute('data-zoom', '0')
+    expect(within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')).not.toHaveAttribute('data-compact')
+
+    await user.keyboard('1')
+    expect(sheet).toHaveAttribute('data-zoom', '1')
+    expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).toHaveAttribute('data-compact', 'true')
+    await user.keyboard('1')
+    expect(sheet).toHaveAttribute('data-zoom', '0')
   })
 })
