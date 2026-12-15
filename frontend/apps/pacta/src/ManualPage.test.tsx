@@ -90,13 +90,14 @@ describe('Pacta 操作指南', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows 操作指南 at the bottom of desktop nav for non-admin users, syncs manualTab URL, and navigates via flow nodes', async () => {
+  it('shows 操作指南 at the bottom of desktop nav for non-admin users, merges 3 tabs into stage focus accordion, and navigates via flow nodes', async () => {
     render(<App />)
 
-    const flowTab = await screen.findByRole('tab', { name: /核心流程/ })
-    expect(flowTab).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(window.location.search).toContain('view=manual')
-    expect(window.location.search).toContain('manualTab=flow')
 
     // 操作指南是左侧托盘最底部独立单行按钮，不在「设置与管理」分组中
     const desktopNav = screen.getByRole('navigation', { name: 'Pacta 主导航' })
@@ -110,24 +111,26 @@ describe('Pacta 操作指南', () => {
     const flowLink = screen.getByRole('link', { name: '全景工作流 (Flow) ↗' })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=pacta')
 
-    // 只读上游底座节点不可点击跳转
+    // 默认阶段 01 展开：只读上游底座节点不可点击跳转，同时同屏呈现界面图解与红线
     const folioNode = document.querySelector('[data-flow-node-id="folio-base"]')
     expect(folioNode).toHaveAttribute('data-flow-node-kind', 'readonly')
     expect(folioNode).toHaveAttribute('aria-disabled', 'true')
-
-    // 切换 界面图解 与 规则与红线 同步更新 ?manualTab=
-    fireEvent.click(screen.getByRole('tab', { name: /界面图解/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=anatomy'))
     expect(screen.getByText('合同管理多标签工作台')).toBeInTheDocument()
     expect(screen.getByText('制单台纸面工作台')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: /规则与红线/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=rules'))
     expect(screen.getByText('三层财务可见性隔离')).toBeInTheDocument()
 
-    // 切回核心流程并点击有权限的「订单管理」节点真实切页并清理 manualTab
-    fireEvent.click(screen.getByRole('tab', { name: /核心流程/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=flow'))
+    // 点击收起阶段 03（排车出单）自动联动切换至「制单台纸面工作台」并测试点位 ② 双向高亮
+    const stage3Rail = document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement
+    expect(stage3Rail).toBeTruthy()
+    fireEvent.click(stage3Rail)
+    expect(document.querySelector('[data-manual-stage="2"]')).toHaveAttribute('data-active', 'true')
+    expect(document.querySelector('[data-anatomy-preset="split-canvas"]')).toBeInTheDocument()
+    fireEvent.click(document.querySelector('[data-anatomy-pin="1"]') as HTMLButtonElement)
+    expect(document.querySelector('[data-anatomy-legend="1"]')).toHaveAttribute('data-anatomy-active', 'true')
+
+    // 按数字键 4 切换到阶段 04（签收跟踪），点击有权限的「订单管理」节点真实切页并清理 manualTab
+    fireEvent.keyDown(window, { key: '4' })
+    expect(document.querySelector('[data-manual-stage="3"]')).toHaveAttribute('data-active', 'true')
 
     const ordersNode = document.querySelector('button[data-flow-node-id="orders"]') as HTMLButtonElement
     expect(ordersNode).toBeTruthy()

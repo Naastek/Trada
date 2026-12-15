@@ -120,23 +120,21 @@ describe('Folio visual manual integration', () => {
 
     fireEvent.click(navButtons.at(-1)!)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('flow')
     expect(screen.queryByRole('group', { name: '同步和资料操作' })).not.toBeInTheDocument()
 
     const flowLink = screen.getByRole('link', { name: /全景工作流/ })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=folio')
 
-    fireEvent.click(screen.getByRole('tab', { name: '界面图解' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('anatomy')
     expect(screen.getByText('主数据台账与四页签详情弹窗')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: '规则与红线' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('rules')
     expect(screen.getByText('「集团 vs 主体」两层分工')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: '核心流程' }))
+    // Switch to stage 02 (三大核心主档) and click interactive 主体 node
+    fireEvent.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
     const entitiesNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="entities"]')
     expect(entitiesNode).not.toBeNull()
     expect(entitiesNode?.dataset.flowNodeKind).toBe('interactive')
@@ -170,7 +168,9 @@ describe('Folio visual manual integration', () => {
     const confirmDialog = await screen.findByRole('dialog', { name: '放弃未保存修改' })
     fireEvent.click(within(confirmDialog).getByRole('button', { name: '放弃修改' }))
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
   })
 })

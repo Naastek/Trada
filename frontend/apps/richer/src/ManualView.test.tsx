@@ -18,7 +18,7 @@ describe('Richer 操作指南', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows 操作指南 unconditionally for non-admin users, syncs manualTab URL, and navigates via flow nodes', async () => {
+  it('shows 操作指南 unconditionally for non-admin users, merges 3 tabs into stage focus accordion, and navigates via flow nodes', async () => {
     const fixtures = createRicherFixtures()
     const baseBootstrap = fixtures.responses[`${API}/bootstrap`] as Record<string, unknown>
     fixtures.mockApi({
@@ -42,10 +42,11 @@ describe('Richer 操作指南', () => {
 
     render(<App />)
 
-    const flowTab = await screen.findByRole('tab', { name: /核心流程/ })
-    expect(flowTab).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(window.location.search).toContain('view=manual')
-    expect(window.location.search).toContain('manualTab=flow')
 
     // 左侧托盘无设置与管理分组时，操作指南依然位于 <nav> 最底部独立单行可见
     const desktopNav = screen.getByRole('navigation', { name: 'Richer 主导航' })
@@ -60,24 +61,19 @@ describe('Richer 操作指南', () => {
     const flowLink = screen.getByRole('link', { name: '全景工作流 (Flow) ↗' })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=richer')
 
-    // 上游同步节点只读不可跳
+    // 阶段 01 展开：上游同步节点只读不可跳，同时同屏显示工作台图解、毛利算式与 5 道锁账防线
     const pactaNode = document.querySelector('[data-flow-node-id="pacta-sync"]')
     expect(pactaNode).toHaveAttribute('data-flow-node-kind', 'readonly')
     expect(pactaNode).toHaveAttribute('aria-disabled', 'true')
-
-    // 切换 界面图解 与 规则与红线 同步更新 ?manualTab=
-    fireEvent.click(screen.getByRole('tab', { name: /界面图解/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=anatomy'))
     expect(screen.getByText('应收应付五页签与全链路查账工作台')).toBeInTheDocument()
     expect(screen.getByText('经营毛利核心算式')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: /规则与红线/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=rules'))
     expect(screen.getByText(/5 道财务锁账防线/)).toBeInTheDocument()
 
-    // 切回核心流程并点击有权限的「应收应付」节点切页并清理 manualTab
-    fireEvent.click(screen.getByRole('tab', { name: /核心流程/ }))
-    await waitFor(() => expect(window.location.search).toContain('manualTab=flow'))
+    // 点击阶段 04（对账核销）并点击有权限的「应收应付」节点切页并清理 manualTab
+    const stage4Rail = document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement
+    expect(stage4Rail).toBeTruthy()
+    fireEvent.click(stage4Rail)
+    expect(document.querySelector('[data-manual-stage="3"]')).toHaveAttribute('data-active', 'true')
 
     const financeNode = document.querySelector('button[data-flow-node-id="finance"]') as HTMLButtonElement
     expect(financeNode).toBeTruthy()

@@ -1,4 +1,7 @@
 import {
+  Children,
+  Fragment,
+  isValidElement,
   useCallback,
   useEffect,
   useId,
@@ -8,12 +11,16 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
   type ReactNode,
   type Ref,
 } from 'react'
 import {
   ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Lock,
   Pin,
   Plus,
@@ -22,7 +29,242 @@ import {
   XCircle,
 } from 'lucide-react'
 import { ScrollArea } from './scrollArea'
+import { Page } from './surfaces'
 import { WorkspaceTabsPage, type WorkspaceTab } from './workspaceTabs'
+
+/* -------------------------------------------------------------------------- */
+/*  Shared helpers for Focus Accordion & Circled Numerals                     */
+/* -------------------------------------------------------------------------- */
+
+const CIRCLE_NUMERALS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'] as const
+
+function circleNumeral(index: number): string {
+  return CIRCLE_NUMERALS[index] ?? String(index + 1)
+}
+
+function buildBigrams(text: string): Set<string> {
+  const normalized = text.replace(/[\s·・:：\-—/（）()「」《》、，。,.!?！？0-9a-zA-Z]+/g, '')
+  const grams = new Set<string>()
+  for (let i = 0; i < normalized.length - 1; i += 1) {
+    grams.add(normalized.slice(i, i + 2))
+  }
+  // Also include ascii words (e.g., A4, PDF, Folio, Pacta, Stoka, OCR)
+  const words = text.toLowerCase().match(/[a-z0-9]{2,}/g)
+  if (words) {
+    for (const w of words) grams.add(w)
+  }
+  return grams
+}
+
+function scoreTextAffinity(source: string, target: string): number {
+  const src = buildBigrams(source)
+  const tgt = buildBigrams(target)
+  let score = 0
+  for (const g of src) {
+    if (tgt.has(g)) score += 1
+  }
+  return score
+}
+
+function parseStageLabel(rawTitle: string | undefined, index: number): {
+  no: string
+  shortTitle: string
+  fullTitle: string
+} {
+  const no = String(index + 1).padStart(2, '0')
+  const trimmed = (rawTitle ?? '').trim()
+  const cleaned = trimmed
+    .replace(/^\d{1,2}\s*[·・.、:-]\s*/, '')
+    .replace(/^第[一二三四五六七八九十\d]+步[：:]\s*/, '')
+    .trim()
+  const shortTitle = cleaned || `阶段 ${no}`
+  return {
+    no,
+    shortTitle,
+    fullTitle: `${no} · ${shortTitle}`,
+  }
+}
+
+interface ExtractedManualModel {
+  flowTitle?: string
+  stages: readonly ManualFocusStage[]
+  anatomies: readonly ManualUiAnatomyProps[]
+  flowStepStrips: readonly ManualStepStripProps[]
+  ruleStepStrips: readonly ManualStepStripProps[]
+  formulas: readonly ManualFormulaBarProps[]
+  ruleContrasts: readonly ManualRuleContrastProps[]
+  allRules: readonly ManualRuleContrastItem[]
+}
+
+interface ManualFocusStage {
+  id: string
+  index: number
+  no: string
+  shortTitle: string
+  fullTitle: string
+  nodes: readonly ManualFlowNode[]
+  mantra: string
+  shortMantra: string
+  matchedAnatomyIndex: number
+  matchedSpotIndex: number
+  matchedRuleIndex: number
+}
+
+function collectManualPrimitives(
+  node: ReactNode,
+  sourceTabKey: string,
+  bucket: {
+    flowDiagrams: ManualFlowDiagramProps[]
+    anatomies: ManualUiAnatomyProps[]
+    flowStepStrips: ManualStepStripProps[]
+    ruleStepStrips: ManualStepStripProps[]
+    formulas: ManualFormulaBarProps[]
+    ruleContrasts: ManualRuleContrastProps[]
+  },
+): void {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement(child)) continue
+    const el = child as ReactElement<Record<string, unknown>>
+    if (el.type === Fragment) {
+      collectManualPrimitives(el.props.children as ReactNode, sourceTabKey, bucket)
+      continue
+    }
+    if (el.type === ManualFlowDiagram) {
+      bucket.flowDiagrams.push(el.props as unknown as ManualFlowDiagramProps)
+      continue
+    }
+    if (el.type === ManualUiAnatomy) {
+      bucket.anatomies.push(el.props as unknown as ManualUiAnatomyProps)
+      continue
+    }
+    if (el.type === ManualStepStrip) {
+      const props = el.props as unknown as ManualStepStripProps
+      if (sourceTabKey === 'flow') bucket.flowStepStrips.push(props)
+      else bucket.ruleStepStrips.push(props)
+      continue
+    }
+    if (el.type === ManualFormulaBar) {
+      bucket.formulas.push(el.props as unknown as ManualFormulaBarProps)
+      continue
+    }
+    if (el.type === ManualRuleContrast) {
+      bucket.ruleContrasts.push(el.props as unknown as ManualRuleContrastProps)
+      continue
+    }
+    if (el.props.children) {
+      collectManualPrimitives(el.props.children as ReactNode, sourceTabKey, bucket)
+    }
+  }
+}
+
+function extractManualFocusModel<TabKey extends string>(
+  tabs: readonly VisualManualTab<TabKey>[],
+): ExtractedManualModel {
+  const bucket = {
+    flowDiagrams: [] as ManualFlowDiagramProps[],
+    anatomies: [] as ManualUiAnatomyProps[],
+    flowStepStrips: [] as ManualStepStripProps[],
+    ruleStepStrips: [] as ManualStepStripProps[],
+    formulas: [] as ManualFormulaBarProps[],
+    ruleContrasts: [] as ManualRuleContrastProps[],
+  }
+
+  for (const tab of tabs) {
+    if (tab.content !== undefined) {
+      collectManualPrimitives(tab.content, String(tab.value), bucket)
+    }
+  }
+
+  const allColumns = bucket.flowDiagrams.flatMap((diagram) => diagram.columns)
+  const allRules = bucket.ruleContrasts.flatMap((rc) => rc.items)
+  const flowTitle = bucket.flowDiagrams[0]?.title
+
+  const stages: ManualFocusStage[] = allColumns.map((column, index) => {
+    const { no, shortTitle, fullTitle } = parseStageLabel(column.title, index)
+    const stageText = [
+      column.title ?? '',
+      ...column.nodes.map((n) => `${n.title} ${n.role ?? ''} ${n.summary} ${n.artifact ?? ''}`),
+    ].join(' ')
+
+    const shortMantra = column.nodes[0]?.summary ?? ''
+    const mantra = column.nodes.length <= 1
+      ? shortMantra
+      : column.nodes.map((n) => `${n.title}：${n.summary}`).join(' ')
+
+    let matchedAnatomyIndex = 0
+    if (bucket.anatomies.length > 1) {
+      let bestScore = -1
+      bucket.anatomies.forEach((anatomy, aIdx) => {
+        const aText = [
+          anatomy.title ?? '',
+          ...anatomy.annotations.map((ann) => `${ann.title} ${ann.badge ?? ''} ${ann.summary}`),
+        ].join(' ')
+        const score = scoreTextAffinity(stageText, aText)
+        if (score > bestScore) {
+          bestScore = score
+          matchedAnatomyIndex = aIdx
+        }
+      })
+    }
+
+    const matchedAnatomy = bucket.anatomies[matchedAnatomyIndex]
+    let matchedSpotIndex = 0
+    if (matchedAnatomy && matchedAnatomy.annotations.length > 0) {
+      let bestSpotScore = 0
+      matchedAnatomy.annotations.forEach((ann, sIdx) => {
+        const score = scoreTextAffinity(stageText, `${ann.title} ${ann.badge ?? ''} ${ann.summary}`)
+        if (score > bestSpotScore) {
+          bestSpotScore = score
+          matchedSpotIndex = sIdx
+        }
+      })
+      if (bestSpotScore === 0) {
+        matchedSpotIndex = Math.min(index, matchedAnatomy.annotations.length - 1)
+      }
+    }
+
+    let matchedRuleIndex = allRules.length > 0
+      ? Math.floor((index * allRules.length) / Math.max(1, allColumns.length))
+      : 0
+    if (allRules.length > 1) {
+      let bestRuleScore = -1
+      allRules.forEach((rule, rIdx) => {
+        const rText = `${rule.doTitle} ${rule.doDetail ?? ''} ${rule.dontTitle} ${rule.dontDetail ?? ''}`
+        const slotBonus = rIdx === Math.floor((index * allRules.length) / Math.max(1, allColumns.length)) ? 1.5 : 0
+        const score = scoreTextAffinity(stageText, rText) + slotBonus
+        if (score > bestRuleScore) {
+          bestRuleScore = score
+          matchedRuleIndex = rIdx
+        }
+      })
+    }
+
+    return {
+      id: column.id,
+      index,
+      no,
+      shortTitle,
+      fullTitle,
+      nodes: column.nodes,
+      mantra,
+      shortMantra,
+      matchedAnatomyIndex,
+      matchedSpotIndex,
+      matchedRuleIndex,
+    }
+  })
+
+  return {
+    flowTitle,
+    stages,
+    anatomies: bucket.anatomies,
+    flowStepStrips: bucket.flowStepStrips,
+    ruleStepStrips: bucket.ruleStepStrips,
+    formulas: bucket.formulas,
+    ruleContrasts: bucket.ruleContrasts,
+    allRules,
+  }
+}
 
 /* -------------------------------------------------------------------------- */
 /*  Primitive 1: VisualManualPage                                             */
@@ -63,11 +305,15 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
   className,
   children,
 }: VisualManualPageProps<TabKey>) {
+  const model = useMemo(() => extractManualFocusModel(tabs), [tabs])
+  const useFocusAccordion = children === undefined && model.stages.length > 0
+
+  // Fallback legacy tab state only when caller passes arbitrary custom panels without ManualFlowDiagram
   const fallbackTab = defaultTab ?? tabs[0]?.value
   const [internalTab, setInternalTab] = useState<TabKey | undefined>(fallbackTab)
   const resolvedTab = activeTab ?? internalTab ?? tabs[0]?.value
 
-  const handleChange = useCallback((next: TabKey) => {
+  const handleLegacyTabChange = useCallback((next: TabKey) => {
     if (activeTab === undefined) setInternalTab(next)
     onTabChange?.(next)
   }, [activeTab, onTabChange])
@@ -82,22 +328,488 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
     [tabs, resolvedTab],
   )
 
-  if (!resolvedTab) return null
+  // Focus accordion state
+  const [activeStageIndex, setActiveStageIndex] = useState(0)
+  const safeStageIndex = model.stages.length > 0
+    ? Math.min(activeStageIndex, model.stages.length - 1)
+    : 0
+  const activeStage = model.stages[safeStageIndex]
+
+  const [selectedAnatomyIndex, setSelectedAnatomyIndex] = useState<number>(
+    activeStage?.matchedAnatomyIndex ?? 0,
+  )
+  const [activeSpotIndex, setActiveSpotIndex] = useState<number | null>(
+    activeStage?.matchedSpotIndex ?? 0,
+  )
+  const [showAllRules, setShowAllRules] = useState<boolean>(
+    String(activeTab ?? defaultTab ?? '') === 'rules',
+  )
+  const [activeMechanismIdx, setActiveMechanismIdx] = useState<number>(0)
+  const [activeMetaTabIdx, setActiveMetaTabIdx] = useState<number>(0)
+
+  const selectStage = useCallback((nextIndex: number) => {
+    const stage = model.stages[nextIndex]
+    if (!stage) return
+    setActiveStageIndex(nextIndex)
+    setSelectedAnatomyIndex(stage.matchedAnatomyIndex)
+    setActiveSpotIndex(stage.matchedSpotIndex)
+  }, [model.stages])
+
+  useEffect(() => {
+    if (String(activeTab ?? '') === 'rules') {
+      setShowAllRules(true)
+    }
+  }, [activeTab])
+
+  useEffect(() => {
+    if (!useFocusAccordion) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (
+        target
+        && (target.tagName === 'INPUT'
+          || target.tagName === 'TEXTAREA'
+          || target.tagName === 'SELECT'
+          || target.isContentEditable)
+      ) {
+        return
+      }
+      if (event.key >= '1' && event.key <= '9') {
+        const idx = Number(event.key) - 1
+        if (idx >= 0 && idx < model.stages.length) {
+          event.preventDefault()
+          selectStage(idx)
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [model.stages.length, selectStage, useFocusAccordion])
+
+  if (!useFocusAccordion) {
+    if (!resolvedTab) return null
+    return (
+      <WorkspaceTabsPage
+        title={title}
+        label={label}
+        options={options}
+        value={resolvedTab}
+        onChange={handleLegacyTabChange}
+        actions={headerActions}
+        actionsRef={actionsRef}
+      >
+        <div className={['trada-manual', className].filter(Boolean).join(' ')}>
+          {children !== undefined ? children : activeEntry?.content ?? null}
+        </div>
+      </WorkspaceTabsPage>
+    )
+  }
+
+  const stageCount = model.stages.length
+  const safeAnatomyIndex = model.anatomies.length > 0
+    ? Math.min(selectedAnatomyIndex, model.anatomies.length - 1)
+    : 0
+  const currentAnatomy = model.anatomies[safeAnatomyIndex]
+  const ruleContrastMeta = model.ruleContrasts[0]
+  const doHeader = ruleContrastMeta?.doHeader ?? '标准做法'
+  const dontHeader = ruleContrastMeta?.dontHeader ?? '系统拦截 / 严禁做法'
+  const ruleSectionTitle = ruleContrastMeta?.title ?? '标准做法与红线对照'
+  const primaryRule = activeStage ? model.allRules[activeStage.matchedRuleIndex] : model.allRules[0]
+  const visibleRules = showAllRules
+    ? model.allRules
+    : primaryRule ? [primaryRule] : []
+
+  const primaryMechanismStrip = model.ruleStepStrips[0]
+  const safeMechanismIdx = primaryMechanismStrip && primaryMechanismStrip.steps.length > 0
+    ? Math.min(activeMechanismIdx, primaryMechanismStrip.steps.length - 1)
+    : 0
+  const activeMechanismStep = primaryMechanismStrip?.steps[safeMechanismIdx]
+
+  const metaEntries = useMemo(() => {
+    const entries: Array<
+      | { kind: 'formula'; label: string; formula: ManualFormulaBarProps }
+      | { kind: 'mechanism'; label: string; strip: ManualStepStripProps }
+    > = []
+    model.formulas.forEach((fm, idx) => {
+      entries.push({ kind: 'formula', label: fm.title ?? `算式 ${idx + 1}`, formula: fm })
+    })
+    if (primaryMechanismStrip) {
+      entries.push({
+        kind: 'mechanism',
+        label: primaryMechanismStrip.title ?? '核心机制',
+        strip: primaryMechanismStrip,
+      })
+    }
+    return entries
+  }, [model.formulas, primaryMechanismStrip])
+
+  const safeMetaTabIdx = metaEntries.length > 0
+    ? Math.min(activeMetaTabIdx, metaEntries.length - 1)
+    : 0
+  const activeMetaEntry = metaEntries[safeMetaTabIdx]
+
+  const railWidthPx = stageCount <= 3 ? 144 : stageCount === 4 ? 132 : stageCount === 5 ? 124 : 110
+  const stripStyle = {
+    ['--manual-rail-w' as string]: `${railWidthPx}px`,
+  } as CSSProperties
 
   return (
-    <WorkspaceTabsPage
-      title={title}
-      label={label}
-      options={options}
-      value={resolvedTab}
-      onChange={handleChange}
-      actions={headerActions}
-      actionsRef={actionsRef}
-    >
-      <div className={['trada-manual', className].filter(Boolean).join(' ')}>
-        {children !== undefined ? children : activeEntry?.content ?? null}
+    <Page title={title} className="trada-manual-page">
+      <div
+        aria-label={label}
+        data-manual-layout="focus-accordion"
+        className={['trada-manual-focus', className].filter(Boolean).join(' ')}
+      >
+        <header className="trada-manual-focus__header">
+          <div className="trada-manual-focus__header-left">
+            <div className="trada-manual-focus__title-row">
+              <h2 className="trada-manual-focus__heading">{title}</h2>
+              {model.flowTitle ? (
+                <span className="trada-manual-focus__badge">{model.flowTitle}</span>
+              ) : null}
+            </div>
+            <p className="trada-manual-focus__sub">
+              点击任一阶段同屏查看流程节点、界面图解与防错红线
+            </p>
+          </div>
+
+          <div className="trada-manual-focus__header-right">
+            <span className="trada-manual-focus__kbd-hint" aria-label={`按数字键 1 到 ${stageCount} 切换阶段`}>
+              <span>键</span>
+              <kbd className="trada-manual-kbd">1</kbd>
+              <span>–</span>
+              <kbd className="trada-manual-kbd">{stageCount}</kbd>
+              <span>切阶段</span>
+            </span>
+            {headerActions || actionsRef ? (
+              <div ref={actionsRef} className="trada-manual-focus__actions">
+                {headerActions}
+              </div>
+            ) : null}
+          </div>
+        </header>
+
+        <section
+          className="trada-manual-strip"
+          style={stripStyle}
+          aria-label={`${stageCount} 阶段操作指南手风琴`}
+        >
+          {model.stages.map((stage) => {
+            const isActive = stage.index === safeStageIndex
+            const stageRule = model.allRules[stage.matchedRuleIndex]
+
+            return (
+              <article
+                key={stage.id}
+                className="trada-manual-col"
+                data-active={isActive ? 'true' : 'false'}
+                data-manual-stage={stage.index}
+                data-manual-stage-id={stage.id}
+              >
+                {!isActive ? (
+                  <div
+                    className="trada-manual-rail"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded="false"
+                    aria-label={`展开阶段 ${stage.fullTitle}`}
+                    onClick={() => selectStage(stage.index)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        selectStage(stage.index)
+                      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        selectStage((stage.index + 1) % stageCount)
+                      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        selectStage((stage.index - 1 + stageCount) % stageCount)
+                      }
+                    }}
+                  >
+                    <div className="trada-manual-rail__head">
+                      <span className="trada-manual-step-badge">{stage.no}</span>
+                      <span className="trada-manual-rail__title" title={stage.shortTitle}>
+                        {stage.shortTitle}
+                      </span>
+                    </div>
+
+                    <div className="trada-manual-rail__pills">
+                      {stage.nodes.map((node) => (
+                        <div key={node.id} className="trada-manual-rail__pill" title={`${node.step} ${node.title}`}>
+                          <span className="trada-manual-rail__pill-step">{node.step}</span>
+                          <span className="trada-manual-rail__pill-name">{node.title}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {stage.shortMantra ? (
+                      <div className="trada-manual-rail__mantra">
+                        <span className="trada-manual-rail__mantra-lbl">本阶要领</span>
+                        <span className="trada-manual-rail__mantra-txt">{stage.shortMantra}</span>
+                      </div>
+                    ) : null}
+
+                    {stageRule ? (
+                      <div className="trada-manual-rail__tags">
+                        <div className="trada-manual-rail__ok" title={stageRule.doTitle}>
+                          <span className="trada-manual-rail__tag-txt">
+                            标准 · {stageRule.doTitle}
+                          </span>
+                        </div>
+                        <div className="trada-manual-rail__err" title={stageRule.dontTitle}>
+                          <span className="trada-manual-rail__tag-txt">
+                            红线 · {stageRule.dontTitle}
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="trada-manual-canvas">
+                    <header className="trada-manual-stage__head">
+                      <div className="trada-manual-stage__info">
+                        <div className="trada-manual-stage__title-row">
+                          <span className="trada-manual-step-badge">{stage.fullTitle}</span>
+                          <h3 className="trada-manual-stage__subtitle">流程节点与界面图解</h3>
+                        </div>
+                        {stage.mantra ? (
+                          <p className="trada-manual-stage__mantra">{stage.mantra}</p>
+                        ) : null}
+                      </div>
+
+                      <div className="trada-manual-stage__jumps" aria-label="本阶段业务直达入口">
+                        {stage.nodes.map((node) => {
+                          const isReadonly = node.kind === 'readonly' || !node.onSelect
+                          if (isReadonly) {
+                            return (
+                              <div
+                                key={node.id}
+                                data-flow-node-id={node.id}
+                                data-flow-node-kind="readonly"
+                                aria-disabled="true"
+                                title={node.summary}
+                                className="trada-manual-jump trada-manual-jump--readonly"
+                              >
+                                <span className="trada-manual-jump__code">{node.step}</span>
+                                <span className="trada-manual-jump__name">{node.title}</span>
+                                <span className="trada-manual-jump__meta">
+                                  <Lock aria-hidden="true" size={11} />
+                                  <span>{node.actionLabel ?? '只读说明'}</span>
+                                </span>
+                              </div>
+                            )
+                          }
+                          return (
+                            <button
+                              key={node.id}
+                              type="button"
+                              data-flow-node-id={node.id}
+                              data-flow-node-kind="interactive"
+                              title={node.summary}
+                              className="trada-manual-jump trada-manual-jump--interactive"
+                              onClick={() => node.onSelect?.()}
+                            >
+                              <span className="trada-manual-jump__code">{node.step}</span>
+                              {node.icon ? (
+                                <span aria-hidden="true" className="trada-manual-jump__icon">
+                                  {node.icon}
+                                </span>
+                              ) : null}
+                              <span className="trada-manual-jump__name">{node.title}</span>
+                              <ArrowUpRight aria-hidden="true" className="trada-manual-jump__arrow" size={13} />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </header>
+
+                    {currentAnatomy ? (
+                      <div className="trada-manual-stage__anatomy">
+                        {model.anatomies.length > 1 ? (
+                          <div className="trada-manual-anatomy-switch" role="group" aria-label="切换工作台图解">
+                            {model.anatomies.map((item, aIdx) => {
+                              const active = aIdx === safeAnatomyIndex
+                              return (
+                                <button
+                                  key={item.title ?? `anatomy-${aIdx}`}
+                                  type="button"
+                                  aria-pressed={active}
+                                  className={[
+                                    'trada-manual-anatomy-switch__btn',
+                                    active ? 'trada-manual-anatomy-switch__btn--active' : '',
+                                  ].filter(Boolean).join(' ')}
+                                  onClick={() => {
+                                    setSelectedAnatomyIndex(aIdx)
+                                    setActiveSpotIndex(0)
+                                  }}
+                                >
+                                  {item.title ?? `界面图解 ${aIdx + 1}`}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : null}
+
+                        <ManualUiAnatomy
+                          preset={currentAnatomy.preset}
+                          annotations={currentAnatomy.annotations}
+                          canvasDecoration={currentAnatomy.canvasDecoration}
+                          title={model.anatomies.length > 1 ? undefined : currentAnatomy.title}
+                          ariaLabel={currentAnatomy.ariaLabel}
+                          activeIndex={activeSpotIndex}
+                          onActiveChange={setActiveSpotIndex}
+                          className="trada-anatomy--embedded"
+                        />
+                      </div>
+                    ) : null}
+
+                    {activeMetaEntry ? (
+                      <div className="trada-manual-stage__meta">
+                        {metaEntries.length > 1 ? (
+                          <div className="trada-manual-meta-tabs" role="group" aria-label="切换算式与规则机制">
+                            {metaEntries.map((entry, mIdx) => (
+                              <button
+                                key={`${entry.kind}-${entry.label}-${mIdx}`}
+                                type="button"
+                                aria-pressed={mIdx === safeMetaTabIdx}
+                                className={[
+                                  'trada-manual-meta-tabs__btn',
+                                  mIdx === safeMetaTabIdx ? 'trada-manual-meta-tabs__btn--active' : '',
+                                ].filter(Boolean).join(' ')}
+                                onClick={() => setActiveMetaTabIdx(mIdx)}
+                              >
+                                {entry.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {activeMetaEntry.kind === 'formula' ? (
+                          <ManualFormulaBar
+                            title={metaEntries.length > 1 ? undefined : activeMetaEntry.formula.title}
+                            tokens={activeMetaEntry.formula.tokens}
+                            note={activeMetaEntry.formula.note}
+                            ariaLabel={activeMetaEntry.formula.ariaLabel}
+                            className="trada-manual-formula--compact"
+                          />
+                        ) : (
+                          <section
+                            aria-label={activeMetaEntry.strip.ariaLabel ?? activeMetaEntry.strip.title ?? '核心机制说明'}
+                            className="trada-manual-mechanisms"
+                          >
+                            <div className="trada-manual-mechanisms__row">
+                              {metaEntries.length === 1 && activeMetaEntry.strip.title ? (
+                                <span className="trada-manual-mechanisms__title">
+                                  {activeMetaEntry.strip.title}
+                                </span>
+                              ) : null}
+                              <div className="trada-manual-mechanisms__pills" role="group" aria-label={activeMetaEntry.strip.title ?? '核心机制'}>
+                                {activeMetaEntry.strip.steps.map((step, sIdx) => {
+                                  const isPicked = sIdx === safeMechanismIdx
+                                  return (
+                                    <button
+                                      key={step.id ?? `${step.title}-${sIdx}`}
+                                      type="button"
+                                      aria-pressed={isPicked}
+                                      className={[
+                                        'trada-manual-mechanisms__pill',
+                                        isPicked ? 'trada-manual-mechanisms__pill--active' : '',
+                                      ].filter(Boolean).join(' ')}
+                                      onClick={() => setActiveMechanismIdx(sIdx)}
+                                    >
+                                      <span className="trada-manual-mechanisms__step">
+                                        {step.step ?? String(sIdx + 1).padStart(2, '0')}
+                                      </span>
+                                      <span>{step.title}</span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                            {activeMechanismStep?.detail ? (
+                              <p className="trada-manual-mechanisms__detail">
+                                {activeMechanismStep.detail}
+                              </p>
+                            ) : null}
+                          </section>
+                        )}
+                      </div>
+                    ) : null}
+
+                    {visibleRules.length > 0 ? (
+                      <section
+                        aria-label={ruleContrastMeta?.ariaLabel ?? ruleSectionTitle}
+                        className="trada-manual-stage__rules"
+                      >
+                        <div className="trada-manual-rules-bar">
+                          <span className="trada-manual-rules-bar__title">{ruleSectionTitle}</span>
+                          {model.allRules.length > 1 ? (
+                            <button
+                              type="button"
+                              aria-expanded={showAllRules}
+                              className="trada-manual-rules-bar__toggle"
+                              onClick={() => setShowAllRules((prev) => !prev)}
+                            >
+                              <span>
+                                {showAllRules
+                                  ? '收起其余红线'
+                                  : `展开全部 ${model.allRules.length} 条红线`}
+                              </span>
+                              {showAllRules
+                                ? <ChevronUp aria-hidden="true" size={14} />
+                                : <ChevronDown aria-hidden="true" size={14} />}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        <div className="trada-manual-rules-stack">
+                          {visibleRules.map((rule, rIdx) => (
+                            <div
+                              key={rule.id ?? `focus-rule-${rIdx}`}
+                              className="trada-manual-dual-rule"
+                            >
+                              <div className="trada-manual-rule-card trada-manual-rule-card--ok">
+                                <div className="trada-manual-rule-card__hdr">
+                                  <span className="trada-manual-rule-card__label">
+                                    <CheckCircle2 aria-hidden="true" size={14} />
+                                    <span>{doHeader}</span>
+                                  </span>
+                                  <span className="trada-manual-rule-card__tag">合规通过</span>
+                                </div>
+                                <p className="trada-manual-rule-card__main">{rule.doTitle}</p>
+                                {rule.doDetail ? (
+                                  <p className="trada-manual-rule-card__sub">{rule.doDetail}</p>
+                                ) : null}
+                              </div>
+
+                              <div className="trada-manual-rule-card trada-manual-rule-card--err">
+                                <div className="trada-manual-rule-card__hdr">
+                                  <span className="trada-manual-rule-card__label">
+                                    <XCircle aria-hidden="true" size={14} />
+                                    <span>{dontHeader}</span>
+                                  </span>
+                                  <span className="trada-manual-rule-card__tag">风控红线</span>
+                                </div>
+                                <p className="trada-manual-rule-card__main">{rule.dontTitle}</p>
+                                {rule.dontDetail ? (
+                                  <p className="trada-manual-rule-card__sub">{rule.dontDetail}</p>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ) : null}
+                  </div>
+                )}
+              </article>
+            )
+          })}
+        </section>
       </div>
-    </WorkspaceTabsPage>
+    </Page>
   )
 }
 
@@ -775,7 +1487,7 @@ function AnatomyZone({
             onActivate(index)
           }}
         >
-          {index + 1}
+          {circleNumeral(index)}
         </button>
       ) : null}
     </div>
@@ -1315,15 +2027,41 @@ export function ManualUiAnatomy({
     list?.querySelectorAll<HTMLElement>('.trada-anatomy__legend-item')[next]?.focus()
   }
 
+  const activeAnnotation = activeIndex !== null ? annotations[activeIndex] : undefined
+  const isEmbedded = Boolean(className && className.includes('trada-anatomy--embedded'))
+
   return (
     <section
       aria-label={ariaLabel}
       data-anatomy-preset={preset}
       className={['trada-anatomy', className].filter(Boolean).join(' ')}
     >
-      {title ? <h2 className="trada-manual-section-title">{title}</h2> : null}
+      {title && !isEmbedded ? <h2 className="trada-manual-section-title">{title}</h2> : null}
       <div className="trada-anatomy__layout">
         <div className="trada-anatomy__schematic" role="img" aria-label={ariaLabel}>
+          <div className="trada-anatomy__wb-bar">
+            {title ? (
+              <span className="trada-anatomy__wb-title">{title}</span>
+            ) : activeAnnotation && activeIndex !== null ? (
+              <span className="trada-anatomy__wb-title">
+                {circleNumeral(activeIndex)} {activeAnnotation.title}
+              </span>
+            ) : (
+              <span className="trada-anatomy__wb-title">{ariaLabel}</span>
+            )}
+            {activeAnnotation && activeIndex !== null ? (
+              <span className="trada-anatomy__wb-meta">
+                {title ? (
+                  <>
+                    <span>{circleNumeral(activeIndex)}</span>
+                    <span>{activeAnnotation.title}</span>
+                  </>
+                ) : (
+                  <span>{activeAnnotation.badge ?? '点击图上编号联动定位'}</span>
+                )}
+              </span>
+            ) : null}
+          </div>
           {preset === 'table-drawer' ? (
             <TableDrawerSchematic
               zoneToIndex={zoneToIndex}
@@ -1376,7 +2114,7 @@ export function ManualUiAnatomy({
                   onKeyDown={(event) => handleLegendKeyDown(event, index)}
                 >
                   <span aria-hidden="true" className="trada-anatomy__legend-num">
-                    {index + 1}
+                    {circleNumeral(index)}
                   </span>
                   <span className="trada-anatomy__legend-body">
                     <span className="trada-anatomy__legend-head">

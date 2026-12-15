@@ -59,18 +59,17 @@ describe('Label 操作指南与草稿保活', () => {
 
     // Navigate to 操作指南 via sidebar
     fireEvent.click(within(desktopNav).getByRole('button', { name: '操作指南' }))
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('双栏毫米级 A4 标签工作台')).toBeInTheDocument()
+    expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(window.location.search).toBe('?view=manual&manualTab=flow')
 
-    // Switch to 界面图解 tab and verify split-canvas crop schematic
-    fireEvent.click(screen.getByRole('tab', { name: '界面图解' }))
-    expect(window.location.search).toBe('?view=manual&manualTab=anatomy')
+    // Verify split-canvas crop schematic renders on the same screen
     const anatomy = document.querySelector('[data-anatomy-preset="split-canvas"]')
     expect(anatomy).toBeInTheDocument()
     expect(document.querySelector('.trada-sk-paper__crop-svg')).toBeInTheDocument()
 
-    // Switch back to 核心流程 and click a flowchart node to return to editor
-    fireEvent.click(screen.getByRole('tab', { name: '核心流程' }))
+    // Click interactive stage node to return to editor
     const layoutNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="label-layout"]')
     expect(layoutNode).toBeTruthy()
     fireEvent.click(layoutNode!)
@@ -86,10 +85,12 @@ describe('Label 操作指南与草稿保活', () => {
     window.history.replaceState(null, '', '/trada/label/?view=manual&manualTab=rules')
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '规则与红线' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('3 mm 裁切安全区准则')).toBeInTheDocument()
+    expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
     expect(window.location.search).toBe('?view=manual&manualTab=rules')
-    expect(screen.getByText('3 mm 裁切安全区准则')).toBeInTheDocument()
     expect(screen.getByText('开启裁切参考线')).toBeInTheDocument()
+    // Deep link to manualTab=rules opens all rules expanded
+    expect(document.querySelectorAll('.trada-manual-dual-rule').length).toBeGreaterThanOrEqual(3)
 
     // Mobile menu renders 操作指南 above logout without role="menuitem"
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))

@@ -96,9 +96,11 @@ describe('Expenses visual manual integration', () => {
 
     fireEvent.click(navButtons.at(-1)!)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('flow')
 
     // Keep-alive workbench stays mounted while hidden.
     expect(document.querySelector('.expenses-keepalive-workbench')).toHaveAttribute('hidden')
@@ -108,15 +110,12 @@ describe('Expenses visual manual integration', () => {
     expect(adminNode?.dataset.flowNodeKind).toBe('readonly')
     expect(adminNode?.tagName).toBe('DIV')
 
-    fireEvent.click(screen.getByRole('tab', { name: '界面图解' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('anatomy')
+    // Anatomy and rules render together on one screen
     expect(screen.getByText('多批次报销核验工作台')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('tab', { name: '规则与红线' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('rules')
     expect(screen.getByText('票据核验提审 4 步曲')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: '核心流程' }))
+    // Switch to stage 04 (进度跟踪) and click interactive history node
+    fireEvent.click(document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement)
     const historyNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="history"]')
     expect(historyNode?.dataset.flowNodeKind).toBe('interactive')
     fireEvent.click(historyNode!)
@@ -132,7 +131,9 @@ describe('Expenses visual manual integration', () => {
     window.history.replaceState(null, '', '/trada/expenses/?view=manual&manualTab=flow')
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
     const adminNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="admin-rules"]')
     expect(adminNode?.dataset.flowNodeKind).toBe('interactive')
     fireEvent.click(adminNode!)

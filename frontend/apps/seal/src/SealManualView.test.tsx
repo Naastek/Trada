@@ -54,26 +54,22 @@ describe('Seal visual manual integration', () => {
 
     fireEvent.click(navButtons.at(-1)!)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('flow')
 
-    // Admin branch & Feishu intake are readonly for ordinary users; inbox & archive are interactive.
+    // Stage 01: Feishu intake is readonly; anatomy & rules render on same screen.
     expect(document.querySelector<HTMLElement>('[data-flow-node-id="feishu-intake"]')?.dataset.flowNodeKind).toBe('readonly')
-    expect(document.querySelector<HTMLElement>('[data-flow-node-id="admin-assets"]')?.dataset.flowNodeKind).toBe('readonly')
-    expect(document.querySelector<HTMLElement>('[data-flow-node-id="inbox"]')?.dataset.flowNodeKind).toBe('interactive')
-
-    fireEvent.click(screen.getByRole('tab', { name: '界面图解' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('anatomy')
     expect(screen.getByText('PDF 电子签章画布工作台')).toBeInTheDocument()
     expect(document.querySelector('.trada-sk-paper__seal-svg')).not.toBeNull()
-
-    fireEvent.click(screen.getByRole('tab', { name: '规则与红线' }))
-    expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('rules')
     expect(screen.getByText('安全盖章 3 步核验')).toBeInTheDocument()
 
-    // Clicking an interactive node navigates cleanly and clears manualTab.
-    fireEvent.click(screen.getByRole('tab', { name: '核心流程' }))
+    // Switch to stage 02 (认领与托管): admin branch is readonly, inbox is interactive and navigates cleanly.
+    fireEvent.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector<HTMLElement>('[data-flow-node-id="admin-assets"]')?.dataset.flowNodeKind).toBe('readonly')
+    expect(document.querySelector<HTMLElement>('[data-flow-node-id="inbox"]')?.dataset.flowNodeKind).toBe('interactive')
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-flow-node-id="inbox"]')!)
 
     await waitFor(() => {
@@ -98,7 +94,10 @@ describe('Seal visual manual integration', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '界面图解' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.getByText('PDF 电子签章画布工作台')).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
     expect(new URLSearchParams(window.location.search).get('manualTab')).toBe('anatomy')
   })
@@ -127,7 +126,9 @@ describe('Seal visual manual integration', () => {
     const leaveDialogAgain = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
     fireEvent.click(within(leaveDialogAgain).getByRole('button', { name: '不保存离开' }))
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
   })
 
@@ -158,7 +159,10 @@ describe('Seal visual manual integration', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    fireEvent.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
     const adminNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="admin-assets"]')
     expect(adminNode?.dataset.flowNodeKind).toBe('interactive')
     fireEvent.click(adminNode!)

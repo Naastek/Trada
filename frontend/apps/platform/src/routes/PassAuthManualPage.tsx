@@ -164,8 +164,8 @@ export function PassAuthManualPage({
   const personalColumns = useMemo<readonly ManualFlowColumn[]>(
     () => [
       {
-        id: 'personal-step-1',
-        title: '第一步：激活',
+        id: 'personal-self-service',
+        title: '01 · 个人自助轨',
         nodes: [
           {
             id: 'personal-login',
@@ -178,12 +178,6 @@ export function PassAuthManualPage({
             kind: 'readonly',
             actionLabel: '首次登录触发',
           },
-        ],
-      },
-      {
-        id: 'personal-step-2',
-        title: '第二步：账号',
-        nodes: [
           {
             id: 'personal-account',
             step: '02',
@@ -196,12 +190,6 @@ export function PassAuthManualPage({
             actionLabel: '前往我的账号',
             onSelect: () => onNavigateView('account'),
           },
-        ],
-      },
-      {
-        id: 'personal-step-3',
-        title: '第三步：飞书',
-        nodes: [
           {
             id: 'personal-feishu',
             step: '03',

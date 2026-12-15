@@ -41,7 +41,138 @@ async function render(element) {
   await act(async () => root.render(element))
 }
 
-test('VisualManualPage switches tabs via click and keyboard arrows and renders headerActions', async () => {
+test('VisualManualPage merges flow, anatomy and rules into single-screen stage focus accordion with click, 1..N keys, pin sync and node jump', async () => {
+  const jumped = []
+  const flowColumns = [
+    {
+      id: 'col-archive',
+      title: '01 · 资料与建档',
+      nodes: [
+        { id: 'folio', step: '01', title: 'Folio 资料核备', summary: '核对法人主体与仓点。', kind: 'readonly', actionLabel: '基础底座' },
+        { id: 'entry', step: '02', title: '合同录入', summary: '录入采销合同条款。', onSelect: () => jumped.push('entry') },
+      ],
+    },
+    {
+      id: 'col-manage',
+      title: '02 · 归组配货',
+      nodes: [
+        { id: 'contracts', step: '03a', title: '合同管理', summary: '多标签管理客户子业务。', onSelect: () => jumped.push('contracts') },
+      ],
+    },
+    {
+      id: 'col-draft',
+      title: '03 · 排车出单',
+      nodes: [
+        { id: 'draft', step: '04', title: '制单台', summary: '核验车船并生成横版 A4 盖章 PDF。', onSelect: () => jumped.push('draft') },
+      ],
+    },
+  ]
+
+  const tabs = [
+    {
+      value: 'flow',
+      label: '核心流程',
+      content: h(ManualFlowDiagram, { title: '合同履约全链路', columns: flowColumns }),
+    },
+    {
+      value: 'anatomy',
+      label: '界面图解',
+      content: h(React.Fragment, null,
+        h(ManualUiAnatomy, {
+          preset: 'tabs-queue-workbench',
+          title: '合同管理多标签工作台',
+          annotations: [
+            { title: '多合同标签栏', summary: '保活多个合同页签' },
+            { title: '客户名录树', summary: '按集团查看客户子业务' },
+            { title: '采销双区主表', summary: '对照销售与配套采购' },
+            { title: '履约进度链路', summary: '零金额展示发运状态' },
+          ],
+        }),
+        h(ManualUiAnatomy, {
+          preset: 'split-canvas',
+          canvasDecoration: 'seal',
+          title: '制单台纸面工作台',
+          annotations: [
+            { title: '多草稿标签栏', summary: '并行起草多批排车' },
+            { title: '横版 A4 真实纸面预览', summary: '自动落位签章' },
+            { title: '收发货与车船编辑', summary: '独立登记前后程异车' },
+            { title: '底部校验与 PDF 交付坞', summary: '拦截超余量并导出 PDF' },
+          ],
+        }),
+      ),
+    },
+    {
+      value: 'rules',
+      label: '规则与红线',
+      content: h(React.Fragment, null,
+        h(ManualStepStrip, {
+          title: '三层财务可见性隔离',
+          steps: [
+            { step: '01', title: '日常履约', detail: '零单价零总额脱敏' },
+            { step: '02', title: '商业条款', detail: '按独立条款权限开放' },
+          ],
+        }),
+        h(ManualRuleContrast, {
+          title: '履约红线与防错标准',
+          items: [
+            { doTitle: '签约选具体主体', doDetail: '区分库存仓与客户地点', dontTitle: '拿集团直接签约', dontDetail: '系统拦截开票核销' },
+            { doTitle: '退回发票原位修订', doDetail: '未填项保持留空', dontTitle: '将未填项静默填 0', dontDetail: '污染实收台账' },
+          ],
+        }),
+      ),
+    },
+  ]
+
+  await render(h(VisualManualPage, {
+    tabs,
+    headerActions: h('a', { href: '#flow', className: 'text-action' }, '全景工作流 ↗'),
+  }))
+
+  // Top 3-tab bar is eliminated
+  assert.equal(document.querySelectorAll('[role="tab"]').length, 0)
+  assert.ok(document.querySelector('[data-manual-layout="focus-accordion"]'))
+  assert.equal(document.querySelector('.trada-manual-focus__actions a')?.textContent, '全景工作流 ↗')
+
+  // 3 stages exist; stage 0 is expanded and stages 1..2 are collapsed rails
+  const cols = [...document.querySelectorAll('[data-manual-stage]')]
+  assert.equal(cols.length, 3)
+  assert.equal(cols[0].dataset.active, 'true')
+  assert.equal(cols[1].dataset.active, 'false')
+  assert.equal(cols[2].dataset.active, 'false')
+
+  // Readonly node blocked, interactive node jumps
+  const folioNode = document.querySelector('[data-flow-node-id="folio"]')
+  assert.equal(folioNode?.dataset.flowNodeKind, 'readonly')
+  assert.equal(folioNode?.getAttribute('aria-disabled'), 'true')
+  await act(async () => document.querySelector('button[data-flow-node-id="entry"]').click())
+  assert.deepEqual(jumped, ['entry'])
+
+  // Click collapsed stage 2 (03 排车出单) -> auto-switches to 制单台纸面工作台 (split-canvas)
+  await act(async () => cols[2].querySelector('.trada-manual-rail').click())
+  assert.equal(document.querySelector('[data-manual-stage="2"]').dataset.active, 'true')
+  assert.ok(document.querySelector('[data-anatomy-preset="split-canvas"]'))
+
+  // Click pin ② -> highlights zone 2 & legend 1 bidirectionally
+  await act(async () => document.querySelector('[data-anatomy-pin="1"]').click())
+  assert.equal(document.querySelector('[data-anatomy-pin="1"]').textContent, '②')
+  assert.equal(document.querySelector('[data-anatomy-legend="1"]').dataset.anatomyActive, 'true')
+  assert.equal(document.querySelector('[data-anatomy-zone="2"]').dataset.anatomyActive, 'true')
+
+  // Press digit key '2' -> switches to stage index 1 (02 归组配货) and tabs-queue-workbench
+  await act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '2', bubbles: true }))
+  })
+  assert.equal(document.querySelector('[data-manual-stage="1"]').dataset.active, 'true')
+  assert.ok(document.querySelector('[data-anatomy-preset="tabs-queue-workbench"]'))
+
+  // Expanding all rules shows every rule item in dual-column contrast
+  assert.equal(document.querySelectorAll('.trada-manual-dual-rule').length, 1)
+  await act(async () => document.querySelector('.trada-manual-rules-bar__toggle').click())
+  assert.equal(document.querySelectorAll('.trada-manual-dual-rule').length, 2)
+  assert.match(document.body.textContent, /将未填项静默填 0/)
+})
+
+test('VisualManualPage falls back to legacy tab switching for custom non-flow panels', async () => {
   const changes = []
   function Harness() {
     const [tab, setTab] = React.useState('flow')

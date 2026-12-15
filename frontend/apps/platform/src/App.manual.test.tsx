@@ -55,26 +55,31 @@ describe('PassAuth 操作指南与双态权限', () => {
     expect(manualNavBtn.closest('.sidebar-nav-group')).toBeNull()
 
     // Non-admin user stays on manual view (never kicked back to account)
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(window.location.search).toBe('?view=manual&manualTab=flow')
 
-    // Personal track nodes are interactive while admin governance track nodes are readonly
+    // Stage 01 (个人自助轨): personal track nodes are interactive, 3 keys & table-drawer anatomy render on the same screen
     expect(document.querySelector('[data-flow-node-id="personal-account"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
     expect(document.querySelector('[data-flow-node-id="personal-feishu"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
-    expect(document.querySelector('[data-flow-node-id="admin-members"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
-    expect(document.querySelector('[data-flow-node-id="admin-roles"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
-    expect(document.querySelector('[data-flow-node-id="admin-org"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
-    expect(document.querySelector('[data-flow-node-id="admin-audit"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
-    expect(document.querySelector('[data-flow-node-id="admin-feishu"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
-
-    // Switch to 界面图解 tab and verify 3 keys & table-drawer anatomy
-    await user.click(screen.getByRole('tab', { name: '界面图解' }))
-    expect(window.location.search).toBe('?view=manual&manualTab=anatomy')
     expect(screen.getByText('全站三把权限钥匙生效机制')).toBeInTheDocument()
     expect(document.querySelector('[data-anatomy-preset="table-drawer"]')).toBeInTheDocument()
 
-    // Switch back to 核心流程 and click personal-account interactive node -> navigates to account & strips manualTab
-    await user.click(screen.getByRole('tab', { name: '核心流程' }))
+    // Admin governance stages 02..05 are readonly for standard users
+    await user.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-members"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
+    await user.click(document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-roles"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
+    await user.click(document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-org"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
+    await user.click(document.querySelector('[data-manual-stage="4"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-audit"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
+    expect(document.querySelector('[data-flow-node-id="admin-feishu"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
+
+    // Switch back to Stage 01 and click personal-account interactive node -> navigates to account & strips manualTab
+    await user.click(document.querySelector('[data-manual-stage="0"] .trada-manual-rail') as HTMLElement)
     const accountNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="personal-account"]')!
     await user.click(accountNode)
 
@@ -89,21 +94,24 @@ describe('PassAuth 操作指南与双态权限', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '核心流程' })).toHaveAttribute('aria-selected', 'true')
-    const membersNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="admin-members"]')!
-    expect(membersNode).toHaveAttribute('data-flow-node-kind', 'interactive')
-    expect(document.querySelector('[data-flow-node-id="admin-roles"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
-    expect(document.querySelector('[data-flow-node-id="admin-org"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
-    expect(document.querySelector('[data-flow-node-id="admin-audit"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
-    expect(document.querySelector('[data-flow-node-id="admin-feishu"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
-
-    await user.click(screen.getByRole('tab', { name: '规则与红线' }))
-    expect(window.location.search).toBe('?view=manual&manualTab=rules')
+    await waitFor(() => {
+      expect(document.querySelector('[data-manual-layout="focus-accordion"]')).toBeInTheDocument()
+    })
     expect(screen.getByText('账号安全、飞书边界与只读模拟红线')).toBeInTheDocument()
     expect(screen.queryByText(/Calculator/i)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: '核心流程' }))
-    await user.click(document.querySelector<HTMLButtonElement>('[data-flow-node-id="admin-members"]')!)
+    await user.click(document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-roles"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
+    await user.click(document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-org"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
+    await user.click(document.querySelector('[data-manual-stage="4"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-flow-node-id="admin-audit"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
+    expect(document.querySelector('[data-flow-node-id="admin-feishu"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
+
+    await user.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
+    const membersNode = document.querySelector<HTMLButtonElement>('[data-flow-node-id="admin-members"]')!
+    expect(membersNode).toHaveAttribute('data-flow-node-kind', 'interactive')
+    await user.click(membersNode)
 
     expect(await screen.findByRole('table', { name: /^成员目录$/i })).toBeInTheDocument()
     await waitFor(() => expect(window.location.search).toBe('?view=users'))
