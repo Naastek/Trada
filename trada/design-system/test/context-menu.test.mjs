@@ -101,6 +101,49 @@ test('ContextMenu renders flat legacy items without empty groups or separators a
   assert.equal(closeArg, false)
 })
 
+test('ContextMenu omits header DOM and leading separator when title/subtitle are omitted or blank and preserves aria-label', async () => {
+  await act(async () => {
+    root.render(
+      h(ContextMenu, {
+        open: true,
+        anchorPoint: { x: 240, y: 180 },
+        ariaLabel: '订单 PD-000010 操作菜单',
+        title: '   ',
+        subtitle: '',
+        items: [
+          { key: 'lineage', dividerBefore: true, label: '查看履约链路', onSelect: () => {} },
+          { key: 'full', group: '签收与调度', label: '足额实收', onSelect: () => {} },
+          { key: 'delete', dividerBefore: true, variant: 'danger', label: '删除订单', onSelect: () => {} },
+        ],
+        onClose: () => {},
+      }),
+    )
+  })
+
+  const menu = document.querySelector('[role="menu"]')
+  assert.ok(menu)
+  assert.equal(menu.getAttribute('aria-label'), '订单 PD-000010 操作菜单')
+  assert.equal(menu.querySelector('.trada-context-menu__header'), null)
+  const actions = menu.querySelector('.trada-context-menu__actions')
+  assert.equal(actions.firstElementChild?.getAttribute('role'), 'menuitem')
+  assert.equal(actions.firstElementChild?.textContent, '查看履约链路')
+  assert.equal(menu.querySelectorAll('[role="separator"]').length, 2)
+
+  // Falls back to default accessible label when neither ariaLabel nor label is supplied
+  await act(async () => {
+    root.render(
+      h(ContextMenu, {
+        open: true,
+        anchorPoint: { x: 240, y: 180 },
+        items: [{ key: 'view', label: '查看', onSelect: () => {} }],
+        onClose: () => {},
+      }),
+    )
+  })
+  assert.equal(document.querySelector('[role="menu"]')?.getAttribute('aria-label'), '操作菜单')
+  assert.equal(document.querySelector('.trada-context-menu__header'), null)
+})
+
 test('ContextMenu groups consecutive items under aria-labelledby headings and inserts hairline separators without duplicates', async () => {
   await act(async () => {
     root.render(

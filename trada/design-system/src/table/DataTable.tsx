@@ -1327,6 +1327,7 @@ export function DataTable<Row = Record<string, unknown>>({
       {rowContextMenu && !onRowContextMenu ? (
         <ContextMenu
           anchorPoint={builtInContextMenu?.point ?? { x: 0, y: 0 }}
+          ariaLabel={builtInContextMenu ? rowContextMenu.ariaLabel?.(builtInContextMenu.row) : undefined}
           exclusiveGroup={rowContextMenu.exclusiveGroup ?? 'trada-data-table-row-menu'}
           id={contextMenuId}
           initialFocus={Boolean(builtInContextMenu?.initialFocus)}

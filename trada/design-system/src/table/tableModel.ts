@@ -138,6 +138,8 @@ export interface DataTableRowContextMenuConfig<Row = Record<string, unknown>> {
   title?: (row: Row) => ReactNode
   /** Optional header subtitle rendered under the title. */
   subtitle?: (row: Row) => ReactNode
+  /** Accessible menu `aria-label` (takes precedence over `label`; defaults to `'行操作'`). */
+  ariaLabel?: (row: Row) => string
   /** Accessible menu label (defaults to `'行操作'`). */
   label?: (row: Row) => string
   /** Menu items for the right-clicked or keyboard-invoked row. Empty array suppresses opening. */

@@ -1453,7 +1453,10 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     // 1. 待排车订单
     const pendingRow = (await screen.findByText('PD-000301')).closest('tr') as HTMLElement
     fireEvent.contextMenu(pendingRow, { clientX: 200, clientY: 160 })
-    let menu = await screen.findByRole('menu', { name: '批次 PD-000301 操作' })
+    let menu = await screen.findByRole('menu', { name: '订单 PD-000301 操作菜单' })
+    expect(menu.querySelector('.trada-context-menu__header')).toBeNull()
+    expect(within(menu).queryByText('PD-000301')).not.toBeInTheDocument()
+    expect(within(menu).queryByText(/紫维艺起酥油/)).not.toBeInTheDocument()
     expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '查看履约链路',
       '排车制单',
@@ -1474,7 +1477,9 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     // 2. 在途待收订单（无未实现假按钮「部分签收」，作废批次保持长按确认）
     const inTransitRow = (await screen.findByText('PD-000302')).closest('tr') as HTMLElement
     fireEvent.contextMenu(inTransitRow, { clientX: 200, clientY: 160 })
-    menu = await screen.findByRole('menu', { name: '批次 PD-000302 操作' })
+    menu = await screen.findByRole('menu', { name: '订单 PD-000302 操作菜单' })
+    expect(menu.querySelector('.trada-context-menu__header')).toBeNull()
+    expect(within(menu).queryByText('PD-000302')).not.toBeInTheDocument()
     expect(within(menu).queryByRole('menuitem', { name: '部分签收' })).not.toBeInTheDocument()
     expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '足额实收',
@@ -1490,7 +1495,9 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     // 3. 已确认收货订单
     const receivedRow = (await screen.findByText('PD-000303')).closest('tr') as HTMLElement
     fireEvent.contextMenu(receivedRow, { clientX: 200, clientY: 160 })
-    menu = await screen.findByRole('menu', { name: '批次 PD-000303 操作' })
+    menu = await screen.findByRole('menu', { name: '订单 PD-000303 操作菜单' })
+    expect(menu.querySelector('.trada-context-menu__header')).toBeNull()
+    expect(within(menu).queryByText('PD-000303')).not.toBeInTheDocument()
     expect(within(within(menu).getByRole('group', { name: '签收与调度' })).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '更正收货结果',
       '查看 / 补传收货单据',
@@ -1523,7 +1530,8 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     for (const batchCode of ['PD-000301', 'PD-000302', 'PD-000303']) {
       const targetRow = (await screen.findByText(batchCode)).closest('tr') as HTMLElement
       fireEvent.contextMenu(targetRow, { clientX: 200, clientY: 160 })
-      const roMenu = await screen.findByRole('menu', { name: `批次 ${batchCode} 操作` })
+      const roMenu = await screen.findByRole('menu', { name: `订单 ${batchCode} 操作菜单` })
+      expect(roMenu.querySelector('.trada-context-menu__header')).toBeNull()
       expect(within(roMenu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['查看履约链路'])
       expect(within(roMenu).queryAllByRole('group')).toHaveLength(0)
       expect(within(roMenu).queryAllByRole('separator')).toHaveLength(0)

@@ -1174,9 +1174,7 @@ export function OrdersPage({
               ] satisfies DataTableColumn<OrderRow>[]}
               rowContextMenu={{
                 exclusiveGroup: 'pacta-row-actions',
-                title: ({ order }) => order.batchCode,
-                subtitle: ({ contract, order }) => `${order.productName} · ${contract.title || contract.code}`,
-                label: ({ order }) => `批次 ${order.batchCode} 操作`,
+                ariaLabel: ({ order }) => `订单 ${order.batchCode} 操作菜单`,
                 items: ({ contract, order, statusKey, invoiceStatus, settlementStatus }) => {
                   const row: OrderRow = { contract, order, statusKey, invoiceStatus, settlementStatus }
                   const isConfirmedReceipt =

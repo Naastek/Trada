@@ -19,6 +19,8 @@ export interface ContextMenuProps {
   anchorPoint?: FloatingPoint
   anchorRef?: RefObject<HTMLElement | null>
   id?: string
+  /** Accessible `aria-label` for `role="menu"` (takes precedence over `label`; defaults to `'操作菜单'`). */
+  ariaLabel?: string
   label?: string
   title?: ReactNode
   subtitle?: ReactNode
@@ -63,6 +65,7 @@ export function ContextMenu({
   anchorPoint,
   anchorRef,
   id,
+  ariaLabel,
   label = '操作菜单',
   title,
   subtitle,
@@ -77,6 +80,10 @@ export function ContextMenu({
 }: ContextMenuProps) {
   const generatedId = useId()
   const sections = partitionMenuItems(items)
+  const resolvedTitle = typeof title === 'string' ? title.trim() : title
+  const resolvedSubtitle = typeof subtitle === 'string' ? subtitle.trim() : subtitle
+  const hasHeader = Boolean(resolvedTitle || resolvedSubtitle)
+  const accessibleLabel = ariaLabel?.trim() || label?.trim() || '操作菜单'
 
   const renderItem = (item: ContextMenuItem, showDividerBefore: boolean) => (
     <Fragment key={item.key}>
@@ -109,7 +116,7 @@ export function ContextMenu({
       exclusiveGroup={exclusiveGroup}
       id={id}
       initialFocus={initialFocus}
-      label={label}
+      label={accessibleLabel}
       mobileSheet={mobileSheet}
       onClose={() => onClose(true)}
       open={open}
@@ -119,10 +126,10 @@ export function ContextMenu({
     >
       {open ? (
         <>
-          {title || subtitle ? (
+          {hasHeader ? (
             <div className="trada-context-menu__header">
-              {title ? <strong>{title}</strong> : null}
-              {subtitle ? <span>{subtitle}</span> : null}
+              {resolvedTitle ? <strong>{resolvedTitle}</strong> : null}
+              {resolvedSubtitle ? <span>{resolvedSubtitle}</span> : null}
             </div>
           ) : null}
           <div className="trada-context-menu__actions">
