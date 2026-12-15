@@ -138,7 +138,7 @@ export interface FlowNodeRailCardProps {
   onSelect: (nodeId: FlowNodeId) => void
 }
 
-/** 11%–13% 浓缩信号轨内的微缩节点卡：单行省略零折字，实时跳动数值与反锁态 */
+/** 108px–124px 浓缩信号轨极简路标卡：应用徽标+状态点+锁、单行标题、1 行核心实时值或隔离/反锁态 */
 export function FlowNodeRailCard({
   node,
   roleLens,
@@ -169,121 +169,52 @@ export function FlowNodeRailCard({
       data-support={node.isSupport ? 'true' : undefined}
       data-role-state={view.roleState}
       data-locked={isLockedVisible ? 'true' : undefined}
-      title={`${node.title} · ${view.displayValue}`}
+      title={`${node.title} · ${isLockedVisible ? `已反锁 · ${view.displayValue}` : view.displayValue}`}
       onClick={(e) => {
         e.stopPropagation()
         onSelect(node.id)
       }}
     >
       <div className="wf-rail-card__top">
-        <span className="wf-rail-card__tags">
-          <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
-          {node.hasFormula ? (
-            <span className="wf-node__formula wf-node__formula--sm" aria-hidden="true">
-              ƒ
-            </span>
-          ) : null}
+        <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
+        <span className="wf-rail-card__signals">
           {isLockedVisible ? (
-            <span className="wf-node__lock" aria-hidden="true">
+            <span className="wf-node__lock" title={node.lockReason ?? '已反锁禁改'} aria-hidden="true">
               <Lock size={10} />
             </span>
           ) : null}
-        </span>
-        <span
-          className={`wf-rail-card__sym wf-rail-card__sym--${view.roleState === 'all' && node.isSupport ? 'base' : view.roleState}`}
-          aria-label={
-            view.roleState === 'operate'
-              ? '本岗操作'
-              : view.roleState === 'readonly'
-                ? '协同只读'
-                : view.roleState === 'masked'
-                  ? view.maskBadgeLabel
-                  : '协同'
-          }
-        >
-          {view.compactSymbol}
+          <span
+            className={`wf-rail-card__sym wf-rail-card__sym--${view.roleState === 'all' && node.isSupport ? 'base' : view.roleState}`}
+            aria-label={
+              view.roleState === 'operate'
+                ? '本岗操作'
+                : view.roleState === 'readonly'
+                  ? '协同只读'
+                  : view.roleState === 'masked'
+                    ? view.maskBadgeLabel
+                    : node.isSupport
+                      ? '资料底座'
+                      : '协同'
+            }
+          >
+            {view.compactSymbol}
+          </span>
         </span>
       </div>
       <span className="wf-rail-card__name" data-testid="workflow-node-module">
         {node.title}
       </span>
-      <span className={`wf-rail-card__val wf-num${view.isMasked ? ' is-masked' : ''}`}>
-        {view.displayValue}
-      </span>
-      {isLockedVisible ? <span className="wf-rail-card__lock-pill">已反锁禁改</span> : null}
-    </button>
-  )
-}
-
-export interface FlowNodeSiblingStripProps {
-  node: WorkflowNodeData
-  roleLens: WorkflowRoleLens
-  onSelect: (nodeId: FlowNodeId) => void
-}
-
-/** 聚焦阶段列内的兄弟节点紧凑横条：单点即在同列内丝滑切换展开节点 */
-export function FlowNodeSiblingStrip({
-  node,
-  roleLens,
-  onSelect,
-}: FlowNodeSiblingStripProps) {
-  const view = resolveNodeRoleView(node, roleLens)
-  const isLockedVisible = Boolean(node.locked && !view.isMasked)
-
-  const classNames = [
-    'wf-sib-strip',
-    node.isSupport ? 'wf-sib-strip--support' : '',
-    view.roleState === 'masked' ? 'is-masked' : '',
-    isLockedVisible ? 'is-locked' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  return (
-    <button
-      type="button"
-      className={classNames}
-      data-testid="workflow-sibling-strip"
-      data-node-id={node.id}
-      data-engine-node={node.engineNodeKey}
-      data-app-key={node.appKey}
-      data-support={node.isSupport ? 'true' : undefined}
-      data-role-state={view.roleState}
-      data-locked={isLockedVisible ? 'true' : undefined}
-      onClick={() => onSelect(node.id)}
-    >
-      <span className="wf-sib-strip__left">
-        <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
-        {node.scaleBadge ? (
-          <span
-            className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
-          >
-            {node.scaleBadge}
-          </span>
-        ) : null}
-        {node.hasFormula ? (
-          <span className="wf-node__formula wf-node__formula--sm" aria-hidden="true">
-            ƒ
-          </span>
-        ) : null}
-        <strong className="wf-sib-strip__title" data-testid="workflow-node-module">
-          {node.title}
-        </strong>
-        {view.roleState === 'operate' ? (
-          <span className="wf-node__role-tag wf-node__role-tag--operate">● 本岗操作</span>
-        ) : view.roleState === 'readonly' ? (
-          <span className="wf-node__role-tag wf-node__role-tag--readonly">◐ 协同只读</span>
-        ) : view.roleState === 'masked' ? (
-          <span className="wf-node__role-tag wf-node__role-tag--masked">
-            <Lock size={10} aria-hidden="true" />
-            <span>{view.maskBadgeLabel}</span>
-          </span>
-        ) : null}
-        {isLockedVisible ? <span className="wf-node__lock-pill">已反锁</span> : null}
-      </span>
-      <span className={`wf-sib-strip__right wf-num${view.isMasked ? ' is-masked' : ''}`}>
-        <span>{view.displayValue}</span>
-        <span className="wf-sib-strip__action">· 展开</span>
+      <span
+        className={[
+          'wf-rail-card__val',
+          'wf-num',
+          view.isMasked ? 'is-masked' : '',
+          isLockedVisible ? 'is-locked' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {isLockedVisible ? `已反锁 · ${view.displayValue}` : view.displayValue}
       </span>
     </button>
   )

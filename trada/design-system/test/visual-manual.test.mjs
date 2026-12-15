@@ -140,6 +140,24 @@ test('VisualManualPage merges flow, anatomy and rules into single-screen stage f
   assert.equal(cols[1].dataset.active, 'false')
   assert.equal(cols[2].dataset.active, 'false')
 
+  // Collapsed rails are minimal signposts: zero mantra boxes and zero red/green rule boxes
+  assert.equal(document.querySelectorAll('.trada-manual-rail__mantra, .trada-manual-rail__ok, .trada-manual-rail__err').length, 0)
+
+  // Stage 0 (01 资料与建档) renders full-width node dossiers and does NOT leak unrelated stage anatomies
+  assert.equal(document.querySelectorAll('[data-manual-op-card]').length, 2)
+  assert.match(document.body.textContent, /核对法人主体与仓点/)
+  assert.match(document.body.textContent, /录入采销合同条款/)
+  assert.equal(document.querySelector('[data-anatomy-preset]'), null)
+
+  // On-demand toggle exposes all anatomies cleanly even from stage 0
+  const anatomyToggle = document.querySelector('[data-manual-anatomy-toggle="true"]')
+  assert.ok(anatomyToggle)
+  assert.match(anatomyToggle.textContent, /查看全部界面图解 \(2\)/)
+  await act(async () => anatomyToggle.click())
+  assert.ok(document.querySelector('[data-anatomy-preset="tabs-queue-workbench"]'))
+  await act(async () => anatomyToggle.click())
+  assert.equal(document.querySelector('[data-anatomy-preset]'), null)
+
   // Readonly node blocked, interactive node jumps
   const folioNode = document.querySelector('[data-flow-node-id="folio"]')
   assert.equal(folioNode?.dataset.flowNodeKind, 'readonly')

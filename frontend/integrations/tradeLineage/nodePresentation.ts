@@ -34,7 +34,7 @@ export function resolveNodeRoleView(
         : roleState === 'masked'
           ? MISSING_VALUE
           : node.isSupport
-            ? '底座'
+            ? '◐'
             : '●'
 
   return {

@@ -79,8 +79,8 @@ describe('Stoka 操作指南', () => {
     const flowLink = screen.getByRole('link', { name: '全景工作流 (Flow) ↗' })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=stoka')
 
-    // 一屏同时呈现供需矩阵解剖图与单次放大再扣订单算式
-    expect(screen.getByText('供需矩阵与计划放大工作台')).toBeInTheDocument()
+    // 阶段 01 展开呈现单次放大再扣订单算式与基础底座档案，不串台供需矩阵图解
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
     expect(screen.getByText('单次放大再扣订单算式')).toBeInTheDocument()
 
     // 切换至阶段 02（三路供需输入）：无权访问的「库存与在途」节点降级为 readonly
@@ -89,8 +89,9 @@ describe('Stoka 操作指南', () => {
     expect(inventoryNode).toHaveAttribute('data-flow-node-kind', 'readonly')
     expect(inventoryNode).toHaveAttribute('aria-disabled', 'true')
 
-    // 切换至阶段 03（供需汇聚）：有权的「全盘透视」节点可点击跳转并清理 manualTab
+    // 切换至阶段 03（供需汇聚）：精准匹配呈现供需矩阵工作台图解，有权的「全盘透视」节点可点击跳转并清理 manualTab
     fireEvent.click(document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement)
+    expect(screen.getByText('供需矩阵与计划放大工作台')).toBeInTheDocument()
     const matrixNode = document.querySelector('button[data-flow-node-id="full_matrix"]') as HTMLButtonElement
     expect(matrixNode).toBeTruthy()
     expect(matrixNode).toHaveAttribute('data-flow-node-kind', 'interactive')

@@ -346,6 +346,7 @@ export function RicherManualView({
           <>
             <ManualUiAnatomy
               preset="table-drawer"
+              stageIds={['col-finance']}
               title="应收应付五页签与全链路查账工作台"
               ariaLabel="Richer 应收应付五页签与全链路查账工作台界面结构解剖图"
               annotations={AR_AP_ANATOMY_ANNOTATIONS}

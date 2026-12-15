@@ -173,13 +173,13 @@
   color: var(--color-text-muted);
 }
 
-/* 阶段列画板：全览等宽 ⇄ 单阶段约 52% 原位展开 + 旁侧约 12% 浓缩信号轨 */
+/* 阶段列画板：全览等宽 ⇄ 单阶段全宽（约 66%–72%）展开全部节点 + 旁侧 108px–124px 极简信号轨 */
 .wf-board {
   flex: 1 1 0%;
   min-height: 0;
   min-width: 0;
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: stretch;
   overflow: hidden;
 }
@@ -228,12 +228,13 @@
 }
 
 .wf-board[data-mode="focus"] .wf-stage-col[data-active="false"] {
-  flex: 12 1 0%;
+  flex: 0 0 108px;
+  width: 108px;
   min-width: 108px;
 }
 
 .wf-board[data-mode="focus"] .wf-stage-col[data-active="true"] {
-  flex: 52 1 0%;
+  flex: 1 1 0%;
   min-width: 440px;
   background: var(--color-surface);
   border-color: var(--color-brand);
@@ -241,12 +242,13 @@
 }
 
 .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="false"] {
-  flex: 15 1 0%;
-  min-width: 120px;
+  flex: 0 0 118px;
+  width: 118px;
+  min-width: 118px;
 }
 
 .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="true"] {
-  flex: 55 1 0%;
+  flex: 1 1 0%;
   min-width: 440px;
 }
 
@@ -279,6 +281,32 @@
 .wf-stage-col__hdr:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
+}
+
+.wf-stage-col[data-condensed="true"] .wf-stage-col__hdr {
+  padding: 8px 8px 7px;
+}
+
+.wf-stage-col__rail-hdr {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wf-stage-col__rail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.wf-stage-col__rail-hdr .wf-stage-col__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.3;
 }
 
 .wf-stage-col__title {
@@ -663,11 +691,11 @@
   flex-shrink: 0;
 }
 
-/* 浓缩信号轨微缩节点卡（约 11%–13% 窄列：单行省略零折字，实时值 + 反锁态） */
+/* 浓缩信号轨极简路标卡（108px–124px 窄列：应用徽标+状态点+锁、单行标题、1 行实时值/隔离/反锁态） */
 .wf-rail-card {
   width: 100%;
   min-width: 0;
-  padding: 8px 8px;
+  padding: 7px 8px;
   border-radius: var(--radius);
   border: 1px solid var(--color-border-hairline);
   background: var(--color-surface-control);
@@ -722,12 +750,11 @@
   min-width: 0;
 }
 
-.wf-rail-card__tags {
+.wf-rail-card__signals {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  min-width: 0;
-  overflow: hidden;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .wf-rail-card__sym {
@@ -760,10 +787,10 @@
 
 .wf-rail-card__name {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-text);
-  line-height: 1.35;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -785,104 +812,16 @@
   font-weight: 500;
 }
 
-.wf-rail-card__lock-pill {
-  align-self: flex-start;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--color-danger-soft);
+.wf-rail-card__val.is-locked {
   color: var(--color-danger);
-  font-size: 10px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
-/* 聚焦列内部容器与同列兄弟紧凑横条 */
+/* 聚焦列单列全宽容器：本阶段 1–3 个模块全部展开完整深层内情 */
 .wf-focus-stage-wrap {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.wf-sib-strip {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--radius);
-  background: var(--color-surface-subtle);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-  font: inherit;
-  text-align: left;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease-out,
-    background-color 140ms ease-out;
-}
-
-.wf-sib-strip--support {
-  border-style: dashed;
-}
-
-.wf-sib-strip.is-masked {
-  opacity: 0.78;
-}
-
-.wf-sib-strip.is-locked {
-  border-color: color-mix(in srgb, var(--color-danger) 50%, var(--color-border));
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wf-sib-strip:hover {
-    border-color: var(--color-brand);
-    background: var(--color-surface-control);
-  }
-}
-
-.wf-sib-strip:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-
-.wf-sib-strip__left {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.wf-sib-strip__title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.wf-sib-strip__right {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--color-brand);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.wf-sib-strip__right.is-masked {
-  color: var(--color-text-muted);
-  font-weight: 500;
-}
-
-.wf-sib-strip__action {
-  font-family: inherit;
-  font-weight: 500;
-  color: var(--color-text-muted);
+  gap: 12px;
 }
 
 /* 原位展开节点解剖卡片（零框套框：内部分区仅用浅底色与发丝分隔，不套内边框） */
@@ -890,11 +829,20 @@
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--color-surface-control);
-  border: 1.5px solid var(--color-brand);
+  border: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   gap: 9px;
   min-width: 0;
+}
+
+.wf-exp-node--support {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--color-surface-subtle) 58%, var(--color-surface-control));
+}
+
+.wf-exp-node.is-primary {
+  border: 1.5px solid var(--color-brand);
 }
 
 .wf-exp-node[data-locked="true"] {
@@ -1513,22 +1461,24 @@
   }
 
   .wf-board[data-mode="focus"] .wf-stage-col[data-active="false"] {
-    flex: 11 1 0%;
-    min-width: 80px;
+    flex: 0 0 92px;
+    width: 92px;
+    min-width: 92px;
   }
 
   .wf-board[data-mode="focus"] .wf-stage-col[data-active="true"] {
-    flex: 56 1 0%;
+    flex: 1 1 0%;
     min-width: 340px;
   }
 
   .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="false"] {
-    flex: 14 1 0%;
-    min-width: 96px;
+    flex: 0 0 104px;
+    width: 104px;
+    min-width: 104px;
   }
 
   .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="true"] {
-    flex: 58 1 0%;
+    flex: 1 1 0%;
     min-width: 340px;
   }
 }
@@ -1555,6 +1505,7 @@
   .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="true"],
   .wf-board[data-cols="4"][data-mode="focus"] .wf-stage-col[data-active="false"] {
     flex: none;
+    width: auto;
     min-width: 0;
   }
 

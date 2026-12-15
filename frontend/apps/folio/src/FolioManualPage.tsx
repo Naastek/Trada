@@ -299,6 +299,7 @@ export function FolioManualPage({
         <ManualUiAnatomy
           title="主数据台账与四页签详情弹窗"
           preset="table-drawer"
+          stageIds={['col-group', 'col-master', 'col-downstream']}
           annotations={ANATOMY_ANNOTATIONS}
         />
       ),

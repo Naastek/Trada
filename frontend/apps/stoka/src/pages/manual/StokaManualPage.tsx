@@ -293,6 +293,7 @@ export function StokaManualPage({
         content: (
           <ManualUiAnatomy
             preset="matrix-dock"
+            stageIds={['col-matrix']}
             title="供需矩阵与计划放大工作台"
             ariaLabel="Stoka 供需矩阵与计划放大工作台界面结构解剖图"
             annotations={MATRIX_ANATOMY_ANNOTATIONS}

@@ -30,7 +30,7 @@ import type {
   WorkflowStageColumn,
   WorkflowTrackRow,
 } from '../types'
-import { FlowNodeCard, FlowNodeRailCard, FlowNodeSiblingStrip } from './FlowNodeCard'
+import { FlowNodeCard, FlowNodeRailCard } from './FlowNodeCard'
 import { FlowNodeInspector } from './FlowNodeInspector'
 import '../styles.css'
 
@@ -294,17 +294,22 @@ export function WorkflowDataflowPage({
   }, [selectedNodeId, stageGroups, handleExitFocus, handleFocusStage])
 
   const commitStateUpdate = useCallback(
-    (updater: (prev: SandboxState) => SandboxState, presetId?: string | null) => {
+    (
+      updater: (prev: SandboxState) => SandboxState,
+      engineNodeKey?: EngineNodeKey,
+      presetId?: string | null,
+    ) => {
       setSandboxState((prev) => {
         const next = updater(prev)
         setPreviousChain(computeSandboxChain(prev))
         setChangeTick((tick) => tick + 1)
         return next
       })
-      if (selectedNode && presetId !== undefined) {
+      const targetKey = engineNodeKey ?? selectedNode?.engineNodeKey
+      if (targetKey && presetId !== undefined) {
         setActivePresetByEngineNode((prev) => ({
           ...prev,
-          [selectedNode.engineNodeKey]: presetId ?? undefined,
+          [targetKey]: presetId ?? undefined,
         }))
       }
     },
@@ -312,8 +317,8 @@ export function WorkflowDataflowPage({
   )
 
   const handleApplyPreset = useCallback(
-    (preset: NodeScenarioPreset) => {
-      commitStateUpdate((prev) => preset.apply(prev), preset.id)
+    (engineNodeKey: EngineNodeKey, preset: NodeScenarioPreset) => {
+      commitStateUpdate((prev) => preset.apply(prev), engineNodeKey, preset.id)
     },
     [commitStateUpdate],
   )
@@ -329,10 +334,20 @@ export function WorkflowDataflowPage({
     () => computeReachableSubgraph(hoveredNodeId, workflow.edges),
     [hoveredNodeId, workflow.edges],
   )
-  const selectedSubgraph = useMemo(
-    () => computeReachableSubgraph(selectedNodeId, workflow.edges),
-    [selectedNodeId, workflow.edges],
+  const focusedStageGroup = useMemo(
+    () => (focusedCol !== null ? stageGroups.find((g) => g.stage.col === focusedCol) ?? null : null),
+    [focusedCol, stageGroups],
   )
+  const focusedStageConnectedIds = useMemo(() => {
+    const connected = new Set<FlowNodeId>()
+    if (!focusedStageGroup) return connected
+    for (const stageNode of focusedStageGroup.nodes) {
+      const sub = computeReachableSubgraph(stageNode.id, workflow.edges)
+      for (const up of sub.directUpstream) connected.add(up)
+      for (const down of sub.directDownstream) connected.add(down)
+    }
+    return connected
+  }, [focusedStageGroup, workflow.edges])
 
   const hasHoverSpotlight = Boolean(viewMode === 'overview' && hoveredNodeId)
   const returnTarget = resolveSandboxReturnTarget(fromSource)
@@ -471,24 +486,42 @@ export function WorkflowDataflowPage({
                     else handleFocusStage(group.stage.col)
                   }}
                 >
-                  <span className="wf-stage-col__title">
-                    <span className="wf-stage-num">{group.stageNo}</span>
-                    <span className="wf-stage-col__name">{group.stageName}</span>
-                    {isFocusedCol ? (
-                      <span className="wf-stage-focus-badge">当前聚焦</span>
-                    ) : null}
-                  </span>
-                  {isFocusedCol ? (
-                    <span className="wf-stage-col__action wf-stage-col__action--brand">
-                      {colCount === 5 ? '五列平铺 (Esc)' : '全列平铺 (Esc)'}
+                  {isCondensedRail ? (
+                    <span className="wf-stage-col__rail-hdr">
+                      <span className="wf-stage-col__rail-top">
+                        <span className="wf-stage-num">{group.stageNo}</span>
+                        <span
+                          className={`wf-stage-col__action${group.hasLockedNode ? ' wf-stage-col__action--danger' : ''}`}
+                        >
+                          {group.hasLockedNode ? '已反锁' : `${group.nodes.length} 模块`}
+                        </span>
+                      </span>
+                      <span className="wf-stage-col__name">{group.stageName}</span>
                     </span>
-                  ) : !isCondensedRail ? (
-                    <span
-                      className={`wf-stage-col__action${group.hasLockedNode ? ' wf-stage-col__action--danger' : ''}`}
-                    >
-                      {group.hasLockedNode ? '已反锁' : '聚焦 ↗'}
-                    </span>
-                  ) : null}
+                  ) : (
+                    <>
+                      <span className="wf-stage-col__title">
+                        <span className="wf-stage-num">{group.stageNo}</span>
+                        <span className="wf-stage-col__name">{group.stageName}</span>
+                        {isFocusedCol ? (
+                          <span className="wf-stage-focus-badge">
+                            全阶段展开 · {group.nodes.length} 模块
+                          </span>
+                        ) : null}
+                      </span>
+                      {isFocusedCol ? (
+                        <span className="wf-stage-col__action wf-stage-col__action--brand">
+                          {colCount === 5 ? '五列平铺 (Esc)' : '全列平铺 (Esc)'}
+                        </span>
+                      ) : (
+                        <span
+                          className={`wf-stage-col__action${group.hasLockedNode ? ' wf-stage-col__action--danger' : ''}`}
+                        >
+                          {group.hasLockedNode ? '已反锁' : '聚焦 ↗'}
+                        </span>
+                      )}
+                    </>
+                  )}
                 </button>
 
                 <div
@@ -519,9 +552,7 @@ export function WorkflowDataflowPage({
                     })
                   ) : isCondensedRail ? (
                     group.nodes.map((node) => {
-                      const connected =
-                        selectedSubgraph.directUpstream.includes(node.id) ||
-                        selectedSubgraph.directDownstream.includes(node.id)
+                      const connected = focusedStageConnectedIds.has(node.id)
                       return (
                         <FlowNodeRailCard
                           key={node.id}
@@ -534,38 +565,36 @@ export function WorkflowDataflowPage({
                     })
                   ) : (
                     <div className="wf-focus-stage-wrap">
-                      {group.nodes.map((node) =>
-                        selectedNode && node.id === selectedNode.id ? (
+                      {group.nodes.map((node, nodeIdx) => {
+                        const nodeSubgraph = computeReachableSubgraph(node.id, workflow.edges)
+                        return (
                           <FlowNodeInspector
                             key={node.id}
-                            node={selectedNode}
+                            node={node}
                             allNodes={nodes}
-                            directUpstream={selectedSubgraph.directUpstream}
-                            directDownstream={selectedSubgraph.directDownstream}
+                            directUpstream={nodeSubgraph.directUpstream}
+                            directDownstream={nodeSubgraph.directDownstream}
                             roleLens={roleLens}
                             state={sandboxState}
                             chain={chain}
                             previousChain={previousChain}
                             changeTick={changeTick}
                             activePresetId={
-                              activePresetByEngineNode[selectedNode.engineNodeKey] ?? null
+                              activePresetByEngineNode[node.engineNodeKey] ?? null
                             }
+                            isPrimaryFocused={selectedNode?.id === node.id}
+                            showBackOverview={nodeIdx === group.nodes.length - 1}
                             authorizedApps={authorizedApps}
                             currentApp={effectiveCurrentApp}
                             onBackOverview={handleExitFocus}
                             onSelectNode={handleSelectNode}
-                            onApplyPreset={handleApplyPreset}
-                            onUpdateState={(updater) => commitStateUpdate(updater, null)}
+                            onApplyPreset={(preset) => handleApplyPreset(node.engineNodeKey, preset)}
+                            onUpdateState={(updater) =>
+                              commitStateUpdate(updater, node.engineNodeKey, null)
+                            }
                           />
-                        ) : (
-                          <FlowNodeSiblingStrip
-                            key={node.id}
-                            node={node}
-                            roleLens={roleLens}
-                            onSelect={handleSelectNode}
-                          />
-                        ),
-                      )}
+                        )
+                      })}
                     </div>
                   )}
                 </div>

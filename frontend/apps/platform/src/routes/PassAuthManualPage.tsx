@@ -345,6 +345,7 @@ export function PassAuthManualPage({
             />
             <ManualUiAnatomy
               preset="table-drawer"
+              stageIds={['admin-step-4']}
               title="成员目录与一站式权限配置"
               ariaLabel="PassAuth 成员目录与权限配置解剖图"
               annotations={ANATOMY_ANNOTATIONS}

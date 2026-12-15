@@ -111,19 +111,32 @@ describe('Pacta 操作指南', () => {
     const flowLink = screen.getByRole('link', { name: '全景工作流 (Flow) ↗' })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=pacta')
 
-    // 默认阶段 01 展开：只读上游底座节点不可点击跳转，同时同屏呈现界面图解与红线
+    // 默认阶段 01 展开：只读上游底座节点不可点击跳转，完整摊开节点档案与红线，且不串台显示制单台图解
     const folioNode = document.querySelector('[data-flow-node-id="folio-base"]')
     expect(folioNode).toHaveAttribute('data-flow-node-kind', 'readonly')
     expect(folioNode).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('合同管理多标签工作台')).toBeInTheDocument()
-    expect(screen.getByText('制单台纸面工作台')).toBeInTheDocument()
+    expect(screen.getByText('核对签约主体、产品规格与物理库存仓 / 客户地点。')).toBeInTheDocument()
+    expect(screen.getByText('共同主数据')).toBeInTheDocument()
+    expect(screen.getByText('合同档案')).toBeInTheDocument()
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
+    expect(screen.getByRole('button', { name: '查看全部界面图解 (2)' })).toBeInTheDocument()
     expect(screen.getByText('三层财务可见性隔离')).toBeInTheDocument()
+    expect(document.querySelectorAll('.trada-manual-rail__ok, .trada-manual-rail__err, .trada-manual-rail__mantra')).toHaveLength(0)
+
+    // 点击收起阶段 02（归组配货）自动呈现「合同管理多标签工作台」
+    const stage2Rail = document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement
+    expect(stage2Rail).toBeTruthy()
+    fireEvent.click(stage2Rail)
+    expect(document.querySelector('[data-manual-stage="1"]')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByText('合同管理多标签工作台')).toBeInTheDocument()
+    expect(document.querySelector('[data-anatomy-preset="tabs-queue-workbench"]')).toBeInTheDocument()
 
     // 点击收起阶段 03（排车出单）自动联动切换至「制单台纸面工作台」并测试点位 ② 双向高亮
     const stage3Rail = document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement
     expect(stage3Rail).toBeTruthy()
     fireEvent.click(stage3Rail)
     expect(document.querySelector('[data-manual-stage="2"]')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByText('制单台纸面工作台')).toBeInTheDocument()
     expect(document.querySelector('[data-anatomy-preset="split-canvas"]')).toBeInTheDocument()
     fireEvent.click(document.querySelector('[data-anatomy-pin="1"]') as HTMLButtonElement)
     expect(document.querySelector('[data-anatomy-legend="1"]')).toHaveAttribute('data-anatomy-active', 'true')

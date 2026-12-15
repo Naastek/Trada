@@ -52,7 +52,11 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(stageCols[2]).toHaveAttribute('data-condensed', 'true')
     expect(stageCols[3]).toHaveAttribute('data-condensed', 'true')
     expect(stageCols[4]).toHaveAttribute('data-condensed', 'true')
-    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G2')
+    // Stage 01 expands ALL nodes in the stage (G2 Pacta upper primary + G1 Folio lower support) in full single-column detail
+    const stage1Inspectors = screen.getAllByTestId('workflow-node-inspector')
+    expect(stage1Inspectors.map((el) => el.dataset.nodeId)).toEqual(['G2', 'G1'])
+    expect(stage1Inspectors[0]).toHaveAttribute('data-primary-focus', 'true')
+    expect(screen.queryByTestId('workflow-sibling-strip')).not.toBeInTheDocument()
 
     // Active apps badges for global = Folio, Pacta, Stoka, Richer
     const activeApps = within(screen.getByTestId('workflow-active-apps'))
@@ -143,7 +147,7 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
       expect(screen.getByRole('heading', { name: def.title })).toBeInTheDocument()
       expect(board).toHaveAttribute('data-mode', 'focus')
       expect(board).toHaveAttribute('data-focused-col', '1')
-      expect(screen.getByTestId('workflow-node-inspector')).toBeInTheDocument()
+      expect(screen.getAllByTestId('workflow-node-inspector').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByTestId('workflow-stage-col')).toHaveLength(expectedStageCount)
 
       const appBadges = Array.from(
@@ -179,7 +183,7 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     },
   )
 
-  it('expands a stage column in place on click with sibling strips and condensed signal rails, switches same-col & cross-col nodes, and exits via Esc or 恢复全览', async () => {
+  it('expands all nodes of a focused stage column in full single-column detail with slim signal rails, switches cross-col stages, and exits via Esc or 五列平铺', async () => {
     const user = userEvent.setup()
     render(
       <WorkflowDataflowPage
@@ -188,7 +192,7 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
       />,
     )
 
-    // Click G3 in Stage 2 (配货与排车) -> expands column 2 in place without any overlay dialog
+    // Click G3 in Stage 2 (配货与排车) -> expands ALL 3 nodes (G3, G4, G5) in full detail without any overlay dialog or collapsed sibling strips
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G3"]')!)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -203,27 +207,27 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(stageCols[3]).toHaveAttribute('data-condensed', 'true')
     expect(stageCols[4]).toHaveAttribute('data-condensed', 'true')
 
-    // Focused column shows G3 inspector + 2 sibling strips (G4 and G5)
-    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G3')
-    const siblings = screen.getAllByTestId('workflow-sibling-strip')
-    expect(siblings.map((el) => el.dataset.nodeId)).toEqual(['G4', 'G5'])
+    // Focused column shows full inspectors for G3, G4, and G5 (zero sibling strips)
+    const stage2Inspectors = screen.getAllByTestId('workflow-node-inspector')
+    expect(stage2Inspectors.map((el) => el.dataset.nodeId)).toEqual(['G3', 'G4', 'G5'])
+    expect(stage2Inspectors[0]).toHaveAttribute('data-primary-focus', 'true')
+    expect(screen.queryByTestId('workflow-sibling-strip')).not.toBeInTheDocument()
 
-    // Other 4 columns show 8 condensed signal rail micro-cards total (11 - 3 = 8)
+    // Other 4 columns show 8 slim signal rail micro-cards total (11 - 3 = 8)
     expect(screen.getAllByTestId('workflow-rail-card')).toHaveLength(8)
 
-    // Click sibling strip G4 -> switches in-place within column 2
-    await user.click(document.querySelector<HTMLElement>('[data-node-id="G4"]')!)
-    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G4')
-    expect(board).toHaveAttribute('data-focused-col', '2')
-
-    // Click rail card G10 in column 5 -> switches focus cleanly to column 5
+    // Click rail card G10 in column 5 -> switches focus cleanly to column 5 and unfolds both G10 and G11
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G10"]')!)
-    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G10')
+    const stage5Inspectors = screen.getAllByTestId('workflow-node-inspector')
+    expect(stage5Inspectors.map((el) => el.dataset.nodeId)).toEqual(['G10', 'G11'])
+    expect(stage5Inspectors[0]).toHaveAttribute('data-primary-focus', 'true')
     expect(board).toHaveAttribute('data-focused-col', '5')
 
-    // Keyboard shortcut '1' focuses column 1 (lead node G2)
+    // Keyboard shortcut '1' focuses column 1 (unfolds G2 primary & G1 support in trackRow order)
     await user.keyboard('1')
-    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G2')
+    const backStage1 = screen.getAllByTestId('workflow-node-inspector')
+    expect(backStage1.map((el) => el.dataset.nodeId)).toEqual(['G2', 'G1'])
+    expect(backStage1[0]).toHaveAttribute('data-primary-focus', 'true')
     expect(board).toHaveAttribute('data-focused-col', '1')
 
     // Keyboard Escape returns to multi-column overview
@@ -309,9 +313,10 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(inspector).toHaveTextContent('少40')
     expect(document.querySelector('[data-node-id="G11"]')?.textContent).not.toBe(g11Before)
 
-    // Switch to G10 (对账核销与锁单) -> trigger 对账锁死改单 -> upstream condensed rail cards light up with 已反锁禁改
+    // Switch to Stage 5 (G10 + G11 both expanded) -> trigger 对账锁死改单 on G10 -> upstream condensed rail cards light up with 已反锁
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G10"]')!)
-    const g10Inspector = screen.getByTestId('workflow-node-inspector')
+    const g10Inspector = document.querySelector<HTMLElement>('[data-testid="workflow-node-inspector"][data-node-id="G10"]')!
+    expect(g10Inspector).toBeTruthy()
     await user.click(within(g10Inspector).getByRole('button', { name: '对账锁死改单' }))
     expect(screen.getByTestId('workflow-lock-banner')).toHaveTextContent('财务反锁已激活')
     expect(document.querySelector('[data-node-id="G2"]')).toHaveAttribute('data-locked', 'true')
@@ -319,9 +324,9 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(document.querySelector('[data-node-id="G6"]')).toHaveAttribute('data-locked', 'true')
     expect(document.querySelector('[data-node-id="G7"]')).toHaveAttribute('data-locked', 'true')
 
-    // Switch to sibling G11 -> verify 外币未锁汇 melts to — & zero 403 Richer links for Pacta-only user
-    await user.click(document.querySelector<HTMLElement>('[data-node-id="G11"]')!)
-    const g11Inspector = screen.getByTestId('workflow-node-inspector')
+    // Sibling G11 is ALREADY expanded right below G10 in Stage 5 -> verify 外币未锁汇 melts to — & zero 403 Richer links for Pacta-only user
+    const g11Inspector = document.querySelector<HTMLElement>('[data-testid="workflow-node-inspector"][data-node-id="G11"]')!
+    expect(g11Inspector).toBeTruthy()
     expect(within(g11Inspector).getByTestId('workflow-rollup-path')).toHaveTextContent('单笔订单毛利')
     await user.click(within(g11Inspector).getByRole('button', { name: '外币未锁汇' }))
     expect(within(g11Inspector).getByRole('alert')).toHaveTextContent('显示 —')
@@ -329,9 +334,10 @@ describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place 
     expect(within(g11Inspector).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
     expect(within(g11Inspector).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
 
-    // Click G1 on rail -> falls back to Pacta catalog link cleanly & shows zero FE/FG jargon
+    // Click G1 on rail -> unfolds Stage 1 (G1 & G2) & falls back to Pacta catalog link cleanly & shows zero FE/FG jargon
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G1"]')!)
-    const g1Inspector = screen.getByTestId('workflow-node-inspector')
+    const g1Inspector = document.querySelector<HTMLElement>('[data-testid="workflow-node-inspector"][data-node-id="G1"]')!
+    expect(g1Inspector).toBeTruthy()
     expect(g1Inspector.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
     expect(within(g1Inspector).getByRole('link', { name: /Pacta 往来公司/ })).toHaveAttribute(
       'href',

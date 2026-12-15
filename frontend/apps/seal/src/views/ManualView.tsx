@@ -290,6 +290,7 @@ export function ManualView({
           title="PDF 电子签章画布工作台"
           preset="split-canvas"
           canvasDecoration="seal"
+          stageIds={['col-workbench']}
           annotations={ANATOMY_ANNOTATIONS}
         />
       ),

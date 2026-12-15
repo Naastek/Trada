@@ -61,14 +61,15 @@ describe('PassAuth 操作指南与双态权限', () => {
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(window.location.search).toBe('?view=manual&manualTab=flow')
 
-    // Stage 01 (个人自助轨): personal track nodes are interactive, 3 keys & table-drawer anatomy render on the same screen
+    // Stage 01 (个人自助轨): personal track nodes are interactive, 3 keys render cleanly without leaking admin directory anatomy
     expect(document.querySelector('[data-flow-node-id="personal-account"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
     expect(document.querySelector('[data-flow-node-id="personal-feishu"]')).toHaveAttribute('data-flow-node-kind', 'interactive')
     expect(screen.getByText('全站三把权限钥匙生效机制')).toBeInTheDocument()
-    expect(document.querySelector('[data-anatomy-preset="table-drawer"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
 
-    // Admin governance stages 02..05 are readonly for standard users
+    // Admin governance stage 02 (建号与开闸 / 成员目录) owns the table-drawer anatomy; stages 02..05 are readonly for standard users
     await user.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
+    expect(document.querySelector('[data-anatomy-preset="table-drawer"]')).toBeInTheDocument()
     expect(document.querySelector('[data-flow-node-id="admin-members"]')).toHaveAttribute('data-flow-node-kind', 'readonly')
     await user.click(document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement)
     expect(document.querySelector('[data-flow-node-id="admin-roles"]')).toHaveAttribute('data-flow-node-kind', 'readonly')

@@ -103,9 +103,8 @@ interface ManualFocusStage {
   shortTitle: string
   fullTitle: string
   nodes: readonly ManualFlowNode[]
-  mantra: string
-  shortMantra: string
-  matchedAnatomyIndex: number
+  matchedFlowStep?: ManualStepItem
+  matchedAnatomyIndices: readonly number[]
   matchedSpotIndex: number
   matchedRuleIndex: number
 }
@@ -177,7 +176,77 @@ function extractManualFocusModel<TabKey extends string>(
 
   const allColumns = bucket.flowDiagrams.flatMap((diagram) => diagram.columns)
   const allRules = bucket.ruleContrasts.flatMap((rc) => rc.items)
+  const allFlowSteps = bucket.flowStepStrips.flatMap((strip) => strip.steps)
   const flowTitle = bucket.flowDiagrams[0]?.title
+
+  // Strictly assign each UI anatomy to the stage(s) that genuinely own it.
+  // Explicit `stageIds` takes priority; otherwise match against stage node module names
+  // so unrelated stages (e.g. stage 01 archive) never leak another stage's workbench schematic.
+  const stageAnatomyMap: number[][] = allColumns.map(() => [])
+  bucket.anatomies.forEach((anatomy, aIdx) => {
+    let owners: number[] = []
+    if (anatomy.stageIds && anatomy.stageIds.length > 0) {
+      const allowed = new Set(anatomy.stageIds)
+      owners = allColumns
+        .map((col, idx) => (allowed.has(col.id) ? idx : -1))
+        .filter((idx) => idx >= 0)
+    } else {
+      const title = (anatomy.title ?? '').trim()
+      if (title) {
+        const directScores = allColumns.map((col, idx) => {
+          const { shortTitle } = parseStageLabel(col.title, idx)
+          let score = 0
+          for (const node of col.nodes) {
+            const segments = node.title
+              .split(/[\s/／&、·・（）()]+/)
+              .map((s) => s.trim())
+              .filter((s) => s.length >= 2 && s !== '工作台' && s !== '基础资料')
+            for (const seg of segments) {
+              if (title.includes(seg)) {
+                score += seg.length * 10
+              }
+            }
+          }
+          if (shortTitle.length >= 2 && title.includes(shortTitle)) {
+            score += shortTitle.length * 6
+          }
+          return score
+        })
+
+        const maxDirect = Math.max(0, ...directScores)
+        if (maxDirect > 0) {
+          owners = directScores
+            .map((score, idx) => (score === maxDirect ? idx : -1))
+            .filter((idx) => idx >= 0)
+        } else {
+          const strippedTitle = title.replace(/工作台|多标签|纸面|双栏|结构|解剖图|界面/g, '').trim()
+          const titleAffinity = allColumns.map((col, idx) => {
+            const stageKeywords = [
+              parseStageLabel(col.title, idx).shortTitle,
+              ...col.nodes.map((n) => `${n.title} ${n.artifact ?? ''} ${n.summary}`),
+            ].join(' ')
+            return scoreTextAffinity(strippedTitle || title, stageKeywords)
+          })
+          const maxAff = Math.max(0, ...titleAffinity)
+          if (maxAff >= 2) {
+            const winners = titleAffinity
+              .map((score, idx) => (score === maxAff ? idx : -1))
+              .filter((idx) => idx >= 0)
+            if (winners.length === 1) {
+              owners = winners
+            }
+          }
+          if (owners.length === 0 && bucket.anatomies.length === 1) {
+            owners = allColumns.map((_, idx) => idx)
+          }
+        }
+      }
+    }
+
+    for (const stageIdx of owners) {
+      stageAnatomyMap[stageIdx]?.push(aIdx)
+    }
+  })
 
   const stages: ManualFocusStage[] = allColumns.map((column, index) => {
     const { no, shortTitle, fullTitle } = parseStageLabel(column.title, index)
@@ -186,28 +255,31 @@ function extractManualFocusModel<TabKey extends string>(
       ...column.nodes.map((n) => `${n.title} ${n.role ?? ''} ${n.summary} ${n.artifact ?? ''}`),
     ].join(' ')
 
-    const shortMantra = column.nodes[0]?.summary ?? ''
-    const mantra = column.nodes.length <= 1
-      ? shortMantra
-      : column.nodes.map((n) => `${n.title}：${n.summary}`).join(' ')
-
-    let matchedAnatomyIndex = 0
-    if (bucket.anatomies.length > 1) {
-      let bestScore = -1
-      bucket.anatomies.forEach((anatomy, aIdx) => {
-        const aText = [
-          anatomy.title ?? '',
-          ...anatomy.annotations.map((ann) => `${ann.title} ${ann.badge ?? ''} ${ann.summary}`),
-        ].join(' ')
-        const score = scoreTextAffinity(stageText, aText)
-        if (score > bestScore) {
-          bestScore = score
-          matchedAnatomyIndex = aIdx
+    let matchedFlowStep: ManualStepItem | undefined
+    if (allFlowSteps.length > 0) {
+      const defaultIdx = Math.min(
+        allFlowSteps.length - 1,
+        Math.floor((index * allFlowSteps.length) / Math.max(1, allColumns.length)),
+      )
+      let bestStepScore = -1
+      let bestStepIdx = defaultIdx
+      allFlowSteps.forEach((step, sIdx) => {
+        const stepText = `${step.title} ${step.detail}`
+        const slotBonus = sIdx === defaultIdx ? 0.5 : 0
+        const score = scoreTextAffinity(stageText, stepText) + slotBonus
+        if (score > bestStepScore) {
+          bestStepScore = score
+          bestStepIdx = sIdx
         }
       })
+      matchedFlowStep = allFlowSteps[bestStepIdx]
     }
 
-    const matchedAnatomy = bucket.anatomies[matchedAnatomyIndex]
+    const matchedAnatomyIndices = stageAnatomyMap[index] ?? []
+    const primaryAnatomyIndex = matchedAnatomyIndices[0]
+    const matchedAnatomy = primaryAnatomyIndex !== undefined
+      ? bucket.anatomies[primaryAnatomyIndex]
+      : undefined
     let matchedSpotIndex = 0
     if (matchedAnatomy && matchedAnatomy.annotations.length > 0) {
       let bestSpotScore = 0
@@ -230,7 +302,7 @@ function extractManualFocusModel<TabKey extends string>(
       let bestRuleScore = -1
       allRules.forEach((rule, rIdx) => {
         const rText = `${rule.doTitle} ${rule.doDetail ?? ''} ${rule.dontTitle} ${rule.dontDetail ?? ''}`
-        const slotBonus = rIdx === Math.floor((index * allRules.length) / Math.max(1, allColumns.length)) ? 1.5 : 0
+        const slotBonus = rIdx === Math.floor((index * allRules.length) / Math.max(1, allColumns.length)) ? 0.5 : 0
         const score = scoreTextAffinity(stageText, rText) + slotBonus
         if (score > bestRuleScore) {
           bestRuleScore = score
@@ -246,9 +318,8 @@ function extractManualFocusModel<TabKey extends string>(
       shortTitle,
       fullTitle,
       nodes: column.nodes,
-      mantra,
-      shortMantra,
-      matchedAnatomyIndex,
+      matchedFlowStep,
+      matchedAnatomyIndices,
       matchedSpotIndex,
       matchedRuleIndex,
     }
@@ -329,20 +400,30 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
   )
 
   // Focus accordion state
-  const [activeStageIndex, setActiveStageIndex] = useState(0)
+  const initialTabKey = String(activeTab ?? defaultTab ?? '')
+  const firstAnatomyStageIdx = useMemo(
+    () => model.stages.findIndex((s) => s.matchedAnatomyIndices.length > 0),
+    [model.stages],
+  )
+  const [activeStageIndex, setActiveStageIndex] = useState(() => (
+    initialTabKey === 'anatomy' && firstAnatomyStageIdx >= 0 ? firstAnatomyStageIdx : 0
+  ))
   const safeStageIndex = model.stages.length > 0
     ? Math.min(activeStageIndex, model.stages.length - 1)
     : 0
   const activeStage = model.stages[safeStageIndex]
 
+  const [showAllAnatomies, setShowAllAnatomies] = useState<boolean>(
+    initialTabKey === 'anatomy' && firstAnatomyStageIdx < 0,
+  )
   const [selectedAnatomyIndex, setSelectedAnatomyIndex] = useState<number>(
-    activeStage?.matchedAnatomyIndex ?? 0,
+    activeStage?.matchedAnatomyIndices[0] ?? 0,
   )
   const [activeSpotIndex, setActiveSpotIndex] = useState<number | null>(
     activeStage?.matchedSpotIndex ?? 0,
   )
   const [showAllRules, setShowAllRules] = useState<boolean>(
-    String(activeTab ?? defaultTab ?? '') === 'rules',
+    initialTabKey === 'rules',
   )
   const [activeMechanismIdx, setActiveMechanismIdx] = useState<number>(0)
   const [activeMetaTabIdx, setActiveMetaTabIdx] = useState<number>(0)
@@ -351,15 +432,23 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
     const stage = model.stages[nextIndex]
     if (!stage) return
     setActiveStageIndex(nextIndex)
-    setSelectedAnatomyIndex(stage.matchedAnatomyIndex)
+    setShowAllAnatomies(false)
+    setSelectedAnatomyIndex(stage.matchedAnatomyIndices[0] ?? 0)
     setActiveSpotIndex(stage.matchedSpotIndex)
   }, [model.stages])
 
   useEffect(() => {
-    if (String(activeTab ?? '') === 'rules') {
+    const key = String(activeTab ?? '')
+    if (key === 'rules') {
       setShowAllRules(true)
+    } else if (key === 'anatomy') {
+      if (firstAnatomyStageIdx >= 0) {
+        selectStage(firstAnatomyStageIdx)
+      } else {
+        setShowAllAnatomies(true)
+      }
     }
-  }, [activeTab])
+  }, [activeTab, firstAnatomyStageIdx, selectStage])
 
   useEffect(() => {
     if (!useFocusAccordion) return undefined
@@ -407,10 +496,21 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
   }
 
   const stageCount = model.stages.length
-  const safeAnatomyIndex = model.anatomies.length > 0
-    ? Math.min(selectedAnatomyIndex, model.anatomies.length - 1)
-    : 0
-  const currentAnatomy = model.anatomies[safeAnatomyIndex]
+  const stageAnatomyIndices = activeStage?.matchedAnatomyIndices ?? []
+  const selectableAnatomyIndices = useMemo(
+    () => (showAllAnatomies ? model.anatomies.map((_, idx) => idx) : [...stageAnatomyIndices]),
+    [model.anatomies, showAllAnatomies, stageAnatomyIndices],
+  )
+  const hasVisibleAnatomy = model.anatomies.length > 0 && selectableAnatomyIndices.length > 0
+  const safeAnatomyIndex = hasVisibleAnatomy
+    ? (selectableAnatomyIndices.includes(selectedAnatomyIndex)
+      ? selectedAnatomyIndex
+      : selectableAnatomyIndices[0])
+    : -1
+  const currentAnatomy = safeAnatomyIndex >= 0 ? model.anatomies[safeAnatomyIndex] : undefined
+  const canToggleAllAnatomies = model.anatomies.length > 0
+    && (showAllAnatomies || stageAnatomyIndices.length < model.anatomies.length)
+
   const ruleContrastMeta = model.ruleContrasts[0]
   const doHeader = ruleContrastMeta?.doHeader ?? '标准做法'
   const dontHeader = ruleContrastMeta?.dontHeader ?? '系统拦截 / 严禁做法'
@@ -449,7 +549,7 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
     : 0
   const activeMetaEntry = metaEntries[safeMetaTabIdx]
 
-  const railWidthPx = stageCount <= 3 ? 144 : stageCount === 4 ? 132 : stageCount === 5 ? 124 : 110
+  const railWidthPx = stageCount <= 3 ? 116 : stageCount === 4 ? 108 : stageCount === 5 ? 102 : 96
   const stripStyle = {
     ['--manual-rail-w' as string]: `${railWidthPx}px`,
   } as CSSProperties
@@ -470,7 +570,7 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
               ) : null}
             </div>
             <p className="trada-manual-focus__sub">
-              点击任一阶段同屏查看流程节点、界面图解与防错红线
+              点选阶段展开完整操作清单、专属界面图解与防错红线
             </p>
           </div>
 
@@ -497,7 +597,6 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
         >
           {model.stages.map((stage) => {
             const isActive = stage.index === safeStageIndex
-            const stageRule = model.allRules[stage.matchedRuleIndex]
 
             return (
               <article
@@ -529,7 +628,10 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
                     }}
                   >
                     <div className="trada-manual-rail__head">
-                      <span className="trada-manual-step-badge">{stage.no}</span>
+                      <div className="trada-manual-rail__head-top">
+                        <span className="trada-manual-step-badge">{stage.no}</span>
+                        <span className="trada-manual-rail__expand" aria-hidden="true">展开</span>
+                      </div>
                       <span className="trada-manual-rail__title" title={stage.shortTitle}>
                         {stage.shortTitle}
                       </span>
@@ -544,27 +646,11 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
                       ))}
                     </div>
 
-                    {stage.shortMantra ? (
-                      <div className="trada-manual-rail__mantra">
-                        <span className="trada-manual-rail__mantra-lbl">本阶要领</span>
-                        <span className="trada-manual-rail__mantra-txt">{stage.shortMantra}</span>
-                      </div>
-                    ) : null}
-
-                    {stageRule ? (
-                      <div className="trada-manual-rail__tags">
-                        <div className="trada-manual-rail__ok" title={stageRule.doTitle}>
-                          <span className="trada-manual-rail__tag-txt">
-                            标准 · {stageRule.doTitle}
-                          </span>
-                        </div>
-                        <div className="trada-manual-rail__err" title={stageRule.dontTitle}>
-                          <span className="trada-manual-rail__tag-txt">
-                            红线 · {stageRule.dontTitle}
-                          </span>
-                        </div>
-                      </div>
-                    ) : null}
+                    <div className="trada-manual-rail__foot">
+                      <span className="trada-manual-rail__count">
+                        {stage.nodes.length} 项节点
+                      </span>
+                    </div>
                   </div>
                 ) : (
                   <div className="trada-manual-canvas">
@@ -572,64 +658,127 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
                       <div className="trada-manual-stage__info">
                         <div className="trada-manual-stage__title-row">
                           <span className="trada-manual-step-badge">{stage.fullTitle}</span>
-                          <h3 className="trada-manual-stage__subtitle">流程节点与界面图解</h3>
+                          <h3 className="trada-manual-stage__subtitle">
+                            本阶段操作核对清单（{stage.nodes.length} 步）
+                          </h3>
                         </div>
-                        {stage.mantra ? (
-                          <p className="trada-manual-stage__mantra">{stage.mantra}</p>
+                        {stage.matchedFlowStep ? (
+                          <p className="trada-manual-stage__tip">
+                            <span className="trada-manual-stage__tip-badge">
+                              要领 · {stage.matchedFlowStep.title}
+                            </span>
+                            <span>{stage.matchedFlowStep.detail}</span>
+                          </p>
                         ) : null}
                       </div>
 
-                      <div className="trada-manual-stage__jumps" aria-label="本阶段业务直达入口">
-                        {stage.nodes.map((node) => {
-                          const isReadonly = node.kind === 'readonly' || !node.onSelect
-                          if (isReadonly) {
-                            return (
-                              <div
-                                key={node.id}
-                                data-flow-node-id={node.id}
-                                data-flow-node-kind="readonly"
-                                aria-disabled="true"
-                                title={node.summary}
-                                className="trada-manual-jump trada-manual-jump--readonly"
-                              >
-                                <span className="trada-manual-jump__code">{node.step}</span>
-                                <span className="trada-manual-jump__name">{node.title}</span>
-                                <span className="trada-manual-jump__meta">
+                      {canToggleAllAnatomies ? (
+                        <button
+                          type="button"
+                          aria-expanded={showAllAnatomies}
+                          className="trada-manual-anatomy-toggle"
+                          data-manual-anatomy-toggle="true"
+                          onClick={() => {
+                            setShowAllAnatomies((prev) => {
+                              const next = !prev
+                              if (next) {
+                                setSelectedAnatomyIndex(stage.matchedAnatomyIndices[0] ?? 0)
+                                setActiveSpotIndex(0)
+                              } else {
+                                setSelectedAnatomyIndex(stage.matchedAnatomyIndices[0] ?? 0)
+                                setActiveSpotIndex(stage.matchedSpotIndex)
+                              }
+                              return next
+                            })
+                          }}
+                        >
+                          <span>
+                            {showAllAnatomies
+                              ? '收起全部界面图解'
+                              : `查看全部界面图解 (${model.anatomies.length})`}
+                          </span>
+                          {showAllAnatomies
+                            ? <ChevronUp aria-hidden="true" size={14} />
+                            : <ChevronDown aria-hidden="true" size={14} />}
+                        </button>
+                      ) : null}
+                    </header>
+
+                    <section
+                      aria-label={`${stage.fullTitle} 节点操作档案`}
+                      className="trada-manual-ops"
+                    >
+                      {stage.nodes.map((node) => {
+                        const isReadonly = node.kind === 'readonly' || !node.onSelect
+                        return (
+                          <div
+                            key={node.id}
+                            className={[
+                              'trada-manual-op-card',
+                              isReadonly ? 'trada-manual-op-card--readonly' : '',
+                            ].filter(Boolean).join(' ')}
+                            data-manual-op-card={node.id}
+                          >
+                            <div className="trada-manual-op-card__head">
+                              <div className="trada-manual-op-card__ident">
+                                <span className="trada-manual-op-card__step">{node.step}</span>
+                                {node.icon ? (
+                                  <span aria-hidden="true" className="trada-manual-op-card__icon">
+                                    {node.icon}
+                                  </span>
+                                ) : null}
+                                <strong className="trada-manual-op-card__title">{node.title}</strong>
+                                {node.role ? (
+                                  <span className="trada-manual-op-card__role">{node.role}</span>
+                                ) : null}
+                              </div>
+
+                              {isReadonly ? (
+                                <div
+                                  data-flow-node-id={node.id}
+                                  data-flow-node-kind="readonly"
+                                  aria-disabled="true"
+                                  title={node.summary}
+                                  className="trada-manual-jump trada-manual-jump--readonly"
+                                >
                                   <Lock aria-hidden="true" size={11} />
                                   <span>{node.actionLabel ?? '只读说明'}</span>
-                                </span>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-flow-node-id={node.id}
+                                  data-flow-node-kind="interactive"
+                                  title={node.summary}
+                                  className="trada-manual-jump trada-manual-jump--interactive"
+                                  onClick={() => node.onSelect?.()}
+                                >
+                                  <span>{node.actionLabel ?? '前往模块'}</span>
+                                  <ArrowUpRight aria-hidden="true" className="trada-manual-jump__arrow" size={13} />
+                                </button>
+                              )}
+                            </div>
+
+                            <p className="trada-manual-op-card__summary">{node.summary}</p>
+
+                            {node.artifact ? (
+                              <div className="trada-manual-op-card__foot">
+                                <span className="trada-manual-op-card__artifact-lbl">交付凭证 / 产出</span>
+                                <span className="trada-manual-op-card__artifact-val">{node.artifact}</span>
                               </div>
-                            )
-                          }
-                          return (
-                            <button
-                              key={node.id}
-                              type="button"
-                              data-flow-node-id={node.id}
-                              data-flow-node-kind="interactive"
-                              title={node.summary}
-                              className="trada-manual-jump trada-manual-jump--interactive"
-                              onClick={() => node.onSelect?.()}
-                            >
-                              <span className="trada-manual-jump__code">{node.step}</span>
-                              {node.icon ? (
-                                <span aria-hidden="true" className="trada-manual-jump__icon">
-                                  {node.icon}
-                                </span>
-                              ) : null}
-                              <span className="trada-manual-jump__name">{node.title}</span>
-                              <ArrowUpRight aria-hidden="true" className="trada-manual-jump__arrow" size={13} />
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </header>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+                    </section>
 
                     {currentAnatomy ? (
                       <div className="trada-manual-stage__anatomy">
-                        {model.anatomies.length > 1 ? (
+                        {selectableAnatomyIndices.length > 1 ? (
                           <div className="trada-manual-anatomy-switch" role="group" aria-label="切换工作台图解">
-                            {model.anatomies.map((item, aIdx) => {
+                            {selectableAnatomyIndices.map((aIdx) => {
+                              const item = model.anatomies[aIdx]
+                              if (!item) return null
                               const active = aIdx === safeAnatomyIndex
                               return (
                                 <button
@@ -656,7 +805,7 @@ export function VisualManualPage<TabKey extends string = ManualDefaultTabKey>({
                           preset={currentAnatomy.preset}
                           annotations={currentAnatomy.annotations}
                           canvasDecoration={currentAnatomy.canvasDecoration}
-                          title={model.anatomies.length > 1 ? undefined : currentAnatomy.title}
+                          title={selectableAnatomyIndices.length > 1 ? undefined : currentAnatomy.title}
                           ariaLabel={currentAnatomy.ariaLabel}
                           activeIndex={activeSpotIndex}
                           onActiveChange={setActiveSpotIndex}
@@ -1424,6 +1573,8 @@ export interface ManualUiAnatomyProps {
   preset: ManualAnatomyPreset
   annotations: readonly ManualAnatomyAnnotation[]
   canvasDecoration?: ManualSplitCanvasDecoration
+  /** Explicit flow column IDs (`ManualFlowColumn.id`) that own this anatomy in focus-accordion mode. */
+  stageIds?: readonly string[]
   activeIndex?: number | null
   defaultActiveIndex?: number | null
   onActiveChange?: (index: number | null) => void

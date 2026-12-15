@@ -61,19 +61,20 @@ describe('Richer 操作指南', () => {
     const flowLink = screen.getByRole('link', { name: '全景工作流 (Flow) ↗' })
     expect(flowLink).toHaveAttribute('href', '/trada/?view=workflow&from=richer')
 
-    // 阶段 01 展开：上游同步节点只读不可跳，同时同屏显示工作台图解、毛利算式与 5 道锁账防线
+    // 阶段 01 展开：上游同步节点只读不可跳，同屏显示毛利算式与 5 道锁账防线，且不串台显示应收应付图解
     const pactaNode = document.querySelector('[data-flow-node-id="pacta-sync"]')
     expect(pactaNode).toHaveAttribute('data-flow-node-kind', 'readonly')
     expect(pactaNode).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('应收应付五页签与全链路查账工作台')).toBeInTheDocument()
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
     expect(screen.getByText('经营毛利核心算式')).toBeInTheDocument()
     expect(screen.getByText(/5 道财务锁账防线/)).toBeInTheDocument()
 
-    // 点击阶段 04（对账核销）并点击有权限的「应收应付」节点切页并清理 manualTab
+    // 点击阶段 04（对账核销）自动呈现「应收应付五页签与全链路查账工作台」，点击有权限的「应收应付」节点切页并清理 manualTab
     const stage4Rail = document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement
     expect(stage4Rail).toBeTruthy()
     fireEvent.click(stage4Rail)
     expect(document.querySelector('[data-manual-stage="3"]')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByText('应收应付五页签与全链路查账工作台')).toBeInTheDocument()
 
     const financeNode = document.querySelector('button[data-flow-node-id="finance"]') as HTMLButtonElement
     expect(financeNode).toBeTruthy()

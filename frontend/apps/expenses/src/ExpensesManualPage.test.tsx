@@ -110,9 +110,12 @@ describe('Expenses visual manual integration', () => {
     expect(adminNode?.dataset.flowNodeKind).toBe('readonly')
     expect(adminNode?.tagName).toBe('DIV')
 
-    // Anatomy and rules render together on one screen
-    expect(screen.getByText('多批次报销核验工作台')).toBeInTheDocument()
+    // Stage 01 renders rules & mechanism without leaking stage 02 workbench anatomy; stage 02 displays workbench anatomy
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
     expect(screen.getByText('票据核验提审 4 步曲')).toBeInTheDocument()
+
+    fireEvent.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)
+    expect(screen.getByText('多批次报销核验工作台')).toBeInTheDocument()
 
     // Switch to stage 04 (进度跟踪) and click interactive history node
     fireEvent.click(document.querySelector('[data-manual-stage="3"] .trada-manual-rail') as HTMLElement)

@@ -270,6 +270,7 @@ export function ExpensesManualPage({
         <ManualUiAnatomy
           title="多批次报销核验工作台"
           preset="tabs-queue-workbench"
+          stageIds={['col-workbench', 'col-submit']}
           annotations={ANATOMY_ANNOTATIONS}
         />
       ),

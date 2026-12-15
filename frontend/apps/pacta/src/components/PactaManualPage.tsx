@@ -353,6 +353,7 @@ export function PactaManualPage({
           <>
             <ManualUiAnatomy
               preset="tabs-queue-workbench"
+              stageIds={['col-manage']}
               title="合同管理多标签工作台"
               ariaLabel="Pacta 合同管理多标签工作台界面结构解剖图"
               annotations={CONTRACTS_WORKBENCH_ANNOTATIONS}
@@ -360,6 +361,7 @@ export function PactaManualPage({
             <ManualUiAnatomy
               preset="split-canvas"
               canvasDecoration="seal"
+              stageIds={['col-draft']}
               title="制单台纸面工作台"
               ariaLabel="Pacta 制单台纸面工作台界面结构解剖图"
               annotations={DRAFT_WORKBENCH_ANNOTATIONS}

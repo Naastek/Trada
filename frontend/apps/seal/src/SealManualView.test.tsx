@@ -60,11 +60,15 @@ describe('Seal visual manual integration', () => {
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(new URLSearchParams(window.location.search).get('view')).toBe('manual')
 
-    // Stage 01: Feishu intake is readonly; anatomy & rules render on same screen.
+    // Stage 01: Feishu intake is readonly; rules render cleanly without leaking stage 03 canvas anatomy.
     expect(document.querySelector<HTMLElement>('[data-flow-node-id="feishu-intake"]')?.dataset.flowNodeKind).toBe('readonly')
+    expect(document.querySelector('[data-anatomy-preset]')).toBeNull()
+    expect(screen.getByText('安全盖章 3 步核验')).toBeInTheDocument()
+
+    // Switch to stage 03 (画布签章): renders PDF signing canvas anatomy with seal decoration.
+    fireEvent.click(document.querySelector('[data-manual-stage="2"] .trada-manual-rail') as HTMLElement)
     expect(screen.getByText('PDF 电子签章画布工作台')).toBeInTheDocument()
     expect(document.querySelector('.trada-sk-paper__seal-svg')).not.toBeNull()
-    expect(screen.getByText('安全盖章 3 步核验')).toBeInTheDocument()
 
     // Switch to stage 02 (认领与托管): admin branch is readonly, inbox is interactive and navigates cleanly.
     fireEvent.click(document.querySelector('[data-manual-stage="1"] .trada-manual-rail') as HTMLElement)

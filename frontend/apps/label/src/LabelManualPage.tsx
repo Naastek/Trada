@@ -228,6 +228,7 @@ export function LabelManualPage({
           <ManualUiAnatomy
             preset="split-canvas"
             canvasDecoration="crop"
+            stageIds={['step-layout', 'step-mode', 'step-fields', 'step-print']}
             title="双栏毫米级 A4 标签工作台"
             ariaLabel="Label 双栏毫米级 A4 标签工作台解剖图"
             annotations={ANATOMY_ANNOTATIONS}

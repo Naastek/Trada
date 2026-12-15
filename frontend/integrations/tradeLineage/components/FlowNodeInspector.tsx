@@ -35,6 +35,8 @@ export interface FlowNodeInspectorProps {
   previousChain: SandboxChainResult | null
   changeTick: number
   activePresetId: string | null
+  isPrimaryFocused?: boolean
+  showBackOverview?: boolean
   authorizedApps?: ReadonlySet<SandboxModuleKey> | null
   currentApp?: SandboxSourceApp | null
   onBackOverview: () => void
@@ -79,6 +81,8 @@ export function FlowNodeInspector({
   previousChain,
   changeTick,
   activePresetId,
+  isPrimaryFocused = true,
+  showBackOverview = true,
   authorizedApps = null,
   currentApp = null,
   onBackOverview,
@@ -1109,7 +1113,13 @@ export function FlowNodeInspector({
 
   return (
     <article
-      className="wf-exp-node"
+      className={[
+        'wf-exp-node',
+        isPrimaryFocused ? 'is-primary' : '',
+        node.isSupport ? 'wf-exp-node--support' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       data-testid="workflow-node-inspector"
       data-node-id={node.id}
       data-engine-node={node.engineNodeKey}
@@ -1117,6 +1127,7 @@ export function FlowNodeInspector({
       data-support={node.isSupport ? 'true' : undefined}
       data-role-state={roleView.roleState}
       data-locked={isLockedVisible ? 'true' : undefined}
+      data-primary-focus={isPrimaryFocused ? 'true' : undefined}
       aria-label={`${node.title} 原位展开面板`}
     >
       {/* 1. 节点头：归属微标、实时流转值、标题与职责 */}
@@ -1296,9 +1307,11 @@ export function FlowNodeInspector({
             compact
           />
         </div>
-        <Button variant="secondary" onClick={onBackOverview}>
-          恢复全览
-        </Button>
+        {showBackOverview ? (
+          <Button variant="secondary" onClick={onBackOverview}>
+            恢复全览
+          </Button>
+        ) : null}
       </footer>
     </article>
   )

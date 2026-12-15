@@ -7,10 +7,8 @@ export * from './nodePresentation'
 export {
   FlowNodeCard,
   FlowNodeRailCard,
-  FlowNodeSiblingStrip,
   type FlowNodeCardProps,
   type FlowNodeRailCardProps,
-  type FlowNodeSiblingStripProps,
 } from './components/FlowNodeCard'
 export { FlowNodeInspector, type FlowNodeInspectorProps } from './components/FlowNodeInspector'
 export {
