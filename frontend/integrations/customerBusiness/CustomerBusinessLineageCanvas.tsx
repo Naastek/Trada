@@ -398,7 +398,7 @@ function getSaleDefaultBadge(node: LineageDownstreamSaleNode): {
   if (node.evidenceKind === 'fulfilled') {
     if (node.receivedTon > 0 && node.inTransitTon > 0) {
       return {
-        text: `实收 ${formatQuantity(node.receivedTon, { scale: 2, trimZeros: true })}t · 在途 ${formatQuantity(node.inTransitTon, { scale: 2, trimZeros: true })}t`,
+        text: `实收 ${formatQuantity(node.receivedTon, { scale: 2, trimZeros: true })} 吨 · 在途 ${formatQuantity(node.inTransitTon, { scale: 2, trimZeros: true })} 吨`,
         tone: 'ok',
       }
     }
@@ -1509,7 +1509,7 @@ export function CustomerBusinessLineageCanvas({
                   <span className="cbp-ln-4state__label">待提余量</span>
                   <strong className="cbp-ln-4state__val cbp-num">
                     {isFramework
-                      ? `框架不限量 / ${MISSING_VALUE}`
+                      ? '不设上限'
                       : node.pendingPickupTon !== undefined
                         ? fmtTon(node.pendingPickupTon)
                         : MISSING_VALUE}
@@ -2945,7 +2945,7 @@ export function CustomerBusinessLineageCanvas({
               <div className="cbp-ln-4state__cell">
                 <span className="cbp-ln-4state__label">待排车余量</span>
                 <strong className="cbp-ln-4state__val cbp-num">
-                  {isFramework ? `框架不限量 / ${MISSING_VALUE}` : fmtTon(node.pendingPickupTon)}
+                  {isFramework ? '不设上限' : fmtTon(node.pendingPickupTon)}
                 </strong>
               </div>
             </div>

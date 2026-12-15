@@ -2443,7 +2443,7 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
         '所属子业务',
         '合同总额',
         '约定量',
-        '待提/在途/实收（吨）',
+        '待提 / 在途 / 实收',
         '单/费/链路',
         '协同状态',
       ]),

@@ -665,8 +665,8 @@ export function CustomerBusinessWorkbench({
       {
         key: 'counterparty',
         title: section === 'sale' ? '签约主体' : '供应商主体',
-        minWidth: 98,
-        pixelWidth: 112,
+        minWidth: 96,
+        pixelWidth: 108,
         render: (row) => (
           <div className="cbp-contract-cell">
             <span
@@ -731,7 +731,7 @@ export function CustomerBusinessWorkbench({
         key: 'subBusiness',
         title: '所属子业务',
         minWidth: 78,
-        pixelWidth: 90,
+        pixelWidth: 86,
         render: (row) =>
           row.dealName ? (
             <span className="cbp-cell-ellipsis" title={row.dealName}>
@@ -787,10 +787,10 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'progress',
-        title: '待提/在途/实收（吨）',
+        title: '待提 / 在途 / 实收',
         numeric: true,
-        minWidth: 96,
-        pixelWidth: 104,
+        minWidth: 108,
+        pixelWidth: 112,
         render: (row) => (
           <span className="cbp-progress-cell">
             {formatQuantity(row.pendingPickupTon, { scale: 2, trimZeros: true })} /{' '}
@@ -921,7 +921,7 @@ export function CustomerBusinessWorkbench({
         title: '客户名称与编号',
         pinned: true,
         minWidth: 136,
-        pixelWidth: 152,
+        pixelWidth: 148,
         render: (cust) => (
           <div className="cbp-contract-cell">
             <span className="cbp-contract-cell__code" title={cust.name}>
@@ -973,7 +973,7 @@ export function CustomerBusinessWorkbench({
         title: '销售签约总吨',
         numeric: true,
         minWidth: 96,
-        pixelWidth: 108,
+        pixelWidth: 104,
         render: (cust) => (
           <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
             <span className="cbp-num" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
@@ -994,7 +994,7 @@ export function CustomerBusinessWorkbench({
         title: '销售含税总额（分币种）',
         numeric: true,
         minWidth: 136,
-        pixelWidth: 152,
+        pixelWidth: 148,
         render: (cust) => (
           <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
             {cust.saleAmountsByCurrency.length > 0 ? (
@@ -1017,8 +1017,8 @@ export function CustomerBusinessWorkbench({
       {
         key: 'actions',
         title: '直达操作',
-        minWidth: 176,
-        pixelWidth: 184,
+        minWidth: 206,
+        pixelWidth: 216,
         render: (cust) => (
           <div className="cbp-dir-table-actions">
             <button
