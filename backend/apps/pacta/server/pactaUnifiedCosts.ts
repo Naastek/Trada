@@ -2597,8 +2597,14 @@ export class PactaUnifiedCostService {
         for (const a of existingAllocs) {
           currentByAllocId.set(a.id, parseMoneyToFen(a.allocated_amount))
         }
-        // P0 #4: When targetLineId is specified, strictly verify this freight expense is allocated to that exact line
-        // (or a batch-level allocation of the same batch) and NEVER spill deduction onto sibling lines!
+        // P0 #4 / Final #2: Multi-line allocated freight MUST specify target fulfillmentLineId (NEVER silently split across lines);
+        // when targetLineId is specified, strictly verify this freight expense is allocated to that exact line and NEVER spill onto siblings!
+        if (!targetLineId && existingAllocs.length > 1) {
+          throw new HttpError(
+            400,
+            '该物流运费分摊在多笔订单行上，做货损扣减时必须明确指定目标订单行（fulfillmentLineId），禁止跨行按比例分摊扣减',
+          )
+        }
         if (targetLineId) {
           targetAlloc =
             existingAllocs.find((a) => a.fulfillment_line_id === targetLineId) ??
@@ -2611,6 +2617,15 @@ export class PactaUnifiedCostService {
             throw new HttpError(
               400,
               `货损扣减金额（${formatFenToMoney(deductionFen)}）不能超过该订单行当前分摊的剩余运费（${formatFenToMoney(targetAllocFen)}），禁止跨行转嫁扣减；余款请登记独立应收物流赔款`,
+            )
+          }
+        } else if (existingAllocs.length === 1) {
+          targetAlloc = existingAllocs[0]!
+          const targetAllocFen = currentByAllocId.get(targetAlloc.id) ?? 0n
+          if (deductionFen > targetAllocFen) {
+            throw new HttpError(
+              400,
+              `货损扣减金额（${formatFenToMoney(deductionFen)}）不能超过该订单行当前分摊的剩余运费（${formatFenToMoney(targetAllocFen)}）；余款请登记独立应收物流赔款`,
             )
           }
         }

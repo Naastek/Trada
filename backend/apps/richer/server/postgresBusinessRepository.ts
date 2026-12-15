@@ -19,7 +19,7 @@ import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustom
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
 import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,loadStandaloneAmountItems,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,summarizeReportingOtherCostAdjustments } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,isContractAmountReflectedInExecutions,summarizeReportingOtherCostAdjustments } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
 
 
@@ -1427,7 +1427,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             .map((item) => ({ item, deal: dealsById.get(contract.dealId!)! })),
         ),
       ...standaloneAmountContexts,
-    ]
+    ].filter((ctx) => !isContractAmountReflectedInExecutions(ctx.item, allVisibleExecutions, contractsById))
     const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
       await loadOtherCosts(this.pool, actor),
       dealsById,
@@ -1470,7 +1470,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
-    const analyticsOptions = { month, allDealsById: dealsById, executionMonthById, executionDealIdById }
+    const analyticsOptions = {
+      month,
+      allDealsById: dealsById,
+      executionMonthById,
+      executionDealIdById,
+      allExecutions: allVisibleExecutions,
+      contractsById,
+    }
     const otherCostAdj = summarizeReportingOtherCostAdjustments(otherCostContexts, analyticsOptions)
     const currencySet = new Set<Currency>([
       ...contexts.map(context => context.currency),

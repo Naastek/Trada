@@ -2483,6 +2483,25 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       })
       .expect(400)
 
+    // Final #1: Blank / whitespace / omitted currency on standalone carrier claim -> 400 (NEVER silent CNY!)
+    for (const badCurrency of ['', '   ', undefined]) {
+      await request(adminApp)
+        .post('/api/costs/variances')
+        .send({
+          claimTargetKind: 'carrier',
+          partyId: 'carrier-sf',
+          ownEntityId: 'own-hw-richer',
+          fulfillmentLineId: lineA,
+          amountType: 'compensation',
+          financialEffect: 'increase_receivable',
+          amount: '500.00',
+          ...(badCurrency !== undefined ? { currency: badCurrency } : {}),
+          occurredOn: '2026-07-04',
+          reason: '空白币种不得静默转CNY',
+        })
+        .expect(400)
+    }
+
     // Verify ZERO junk rows were written by the rejected requests above
     const countAfterRejects = Number((await pool.query('SELECT count(*)::int AS c FROM contract_amount_items')).rows[0].c)
     expect(countAfterRejects).toBe(0)
@@ -2608,6 +2627,22 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .post(`/api/costs/expenses/${freightBId}/claim-deduction`)
       .send({ deductionAmount: '200.00', occurredOn: '2026-07-04', reason: '跨行拦截', fulfillmentLineId: lineA })
       .expect(400)
+
+    // Final #2: Omitting fulfillmentLineId on multi-line allocated freight (1500 + 1500) -> 400, both lines stay strictly 1500.00!
+    await request(adminApp)
+      .post(`/api/costs/expenses/${sharedFreightId}/claim-deduction`)
+      .send({ deductionAmount: '2000.00', occurredOn: '2026-07-04', reason: '漏传行号不得跨行分摊成各剩500' })
+      .expect(400)
+    const expAfterOmitLine = await request(adminApp).get(`/api/costs/expenses/${sharedFreightId}`).expect(200)
+    expect(expAfterOmitLine.body.item.effectiveAmount).toBe('3000.00')
+    expect(
+      expAfterOmitLine.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineA)
+        .allocatedAmount,
+    ).toBe('1500.00')
+    expect(
+      expAfterOmitLine.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineB)
+        .allocatedAmount,
+    ).toBe('1500.00')
 
     // Exceeding Line A's 1500 share (trying 2000 on 3000 shared freight) -> 400 (NEVER spill onto Line B!)
     await request(adminApp)

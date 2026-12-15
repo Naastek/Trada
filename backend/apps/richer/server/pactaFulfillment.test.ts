@@ -3739,11 +3739,8 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     expect(arItems.map((i) => i.sourceId)).toEqual(['cai-carrier-p9'])
     expect(arItems[0]!.billableAmount).toBe('1600.00')
 
-    // Remove the synthetic sale-dec item before checking pure P0 #9 numbers (12000 sales, 2000 base + 1600 claim = 3600 profit)
-    await pool.query(`UPDATE executions SET variance_resolved_amount_item_id = NULL WHERE id = $1`, [execAug.id])
-    await pool.query(`DELETE FROM contract_amount_items WHERE id = 'cai-sale-dec-orig'`)
-
-    // P0 #9: reportingSummary grouped portfolio margin & marginTrend MUST equal total estimatedContributionMarginAmount = 3600.00!
+    // Final #4 & P0 #9: Keep BOTH 'cai-sale-dec-orig' (reflected sale decrease_receivable 3000.00) AND 'cai-carrier-p9' (1600.00)
+    // active simultaneously! reportingSummary MUST filter out the already-reflected 3000.00 so margin stays strictly 3600.00 (NEVER 600.00!)
     const summaryAug = await repo.reportingSummary(admin, { dealId, month: '2026-08' })
     expect(summaryAug.estimatedRevenueAmount).toBe('12000.00')
     expect(summaryAug.estimatedContributionMarginAmount).toBe('3600.00')
@@ -3752,13 +3749,69 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     expect(portfolioMarginSum).toBe(3600)
     expect(trendMarginSum).toBe(3600)
 
-    // P0 #7: Freight actual 1000 in 2026-08, standalone claim deduction offset 400 in 2026-09!
+    // Final #5: Ungrouped standalone carrier claim (deal_id = NULL, execution_id = NULL, 500.00 CNY) MUST enter an explicit
+    // ungrouped portfolio row so sum(portfolio.contributionMarginAmount) === estimatedContributionMarginAmount (3600 + 500 = 4100.00)!
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-ungrouped-cny', NULL, 'car-1', 'own-1', NULL, NULL, NULL,
+         'compensation', 'increase_receivable', 500.00, 'CNY', '2026-08-06', '2026-08-22',
+         'confirmed', '无业务归属独立物流赔款500CNY', '', 'admin-1'
+       )`,
+    )
+    const summaryAugGlobalCny = await repo.reportingSummary(admin, { month: '2026-08' })
+    expect(summaryAugGlobalCny.currency).toBe('CNY')
+    expect(summaryAugGlobalCny.estimatedContributionMarginAmount).toBe('4100.00')
+    const ungroupedRow = summaryAugGlobalCny.portfolio.find((r) => r.dealId === '__ungrouped_carrier_claims__')
+    expect(ungroupedRow).toBeTruthy()
+    expect(ungroupedRow!.code).toBe('UNGROUPED-CLAIM')
+    expect(ungroupedRow!.contributionMarginAmount).toBe('500.00')
+    const globalPortfolioSum = summaryAugGlobalCny.portfolio.reduce((acc, r) => acc + Number(r.contributionMarginAmount), 0)
+    expect(globalPortfolioSum).toBe(4100)
+
+    // Final #5 (multi-currency marginTrend isolation): Add a USD carrier claim (200.00 USD on 2026-08-05) even linked to
+    // the CNY execution — marginTrend MUST isolate by (occurredOn, currency) and NEVER add USD into CNY!
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-usd', NULL, 'car-1', 'own-1', $1, $2, $3,
+         'compensation', 'increase_receivable', 200.00, 'USD', '2026-08-05', '2026-08-25',
+         'confirmed', '美元物流赔款200USD', '', 'admin-1'
+       )`,
+      [dealId, bAug.lineIds[0], execAug.id],
+    )
+    const summaryAugMixed = await repo.reportingSummary(admin, { month: '2026-08' })
+    expect(summaryAugMixed.currency).toBe('MIXED')
+    expect(summaryAugMixed.estimatedContributionMarginAmount).toBeNull()
+    const cnyTrendSum = summaryAugMixed.marginTrend
+      .filter((pt) => pt.currency === 'CNY')
+      .reduce((acc, pt) => acc + Number(pt.contributionMarginAmount), 0)
+    const usdTrendPoints = summaryAugMixed.marginTrend.filter((pt) => pt.currency === 'USD')
+    expect(cnyTrendSum).toBe(4100) // NEVER 4300!
+    expect(usdTrendPoints).toEqual([
+      expect.objectContaining({
+        date: '2026-08-05',
+        currency: 'USD',
+        contributionMarginAmount: '200.00',
+      }),
+    ])
+    // Clean up temporary global ungrouped/USD claims so the CNY deal-scoped verifiedProfit assertions below remain crisp
+    await pool.query(`DELETE FROM contract_amount_items WHERE id IN ('cai-carrier-ungrouped-cny', 'cai-carrier-usd')`)
+
+    // P0 #7 & Final #3: Freight item with explicit Aug period (period_start/end = 2026-08-01..31),
+    // actual 1000 in 2026-08, standalone claim deduction offset 400 in 2026-09!
     await pool.query(
       `INSERT INTO other_cost_items (
          id, deal_id, cost_type, label, currency, allocation_scope, borne_by,
-         own_entity_id, payee_party_id, gross_amount, expected_payment_date, notes, created_by_auth_user_id
+         own_entity_id, payee_party_id, gross_amount, period_start, period_end, expected_payment_date, notes, created_by_auth_user_id
        ) VALUES ('cost-cross-month', $1, 'freight', '8月冷链运费', 'CNY', 'contract_only', 'company',
-                 'own-1', 'car-1', 600.00, '2026-08-25', '', 'admin-1')`,
+                 'own-1', 'car-1', 600.00, '2026-08-01', '2026-08-31', '2026-08-25', '', 'admin-1')`,
       [dealId],
     )
     await pool.query(
@@ -3821,15 +3874,21 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     }
     const dealObj = contribData.deals.find((d) => d.id === dealId)!
 
-    // P0 #9 (estimated mode): 2026-08 sales MUST remain 12000.00 (NEVER 13600.00!), profit = 2000 - 1000 + 1600 = 2600.00
+    // P0 #9 & Final #4 (estimated mode): WITH reflected sale decrease_receivable (3000.00) still in DB,
+    // 2026-08 sales MUST remain 12000.00 (NEVER 9000.00 or 13600.00!) and profit = 2000 - 1000 + 1600 = 2600.00 (NEVER -400.00!)
     const estAug = buildContributionReport(contribData, { mode: 'estimated', dimension: 'deal', month: '2026-08', dealId }, 'global')
     expect(estAug.buckets[0]!.totalSalesAmount).toBe('12000.00')
     expect(estAug.buckets[0]!.totalProfitAmount).toBe('2600.00')
 
-    // P0 #8 & #9 (verified mode for 2026-08): confirmed standalone carrier claim without item-level evidenceDocumentId
-    // is NOT permanently deadlocked, ONLY allows profit_increase (rejects sales_adjustment), STILL requires component evidence doc!
+    // P0 #8, #9, Final #3 & Final #4 (verified mode for 2026-08):
+    // - Freight candidate MUST be strictly 1000.00 (NEVER 600.00 — September -400 offset MUST NOT be pulled into August!)
+    // - Adjustments MUST filter out reflected 'cai-sale-dec-orig' (3000.00) and ONLY list 'cai-carrier-p9' (1600.00)!
     const reviewAug = buildVerifiedProfitReview({ deal: dealObj, currency: 'CNY', executions: [execAug] }, contribData, '2026-08')
     expect(reviewAug.canSubmit).toBe(true)
+    const augFreightCand = reviewAug.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(augFreightCand.sourceIds).toEqual(['oce-aug-act'])
+    expect(augFreightCand.amount).toBe('1000.00')
+    expect(reviewAug.components.adjustments.items.map((i) => i.id)).toEqual(['cai-carrier-p9'])
     const carrierAdjItem = reviewAug.components.adjustments.items.find((i) => i.id === 'cai-carrier-p9')!
     expect(carrierAdjItem.allowedTreatments).toEqual(['profit_increase'])
 
@@ -3947,5 +4006,67 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     )
     expect(verifiedSepReport.buckets[0]!.totalSalesAmount).toBe('15000.00')
     expect(verifiedSepReport.buckets[0]!.totalProfitAmount).toBe('5400.00') // 15000 - 10000 - (-400) = 5400.00!
+
+    // Final #3 (0-execution pure adjustment month): September with ZERO executions MUST still pass verified profit review,
+    // allow declaration creation, report freight = -400.00 (Aug 1000 + Sep -400 = 600 total, ZERO double count!), and credit +400.00 profit!
+    const zeroExecSepData = {
+      ...contribData,
+      executions: contribData.executions.filter((row) => row.execution.id !== execSep.id),
+      settlements: contribData.settlements.filter((sp) => sp.id !== 'sp-ar-sep' && sp.id !== 'sp-ap-sep'),
+    }
+    const reviewZeroExecSep = buildVerifiedProfitReview(
+      { deal: dealObj, currency: 'CNY', executions: [] },
+      zeroExecSepData,
+      '2026-09',
+    )
+    expect(reviewZeroExecSep.canSubmit).toBe(true)
+    expect(reviewZeroExecSep.blockers).toEqual([])
+    const zeroExecFreightCand = reviewZeroExecSep.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(zeroExecFreightCand.sourceIds).toEqual(['oce-sep-claim'])
+    expect(zeroExecFreightCand.amount).toBe('-400.00')
+
+    const verifiedZeroExecSepComponents = prepareVerifiedProfitComponents(
+      { deal: dealObj, currency: 'CNY', executions: [] },
+      zeroExecSepData,
+      {
+        month: '2026-09',
+        currency: 'CNY',
+        reason: '9月零执行纯运费索赔冲回核实',
+        evidenceDocumentIds: ['doc-freight-claim-sep'],
+        idempotencyKey: 'vp-sep-zero-exec',
+        components: {
+          freight: { state: 'verified_complete', source: 'other_costs', sourceIds: ['oce-sep-claim'], verificationBasis: '9月运费索赔扣减凭证', evidenceDocumentIds: ['doc-freight-claim-sep'] },
+          directCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          otherCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          adjustments: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [], decisions: [] },
+          specialLoss: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+        },
+      },
+    )
+    const verifiedZeroExecSepReport = buildContributionReport(
+      {
+        ...zeroExecSepData,
+        declarations: [
+          {
+            id: 'decl-sep-zero-exec',
+            dealId,
+            month: '2026-09',
+            currency: 'CNY',
+            revision: 1,
+            components: verifiedZeroExecSepComponents,
+            reason: '9月零执行纯调整核实',
+            evidenceDocumentIds: ['doc-freight-claim-sep'],
+            createdByAuthUserId: 'admin-1',
+            idempotencyKey: 'vp-sep-zero-exec',
+            inputHash: 'h-sep-zero',
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { mode: 'verified', dimension: 'deal', month: '2026-09', dealId },
+      'global',
+    )
+    expect(verifiedZeroExecSepReport.buckets[0]!.totalSalesAmount).toBe('0.00')
+    expect(verifiedZeroExecSepReport.buckets[0]!.totalProfitAmount).toBe('400.00')
   })
 })

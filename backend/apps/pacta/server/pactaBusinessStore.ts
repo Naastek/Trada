@@ -2281,12 +2281,18 @@ export class PactaBusinessStore {
       throw new HttpError(400, '向物流承运商索赔仅允许「增加应收 / 追偿流入」方向，禁止反向应付')
     }
     const amount = requirePositiveDecimal(input.amount, '金额')
-    const rawCurrency =
-      input.currency !== undefined && input.currency !== null ? String(input.currency).trim().toUpperCase() : ''
+    const hasCurrencyInput = input.currency !== undefined && input.currency !== null
+    const rawCurrency = hasCurrencyInput ? String(input.currency).trim().toUpperCase() : ''
+    if (hasCurrencyInput && !rawCurrency) {
+      throw new HttpError(400, '币种不能为空，仅支持 CNY/USD/HKD/EUR')
+    }
     if (rawCurrency && !VALID_CURRENCIES.has(rawCurrency)) {
       throw new HttpError(400, '币种无效，仅支持 CNY/USD/HKD/EUR')
     }
-    const currency = rawCurrency || 'CNY'
+    if (isCarrierClaim && !rawCurrency) {
+      throw new HttpError(400, '向物流承运商索赔时必须明确币种（CNY/USD/HKD/EUR）')
+    }
+    let currency = rawCurrency
     const occurredOn = requireDate(input.occurredOn, '发生日期')
     const expectedPaymentDate = optionalDate(input.expectedPaymentDate, '预计收付日')
     if (input.status !== undefined && input.status !== null && String(input.status).trim() !== '' && !VALID_AMOUNT_STATUSES.has(String(input.status).trim())) {
@@ -2389,7 +2395,7 @@ export class PactaBusinessStore {
           purchaseContractId: execMeta.purchase_contract_id,
           saleContractId: execMeta.sale_contract_id,
           executionDate: execDateStr,
-          currency: execMeta.currency ?? currency,
+          currency: execMeta.currency ?? (currency || 'CNY'),
         })
         if (execLocked) {
           throw new HttpError(409, '该执行记录已进入财务对账、结算确认或月度利润核实锁定，禁止新增货损/差额记录')
@@ -2513,12 +2519,14 @@ export class PactaBusinessStore {
                 legal_id: string | null
                 deal_id: string | null
                 own_entity_id: string | null
+                contract_currency: string | null
                 folio_group_id: string | null
                 deal_group_id: string | null
                 party_group_id: string | null
               }
             >(
               `SELECT lc.id AS legal_id, lc.deal_id, lc.own_entity_id,
+                      COALESCE(lc.currency, fc.currency) AS contract_currency,
                       fc.customer_group_id AS folio_group_id,
                       td.customer_group_id AS deal_group_id,
                       p.customer_group_id AS party_group_id
@@ -2530,16 +2538,16 @@ export class PactaBusinessStore {
                LIMIT 1`,
               [rawContractId],
             )
-            .catch(() => ({ rows: [] as Array<QueryResultRow & { legal_id: string | null; deal_id: string | null; own_entity_id: string | null; folio_group_id: string | null; deal_group_id: string | null; party_group_id: string | null }> }))
+            .catch(() => ({ rows: [] as Array<QueryResultRow & { legal_id: string | null; deal_id: string | null; own_entity_id: string | null; contract_currency: string | null; folio_group_id: string | null; deal_group_id: string | null; party_group_id: string | null }> }))
         ).rows[0]
         const folioFallbackRow = !contractScopeRow
           ? (
               await client
-                .query<QueryResultRow & { customer_group_id: string | null }>(
-                  `SELECT customer_group_id FROM folio.contracts WHERE id = $1 LIMIT 1`,
+                .query<QueryResultRow & { customer_group_id: string | null; currency: string | null }>(
+                  `SELECT customer_group_id, currency FROM folio.contracts WHERE id = $1 LIMIT 1`,
                   [rawContractId],
                 )
-                .catch(() => ({ rows: [] as Array<QueryResultRow & { customer_group_id: string | null }> }))
+                .catch(() => ({ rows: [] as Array<QueryResultRow & { customer_group_id: string | null; currency: string | null }> }))
             ).rows[0]
           : undefined
         const effectiveContractGroup =
@@ -2551,6 +2559,14 @@ export class PactaBusinessStore {
           )
         if (!this.store.canActorAccessCustomerGroup(actor, effectiveContractGroup)) {
           throw new HttpError(403, '无权向该客户集团的合同登记差额与扣款')
+        }
+
+        if (!currency) {
+          const inherited = (contractScopeRow?.contract_currency ?? folioFallbackRow?.currency ?? '').trim().toUpperCase()
+          if (!inherited || !VALID_CURRENCIES.has(inherited)) {
+            throw new HttpError(400, '关联合同缺少有效币种，请明确填写币种（CNY/USD/HKD/EUR）')
+          }
+          currency = inherited
         }
 
         const lc = await ensureRicherLegalContractRow(client, rawContractId, actor.authUserId)
