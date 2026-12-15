@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Lock, RotateCcw } from 'lucide-react'
 import { Button, SegmentedControl } from '@trada/ui/controls'
-import { ScrollArea } from '@trada/ui/scrollArea'
-import type { LineageNodeRect } from '../edgeGeometry'
 import {
   computeReachableSubgraph,
   computeSandboxChain,
@@ -28,12 +26,13 @@ import type {
   SandboxSourceApp,
   SandboxState,
   WorkflowId,
+  WorkflowNodeData,
   WorkflowRoleLens,
+  WorkflowStageColumn,
   WorkflowTrackRow,
 } from '../types'
-import { FlowNodeCard } from './FlowNodeCard'
-import { FlowNodeDrawer } from './FlowNodeDrawer'
-import { LineageEdgeLayer } from './LineageEdgeLayer'
+import { FlowNodeCard, FlowNodeRailCard, FlowNodeSiblingStrip } from './FlowNodeCard'
+import { FlowNodeInspector } from './FlowNodeInspector'
 import '../styles.css'
 
 export interface WorkflowDataflowPageProps {
@@ -58,9 +57,36 @@ const ROLE_LENS_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string 
   { value: 'finance', label: '财务' },
 ]
 
-const TRACK_ROW_ORDER: readonly WorkflowTrackRow[] = ['upper', 'main', 'lower']
+const TRACK_ROW_RANK: Record<WorkflowTrackRow, number> = {
+  upper: 0,
+  main: 1,
+  lower: 2,
+}
 
 const BASELINE_CHAIN = computeSandboxChain(createDefaultSandboxState())
+
+interface StageColumnGroup {
+  stage: WorkflowStageColumn
+  stageNo: string
+  stageName: string
+  nodes: readonly WorkflowNodeData[]
+  leadNodeId: FlowNodeId | null
+  hasLockedNode: boolean
+}
+
+function parseStageLabel(label: string, col: number): { stageNo: string; stageName: string } {
+  const match = label.match(/^(\d+)\s+(.+)$/)
+  if (match) {
+    return { stageNo: match[1]!, stageName: match[2]! }
+  }
+  return { stageNo: String(col).padStart(2, '0'), stageName: label }
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
 
 export function WorkflowDataflowPage({
   flowId = 'global',
@@ -84,11 +110,6 @@ export function WorkflowDataflowPage({
     Partial<Record<EngineNodeKey, string>>
   >({})
 
-  const canvasRef = useRef<HTMLDivElement | null>(null)
-  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
-  const [nodeRects, setNodeRects] = useState<Map<string, LineageNodeRect>>(() => new Map())
-
-  // 同步外部受控路由变化（popstate / 左侧托盘切换工作流）
   useEffect(() => {
     setRoleLens(initialRoleLens)
   }, [initialRoleLens])
@@ -109,14 +130,38 @@ export function WorkflowDataflowPage({
     [flowId, sandboxState, chain],
   )
   const isModified = useMemo(() => isSandboxStateModified(sandboxState), [sandboxState])
-
-  // 动态按需轨道：仅生成当前工作流实际用到的行轨，绝不渲染空行
-  const activeTrackRows = useMemo(
-    () => TRACK_ROW_ORDER.filter((row) => nodes.some((node) => node.trackRow === row)),
-    [nodes],
-  )
-
   const hasSupportNodes = useMemo(() => nodes.some((node) => node.isSupport), [nodes])
+
+  const stageGroups = useMemo<readonly StageColumnGroup[]>(() => {
+    return workflow.stages.map((stage) => {
+      const stageNodes = nodes
+        .filter((item) => item.col === stage.col)
+        .sort((a, b) => TRACK_ROW_RANK[a.trackRow] - TRACK_ROW_RANK[b.trackRow])
+      const leadNode = stageNodes.find((item) => !item.isSupport) ?? stageNodes[0] ?? null
+      const { stageNo, stageName } = parseStageLabel(stage.label, stage.col)
+      const hasLockedNode = stageNodes.some((item) => {
+        if (!item.locked) return false
+        if (roleLens === 'all') return true
+        return item.perspectives[roleLens].state !== 'masked'
+      })
+      return {
+        stage,
+        stageNo,
+        stageName,
+        nodes: stageNodes,
+        leadNodeId: leadNode?.id ?? null,
+        hasLockedNode,
+      }
+    })
+  }, [workflow.stages, nodes, roleLens])
+
+  // 单一事实源：由 selectedNodeId 派生聚焦模式与当前聚焦阶段列，杜绝状态漂移
+  const selectedNode = useMemo(
+    () => (selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null),
+    [nodes, selectedNodeId],
+  )
+  const viewMode: 'overview' | 'focus' = selectedNode ? 'focus' : 'overview'
+  const focusedCol = selectedNode ? selectedNode.col : null
 
   const syncUrlState = useCallback(
     (nextLens: WorkflowRoleLens, nextNode: FlowNodeId | null) => {
@@ -136,20 +181,64 @@ export function WorkflowDataflowPage({
   const handleSelectNode = useCallback(
     (nodeId: FlowNodeId) => {
       setSelectedNodeId(nodeId)
+      setHoveredNodeId(null)
       syncUrlState(roleLens, nodeId)
     },
     [roleLens, syncUrlState],
   )
 
-  const handleCloseDrawer = useCallback(() => {
+  const handleExitFocus = useCallback(() => {
     setSelectedNodeId(null)
+    setHoveredNodeId(null)
     syncUrlState(roleLens, null)
   }, [roleLens, syncUrlState])
 
-  const selectedNode = useMemo(
-    () => (selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null),
-    [nodes, selectedNodeId],
+  const handleFocusStage = useCallback(
+    (col: number) => {
+      const targetGroup = stageGroups.find((g) => g.stage.col === col)
+      if (!targetGroup?.leadNodeId) return
+      handleSelectNode(targetGroup.leadNodeId)
+    },
+    [stageGroups, handleSelectNode],
   )
+
+  const handleToggleViewMode = useCallback(() => {
+    if (viewMode === 'focus') {
+      handleExitFocus()
+      return
+    }
+    const firstLead = stageGroups.find((g) => g.leadNodeId)?.leadNodeId
+    if (firstLead) handleSelectNode(firstLead)
+  }, [viewMode, handleExitFocus, stageGroups, handleSelectNode])
+
+  // 键盘快捷键：1..N 聚焦对应阶段列，Esc 一键退回全览态
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isEditableKeyboardTarget(event.target)) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+
+      if (event.key === 'Escape') {
+        if (document.querySelector('[role="dialog"], [role="menu"]')) return
+        if (selectedNodeId !== null) {
+          event.preventDefault()
+          handleExitFocus()
+        }
+        return
+      }
+
+      const stageIndex = Number(event.key)
+      if (Number.isInteger(stageIndex) && stageIndex >= 1 && stageIndex <= stageGroups.length) {
+        event.preventDefault()
+        const targetGroup = stageGroups[stageIndex - 1]
+        if (targetGroup?.leadNodeId) {
+          handleSelectNode(targetGroup.leadNodeId)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [selectedNodeId, stageGroups, handleExitFocus, handleSelectNode])
 
   const commitStateUpdate = useCallback(
     (updater: (prev: SandboxState) => SandboxState, presetId?: string | null) => {
@@ -183,78 +272,29 @@ export function WorkflowDataflowPage({
     setActivePresetByEngineNode({})
   }, [])
 
-  const measureCanvas = useCallback(() => {
-    const container = canvasRef.current
-    if (!container) return
-    const containerRect = container.getBoundingClientRect()
-    const nextRects = new Map<string, LineageNodeRect>()
-    container.querySelectorAll<HTMLElement>('[data-node-id]').forEach((el) => {
-      const id = el.dataset.nodeId
-      if (!id) return
-      const rect = el.getBoundingClientRect()
-      const trackRow = el.dataset.trackRow as WorkflowTrackRow | undefined
-      nextRects.set(id, {
-        x: rect.left - containerRect.left,
-        y: rect.top - containerRect.top,
-        width: rect.width,
-        height: rect.height,
-        trackRow,
-      })
-    })
-    setCanvasSize({
-      width: Math.round(containerRect.width),
-      height: Math.round(containerRect.height),
-    })
-    setNodeRects(nextRects)
-  }, [])
-
-  useLayoutEffect(() => {
-    measureCanvas()
-    const container = canvasRef.current
-    if (!container) return undefined
-
-    let rafId = 0
-    const schedule = () => {
-      if (rafId) window.cancelAnimationFrame(rafId)
-      rafId = window.requestAnimationFrame(measureCanvas)
-    }
-
-    const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
-    observer?.observe(container)
-    window.addEventListener('resize', schedule)
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId)
-      observer?.disconnect()
-      window.removeEventListener('resize', schedule)
-    }
-  }, [measureCanvas, flowId, roleLens, chain, nodes])
-
-  const focusNodeId = hoveredNodeId ?? selectedNodeId
-  const subgraph = useMemo(
-    () => computeReachableSubgraph(focusNodeId, workflow.edges),
-    [focusNodeId, workflow.edges],
+  const hoverSubgraph = useMemo(
+    () => computeReachableSubgraph(hoveredNodeId, workflow.edges),
+    [hoveredNodeId, workflow.edges],
   )
   const selectedSubgraph = useMemo(
     () => computeReachableSubgraph(selectedNodeId, workflow.edges),
     [selectedNodeId, workflow.edges],
   )
 
-  const hasSpotlight = Boolean(focusNodeId)
+  const hasHoverSpotlight = Boolean(viewMode === 'overview' && hoveredNodeId)
   const returnTarget = resolveSandboxReturnTarget(fromSource)
   const effectiveCurrentApp = fromSource && fromSource !== 'overview' ? fromSource : null
-
-  const colCount = workflow.stages.length
-  const gridStyle = { '--wf-cols': String(colCount) } as CSSProperties
+  const colCount = stageGroups.length
 
   return (
     <div
       className="wf-page"
       data-testid="workflow-dataflow-page"
       data-flow-id={workflow.id}
+      data-view-mode={viewMode}
     >
       <main className="wf-main">
-        {/* 精简单行画布顶栏：左侧工作流名 + 仅该流涉及的 App 徽章组 | 右侧岗位视角 + 按需重置 */}
+        {/* 顶栏：左侧工作流标题 + 涉及应用徽章 + 全览/聚焦切换 | 右侧 5 岗位切换 + 重置 + 返回 */}
         <header className="wf-canvas-header" aria-label="工作流控制栏">
           <div className="wf-canvas-header__left">
             <h1 className="wf-canvas-header__title">{workflow.title}</h1>
@@ -273,6 +313,9 @@ export function WorkflowDataflowPage({
                 </span>
               ))}
             </div>
+            <Button variant="secondary" onClick={handleToggleViewMode}>
+              {viewMode === 'focus' ? '恢复全览' : '单阶段聚焦'}
+            </Button>
           </div>
 
           <div className="wf-canvas-header__right">
@@ -303,118 +346,181 @@ export function WorkflowDataflowPage({
           </div>
         </header>
 
-        {/* 100% 无泳道自由有向画布（Clean DAG）：<= 1023px 走 ScrollArea 横滑保持 SVG 不断裂 */}
-        <ScrollArea
-          className="wf-canvas-scroll"
-          viewportClassName="wf-canvas-viewport"
-          viewportProps={{ role: 'region', 'aria-label': `${workflow.title}拓扑画布` }}
-        >
-          <div
-            className={`wf-stage wf-stage--cols-${colCount}${workflow.hasTopRail ? ' wf-stage--has-top-rail' : ''}`}
-            ref={canvasRef}
-            style={gridStyle}
-          >
-            <LineageEdgeLayer
-              width={canvasSize.width}
-              height={canvasSize.height}
-              edges={workflow.edges}
-              rects={nodeRects}
-              activeNodeId={focusNodeId}
-              highlightedEdgeIds={subgraph.edgeIds}
-              lockActive={chain.topic5.isAnyLockActive}
-              idPrefix={`wf-edge-${workflow.id}`}
-            />
-
-            {/* 轻量阶段列头（与下方透明轨道严格同列对齐） */}
-            <div className="wf-stage-cols" aria-hidden="true">
-              {workflow.stages.map((stage) => (
-                <div className="wf-stage-col-label" key={stage.col}>
-                  {stage.label}
-                </div>
-              ))}
-            </div>
-
-            {/* 透明自适应 DAG 轨道网格（零横向泳道框，按需折叠未用行轨） */}
-            <div
-              className="wf-dag-grid"
-              data-testid="workflow-dag-grid"
-              data-track-rows={activeTrackRows.join(',')}
-            >
-              {activeTrackRows.map((trackRow) =>
-                workflow.stages.map((stage) => {
-                  const node = nodes.find(
-                    (item) => item.trackRow === trackRow && item.col === stage.col,
-                  )
-                  if (!node) {
-                    return (
-                      <div
-                        className="wf-dag-slot wf-dag-slot--empty"
-                        key={`${trackRow}-${stage.col}`}
-                        aria-hidden="true"
-                      />
-                    )
-                  }
-
-                  const highlighted = Boolean(focusNodeId && subgraph.nodeIds.has(node.id))
-                  const dimmed = hasSpotlight && !highlighted
-
-                  return (
-                    <div className="wf-dag-slot" key={`${trackRow}-${stage.col}`}>
-                      <FlowNodeCard
-                        node={node}
-                        roleLens={roleLens}
-                        selected={selectedNodeId === node.id}
-                        highlighted={highlighted}
-                        dimmed={dimmed}
-                        onSelect={handleSelectNode}
-                        onHoverChange={setHoveredNodeId}
-                      />
-                    </div>
-                  )
-                }),
-              )}
-            </div>
-
-            {/* 角落单行轻量图例 */}
-            <div className="wf-canvas-legend" aria-label="图例说明">
-              {hasSupportNodes ? (
+        {/* 次行图例与快捷键微条 */}
+        <div className="wf-legend-bar" aria-label="权限与状态图例">
+          <div className="wf-legend-items">
+            {hasSupportNodes ? (
+              <>
                 <span className="wf-legend-item wf-legend-item--support">
                   <span className="wf-legend-dash" aria-hidden="true" />
                   <span>资料底座 / 只读投影</span>
                 </span>
-              ) : null}
-              <span className="wf-legend-item wf-legend-item--operate">● 本岗操作</span>
-              <span className="wf-legend-item wf-legend-item--readonly">◐ 协同只读</span>
-              <span className="wf-legend-item wf-legend-item--masked">
-                <Lock size={11} aria-hidden="true" />
-                <span>零金额隔离 / 无权限</span>
-              </span>
-            </div>
+                <span className="wf-legend-sep" aria-hidden="true">·</span>
+              </>
+            ) : null}
+            <span className="wf-legend-item wf-legend-item--operate">● 本岗操作</span>
+            <span className="wf-legend-sep" aria-hidden="true">·</span>
+            <span className="wf-legend-item wf-legend-item--readonly">◐ 协同只读</span>
+            <span className="wf-legend-sep" aria-hidden="true">·</span>
+            <span className="wf-legend-item wf-legend-item--masked">
+              <Lock size={11} aria-hidden="true" />
+              <span>零金额隔离 / 无权限</span>
+            </span>
           </div>
-        </ScrollArea>
-      </main>
 
-      {/* 右侧按需滑出：岗位视野边界、规则算式与折叠试算器 */}
-      <FlowNodeDrawer
-        node={selectedNode}
-        allNodes={nodes}
-        directUpstream={selectedSubgraph.directUpstream}
-        directDownstream={selectedSubgraph.directDownstream}
-        roleLens={roleLens}
-        state={sandboxState}
-        chain={chain}
-        previousChain={previousChain}
-        changeTick={changeTick}
-        activePresetId={
-          selectedNode ? activePresetByEngineNode[selectedNode.engineNodeKey] ?? null : null
-        }
-        authorizedApps={authorizedApps}
-        currentApp={effectiveCurrentApp}
-        onClose={handleCloseDrawer}
-        onSelectNode={handleSelectNode}
-        onApplyPreset={handleApplyPreset}
-        onUpdateState={(updater) => commitStateUpdate(updater, null)}
-      />
+          <div className="wf-legend-meta">
+            {chain.topic5.isAnyLockActive ? (
+              <span className="wf-legend-status wf-legend-status--danger" data-testid="workflow-lock-banner">
+                财务反锁已激活（{chain.topic5.activeLockSources.length}锁）
+              </span>
+            ) : isModified ? (
+              <span className="wf-legend-status wf-legend-status--brand">
+                试算参数已联动
+              </span>
+            ) : null}
+            <span className="wf-legend-kbd-hint">
+              键 <kbd className="wf-kbd">1</kbd>–<kbd className="wf-kbd">{colCount}</kbd> 聚焦阶段 ·{' '}
+              <kbd className="wf-kbd">Esc</kbd> 全览
+            </span>
+          </div>
+        </div>
+
+        {/* 阶段列全览 ⇄ 单阶段原位聚焦展开画板（零右抽屉遮挡） */}
+        <section
+          className="wf-board"
+          data-testid="workflow-stage-board"
+          data-mode={viewMode}
+          data-cols={colCount}
+          data-focused-col={focusedCol ?? undefined}
+          aria-label={`${workflow.title}阶段列视图`}
+        >
+          {stageGroups.map((group) => {
+            const isFocusedCol = viewMode === 'focus' && focusedCol === group.stage.col
+            const isCondensedRail = viewMode === 'focus' && !isFocusedCol
+
+            return (
+              <section
+                key={group.stage.col}
+                className="wf-stage-col"
+                data-testid="workflow-stage-col"
+                data-stage-col={group.stage.col}
+                data-active={isFocusedCol ? 'true' : 'false'}
+                data-condensed={isCondensedRail ? 'true' : undefined}
+                data-has-lock={group.hasLockedNode ? 'true' : undefined}
+              >
+                <button
+                  type="button"
+                  className="wf-stage-col__hdr"
+                  aria-expanded={isFocusedCol}
+                  title={isFocusedCol ? '点击恢复全览' : `点击聚焦 ${group.stage.label}`}
+                  onClick={() => {
+                    if (isFocusedCol) handleExitFocus()
+                    else handleFocusStage(group.stage.col)
+                  }}
+                >
+                  <span className="wf-stage-col__title">
+                    <span className="wf-stage-num">{group.stageNo}</span>
+                    <span className="wf-stage-col__name">{group.stageName}</span>
+                    {isFocusedCol ? (
+                      <span className="wf-stage-focus-badge">当前聚焦</span>
+                    ) : null}
+                  </span>
+                  {isFocusedCol ? (
+                    <span className="wf-stage-col__action wf-stage-col__action--brand">
+                      恢复全览 (Esc)
+                    </span>
+                  ) : !isCondensedRail ? (
+                    <span
+                      className={`wf-stage-col__action${group.hasLockedNode ? ' wf-stage-col__action--danger' : ''}`}
+                    >
+                      {group.hasLockedNode ? '已反锁' : '聚焦 ↗'}
+                    </span>
+                  ) : null}
+                </button>
+
+                <div
+                  className="wf-stage-col__body"
+                  onClick={
+                    isCondensedRail
+                      ? () => handleFocusStage(group.stage.col)
+                      : undefined
+                  }
+                >
+                  {viewMode === 'overview' ? (
+                    group.nodes.map((node) => {
+                      const highlighted = Boolean(
+                        hasHoverSpotlight && hoverSubgraph.nodeIds.has(node.id),
+                      )
+                      const dimmed = hasHoverSpotlight && !highlighted
+                      return (
+                        <FlowNodeCard
+                          key={node.id}
+                          node={node}
+                          roleLens={roleLens}
+                          highlighted={highlighted}
+                          dimmed={dimmed}
+                          onSelect={handleSelectNode}
+                          onHoverChange={setHoveredNodeId}
+                        />
+                      )
+                    })
+                  ) : isCondensedRail ? (
+                    group.nodes.map((node) => {
+                      const connected =
+                        selectedSubgraph.directUpstream.includes(node.id) ||
+                        selectedSubgraph.directDownstream.includes(node.id)
+                      return (
+                        <FlowNodeRailCard
+                          key={node.id}
+                          node={node}
+                          roleLens={roleLens}
+                          connected={connected}
+                          onSelect={handleSelectNode}
+                        />
+                      )
+                    })
+                  ) : (
+                    <div className="wf-focus-stage-wrap">
+                      {group.nodes.map((node) =>
+                        selectedNode && node.id === selectedNode.id ? (
+                          <FlowNodeInspector
+                            key={node.id}
+                            node={selectedNode}
+                            allNodes={nodes}
+                            directUpstream={selectedSubgraph.directUpstream}
+                            directDownstream={selectedSubgraph.directDownstream}
+                            roleLens={roleLens}
+                            state={sandboxState}
+                            chain={chain}
+                            previousChain={previousChain}
+                            changeTick={changeTick}
+                            activePresetId={
+                              activePresetByEngineNode[selectedNode.engineNodeKey] ?? null
+                            }
+                            authorizedApps={authorizedApps}
+                            currentApp={effectiveCurrentApp}
+                            onBackOverview={handleExitFocus}
+                            onSelectNode={handleSelectNode}
+                            onApplyPreset={handleApplyPreset}
+                            onUpdateState={(updater) => commitStateUpdate(updater, null)}
+                          />
+                        ) : (
+                          <FlowNodeSiblingStrip
+                            key={node.id}
+                            node={node}
+                            roleLens={roleLens}
+                            onSelect={handleSelectNode}
+                          />
+                        ),
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )
+          })}
+        </section>
+      </main>
     </div>
   )
 }

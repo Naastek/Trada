@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, Lock } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
-import { SegmentedControl } from '@trada/ui/controls'
+import { Button, SegmentedControl } from '@trada/ui/controls'
 import { NumericField } from '@trada/ui/form'
 import { formatMoney, formatPercent, formatQuantity, MISSING_VALUE } from '@trada/ui/format'
-import { CollapsiblePanel, Drawer } from '@trada/ui/surfaces'
+import { CollapsiblePanel } from '@trada/ui/surfaces'
 import {
   BASE_CONTRACT_ONLY_COST_CNY,
   CASE_MASTER_DATA,
@@ -21,10 +21,11 @@ import type {
   WorkflowNodeData,
   WorkflowRoleLens,
 } from '../types'
+import { resolveNodeRoleView } from '../nodePresentation'
 import { DeltaPill, EquationSlip, WorkspaceActionList, type EquationSlipItem } from './SandboxPrimitives'
 
-export interface FlowNodeDrawerProps {
-  node: WorkflowNodeData | null
+export interface FlowNodeInspectorProps {
+  node: WorkflowNodeData
   allNodes: readonly WorkflowNodeData[]
   directUpstream: readonly FlowNodeId[]
   directDownstream: readonly FlowNodeId[]
@@ -36,13 +37,13 @@ export interface FlowNodeDrawerProps {
   activePresetId: string | null
   authorizedApps?: ReadonlySet<SandboxModuleKey> | null
   currentApp?: SandboxSourceApp | null
-  onClose: () => void
+  onBackOverview: () => void
   onSelectNode: (nodeId: FlowNodeId) => void
   onApplyPreset: (preset: NodeScenarioPreset) => void
   onUpdateState: (updater: (prev: SandboxState) => SandboxState) => void
 }
 
-const DRAWER_ROLE_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string }> = [
+const INSPECTOR_ROLE_OPTIONS: ReadonlyArray<{ value: WorkflowRoleLens; label: string }> = [
   { value: 'all', label: '全部岗位' },
   { value: 'sales', label: '业务员' },
   { value: 'supply', label: '计划供应链' },
@@ -67,7 +68,7 @@ function formatCartons(value: number | null): string {
   return value === null ? MISSING_VALUE : `${Math.round(value)} 箱`
 }
 
-export function FlowNodeDrawer({
+export function FlowNodeInspector({
   node,
   allNodes,
   directUpstream,
@@ -80,25 +81,23 @@ export function FlowNodeDrawer({
   activePresetId,
   authorizedApps = null,
   currentApp = null,
-  onClose,
+  onBackOverview,
   onSelectNode,
   onApplyPreset,
   onUpdateState,
-}: FlowNodeDrawerProps) {
+}: FlowNodeInspectorProps) {
   const [inspectLens, setInspectLens] = useState<WorkflowRoleLens>(roleLens)
 
   useEffect(() => {
     setInspectLens(roleLens)
-  }, [roleLens, node?.id])
+  }, [roleLens, node.id])
 
   const nodeById = new Map(allNodes.map((n) => [n.id, n]))
-  const presets = node ? NODE_SCENARIO_PRESETS[node.engineNodeKey] ?? [] : []
+  const presets = NODE_SCENARIO_PRESETS[node.engineNodeKey] ?? []
+  const roleView = resolveNodeRoleView(node, roleLens)
 
-  const activeVisibility = node
-    ? inspectLens === 'all'
-      ? node.allPerspective
-      : node.perspectives[inspectLens]
-    : null
+  const activeVisibility =
+    inspectLens === 'all' ? node.allPerspective : node.perspectives[inspectLens]
 
   const renderAlgorithmBody = (activeNode: WorkflowNodeData) => {
     const { planAmplify: pa, topic1: t1, topic2: t2, topic3: t3, topic4: t4, topic5: t5, topic6: t6 } = chain
@@ -489,9 +488,9 @@ export function FlowNodeDrawer({
               <table className="wf-mini-table" aria-label="同车订单整分分摊明细">
                 <thead>
                   <tr>
-                    <th>订单</th>
-                    <th className="wf-num">实收吨位</th>
-                    <th className="wf-num">全周期分摊</th>
+                    <th scope="col">订单</th>
+                    <th scope="col" className="wf-num">实收吨位</th>
+                    <th scope="col" className="wf-num">全周期分摊</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -527,7 +526,7 @@ export function FlowNodeDrawer({
               items={[
                 { id: 'n9-no', operator: '票', label: '发票代码 / 号码', value: '3100241130 / ...892145' },
                 { id: 'n9-parties', operator: '方', label: '销方 → 购方（含税号）', value: '广荟食品 → 华东烘焙' },
-                { id: 'n9-amt', operator: '🔒', label: '金额 / 税额 / 单价列', value: '物理零金额隔离', tone: 'muted' },
+                { id: 'n9-amt', operator: '锁', label: '金额 / 税额 / 单价列', value: '物理零金额隔离', tone: 'muted' },
                 {
                   id: 'n9-st',
                   operator: '=',
@@ -1095,167 +1094,202 @@ export function FlowNodeDrawer({
     }
   }
 
-  const tunerContent = node ? renderTunerControls(node) : null
+  const tunerContent = renderTunerControls(node)
+  const isLockedVisible = Boolean(node.locked && !roleView.isMasked)
 
   return (
-    <Drawer
-      open={node !== null}
-      onClose={onClose}
-      title={node ? node.title : '节点详情'}
-      side="right"
-      mobilePlacement="bottom"
-      width={540}
-      className="wf-node-drawer"
-      footer={
-        node ? (
-          <div className="wf-drawer-footer">
-            {node.workspaceNote ? <p className="wf-drawer-footer__note">{node.workspaceNote}</p> : null}
-            <WorkspaceActionList
-              actions={node.actions}
-              authorizedApps={authorizedApps}
-              currentApp={currentApp}
-              compact
-            />
-          </div>
-        ) : null
-      }
+    <article
+      className="wf-exp-node"
+      data-testid="workflow-node-inspector"
+      data-node-id={node.id}
+      data-engine-node={node.engineNodeKey}
+      data-app-key={node.appKey}
+      data-support={node.isSupport ? 'true' : undefined}
+      data-role-state={roleView.roleState}
+      data-locked={isLockedVisible ? 'true' : undefined}
+      aria-label={`${node.title} 原位展开面板`}
     >
-      {node && activeVisibility ? (
-        <div className="wf-drawer-body" data-testid="workflow-node-drawer">
-          {/* 1. 头部归属（在哪儿 · 谁来做 · 干什么）+ 归拢与拆分路径条 + 上下游可点击跳转芯片 */}
-          <div className="wf-drawer-head">
-            <div className="wf-drawer-head__badges">
-              <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
-              <span className="wf-drawer-module-path">{node.modulePath}</span>
-              {node.scaleBadge ? (
-                <span
-                  className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
-                >
-                  {node.scaleBadge}
-                </span>
-              ) : null}
-              {node.hasFormula ? <span className="wf-drawer-formula-pill">ƒ 含规则算式</span> : null}
-              {node.locked ? (
-                <span className="wf-drawer-lock-pill">
-                  <Lock size={11} aria-hidden="true" />
-                  <span>{node.lockReason ?? '受财务锁保护'}</span>
-                </span>
-              ) : null}
-            </div>
-            <div className="wf-drawer-guide">
-              <span className="wf-drawer-guide__actor">{node.actorRole}</span>
-              <span className="wf-drawer-guide__sep" aria-hidden="true">·</span>
-              <span className="wf-drawer-guide__action">{node.workAction}</span>
-            </div>
-            <div className="wf-rollup-bar" data-testid="workflow-rollup-path">
-              <span className="wf-rollup-bar__label">归拢与拆分路径</span>
-              <span className="wf-rollup-bar__text">{node.rollupPath}</span>
-            </div>
-            {(directUpstream.length > 0 || directDownstream.length > 0) ? (
-              <div className="wf-drawer-hops" aria-label="上下游跳转">
-                {directUpstream.map((upId) => {
-                  const up = nodeById.get(upId)
-                  if (!up) return null
-                  return (
-                    <button
-                      key={`up-${upId}`}
-                      type="button"
-                      className="wf-hop-chip"
-                      onClick={() => onSelectNode(upId)}
-                    >
-                      <ArrowDownLeft size={12} aria-hidden="true" />
-                      <span>上游 · {up.title}</span>
-                    </button>
-                  )
-                })}
-                {directDownstream.map((downId) => {
-                  const down = nodeById.get(downId)
-                  if (!down) return null
-                  return (
-                    <button
-                      key={`down-${downId}`}
-                      type="button"
-                      className="wf-hop-chip"
-                      onClick={() => onSelectNode(downId)}
-                    >
-                      <span>下游 · {down.title}</span>
-                      <ArrowUpRight size={12} aria-hidden="true" />
-                    </button>
-                  )
-                })}
-              </div>
+      {/* 1. 节点头：归属微标、实时流转值、标题与职责 */}
+      <div className="wf-exp-node__head">
+        <div className="wf-exp-node__meta">
+          <div className="wf-exp-node__badges">
+            <span className={`wf-app-pill wf-app-pill--${node.appKey}`}>{node.appBadge}</span>
+            {node.scaleBadge ? (
+              <span
+                className={`wf-node__scale wf-node__scale--${node.scaleBadge === '1→N' ? 'split' : 'rollup'}`}
+                data-testid="workflow-node-scale-badge"
+              >
+                {node.scaleBadge}
+              </span>
+            ) : null}
+            {node.hasFormula ? <span className="wf-exp-formula-pill">ƒ 含规则算式</span> : null}
+            {roleView.roleState === 'operate' ? (
+              <span className="wf-node__role-tag wf-node__role-tag--operate">● 本岗操作</span>
+            ) : roleView.roleState === 'readonly' ? (
+              <span className="wf-node__role-tag wf-node__role-tag--readonly">◐ 协同只读</span>
+            ) : roleView.roleState === 'masked' ? (
+              <span className="wf-node__role-tag wf-node__role-tag--masked">
+                <Lock size={10} aria-hidden="true" />
+                <span>{roleView.maskBadgeLabel}</span>
+              </span>
+            ) : null}
+            {isLockedVisible ? (
+              <span className="wf-exp-lock-pill">
+                <Lock size={11} aria-hidden="true" />
+                <span>已反锁 · {node.lockReason ?? '受财务锁保护'}</span>
+              </span>
             ) : null}
           </div>
+          <h3 className="wf-exp-node__title" data-testid="workflow-node-module">
+            {node.title}
+          </h3>
+          <div className="wf-exp-node__sub">
+            <span className="wf-exp-node__path">{node.modulePath}</span>
+            <span className="wf-exp-node__sep" aria-hidden="true">·</span>
+            <span data-testid="workflow-node-actor">{node.actorRole}</span>
+            <span className="wf-exp-node__sep" aria-hidden="true">·</span>
+            <span data-testid="workflow-node-action">{node.workAction}</span>
+          </div>
+        </div>
+        <div className="wf-exp-node__val-box">
+          <span className={`wf-exp-node__val wf-num${roleView.isMasked ? ' is-masked' : ''}`}>
+            {roleView.displayValue}
+          </span>
+          {!roleView.isMasked && node.deltaTag ? (
+            <span className={`wf-node__delta wf-node__delta--${node.deltaTone ?? 'ok'}`}>
+              {node.deltaTag}
+            </span>
+          ) : null}
+        </div>
+      </div>
 
-          {/* 2. 角色视野真值对照清单（两列紧凑清单） */}
-          <section className="wf-drawer-section" aria-label="角色视野对照">
-            <div className="wf-drawer-section__bar">
-              <h3>角色视野边界</h3>
-              <SegmentedControl<WorkflowRoleLens>
-                ariaLabel="对照角色视野"
-                value={inspectLens}
-                onChange={setInspectLens}
-                options={DRAWER_ROLE_OPTIONS}
-              />
-            </div>
-            <div className="wf-visibility-cols">
-              <div className="wf-visibility-col wf-visibility-col--ok">
-                <div className="wf-visibility-col__head">✓ 可见 / 可操作</div>
-                <ul>
-                  {activeVisibility.visibleItems.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-              <div className="wf-visibility-col wf-visibility-col--mask">
-                <div className="wf-visibility-col__head">
-                  <Lock size={11} aria-hidden="true" />
-                  <span>遮罩隔离 / 锁死边界</span>
-                </div>
-                <ul>
-                  {activeVisibility.maskedItems.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </section>
+      {/* 2. 归拢路径 + 上下游一键跳转芯片 */}
+      <div className="wf-rollup-bar" data-testid="workflow-rollup-path">
+        <span className="wf-rollup-bar__label">归拢与拆分路径</span>
+        <span className="wf-rollup-bar__text">{node.rollupPath}</span>
+      </div>
 
-          {/* 3. 数据流算法公式卡 + 情景胶囊 + 默认折叠的手动参数微调 */}
-          <section className="wf-drawer-section" aria-label="规则算式与情景试算">
-            {renderAlgorithmBody(node)}
-
-            {presets.length > 0 ? (
-              <div className="wf-scenario-bar" role="group" aria-label="一键情景试算">
-                {presets.map((preset) => {
-                  const active = activePresetId === preset.id
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={`wf-scenario-chip${active ? ' is-active' : ''}`}
-                      aria-pressed={active}
-                      onClick={() => onApplyPreset(preset)}
-                    >
-                      {preset.label}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-
-            {tunerContent ? (
-              <CollapsiblePanel
-                key={node.id}
-                title="动手微调参数 · 试算示例值"
-                defaultOpen={false}
+      {(directUpstream.length > 0 || directDownstream.length > 0) ? (
+        <div className="wf-exp-hops" aria-label="上下游跳转">
+          {directUpstream.map((upId) => {
+            const up = nodeById.get(upId)
+            if (!up) return null
+            return (
+              <button
+                key={`up-${upId}`}
+                type="button"
+                className="wf-hop-chip"
+                onClick={() => onSelectNode(upId)}
               >
-                {tunerContent}
-              </CollapsiblePanel>
-            ) : null}
-          </section>
+                <ArrowDownLeft size={12} aria-hidden="true" />
+                <span>上游 · {up.title}</span>
+              </button>
+            )
+          })}
+          {directDownstream.map((downId) => {
+            const down = nodeById.get(downId)
+            if (!down) return null
+            return (
+              <button
+                key={`down-${downId}`}
+                type="button"
+                className="wf-hop-chip"
+                onClick={() => onSelectNode(downId)}
+              >
+                <span>下游 · {down.title}</span>
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </button>
+            )
+          })}
         </div>
       ) : null}
-    </Drawer>
+
+      {/* 3. 角色视野两列对照清单 */}
+      <section className="wf-exp-section" aria-label="角色视野对照">
+        <div className="wf-exp-section__bar">
+          <h4>角色视野边界</h4>
+          <SegmentedControl<WorkflowRoleLens>
+            ariaLabel="对照角色视野"
+            value={inspectLens}
+            onChange={setInspectLens}
+            options={INSPECTOR_ROLE_OPTIONS}
+          />
+        </div>
+        <div className="wf-visibility-cols">
+          <div className="wf-visibility-col wf-visibility-col--ok">
+            <div className="wf-visibility-col__head">✓ 可见 / 可操作</div>
+            <ul>
+              {activeVisibility.visibleItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="wf-visibility-col wf-visibility-col--mask">
+            <div className="wf-visibility-col__head">
+              <Lock size={11} aria-hidden="true" />
+              <span>遮罩隔离 / 锁死边界</span>
+            </div>
+            <ul>
+              {activeVisibility.maskedItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. 实时算式条 + 情景预设芯片 + 行内微调 */}
+      <section className="wf-exp-section" aria-label="规则算式与情景试算">
+        {renderAlgorithmBody(node)}
+
+        {presets.length > 0 ? (
+          <div className="wf-scen-box">
+            <span className="wf-scen-box__label">情景试算开关（切换后左右收起信号轨实时联动）</span>
+            <div className="wf-scenario-bar" role="group" aria-label="一键情景试算">
+              {presets.map((preset) => {
+                const active = activePresetId === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`wf-scenario-chip${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => onApplyPreset(preset)}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {tunerContent ? (
+          <CollapsiblePanel
+            key={node.id}
+            title="动手微调参数 · 试算示例值"
+            defaultOpen={false}
+          >
+            {tunerContent}
+          </CollapsiblePanel>
+        ) : null}
+      </section>
+
+      {/* 5. 底部：权限感知工作区直达 + 恢复全览 */}
+      <footer className="wf-exp-foot">
+        <div className="wf-exp-foot__actions">
+          {node.workspaceNote ? <p className="wf-exp-foot__note">{node.workspaceNote}</p> : null}
+          <WorkspaceActionList
+            actions={node.actions}
+            authorizedApps={authorizedApps}
+            currentApp={currentApp}
+            compact
+          />
+        </div>
+        <Button variant="secondary" onClick={onBackOverview}>
+          恢复全览
+        </Button>
+      </footer>
+    </article>
   )
 }

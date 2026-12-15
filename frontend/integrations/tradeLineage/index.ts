@@ -3,15 +3,16 @@ export * from './sandboxLinks'
 export * from './sandboxEngine'
 export * from './sandboxPresets'
 export * from './workflowCatalog'
+export * from './nodePresentation'
 export {
-  computeLineageEdgePath,
-  measureTrackCorridors,
-  type LineageNodeRect,
-  type TrackCorridors,
-} from './edgeGeometry'
-export { FlowNodeCard, type FlowNodeCardProps } from './components/FlowNodeCard'
-export { FlowNodeDrawer, type FlowNodeDrawerProps } from './components/FlowNodeDrawer'
-export { LineageEdgeLayer, type LineageEdgeLayerProps } from './components/LineageEdgeLayer'
+  FlowNodeCard,
+  FlowNodeRailCard,
+  FlowNodeSiblingStrip,
+  type FlowNodeCardProps,
+  type FlowNodeRailCardProps,
+  type FlowNodeSiblingStripProps,
+} from './components/FlowNodeCard'
+export { FlowNodeInspector, type FlowNodeInspectorProps } from './components/FlowNodeInspector'
 export {
   WorkflowDataflowPage,
   type WorkflowDataflowPageProps,

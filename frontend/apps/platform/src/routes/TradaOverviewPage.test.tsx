@@ -110,14 +110,15 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
     expect(within(flowNav).getByRole('button', { name: '交票核销、锁单与毛利' })).toBeInTheDocument()
 
-    // Switching to a specialized workflow updates URL (?view=workflow&flow=cost_alloc) & clears unrelated drawer
+    // Switching to a specialized workflow updates URL (?view=workflow&flow=cost_alloc) & exits unrelated in-place focus
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G7"]')!)
-    expect(await screen.findByTestId('workflow-node-drawer')).toBeInTheDocument()
+    expect(await screen.findByTestId('workflow-node-inspector')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await user.click(within(flowNav).getByRole('button', { name: '运杂费登记与跨单分摊' }))
     expect(window.location.search).toBe('?view=workflow&flow=cost_alloc')
     expect(await screen.findByRole('heading', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.queryByTestId('workflow-node-drawer')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
     })
 
     await user.click(within(flowSidebar).getByRole('button', { name: '所有应用' }))
@@ -153,7 +154,10 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     const { unmount } = render(<App />)
 
     expect(await screen.findByTestId('workflow-dataflow-page')).toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: '业务费用登记' })).toBeInTheDocument()
+    const g7Inspector = await screen.findByTestId('workflow-node-inspector')
+    expect(g7Inspector).toHaveAttribute('data-node-id', 'G7')
+    expect(g7Inspector).toHaveAccessibleName('业务费用登记 原位展开面板')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/')
     expect(window.location.search).toBe('?view=workflow&node=G7')
     expect(document.title).toBe('Flow｜工作流')
@@ -164,7 +168,9 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     mockFetchForAdmin()
     render(<App />)
     expect(await screen.findByRole('heading', { name: '运杂费登记与跨单分摊' })).toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: '业务费用登记' })).toBeInTheDocument()
+    const e2Inspector = await screen.findByTestId('workflow-node-inspector')
+    expect(e2Inspector).toHaveAttribute('data-node-id', 'E2')
+    expect(e2Inspector).toHaveAccessibleName('业务费用登记 原位展开面板')
     expect(window.location.search).toBe('?view=workflow&flow=cost_alloc&node=E2')
   })
 

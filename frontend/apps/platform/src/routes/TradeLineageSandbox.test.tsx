@@ -15,13 +15,13 @@ import { render } from '../App.testHelpers'
 const FORBIDDEN_JARGON_PATTERN =
   /FormDesk|Calculator|Seal|用印|报价测算|利润测算|盈利测算|FE-|FG-|BC-|\bFE\b|\bFG\b|\bFC\b|\bFW\b|\bPD\b|\bPV\b|\bBC\b|\bPI\b|MWAC|POD|Hamilton|M:N|M2M|ISO\s*周|\b1B\b/
 
-describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidance cards, role lenses & drawer)', () => {
+describe('WorkflowDataflowPage (6 workflows, stage-column overview <-> in-place focus lanes, role lenses & live cascade)', () => {
   afterEach(() => {
     window.localStorage?.clear?.()
     vi.restoreAllMocks()
   })
 
-  it('renders global workflow with 0 horizontal lanes, 0 redundant stream pills, 11 4-layer guidance cards, and zero jargon', () => {
+  it('renders global workflow in 5-column overview mode with 11 4-layer cards, zero overlay drawer, and zero jargon', () => {
     render(
       <WorkflowDataflowPage
         flowId="global"
@@ -31,14 +31,20 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
     )
 
     const root = screen.getByTestId('workflow-dataflow-page')
+    expect(root).toHaveAttribute('data-view-mode', 'overview')
     expect(screen.getByRole('heading', { name: '全局业务总流程' })).toBeInTheDocument()
 
-    // Zero horizontal lane containers & zero legacy stream filter pills
+    // Zero legacy lane containers, zero overlay drawer, zero legacy stream filter pills
     expect(root.querySelectorAll('.wf-lanes, .wf-lane, [data-lane-id]')).toHaveLength(0)
-    expect(screen.queryByRole('button', { name: '全部流向' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '费用与分摊' })).not.toBeInTheDocument()
-    expect(screen.queryByTestId('workflow-node-drawer')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重置试算基准' })).not.toBeInTheDocument()
+
+    // 5 stage columns present in overview mode
+    const board = screen.getByTestId('workflow-stage-board')
+    expect(board).toHaveAttribute('data-mode', 'overview')
+    expect(board).toHaveAttribute('data-cols', '5')
+    expect(screen.getAllByTestId('workflow-stage-col')).toHaveLength(5)
 
     // Active apps badges for global = Folio, Pacta, Stoka, Richer
     const activeApps = within(screen.getByTestId('workflow-active-apps'))
@@ -64,53 +70,51 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
     expect(root.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
   })
 
-  it.each<
-    {
-      flowId: WorkflowId
-      expectedNodeCount: number
-      expectedApps: readonly string[]
-      forbiddenApps: readonly string[]
-      expectedTrackRows: string
-    }
-  >([
+  it.each<{
+    flowId: WorkflowId
+    expectedNodeCount: number
+    expectedStageCount: number
+    expectedApps: readonly string[]
+    forbiddenApps: readonly string[]
+  }>([
     {
       flowId: 'plan_supply',
       expectedNodeCount: 5,
+      expectedStageCount: 4,
       expectedApps: ['folio', 'stoka', 'pacta'],
       forbiddenApps: ['richer'],
-      expectedTrackRows: 'upper,main,lower',
     },
     {
       flowId: 'contract_alloc',
       expectedNodeCount: 5,
+      expectedStageCount: 4,
       expectedApps: ['folio', 'pacta', 'richer'],
       forbiddenApps: ['stoka'],
-      expectedTrackRows: 'main,lower',
     },
     {
       flowId: 'dispatch_receipt',
       expectedNodeCount: 5,
+      expectedStageCount: 4,
       expectedApps: ['folio', 'pacta', 'richer'],
       forbiddenApps: ['stoka'],
-      expectedTrackRows: 'upper,main,lower',
     },
     {
       flowId: 'cost_alloc',
       expectedNodeCount: 5,
+      expectedStageCount: 4,
       expectedApps: ['pacta', 'richer'],
       forbiddenApps: ['folio', 'stoka'],
-      expectedTrackRows: 'upper,main,lower',
     },
     {
       flowId: 'invoice_settle_margin',
       expectedNodeCount: 6,
+      expectedStageCount: 4,
       expectedApps: ['folio', 'pacta', 'richer'],
       forbiddenApps: ['stoka'],
-      expectedTrackRows: 'upper,main,lower',
     },
   ])(
-    'renders specialized workflow $flowId with strict app scoping, dynamic track rows, 0 lanes, and zero jargon',
-    ({ flowId, expectedNodeCount, expectedApps, forbiddenApps, expectedTrackRows }) => {
+    'renders specialized workflow $flowId with strict app scoping, stage columns, and zero jargon',
+    ({ flowId, expectedNodeCount, expectedStageCount, expectedApps, forbiddenApps }) => {
       const def = getWorkflowDefinition(flowId)
       render(
         <WorkflowDataflowPage
@@ -121,8 +125,7 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
 
       const root = screen.getByTestId('workflow-dataflow-page')
       expect(screen.getByRole('heading', { name: def.title })).toBeInTheDocument()
-      expect(root.querySelectorAll('.wf-lanes, .wf-lane, [data-lane-id]')).toHaveLength(0)
-      expect(screen.getByTestId('workflow-dag-grid')).toHaveAttribute('data-track-rows', expectedTrackRows)
+      expect(screen.getAllByTestId('workflow-stage-col')).toHaveLength(expectedStageCount)
 
       const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-node-id]'))
       expect(nodes).toHaveLength(expectedNodeCount)
@@ -150,7 +153,66 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
     },
   )
 
-  it('switches 5 role lenses in place with inline operate/readonly/masked badges', async () => {
+  it('expands a stage column in place on click with sibling strips and condensed signal rails, switches same-col & cross-col nodes, and exits via Esc or 恢复全览', async () => {
+    const user = userEvent.setup()
+    render(
+      <WorkflowDataflowPage
+        flowId="global"
+        authorizedApps={new Set<SandboxModuleKey>(ALL_SANDBOX_MODULES)}
+      />,
+    )
+
+    // Click G3 in Stage 2 (配货与排车) -> expands column 2 in place without any overlay dialog
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G3"]')!)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const board = screen.getByTestId('workflow-stage-board')
+    expect(board).toHaveAttribute('data-mode', 'focus')
+    expect(board).toHaveAttribute('data-focused-col', '2')
+
+    const stageCols = screen.getAllByTestId('workflow-stage-col')
+    expect(stageCols[1]).toHaveAttribute('data-active', 'true')
+    expect(stageCols[0]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[2]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[3]).toHaveAttribute('data-condensed', 'true')
+    expect(stageCols[4]).toHaveAttribute('data-condensed', 'true')
+
+    // Focused column shows G3 inspector + 2 sibling strips (G4 and G5)
+    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G3')
+    const siblings = screen.getAllByTestId('workflow-sibling-strip')
+    expect(siblings.map((el) => el.dataset.nodeId)).toEqual(['G4', 'G5'])
+
+    // Other 4 columns show 8 condensed signal rail micro-cards total (11 - 3 = 8)
+    expect(screen.getAllByTestId('workflow-rail-card')).toHaveLength(8)
+
+    // Click sibling strip G4 -> switches in-place within column 2
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G4"]')!)
+    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G4')
+    expect(board).toHaveAttribute('data-focused-col', '2')
+
+    // Click rail card G10 in column 5 -> switches focus cleanly to column 5
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G10"]')!)
+    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G10')
+    expect(board).toHaveAttribute('data-focused-col', '5')
+
+    // Keyboard shortcut '1' focuses column 1 (lead node G2)
+    await user.keyboard('1')
+    expect(screen.getByTestId('workflow-node-inspector')).toHaveAttribute('data-node-id', 'G2')
+    expect(board).toHaveAttribute('data-focused-col', '1')
+
+    // Keyboard Escape returns to multi-column overview
+    await user.keyboard('{Escape}')
+    expect(board).toHaveAttribute('data-mode', 'overview')
+    expect(screen.queryByTestId('workflow-node-inspector')).not.toBeInTheDocument()
+
+    // Topbar button enters focus, and 恢复全览 exits back to overview
+    await user.click(screen.getByRole('button', { name: '单阶段聚焦' }))
+    expect(board).toHaveAttribute('data-mode', 'focus')
+    await user.click(screen.getAllByRole('button', { name: '恢复全览' })[0]!)
+    expect(board).toHaveAttribute('data-mode', 'overview')
+  })
+
+  it('switches 5 role lenses in place with inline operate/readonly/masked badges and explicit — isolation', async () => {
     const user = userEvent.setup()
     render(
       <WorkflowDataflowPage
@@ -173,17 +235,23 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
     expect(g8).toHaveTextContent('原件仅本人可见')
     expect(g9).toHaveAttribute('data-role-state', 'masked')
     expect(g9).toHaveTextContent('零金额隔离')
+    expect(g9).toHaveTextContent('—')
     expect(g10).toHaveAttribute('data-role-state', 'masked')
     expect(g11).toHaveAttribute('data-role-state', 'masked')
 
-    // Switch to 制单与物流 lens
+    // Switch to 制单与物流 lens -> verify zero-amount isolation on financial nodes in both overview and focus rails
     await user.click(screen.getByRole('tab', { name: '制单与物流' }))
     expect(document.querySelector('[data-node-id="G4"]')).toHaveAttribute('data-role-state', 'operate')
     expect(document.querySelector('[data-node-id="G4"]')).toHaveTextContent('送货隐 /')
     expect(document.querySelector('[data-node-id="G7"]')).toHaveAttribute('data-role-state', 'masked')
+    expect(document.querySelector('[data-node-id="G11"]')).toHaveTextContent('零金额隔离 —')
+
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G4"]')!)
+    expect(document.querySelector('[data-node-id="G10"]')).toHaveTextContent('零金额隔离 —')
+    expect(document.querySelector('[data-node-id="G11"]')).toHaveTextContent('零金额隔离 —')
   })
 
-  it('opens on-demand right drawer on node click, cascades scenario presets, keeps null as —, and enforces zero-403 links', async () => {
+  it('cascades scenario presets and reverse financial locks live across collapsed signal rails, keeps null as —, and enforces zero-403 links', async () => {
     const user = userEvent.setup()
     render(
       <WorkflowDataflowPage
@@ -193,48 +261,58 @@ describe('WorkflowDataflowPage (6 workflows, lane-free clean DAG, 4-layer guidan
       />,
     )
 
-    // Click G6 (订单管理 › 订单台账) -> opens right drawer
+    // Click G6 (订单台账与签收) -> expands column 3 in place
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G6"]')!)
-    const drawer = await screen.findByTestId('workflow-node-drawer')
-    expect(within(drawer).getByTestId('workflow-rollup-path')).toHaveTextContent('签收归拢')
-    expect(within(drawer).getByText('✓ 可见 / 可操作')).toBeInTheDocument()
-    expect(within(drawer).getByText('遮罩隔离 / 锁死边界')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: '动手微调参数 · 试算示例值' })).toHaveAttribute(
+    const inspector = screen.getByTestId('workflow-node-inspector')
+    expect(within(inspector).getByTestId('workflow-rollup-path')).toHaveTextContent('签收归拢')
+    expect(within(inspector).getByText('✓ 可见 / 可操作')).toBeInTheDocument()
+    expect(within(inspector).getByText('遮罩隔离 / 锁死边界')).toBeInTheDocument()
+    expect(within(inspector).getByRole('button', { name: '动手微调参数 · 试算示例值' })).toHaveAttribute(
       'aria-expanded',
       'false',
     )
 
-    // Click 在途破损锁采 scenario -> cascades delta pill & reveals 重置试算基准 button
-    await user.click(within(drawer).getByRole('button', { name: '在途破损锁采' }))
-    expect(within(drawer).getAllByTestId('workflow-delta-pill').length).toBeGreaterThan(0)
+    // Trigger 在途破损锁采 -> updates G6 live AND updates collapsed signal rail G11 live
+    const g11Before = document.querySelector('[data-node-id="G11"]')?.textContent
+    await user.click(within(inspector).getByRole('button', { name: '在途破损锁采' }))
+    expect(within(inspector).getAllByTestId('workflow-delta-pill').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '重置试算基准' })).toBeInTheDocument()
-    expect(document.querySelector('[data-node-id="G6"]')).toHaveTextContent('少40')
+    expect(inspector).toHaveTextContent('少40')
+    expect(document.querySelector('[data-node-id="G11"]')?.textContent).not.toBe(g11Before)
 
-    // Hop to G11 (经营透视 · 配货与毛利看板) -> verify 3-level rollup & 外币未锁汇 melts to —
+    // Switch to G10 (对账核销与锁单) -> trigger 对账锁死改单 -> upstream condensed rail cards light up with 已反锁禁改
+    await user.click(document.querySelector<HTMLElement>('[data-node-id="G10"]')!)
+    const g10Inspector = screen.getByTestId('workflow-node-inspector')
+    await user.click(within(g10Inspector).getByRole('button', { name: '对账锁死改单' }))
+    expect(screen.getByTestId('workflow-lock-banner')).toHaveTextContent('财务反锁已激活')
+    expect(document.querySelector('[data-node-id="G2"]')).toHaveAttribute('data-locked', 'true')
+    expect(document.querySelector('[data-node-id="G4"]')).toHaveAttribute('data-locked', 'true')
+    expect(document.querySelector('[data-node-id="G6"]')).toHaveAttribute('data-locked', 'true')
+    expect(document.querySelector('[data-node-id="G7"]')).toHaveAttribute('data-locked', 'true')
+
+    // Switch to sibling G11 -> verify 外币未锁汇 melts to — & zero 403 Richer links for Pacta-only user
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G11"]')!)
-    const updatedDrawer = await screen.findByTestId('workflow-node-drawer')
-    expect(within(updatedDrawer).getByTestId('workflow-rollup-path')).toHaveTextContent('单笔订单毛利')
-    await user.click(within(updatedDrawer).getByRole('button', { name: '外币未锁汇' }))
-    expect(within(updatedDrawer).getByRole('alert')).toHaveTextContent('显示 —')
-    expect(document.querySelector('[data-node-id="G11"]')).toHaveTextContent('—')
+    const g11Inspector = screen.getByTestId('workflow-node-inspector')
+    expect(within(g11Inspector).getByTestId('workflow-rollup-path')).toHaveTextContent('单笔订单毛利')
+    await user.click(within(g11Inspector).getByRole('button', { name: '外币未锁汇' }))
+    expect(within(g11Inspector).getByRole('alert')).toHaveTextContent('显示 —')
+    expect(g11Inspector).toHaveTextContent('—')
+    expect(within(g11Inspector).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
+    expect(within(g11Inspector).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
 
-    // Pacta-only user sees readonly Richer owner note, zero 403 Richer links
-    const dialog = screen.getByRole('dialog', { name: '经营透视与毛利' })
-    expect(within(dialog).getByText(/由财务团队在 Richer 财务台处理/)).toBeInTheDocument()
-    expect(within(dialog).queryByRole('link', { name: /Richer/ })).not.toBeInTheDocument()
-
-    // Clicking G1 falls back to Pacta catalog link cleanly & shows zero FE/FG jargon
+    // Click G1 on rail -> falls back to Pacta catalog link cleanly & shows zero FE/FG jargon
     await user.click(document.querySelector<HTMLElement>('[data-node-id="G1"]')!)
-    const g1Dialog = screen.getByRole('dialog', { name: '共同基础资料' })
-    expect(g1Dialog.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
-    expect(within(g1Dialog).getByRole('link', { name: /Pacta 往来公司/ })).toHaveAttribute(
+    const g1Inspector = screen.getByTestId('workflow-node-inspector')
+    expect(g1Inspector.textContent ?? '').not.toMatch(FORBIDDEN_JARGON_PATTERN)
+    expect(within(g1Inspector).getByRole('link', { name: /Pacta 往来公司/ })).toHaveAttribute(
       'href',
       '/trada/pacta/?view=folio-counterparties',
     )
 
-    // Reset baseline hides 重置试算基准 again
+    // Reset baseline hides 重置试算基准 and clears financial lock banner
     await user.click(screen.getByRole('button', { name: '重置试算基准' }))
     expect(screen.queryByRole('button', { name: '重置试算基准' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('workflow-lock-banner')).not.toBeInTheDocument()
 
     expect(VALID_WORKFLOW_IDS).toHaveLength(6)
   })
