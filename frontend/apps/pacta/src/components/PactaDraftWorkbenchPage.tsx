@@ -115,6 +115,7 @@ import type {
 } from '../types'
 import { PactaContractQuotaBar } from './PactaContractQuotaBar'
 import { PactaPasteAccordion, type AppliedPasteReceipt } from './PactaPasteAccordion'
+import { PactaWarehouseCombobox, type PactaWarehouseOption } from './PactaWarehouseCombobox'
 
 type QuickCreateEntityTarget = 'pickupServiceCompany' | 'deliveryServiceCompany' | 'upstreamCompany' | 'customer'
 type FulfillmentMode = 'direct' | 'stockpile' | 'outbound' | 'transfer'
@@ -136,12 +137,28 @@ const FULFILLMENT_MODE_OPTIONS: ReadonlyArray<{ value: FulfillmentMode; label: s
   { value: 'transfer', label: '移库调拨' },
 ]
 
+const SHIPPING_DATE_PRESETS: ReadonlyArray<{ offsetDays: number; label: string }> = [
+  { offsetDays: 0, label: '今天' },
+  { offsetDays: 1, label: '明天' },
+  { offsetDays: 2, label: '后天' },
+]
+
 const ARRIVAL_OFFSET_PRESETS: ReadonlyArray<{ days: number; label: string }> = [
   { days: 0, label: '当日' },
   { days: 1, label: '次日' },
   { days: 2, label: '+2天' },
   { days: 3, label: '+3天' },
 ]
+
+function getLocalDateString(offsetDays = 0): string {
+  const date = new Date()
+  date.setHours(12, 0, 0, 0)
+  date.setDate(date.getDate() + offsetDays)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
 
 interface PersistedPactaDraftSession {
   version: 1
@@ -328,6 +345,7 @@ export function PactaDraftWorkbenchPage({
   const [mergeBatchIds, setMergeBatchIds] = useState<string[]>([])
   const [rawInputs, setRawInputs] = useState<string[]>(() => createEmptyRawInputs())
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
+  const [multiPasteSlotCount, setMultiPasteSlotCount] = useState(2)
   const [isPasteOpen, setIsPasteOpen] = useState(false)
   const [appliedPasteReceipt, setAppliedPasteReceipt] = useState<AppliedPasteReceipt | null>(null)
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
@@ -515,6 +533,7 @@ export function PactaDraftWorkbenchPage({
           setFulfillmentMode(nextMode)
           setActivePreviewSide(nextMode === 'stockpile' ? 'pickup' : nextMode === 'outbound' ? 'delivery' : 'both')
           setRecognitionMode(hydrated.recognitionMode)
+          setMultiPasteSlotCount(2)
           setRawInputs(createEmptyRawInputs())
           setIsPasteOpen(false)
           setAppliedPasteReceipt(null)
@@ -543,6 +562,7 @@ export function PactaDraftWorkbenchPage({
       setActivePreviewSide('both')
       setRawInputs(createEmptyRawInputs())
       setRecognitionMode('single')
+      setMultiPasteSlotCount(2)
       setIsPasteOpen(false)
       setAppliedPasteReceipt(null)
       setSignatureLayers(createEmptySignatureLayers())
@@ -568,6 +588,7 @@ export function PactaDraftWorkbenchPage({
     setActivePreviewSide('both')
     setRawInputs(createEmptyRawInputs())
     setRecognitionMode('single')
+    setMultiPasteSlotCount(2)
     setIsPasteOpen(false)
     setAppliedPasteReceipt(null)
     setSignatureLayers(createEmptySignatureLayers())
@@ -776,8 +797,9 @@ export function PactaDraftWorkbenchPage({
     [docBootstrap, draft, effectiveSignatureLayers],
   )
 
+  const effectiveDateAnchor = draft.shippingDate || draft.pickupDate
   const arrivalOffsetDays =
-    draft.pickupDate && draft.arrivalDate ? readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate) : null
+    effectiveDateAnchor && draft.arrivalDate ? readArrivalOffsetDays(effectiveDateAnchor, draft.arrivalDate) : null
   const baseMissingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products)
   const missingFields = purchaseContractId
     ? baseMissingFields
@@ -847,56 +869,241 @@ export function PactaDraftWorkbenchPage({
     [docBootstrap.masterData.products],
   )
 
-  const selectableShipFromOptions = useMemo(
-    () =>
-      bootstrap.catalog.shipFromWarehouses.map((w) => ({
-        value: w.id,
-        label: w.region ? `${w.name}（${w.region}）` : w.name,
-      })),
-    [bootstrap.catalog.shipFromWarehouses],
-  )
-
   const selectedShipFromWarehouseId = useMemo(
-    () => bootstrap.catalog.shipFromWarehouses.find((w) => w.name === draft.pickupWarehouseName)?.id ?? '',
-    [bootstrap.catalog.shipFromWarehouses, draft.pickupWarehouseName],
+    () =>
+      bootstrap.catalog.shipFromWarehouses.find((w) => w.name === draft.pickupWarehouseName)?.id ??
+      bootstrap.catalog.locations.find((w) => w.name === draft.pickupWarehouseName)?.id ??
+      '',
+    [bootstrap.catalog.shipFromWarehouses, bootstrap.catalog.locations, draft.pickupWarehouseName],
   )
 
-  const availableCustomerWarehouses = useMemo(() => {
-    if (fulfillmentMode === 'stockpile' || fulfillmentMode === 'transfer') {
-      return bootstrap.catalog.shipFromWarehouses.length > 0
-        ? bootstrap.catalog.shipFromWarehouses
-        : bootstrap.catalog.receivingWarehouses
+  const selectedUpstreamEntityId = useMemo(() => {
+    const trimmed = draft.upstreamCompanyName.trim()
+    if (trimmed) {
+      const matched =
+        bootstrap.catalog.upstreamCompanies.find((u) => u.name === trimmed || u.shortName === trimmed) ??
+        bootstrap.catalog.entities.find((e) => e.name === trimmed || e.shortName === trimmed)
+      if (matched) return matched.id
     }
-    if (!draft.customerId) return bootstrap.catalog.receivingWarehouses
-    const matched = bootstrap.catalog.receivingWarehouses.filter(
-      (w) => w.entityIds.includes(draft.customerId) || w.entityIds.length === 0,
+    return purchaseContract?.counterpartyEntityIds[0] ?? ''
+  }, [draft.upstreamCompanyName, bootstrap.catalog.upstreamCompanies, bootstrap.catalog.entities, purchaseContract])
+
+  const pickupWarehouseOptions = useMemo<PactaWarehouseOption[]>(() => {
+    const isOwnStockMode = fulfillmentMode === 'outbound' || fulfillmentMode === 'transfer'
+    const ownEntityIds = new Set([
+      ...bootstrap.catalog.serviceCompanies.map((s) => s.id),
+      ...(purchaseContract?.ownEntityIds ?? []),
+    ])
+    const favorites = new Set(bootstrap.preferences?.favoriteWarehouseIds ?? [])
+    const contractDefault = purchaseContract ? resolveDefaultShipFromWarehouse(bootstrap, purchaseContract) : null
+    const contractOrderWarehouses = new Set(
+      (purchaseContract?.orders ?? [])
+        .map((o) => o.shipFromWarehouseName?.trim() || '')
+        .filter(Boolean),
     )
-    return matched.length > 0 ? matched : bootstrap.catalog.receivingWarehouses
-  }, [bootstrap.catalog.receivingWarehouses, bootstrap.catalog.shipFromWarehouses, draft.customerId, fulfillmentMode])
 
-  const selectableWarehouseOptions = useMemo(
-    () =>
-      availableCustomerWarehouses.map((w) => ({
-        value: w.id,
-        label: w.receiverAddress ? `${w.name}（${w.receiverAddress}）` : w.name,
-      })),
-    [availableCustomerWarehouses],
-  )
+    const pool: typeof bootstrap.catalog.locations = []
+    const seenIds = new Set<string>()
+    const seenNames = new Set<string>()
+    const pushUnique = (wh: (typeof bootstrap.catalog.locations)[number]) => {
+      const normName = wh.name.trim()
+      if (!normName || seenIds.has(wh.id) || seenNames.has(normName)) return
+      seenIds.add(wh.id)
+      seenNames.add(normName)
+      pool.push(wh)
+    }
 
-  const shipFromQuickCandidates = useMemo(
-    () =>
-      bootstrap.catalog.shipFromWarehouses
-        .filter((w) => w.name.trim() !== draft.pickupWarehouseName.trim())
-        .slice(0, 3),
-    [bootstrap.catalog.shipFromWarehouses, draft.pickupWarehouseName],
-  )
+    bootstrap.catalog.shipFromWarehouses.forEach(pushUnique)
+    if (selectedUpstreamEntityId) {
+      bootstrap.catalog.locations
+        .filter((loc) => loc.entityIds.includes(selectedUpstreamEntityId))
+        .forEach(pushUnique)
+    }
+    bootstrap.catalog.locations
+      .filter((loc) => loc.entityIds.some((id) => ownEntityIds.has(id)))
+      .forEach(pushUnique)
 
-  const receivingQuickCandidates = useMemo(() => {
-    const currentName = (draft.receiverWarehouseName || draft.destinationName).trim()
-    return availableCustomerWarehouses
-      .filter((w) => w.id !== draft.receiverWarehouseId && w.name.trim() !== currentName)
-      .slice(0, 3)
-  }, [availableCustomerWarehouses, draft.receiverWarehouseId, draft.receiverWarehouseName, draft.destinationName])
+    return pool
+      .map((wh, index) => {
+        const isContractDefault = Boolean(
+          (contractDefault && wh.id === contractDefault.id) || contractOrderWarehouses.has(wh.name.trim()),
+        )
+        const isOwnWarehouse =
+          wh.locationKind === 'xsy_port_warehouse' || wh.entityIds.some((id) => ownEntityIds.has(id))
+        const isUpstreamLinked = Boolean(selectedUpstreamEntityId && wh.entityIds.includes(selectedUpstreamEntityId))
+        const isFavorite = favorites.has(wh.id)
+
+        let rank = 50
+        let tag = '系统仓'
+        let tone: PactaWarehouseOption['tone'] = 'neutral'
+
+        if (isContractDefault) {
+          rank = 10
+          tag = '合同默认'
+          tone = 'brand'
+        } else if (isOwnStockMode && isOwnWarehouse) {
+          rank = 15
+          tag = '自有备库'
+          tone = 'brand'
+        } else if (isUpstreamLinked) {
+          rank = 20
+          tag = wh.locationKind === 'supplier_factory' ? '供应商仓' : '上游常用'
+          tone = 'ok'
+        } else if (isFavorite) {
+          rank = 30
+          tag = '常用仓'
+          tone = 'ok'
+        } else if (isOwnWarehouse) {
+          rank = 35
+          tag = wh.locationKind === 'xsy_port_warehouse' ? '自有备库' : '自有仓'
+          tone = 'neutral'
+        } else if (wh.locationKind === 'supplier_factory') {
+          rank = 40
+          tag = '供应商仓'
+          tone = 'neutral'
+        }
+
+        const regionMeta = wh.region && !wh.name.includes(wh.region) ? wh.region : ''
+        return {
+          rank,
+          index,
+          option: {
+            id: wh.id,
+            name: wh.name,
+            tag,
+            tone,
+            meta: regionMeta || undefined,
+            searchText: [wh.code, wh.region, wh.address].filter(Boolean).join(' '),
+          } satisfies PactaWarehouseOption,
+        }
+      })
+      .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+      .map((entry) => entry.option)
+  }, [
+    bootstrap,
+    fulfillmentMode,
+    purchaseContract,
+    selectedUpstreamEntityId,
+  ])
+
+  const receivingWarehouseOptions = useMemo<PactaWarehouseOption[]>(() => {
+    const isStockTargetMode = fulfillmentMode === 'stockpile' || fulfillmentMode === 'transfer'
+    const effectiveCustomerId = draft.customerId || effectiveSaleContract?.counterpartyEntityIds[0] || ''
+    const customerEntity = effectiveCustomerId
+      ? bootstrap.catalog.entities.find((e) => e.id === effectiveCustomerId)
+      : null
+    const customerGroupIds = new Set([
+      ...(customerEntity?.groupIds ?? []),
+      ...(effectiveSaleContract?.customerGroupId ? [effectiveSaleContract.customerGroupId] : []),
+    ])
+    const ownEntityIds = new Set([
+      ...bootstrap.catalog.serviceCompanies.map((s) => s.id),
+      ...(purchaseContract?.ownEntityIds ?? []),
+    ])
+    const favorites = new Set(bootstrap.preferences?.favoriteWarehouseIds ?? [])
+    const contractDefault =
+      !isStockTargetMode && effectiveCustomerId
+        ? resolveDefaultReceivingWarehouse(bootstrap, effectiveCustomerId)
+        : null
+    const contractOrderDests = new Set(
+      (effectiveSaleContract?.orders ?? [])
+        .map((o) => o.shipToLocationName?.trim() || '')
+        .filter(Boolean),
+    )
+
+    const pool: typeof bootstrap.catalog.locations = []
+    const seenIds = new Set<string>()
+    const seenNames = new Set<string>()
+    const pushUnique = (wh: (typeof bootstrap.catalog.locations)[number]) => {
+      const normName = wh.name.trim()
+      if (!normName || seenIds.has(wh.id) || seenNames.has(normName)) return
+      seenIds.add(wh.id)
+      seenNames.add(normName)
+      pool.push(wh)
+    }
+
+    if (isStockTargetMode) {
+      bootstrap.catalog.shipFromWarehouses.forEach(pushUnique)
+      bootstrap.catalog.receivingWarehouses.forEach(pushUnique)
+    } else {
+      bootstrap.catalog.receivingWarehouses.forEach(pushUnique)
+      if (effectiveCustomerId) {
+        bootstrap.catalog.locations
+          .filter((loc) => loc.entityIds.includes(effectiveCustomerId))
+          .forEach(pushUnique)
+      }
+    }
+
+    return pool
+      .map((wh, index) => {
+        const isOwnWarehouse =
+          wh.locationKind === 'xsy_port_warehouse' ||
+          wh.entityIds.some((id) => ownEntityIds.has(id)) ||
+          bootstrap.catalog.shipFromWarehouses.some((s) => s.id === wh.id)
+        const isContractDefault = Boolean(
+          !isStockTargetMode &&
+            ((contractDefault && wh.id === contractDefault.id) || contractOrderDests.has(wh.name.trim())),
+        )
+        const isCustomerLinked = Boolean(effectiveCustomerId && wh.entityIds.includes(effectiveCustomerId))
+        const isSameGroup = wh.groupIds.some((gid) => customerGroupIds.has(gid))
+        const isFavorite = favorites.has(wh.id)
+
+        let rank = 50
+        let tag = '系统仓'
+        let tone: PactaWarehouseOption['tone'] = 'neutral'
+
+        if (isStockTargetMode && isOwnWarehouse) {
+          rank = 10
+          tag = '自有备库'
+          tone = 'brand'
+        } else if (isContractDefault) {
+          rank = 10
+          tag = '合同默认'
+          tone = 'brand'
+        } else if (isCustomerLinked) {
+          rank = 20
+          tag = '客户常用'
+          tone = 'ok'
+        } else if (isSameGroup) {
+          rank = 25
+          tag = '同集团仓'
+          tone = 'ok'
+        } else if (isFavorite) {
+          rank = 30
+          tag = '常用仓'
+          tone = 'ok'
+        } else if (isOwnWarehouse) {
+          rank = 35
+          tag = '自有备库'
+          tone = 'neutral'
+        }
+
+        const metaParts = [
+          wh.region && !wh.name.includes(wh.region) ? wh.region : '',
+          wh.receiverName || '',
+        ].filter(Boolean)
+        return {
+          rank,
+          index,
+          option: {
+            id: wh.id,
+            name: wh.name,
+            tag,
+            tone,
+            meta: metaParts.length > 0 ? metaParts.join(' · ') : undefined,
+            searchText: [wh.code, wh.region, wh.address, wh.receiverName, wh.receiverAddress].filter(Boolean).join(' '),
+          } satisfies PactaWarehouseOption,
+        }
+      })
+      .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+      .map((entry) => entry.option)
+  }, [
+    bootstrap,
+    draft.customerId,
+    effectiveSaleContract,
+    fulfillmentMode,
+    purchaseContract,
+  ])
 
   const upstreamCompanyOptions = useMemo(() => {
     const list = bootstrap.catalog.upstreamCompanies.map((u) => ({
@@ -1030,8 +1237,21 @@ export function PactaDraftWorkbenchPage({
         next.arrivalDate = calculateArrivalDate(value, offsetToKeep)
       }
     }
-    if (field === 'arrivalDate' && typeof value === 'string' && current.pickupDate && value) {
-      setPreferredOffsetDays(readArrivalOffsetDays(current.pickupDate, value))
+    if (field === 'shippingDate' && typeof value === 'string') {
+      if (!current.pickupDate || current.pickupDate === current.shippingDate) {
+        next.pickupDate = value
+      }
+      if (value) {
+        const baseForOffset = current.shippingDate || current.pickupDate
+        const offsetToKeep =
+          baseForOffset && current.arrivalDate
+            ? readArrivalOffsetDays(baseForOffset, current.arrivalDate)
+            : preferredOffsetDays
+        next.arrivalDate = calculateArrivalDate(value, offsetToKeep)
+      }
+    }
+    if (field === 'arrivalDate' && typeof value === 'string' && (current.shippingDate || current.pickupDate) && value) {
+      setPreferredOffsetDays(readArrivalOffsetDays(current.shippingDate || current.pickupDate, value))
     }
     if (field === 'receiverWarehouseName' && typeof value === 'string') {
       next.destinationName = value
@@ -1295,8 +1515,17 @@ export function PactaDraftWorkbenchPage({
     setDraft(next)
   }
 
+  function findCatalogWarehouseById(warehouseId: string) {
+    return (
+      bootstrap.catalog.locations.find((w) => w.id === warehouseId) ??
+      bootstrap.catalog.shipFromWarehouses.find((w) => w.id === warehouseId) ??
+      bootstrap.catalog.receivingWarehouses.find((w) => w.id === warehouseId) ??
+      null
+    )
+  }
+
   function selectShipFromWarehouse(warehouseId: string) {
-    const wh = bootstrap.catalog.shipFromWarehouses.find((w) => w.id === warehouseId)
+    const wh = findCatalogWarehouseById(warehouseId)
     if (!wh) return
     const current = latestDraftRef.current
     const next = syncDraftFromLineItems(
@@ -1312,7 +1541,7 @@ export function PactaDraftWorkbenchPage({
   }
 
   function selectCustomerWarehouse(warehouseId: string) {
-    const wh = availableCustomerWarehouses.find((w) => w.id === warehouseId)
+    const wh = findCatalogWarehouseById(warehouseId)
     if (!wh) return
     const current = latestDraftRef.current
     const next = syncReceiverWarehouseFromMasterData(
@@ -1333,7 +1562,7 @@ export function PactaDraftWorkbenchPage({
   }
 
   function selectVehicleWarehouse(index: number, warehouseId: string) {
-    const wh = availableCustomerWarehouses.find((w) => w.id === warehouseId)
+    const wh = findCatalogWarehouseById(warehouseId)
     if (!wh) return
     setDraft((current) => {
       const vKey = vehicleKeyForLine(current.lineItems[index] ?? createEmptyLineItem(), index, recognitionMode)
@@ -1527,7 +1756,7 @@ export function PactaDraftWorkbenchPage({
     setExpandedLineItems((curr) => new Set([...curr, 0, availableIndex]))
   }
 
-  function removeVehicle(vehicleKey: string) {
+  function removeVehicle(vehicleKey: string, options?: { keepRecognitionMode?: boolean }) {
     const current = draft
     const keptEntries: Array<{ item: DraftLineItem; raw: string }> = []
     current.lineItems.forEach((item, idx) => {
@@ -1540,7 +1769,11 @@ export function PactaDraftWorkbenchPage({
     })
 
     const remainingKeys = [...new Set(keptEntries.map((entry) => entry.item.vehicleKey?.trim()).filter(Boolean))]
-    const nextMode: RecognitionMode = remainingKeys.length <= 1 ? 'single' : 'multi'
+    const nextMode: RecognitionMode = options?.keepRecognitionMode
+      ? recognitionMode
+      : remainingKeys.length <= 1
+        ? 'single'
+        : 'multi'
 
     const compactedItems: DraftLineItem[] = Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, (_, idx) => {
       const entry = keptEntries[idx]
@@ -1576,6 +1809,7 @@ export function PactaDraftWorkbenchPage({
     setDraft(synchronized)
     setRawInputs(compactedRawInputs)
     setExpandedSplitCargoLines(new Set())
+    setMultiPasteSlotCount((curr) => Math.max(2, Math.min(curr, Math.max(2, remainingKeys.length))))
     if (nextMode === 'single') {
       setRecognitionMode('single')
       setExpandedLineItems(new Set([0]))
@@ -1648,6 +1882,7 @@ export function PactaDraftWorkbenchPage({
     }
     setRecognitionMode(nextMode)
     if (nextMode === 'multi') {
+      setMultiPasteSlotCount((curr) => Math.max(2, curr, vehicleGroups.length))
       setDraft(syncDraftFromLineItems(applyVehicleKeys(draft, nextMode), docBootstrap))
     }
   }
@@ -1719,6 +1954,7 @@ export function PactaDraftWorkbenchPage({
           if (item.vehicleNumber?.trim()) plates.push(item.vehicleNumber.trim())
         })
         if (nextExpanded.size > 0) setExpandedLineItems(nextExpanded)
+        setMultiPasteSlotCount(Math.max(2, seenKeys.size))
         highlights.push(`共 ${seenKeys.size} 车`)
         if (plates.length > 0) {
           highlights.push(plates.slice(0, 2).join(' / ') + (plates.length > 2 ? ' 等' : ''))
@@ -1761,10 +1997,14 @@ export function PactaDraftWorkbenchPage({
   )
 
   function handleRecognizeFromEditor() {
+    const groupsForRecognition =
+      recognitionMode === 'multi'
+        ? recognitionVehicleGroups.slice(0, visibleMultiPasteSlots)
+        : recognitionVehicleGroups
     const sourceRawInput = buildRawInputForRecognition(
       rawInputs,
       createEmptyRawInputs(),
-      recognitionVehicleGroups,
+      groupsForRecognition,
       recognitionMode,
       false,
     )
@@ -1779,6 +2019,7 @@ export function PactaDraftWorkbenchPage({
   function handleClearPaste() {
     setRawInputs(createEmptyRawInputs())
     setAppliedPasteReceipt(null)
+    setMultiPasteSlotCount(Math.max(2, vehicleGroups.length))
   }
 
   // Global Cmd+V / Ctrl+V recognition when accordion is collapsed and no input/modal holds focus
@@ -1803,8 +2044,9 @@ export function PactaDraftWorkbenchPage({
   function applyArrivalOffsetDays(days: number) {
     const clamped = Math.max(0, Math.min(30, days))
     setPreferredOffsetDays(clamped)
-    if (draft.pickupDate) {
-      updateDraftField('arrivalDate', calculateArrivalDate(draft.pickupDate, clamped))
+    const baseDate = draft.shippingDate || draft.pickupDate
+    if (baseDate) {
+      updateDraftField('arrivalDate', calculateArrivalDate(baseDate, clamped))
     }
   }
 
@@ -1818,6 +2060,7 @@ export function PactaDraftWorkbenchPage({
     setDraft(createBlankDraftValues(docBootstrap))
     setRawInputs(createEmptyRawInputs())
     setRecognitionMode('single')
+    setMultiPasteSlotCount(2)
     setIsPasteOpen(false)
     setAppliedPasteReceipt(null)
     setSignatureLayers(createEmptySignatureLayers())
@@ -2106,11 +2349,58 @@ export function PactaDraftWorkbenchPage({
   )
   const canAddVehicle = vehicleGroups.length < DOCUMENT_DETAIL_LINE_COUNT && hasFreeLineSlot
   const isAtMaxVehicles = vehicleGroups.length >= DOCUMENT_DETAIL_LINE_COUNT
-  const lastFilledRawSlot = rawInputs.reduce((max, val, idx) => (val.trim() ? idx : max), -1)
-  const visibleMultiPasteSlots = Math.min(
+  const maxMultiPasteSlots = Math.min(
     DOCUMENT_DETAIL_LINE_COUNT,
-    Math.max(vehicleGroups.length + 1, lastFilledRawSlot + 2, 2),
+    Math.max(recognitionSlotGroups.length, 2),
   )
+  const lastFilledRawSlot = recognitionSlotGroups.reduce((max, group, offset) => {
+    const lineIdx = group.lineIndexes[0] ?? offset
+    return rawInputs[lineIdx]?.trim() ? offset : max
+  }, -1)
+  const visibleMultiPasteSlots = Math.min(
+    maxMultiPasteSlots,
+    Math.max(multiPasteSlotCount, vehicleGroups.length, lastFilledRawSlot + 1, 2),
+  )
+
+  function handleAddMultiPasteSlot(): number | null {
+    if (visibleMultiPasteSlots >= maxMultiPasteSlots) {
+      toast(`最多支持 ${maxMultiPasteSlots} 辆车。`, 'error')
+      return null
+    }
+    const nextCount = visibleMultiPasteSlots + 1
+    setMultiPasteSlotCount(nextCount)
+    return nextCount - 1
+  }
+
+  function handleRemoveMultiPasteSlot(vehicleOffset: number) {
+    if (vehicleOffset <= 0 || visibleMultiPasteSlots <= 2) return
+    const displayed = recognitionSlotGroups.slice(0, visibleMultiPasteSlots)
+    const targetGroup = displayed[vehicleOffset]
+    if (!targetGroup) return
+
+    if (!targetGroup.isPlaceholder && vehicleGroups.length > 1) {
+      removeVehicle(targetGroup.key, { keepRecognitionMode: true })
+      setMultiPasteSlotCount(Math.max(2, visibleMultiPasteSlots - 1))
+      return
+    }
+
+    const slotLineIndexes = displayed.map((group, idx) => group.lineIndexes[0] ?? idx)
+    setRawInputs((curr) => {
+      const next = [...curr]
+      for (let i = vehicleOffset; i < slotLineIndexes.length - 1; i += 1) {
+        const curLine = slotLineIndexes[i]!
+        const nextLine = slotLineIndexes[i + 1]!
+        next[curLine] = curr[nextLine] ?? ''
+      }
+      const lastLine = slotLineIndexes[slotLineIndexes.length - 1]
+      if (lastLine !== undefined) {
+        next[lastLine] = ''
+      }
+      return next
+    })
+    setAppliedPasteReceipt(null)
+    setMultiPasteSlotCount(Math.max(2, visibleMultiPasteSlots - 1))
+  }
 
   const dockCargoHint = (() => {
     const parts: string[] = []
@@ -2298,17 +2588,20 @@ export function PactaDraftWorkbenchPage({
           <PactaPasteAccordion
             appliedPasteReceipt={appliedPasteReceipt}
             isOpen={isPasteOpen}
+            maxMultiPasteSlots={maxMultiPasteSlots}
             rawInputs={rawInputs}
             recognitionMode={recognitionMode}
             recognitionVehicleGroups={recognitionVehicleGroups}
             templateCopied={templateCopied}
             visibleMultiPasteSlots={visibleMultiPasteSlots}
+            onAddMultiPasteSlot={handleAddMultiPasteSlot}
             onClear={handleClearPaste}
             onCopyTemplate={() => void handleCopyTemplate()}
             onOpenChange={setIsPasteOpen}
             onRawInputChange={handleRawInputChange}
             onRecognize={handleRecognizeFromEditor}
             onRecognitionModeChange={handleRecognitionModeChange}
+            onRemoveMultiPasteSlot={handleRemoveMultiPasteSlot}
           />
 
           {/* FormDesk-Style 3 Full-Width Flat Panels */}
@@ -2391,43 +2684,17 @@ export function PactaDraftWorkbenchPage({
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
                       <span className="pacta-wb-field-label">{pickupWarehouseLabel}</span>
-                      {shipFromQuickCandidates.length > 0 ? (
-                        <div className="pacta-wb-chip-row" role="group" aria-label="常用提货仓">
-                          {shipFromQuickCandidates.map((wh) => (
-                            <Button
-                              key={wh.id}
-                              className="pacta-wb-chip"
-                              onClick={() => selectShipFromWarehouse(wh.id)}
-                            >
-                              {wh.name}
-                            </Button>
-                          ))}
-                        </div>
-                      ) : null}
                     </div>
-                    <TextField
+                    <PactaWarehouseCombobox
                       highlight={hasMissingField('提货仓')}
                       label={pickupWarehouseLabel}
-                      labelVisibility="hidden"
-                      placeholder="输入或点选发货大仓"
+                      options={pickupWarehouseOptions}
+                      placeholder="输入或选择提货仓库"
+                      selectedId={selectedShipFromWarehouseId}
                       value={draft.pickupWarehouseName}
                       onChange={(value) => updateDraftField('pickupWarehouseName', value)}
+                      onSelectOption={(opt) => selectShipFromWarehouse(opt.id)}
                     />
-                    {selectableShipFromOptions.length > 5 ? (
-                      <div className="pacta-wb-wh-picker">
-                        <ChoiceSelectControl
-                          allLabel="更多发货大仓"
-                          ariaLabel="选择发货大仓"
-                          label="选择发货大仓"
-                          options={selectableShipFromOptions}
-                          selectedValues={selectedShipFromWarehouseId ? [selectedShipFromWarehouseId] : []}
-                          sortOptions={false}
-                          onSelectedValuesChange={(values) => {
-                            if (values[0]) selectShipFromWarehouse(values[0])
-                          }}
-                        />
-                      </div>
-                    ) : null}
                   </div>
 
                   <TextField
@@ -2538,62 +2805,56 @@ export function PactaDraftWorkbenchPage({
                         value={draft.customerId}
                         onChange={(value) => updateDraftField('customerId', value)}
                       />
-                      <TextField
-                        highlight={hasMissingField('提货日期')}
-                        label="发货日期"
-                        type="date"
-                        value={draft.shippingDate}
-                        onChange={(value) => updateDraftField('shippingDate', value)}
-                      />
+                      <div className="pacta-wb-field-col">
+                        <div className="pacta-wb-field-head">
+                          <span className="pacta-wb-field-label">发货日期</span>
+                          <div className="pacta-wb-chip-row pacta-wb-chip-row--nowrap" role="group" aria-label="快捷发货日期">
+                            {SHIPPING_DATE_PRESETS.map((preset) => {
+                              const targetDate = getLocalDateString(preset.offsetDays)
+                              return (
+                                <Button
+                                  key={preset.label}
+                                  aria-pressed={draft.shippingDate === targetDate}
+                                  className="pacta-wb-chip"
+                                  onClick={() => updateDraftField('shippingDate', targetDate)}
+                                >
+                                  {preset.label}
+                                </Button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                        <DateInput
+                          ariaInvalid={Boolean(hasMissingField('提货日期'))}
+                          ariaLabel="发货日期"
+                          className="pacta-wb-date-control"
+                          value={draft.shippingDate}
+                          onChange={(value) => updateDraftField('shippingDate', value)}
+                        />
+                      </div>
                     </>
                   ) : null}
 
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
                       <span className="pacta-wb-field-label">{receiverWarehouseLabel}</span>
-                      {receivingQuickCandidates.length > 0 ? (
-                        <div className="pacta-wb-chip-row" role="group" aria-label="常用收货仓">
-                          {receivingQuickCandidates.map((wh) => (
-                            <Button
-                              key={wh.id}
-                              className="pacta-wb-chip"
-                              onClick={() => selectCustomerWarehouse(wh.id)}
-                            >
-                              {wh.name}
-                            </Button>
-                          ))}
-                        </div>
-                      ) : null}
                     </div>
-                    <TextField
+                    <PactaWarehouseCombobox
                       highlight={hasMissingField('收货仓')}
                       label={receiverWarehouseLabel}
-                      labelVisibility="hidden"
-                      placeholder="输入或点选收货仓"
+                      options={receivingWarehouseOptions}
+                      placeholder="输入或选择收货仓库"
+                      selectedId={draft.receiverWarehouseId}
                       value={draft.receiverWarehouseName || draft.destinationName}
                       onChange={(value) => updateDraftField('receiverWarehouseName', value)}
+                      onSelectOption={(opt) => selectCustomerWarehouse(opt.id)}
                     />
-                    {selectableWarehouseOptions.length > 5 ? (
-                      <div className="pacta-wb-wh-picker">
-                        <ChoiceSelectControl
-                          allLabel="更多收货仓"
-                          ariaLabel="选择客户收货仓"
-                          label="选择收货仓"
-                          options={selectableWarehouseOptions}
-                          selectedValues={draft.receiverWarehouseId ? [draft.receiverWarehouseId] : []}
-                          sortOptions={false}
-                          onSelectedValuesChange={(values) => {
-                            if (values[0]) selectCustomerWarehouse(values[0])
-                          }}
-                        />
-                      </div>
-                    ) : null}
                   </div>
 
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
                       <span className="pacta-wb-field-label">到货日期</span>
-                      <div className="pacta-wb-chip-row" role="group" aria-label="快捷到货天数">
+                      <div className="pacta-wb-chip-row pacta-wb-chip-row--nowrap" role="group" aria-label="快捷到货天数">
                         {ARRIVAL_OFFSET_PRESETS.map((preset) => (
                           <Button
                             key={preset.days}
@@ -2986,13 +3247,6 @@ export function PactaDraftWorkbenchPage({
                         vehicleTons > 0 ? formatTonQty(Math.round((vehicleTons + Number.EPSILON) * 1000) / 1000) : '',
                         vehicleBoxes > 0 ? formatBoxQty(vehicleBoxes, primaryPackageUnit) : '',
                       ].filter(Boolean)
-                      const vehicleWarehouseCandidates = availableCustomerWarehouses
-                        .filter(
-                          (w) =>
-                            w.id !== primary.receiverWarehouseId &&
-                            w.name.trim() !== (primary.receiverWarehouseName || primary.destinationName || '').trim(),
-                        )
-                        .slice(0, 3)
 
                       return (
                         <div className="pacta-wb-vehicle-item" key={group.key}>
@@ -3085,32 +3339,17 @@ export function PactaDraftWorkbenchPage({
                                   <div className="pacta-wb-field-col">
                                     <div className="pacta-wb-field-head">
                                       <span className="pacta-wb-field-label">本车送达仓</span>
-                                      {vehicleWarehouseCandidates.length > 0 ? (
-                                        <div
-                                          className="pacta-wb-chip-row"
-                                          role="group"
-                                          aria-label={`第${vehicleIndex}车快捷送达仓`}
-                                        >
-                                          {vehicleWarehouseCandidates.map((wh) => (
-                                            <Button
-                                              key={wh.id}
-                                              className="pacta-wb-chip"
-                                              onClick={() => selectVehicleWarehouse(primaryIndex, wh.id)}
-                                            >
-                                              {wh.name}
-                                            </Button>
-                                          ))}
-                                        </div>
-                                      ) : null}
                                     </div>
-                                    <TextField
+                                    <PactaWarehouseCombobox
                                       label={`第${vehicleIndex}车送达仓`}
-                                      labelVisibility="hidden"
-                                      placeholder="输入或点选送达仓"
+                                      options={receivingWarehouseOptions}
+                                      placeholder="输入或选择送达仓"
+                                      selectedId={primary.receiverWarehouseId}
                                       value={primary.receiverWarehouseName || primary.destinationName || ''}
                                       onChange={(value) =>
                                         updateVehicleFields(primaryIndex, 'receiverWarehouseName', value)
                                       }
+                                      onSelectOption={(opt) => selectVehicleWarehouse(primaryIndex, opt.id)}
                                     />
                                   </div>
                                 </div>

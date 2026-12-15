@@ -1108,7 +1108,7 @@ export default function App() {
             ) : null}
 
             {effectiveVisitedViews.has('draft') ? (
-              <div hidden={view !== 'draft'} style={view === 'draft' ? undefined : { display: 'none' }}>
+              <div className="pacta-draft-host" hidden={view !== 'draft'} style={view === 'draft' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <DocumentTabsBar
                     label="制单草稿"
