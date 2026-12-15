@@ -12,7 +12,7 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell, AppSwitchMenu, MobileAppSwitch, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AppShell, AppSwitchMenu, MobileAppSwitch, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion, SidebarUserMenu, SidebarUserMenuAction } = await tsImport('../src/shell.tsx', import.meta.url)
 const { useUnsavedChangesGuard } = await tsImport('../src/sessionGuard.ts', import.meta.url)
 const h = React.createElement
 
@@ -119,15 +119,33 @@ test('shared mobile menu styles make disabled actions visibly non-interactive', 
   }
 })
 
-test('shared shell owns the app sub-version above the desktop software switch', async () => {
+test('shared shell owns a compact single-row bottom dock and passes app sub-version into the user menu footer', async () => {
   assert.equal(typeof SidebarReleaseVersion, 'function')
   await withDom(async render => {
-    await render(h(AppShell, shellProps(), '内容'))
-    const cluster = document.querySelector('.sidebar-switch-cluster')
-    assert.ok(cluster.querySelector('.sidebar-version')); assert.ok(cluster.querySelector('.sidebar-app-switch'))
-    assert.ok(cluster.querySelector('.sidebar-version').compareDocumentPosition(cluster.querySelector('.sidebar-app-switch')) & 4)
-    assert.equal(document.querySelector('.sidebar-end .sidebar-version'), null)
-    await render(h(AppShell, shellProps(true), '内容'))
+    const propsWithUserMenu = (collapsed = false) => ({
+      ...shellProps(collapsed),
+      footer: h(SidebarUserMenu, { userIdentity: { displayName: '张俊宇', role: '系统管理员' } },
+        h(SidebarUserMenuAction, { label: '退出登录', icon: null })),
+    })
+    await render(h(AppShell, propsWithUserMenu(false), '内容'))
+    const dock = document.querySelector('.sidebar-dock')
+    assert.ok(dock)
+    assert.ok(dock.querySelector('.sidebar-footer'))
+    assert.ok(dock.querySelector('.sidebar-app-switch'))
+    assert.equal(document.querySelector('.sidebar-end .sidebar-version'), null, 'version does not occupy permanent sidebar height')
+    assert.equal(document.querySelector('.sidebar-update-banner'), null, 'update banner stays absent when up to date')
+    const expandedSwitch = dock.querySelector('button[aria-label="所有应用"]')
+    assert.equal(expandedSwitch.title, '所有应用')
+    assert.equal(expandedSwitch.querySelector('.sidebar-app-switch__label'), null)
+
+    // Opening the user menu exposes the app sub-version in the quiet popover footer.
+    await act(async () => dock.querySelector('[aria-label="用户菜单"]').click())
+    const versionEl = document.querySelector('.sidebar-user-menu__version')
+    assert.ok(versionEl)
+    assert.equal(versionEl.getAttribute('aria-label'), '版本 v1.2.3')
+    await act(async () => dock.querySelector('[aria-label="用户菜单"]').click())
+
+    await render(h(AppShell, propsWithUserMenu(true), '内容'))
     assert.equal(document.querySelector('.sidebar-version'), null)
     const switchButton = document.querySelector('button[aria-label="所有应用"]')
     assert.equal(switchButton.title, '所有应用')
@@ -135,7 +153,7 @@ test('shared shell owns the app sub-version above the desktop software switch', 
     assert.equal(switchButton.querySelector('.sidebar-app-switch__label'), null)
     await act(async () => switchButton.click())
     assert.equal(switchButton.getAttribute('aria-expanded'), 'true')
-    assert.equal(document.querySelector('[role="menu"]').getAttribute('aria-label'), '所有应用')
+    assert.ok(document.querySelector('[role="menu"][aria-label="所有应用"]'))
     await act(async () => switchButton.click())
     assert.equal(switchButton.getAttribute('aria-expanded'), 'false')
     await act(async () => switchButton.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
@@ -144,10 +162,10 @@ test('shared shell owns the app sub-version above the desktop software switch', 
     assert.equal(switchButton.getAttribute('aria-expanded'), 'false')
     assert.equal(document.activeElement, switchButton)
   })
-  const cluster = rule(shellCss, '.sidebar-switch-cluster'), versionRow = rule(shellCss, '.sidebar-version-row'), version = rule(shellCss, '.sidebar-version')
-  assert.equal(cluster.display, 'grid'); assert.equal(cluster.position, 'relative'); assert.equal(versionRow.position, 'absolute')
-  assert.ok(versionRow.bottom?.includes('100%')); assert.equal(versionRow.display, 'flex'); assert.equal(versionRow['justify-content'], 'space-between')
-  assert.ok(version['font-size']); assert.ok(cluster['margin-top']); assert.equal(version.opacity, undefined); assert.equal(cluster.gap, undefined)
+  const dock = rule(shellCss, '.sidebar-dock'), versionRow = rule(shellCss, '.sidebar-version-row'), updateBanner = rule(shellCss, '.sidebar-update-banner')
+  assert.equal(dock.display, 'flex'); assert.ok(dock['border-top'])
+  assert.equal(versionRow.position, undefined, 'no absolute positioned version row overlapping navigation')
+  assert.equal(updateBanner.position, undefined, 'update banner stays in normal flex flow')
 })
 
 test('shared shell owns the default desktop brand row, C brand bar divider, and collapsed alignment', () => {
@@ -159,7 +177,7 @@ test('shared shell owns the default desktop brand row, C brand bar divider, and 
   assert.equal(brandBar.width, '28px'); assert.equal(brandBar.height, '2px'); assert.equal(brandBar.background, 'var(--color-sidebar-active-bar)')
   assert.equal(collapsed['grid-template-columns'], '1fr'); assert.equal(collapsed['justify-items'], 'center')
   assert.equal(collapsedBrandBar.width, '20px')
-  for (const name of ['brand-block', 'sidebar-user-menu__identity', 'sidebar-user-menu__chevron']) assert.equal(rule(shellCss, `.app-shell--sidebar-collapsed .${name}`).display, 'none')
+  for (const name of ['brand-block', 'sidebar-user-menu__identity']) assert.equal(rule(shellCss, `.app-shell--sidebar-collapsed .${name}`).display, 'none')
 })
 
 test('every runtime App explicitly supplies product actions while shared chrome stays independent', async () => {
@@ -508,19 +526,20 @@ test('AppShell shows bottom-right release update card, snoozes to expanded/colla
     assert.match(card.textContent, /发现新版本 · 新功能已发布/)
     assert.match(card.textContent, /v1\.3\.0/)
 
-    // Clicking "稍后" hides the floating card and surfaces sidebar + mobile gentle update markers.
+    // Clicking "稍后" hides the floating card and surfaces compact sidebar update banner + mobile marker.
     const snoozeButton = [...card.querySelectorAll('button')].find((button) => button.textContent === '稍后')
     await act(async () => snoozeButton.click())
     assert.equal(document.querySelector('.trada-release-update'), null)
-    const expandedBadge = document.querySelector('.sidebar-version__update')
-    assert.ok(expandedBadge, 'expanded sidebar must show gentle update marker beside version')
+    const expandedBanner = document.querySelector('.sidebar-update-banner')
+    assert.ok(expandedBanner, 'expanded sidebar must show compact update banner above dock divider')
+    assert.match(expandedBanner.textContent, /新版本就绪/)
     assert.ok(document.querySelector('.mobile-update-toggle'), 'mobile header must keep update trigger')
 
-    // Collapsing sidebar to 72px replaces expanded version text with compact update badge.
+    // Collapsing sidebar to 72px replaces expanded banner with compact update badge.
     await render(h(AppShell, makeProps(true), '内容'))
-    assert.equal(document.querySelector('.sidebar-version'), null)
+    assert.equal(document.querySelector('.sidebar-update-banner'), null)
     const collapsedBadge = document.querySelector('.sidebar-version-update-badge')
-    assert.ok(collapsedBadge, 'collapsed sidebar must show update badge above app switch')
+    assert.ok(collapsedBadge, 'collapsed sidebar must show update badge above dock divider')
 
     // Clicking collapsed update badge re-opens the floating card.
     await act(async () => collapsedBadge.click())
@@ -590,8 +609,8 @@ test('AppShell defers update popup while editing unsaved content and confirms in
     await render(h(Harness, { dirty: true }))
     await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
     assert.equal(document.querySelector('.trada-release-update'), null)
-    const sidebarUpdateMarker = document.querySelector('.sidebar-version__update')
-    assert.ok(sidebarUpdateMarker, 'sidebar retains gentle update marker while deferred')
+    const sidebarUpdateMarker = document.querySelector('.sidebar-update-banner')
+    assert.ok(sidebarUpdateMarker, 'sidebar retains compact update banner while deferred')
 
     // User can still open it manually from the sidebar marker -> clicking refresh confirms in-place in Chinese.
     await act(async () => sidebarUpdateMarker.click())
@@ -614,7 +633,7 @@ test('AppShell defers update popup while editing unsaved content and confirms in
 
     // Re-dirty and click "放弃修改并刷新": must bypass beforeunload once so browser does not show a second native prompt.
     await render(h(Harness, { dirty: true }))
-    await act(async () => document.querySelector('.sidebar-version__update').click())
+    await act(async () => document.querySelector('.sidebar-update-banner').click())
     await act(async () => [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '立即刷新').click())
     await act(async () => [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '放弃修改并刷新').click())
     assert.deepEqual(reloads, [false])

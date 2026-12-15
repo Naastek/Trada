@@ -15,7 +15,7 @@ const shellSelectors = [
   '.sidebar-footer',
   '.sidebar-navigation',
   '.sidebar-version',
-  '.sidebar-switch-cluster',
+  '.sidebar-dock',
   '.sidebar-end',
   '.app-shell--sidebar-collapsed',
 ]

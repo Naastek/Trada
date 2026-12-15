@@ -423,7 +423,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(uiShell, /import \{ FloatingPopover \} from '\.\/floating'/)
   assert.match(
     uiShell,
-    /<div className="sidebar-app-switch">[\s\S]*?<button[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu"[\s\S]*?aria-expanded=\{open\}[\s\S]*?aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?<FloatingPopover[\s\S]*?open=\{open\}[\s\S]*?anchorRef=\{triggerRef\}[\s\S]*?placement=\{collapsed \? 'right-end' : 'top-start'\}[\s\S]*?role="menu"[\s\S]*?label=\{label\}[\s\S]*?id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu"[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem"[\s\S]*?href=\{option\.href\}[\s\S]*?\{option\.description\}[\s\S]*?\{option\.label\}/,
+    /<div className="sidebar-app-switch">[\s\S]*?<button[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?aria-label=\{label\}[\s\S]*?title=\{label\}[\s\S]*?aria-haspopup="menu"[\s\S]*?aria-expanded=\{open\}[\s\S]*?aria-controls=\{open \? menuId : undefined\}[\s\S]*?<LayoutGrid[\s\S]*?<FloatingPopover[\s\S]*?open=\{open\}[\s\S]*?anchorRef=\{triggerRef\}[\s\S]*?placement=\{collapsed \? 'right-end' : 'top-start'\}[\s\S]*?role="menu"[\s\S]*?label=\{label\}[\s\S]*?id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu"[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem"[\s\S]*?href=\{option\.href\}[\s\S]*?\{option\.description\}[\s\S]*?\{option\.label\}/,
   )
   assert.doesNotMatch(sharedSwitchTrigger, /ChevronDown|FormDesk|Stoka|Document Desk|Supply Plan/)
 
@@ -459,11 +459,11 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
 
-  // Seal adopts the shared AppShell: the app-switch-above-footer chrome is centralized in @trada/ui/shell,
+  // Seal adopts the shared AppShell: the compact single-row bottom dock is centralized in @trada/ui/shell,
   // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
   assert.match(
     uiShell,
-    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} collapsed=\{collapsed\}[\s\S]*?\/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
+    /\{nav\}[\s\S]*<SidebarChromeContext\.Provider[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-dock">[\s\S]*<div className="sidebar-footer">\{footer\}<\/div>[\s\S]*<div className="sidebar-dock__tools">[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} collapsed=\{collapsed\}[\s\S]*?\/>/,
   )
   assert.doesNotMatch(uiShell, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(sealApp, /<AppShell/)

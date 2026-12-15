@@ -143,9 +143,11 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：用印管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：用印管理员$/)
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员备注：用印管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：用印管理员$/)
   })
 
   it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '系统管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
@@ -163,8 +165,10 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer).not.toHaveTextContent('备注：')
-    expect(within(footer as HTMLElement).getByText('系统管理员')).toBeInTheDocument()
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu).not.toHaveTextContent('备注：')
+    expect(within(userMenu).getByText('系统管理员')).toBeInTheDocument()
   })
 
   it('uses the Seal profile role instead of inferring an administrator from granular permissions', async () => {
@@ -182,9 +186,12 @@ describe('Seal workspace', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^普通用户 备注：资产协作$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^普通用户$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：资产协作$/)
+    expect(footer).not.toBeNull()
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^普通用户备注：资产协作$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^普通用户$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：资产协作$/)
   })
 
   it('routes unauthenticated users to PassAuth instead of showing the Seal blocked page', async () => {

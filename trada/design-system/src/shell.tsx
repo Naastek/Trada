@@ -1,5 +1,5 @@
-import { useContext, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlertTriangle, ChevronLeft, ChevronRight, LayoutGrid, LoaderCircle, LogOut, Menu, RefreshCw, Sparkles, X } from 'lucide-react'
+import { useContext, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { AlertTriangle, ArrowUpRight, ChevronLeft, ChevronRight, LayoutGrid, LoaderCircle, LogOut, Menu, RefreshCw, Sparkles, X } from 'lucide-react'
 import {
   formatAppReleaseVersionLabel,
   probeAppReleaseUpdate,
@@ -20,6 +20,7 @@ import {
   type OnlinePresenceState,
 } from './onlinePresence'
 import { PreviewChromeContext } from './previewContext'
+import { SidebarChromeContext } from './userMenu'
 import { allowBeforeUnloadOnce, hasActiveUnsavedChanges, useHasUnsavedChanges } from './sessionGuard'
 import { ThemeSelector, useTheme } from './theme'
 import { ScrollArea } from './scrollArea'
@@ -468,7 +469,7 @@ export function AppSwitchMenu({
         ref={triggerRef}
         data-collapsed={collapsed || undefined}
         aria-label={label}
-        title={collapsed ? label : undefined}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -488,8 +489,7 @@ export function AppSwitchMenu({
           setOpen(true)
         }}
       >
-        <span aria-hidden="true" className="sidebar-app-switch__icon"><LayoutGrid size={15} /></span>
-        {collapsed ? null : <span className="sidebar-app-switch__label">{label}</span>}
+        <LayoutGrid aria-hidden="true" size={15} />
       </button>
       <FloatingPopover
         open={open}
@@ -932,6 +932,134 @@ export function SidebarReleaseVersion({
   )
 }
 
+function SidebarUpdateBanner({
+  collapsed = false,
+  updateAvailable,
+  onOpenUpdate,
+}: {
+  collapsed?: boolean
+  updateAvailable: AppReleaseUpdate
+  onOpenUpdate: () => void
+}) {
+  const nextLabel = formatAppReleaseVersionLabel(updateAvailable.nextVersion)
+  const label = `发现新版本 ${nextLabel}，点击查看更新`
+
+  if (collapsed) {
+    return (
+      <button
+        aria-label={label}
+        className="sidebar-version-update-badge"
+        title={label}
+        type="button"
+        onClick={onOpenUpdate}
+      >
+        <span aria-hidden="true" className="sidebar-version__update-dot" />
+        <RefreshCw aria-hidden="true" size={13} />
+      </button>
+    )
+  }
+
+  return (
+    <button
+      aria-label={label}
+      className="sidebar-update-banner"
+      title={label}
+      type="button"
+      onClick={onOpenUpdate}
+    >
+      <span aria-hidden="true" className="sidebar-update-banner__dot" />
+      <span className="sidebar-update-banner__text">新版本就绪 · 刷新</span>
+      <ArrowUpRight aria-hidden="true" className="sidebar-update-banner__icon" size={12} />
+    </button>
+  )
+}
+
+function SidebarOnlinePresenceButton({
+  collapsed = false,
+  snapshot,
+  refresh,
+  hoverCloseDelayMs,
+}: {
+  collapsed?: boolean
+  snapshot: NonNullable<OnlinePresenceState['snapshot']>
+  refresh: () => void
+  hoverCloseDelayMs?: number
+}) {
+  const anchorRef = useRef<HTMLElement | null>(null)
+  const popover = useOnlinePresencePopover({
+    enabled: true,
+    refresh,
+    hoverCloseDelayMs,
+  })
+  const label = `当前在线 ${snapshot.onlineCount} 人`
+
+  return (
+    <>
+      {collapsed ? (
+        <button
+          ref={(node) => { anchorRef.current = node }}
+          aria-controls={popover.open ? popover.panelId : undefined}
+          aria-expanded={popover.open}
+          aria-label={label}
+          className="sidebar-online-dot"
+          title={label}
+          type="button"
+          onClick={() => {
+            if (popover.open) {
+              popover.closePanel()
+            } else {
+              popover.openPanel()
+            }
+          }}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') popover.openPanel()
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse') popover.scheduleHoverClose()
+          }}
+        >
+          <span aria-hidden="true" className="sidebar-online-dot__indicator" />
+        </button>
+      ) : (
+        <button
+          ref={(node) => { anchorRef.current = node }}
+          aria-controls={popover.open ? popover.panelId : undefined}
+          aria-expanded={popover.open}
+          aria-label={label}
+          className="sidebar-online-trigger"
+          title={label}
+          type="button"
+          onClick={() => {
+            if (popover.open) {
+              popover.closePanel()
+            } else {
+              popover.openPanel()
+            }
+          }}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') popover.openPanel()
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse') popover.scheduleHoverClose()
+          }}
+        >
+          <span aria-hidden="true" className="sidebar-online-trigger__dot" />
+          <span className="sidebar-online-trigger__count">{snapshot.onlineCount}</span>
+        </button>
+      )}
+      <SidebarOnlinePresencePopover
+        anchorRef={anchorRef}
+        open={popover.open}
+        panelId={popover.panelId}
+        snapshot={snapshot}
+        onClose={popover.closePanel}
+        onPointerEnter={popover.cancelScheduledClose}
+        onPointerLeave={popover.scheduleHoverClose}
+      />
+    </>
+  )
+}
+
 function ReleaseUpdateFloatingNotice({
   update,
   confirmingDiscard,
@@ -1320,6 +1448,25 @@ export function AppShell({
     mobile.onToggleMenu()
   }
 
+  const openUpdateNoticeRef = useRef<() => void>(() => {})
+  openUpdateNoticeRef.current = openUpdateNotice
+  const visibleUpdate = showUpdateIndicator ? availableUpdate : null
+  const trimmedVersion = version.trim()
+  const versionLabel = trimmedVersion ? formatAppReleaseVersionLabel(trimmedVersion) : ''
+  const { source: releaseSource } = RELEASE_METADATA
+  const versionTitle = versionLabel
+    ? `${releaseSource.commit}，${releaseSource.committedAt}${releaseSource.dirty ? '，本地开发，尚未发布' : ''}`
+    : ''
+  const nextUpdateLabel = visibleUpdate ? formatAppReleaseVersionLabel(visibleUpdate.nextVersion) : ''
+  const sidebarChromeValue = useMemo(() => ({
+    collapsed,
+    versionLabel,
+    versionTitle,
+    isLocalDev: releaseSource.dirty,
+    nextUpdateLabel,
+    onOpenUpdate: () => openUpdateNoticeRef.current(),
+  }), [collapsed, versionLabel, versionTitle, releaseSource.dirty, nextUpdateLabel])
+
   const shellClassName = collapsed
     ? ['app-shell', 'app-shell--sidebar-collapsed', collapsedModifier].filter(Boolean).join(' ')
     : 'app-shell'
@@ -1459,13 +1606,31 @@ export function AppShell({
             {navTooltip?.label}
           </FloatingPopover>
         ) : null}
-        <div className="sidebar-switch-cluster">
-          <SidebarReleaseVersion version={version} appKey={currentAppKey} collapsed={collapsed} updateAvailable={showUpdateIndicator ? availableUpdate : null} onOpenUpdate={openUpdateNotice} onlinePresence={onlinePresenceEnabled ? { state: onlinePresenceState, hoverCloseDelayMs: onlinePresence?.hoverCloseDelayMs } : undefined} />
-          <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} onPrefetchApp={onPrefetchApp} />
-        </div>
-        <div className="sidebar-end">
-          <div className="sidebar-footer">{footer}</div>
-        </div>
+        <SidebarChromeContext.Provider value={sidebarChromeValue}>
+          <div className="sidebar-end">
+            {visibleUpdate ? (
+              <SidebarUpdateBanner
+                collapsed={collapsed}
+                updateAvailable={visibleUpdate}
+                onOpenUpdate={openUpdateNotice}
+              />
+            ) : null}
+            <div className="sidebar-dock">
+              <div className="sidebar-footer">{footer}</div>
+              <div className="sidebar-dock__tools">
+                <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} onPrefetchApp={onPrefetchApp} />
+                {onlinePresenceEnabled && !onlinePresenceState.unauthorized && onlinePresenceState.snapshot ? (
+                  <SidebarOnlinePresenceButton
+                    collapsed={collapsed}
+                    snapshot={onlinePresenceState.snapshot}
+                    refresh={onlinePresenceState.refresh}
+                    hoverCloseDelayMs={onlinePresence?.hoverCloseDelayMs}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </SidebarChromeContext.Provider>
       </aside>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
       {overlay}

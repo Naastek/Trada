@@ -71,9 +71,11 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：制单审核$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员备注：制单审核$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
   })
 
   it('gives the FormDesk platform-administrator marker precedence over the local role', async () => {
@@ -103,9 +105,12 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：制单审核$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
+    expect(footer).not.toBeNull()
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员备注：制单审核$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
   })
 
   it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
@@ -135,8 +140,11 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer).not.toHaveTextContent('备注：')
-    expect(within(footer as HTMLElement).getByText('系统管理员')).toBeInTheDocument()
+    expect(footer).not.toBeNull()
+    fireEvent.click(within(footer as HTMLElement).getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu).not.toHaveTextContent('备注：')
+    expect(within(userMenu).getByText('系统管理员')).toBeInTheDocument()
   })
 
   it('shows draft completion status and jumps to the first missing field', async () => {

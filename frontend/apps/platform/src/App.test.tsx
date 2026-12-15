@@ -48,15 +48,20 @@ describe('PassAuth UI', () => {
       if (String(input) === '/api/auth/me') return jsonResponse({ account: { ...adminAccount, platformRoleLabel: remark } })
       return original(input, init)
     })
+    const user = userEvent.setup()
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer).toHaveTextContent('admin 系统管理员')
-    expect(footer).not.toHaveTextContent('备注：')
+    expect(footer).toHaveTextContent(/^管理员$/)
+    await user.click(screen.getByRole('button', { name: '用户菜单' }))
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__username')).toHaveTextContent(/^admin$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(userMenu).not.toHaveTextContent('备注：')
     if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
   })
 
-  it('shows real identity once and shared read-only App access controls', async () => {
+  it('shows single-line identity in sidebar dock, full identity card in menu, and shared read-only App access controls', async () => {
     const fetchMock = mockFetchForAdmin()
     const original = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
@@ -68,9 +73,15 @@ describe('PassAuth UI', () => {
     await screen.findByRole('heading', { name: /我的账号/i })
 
     const footer = container.querySelector('.sidebar-footer')!
-    expect(footer).toHaveTextContent('admin 系统管理员 备注：运营负责人')
-    await user.click(screen.getByRole('button', { name: '用户菜单' }))
-    expect(within(screen.getByRole('menu', { name: '用户菜单' })).queryByText('运营负责人')).not.toBeInTheDocument()
+    expect(footer).toHaveTextContent(/^管理员$/)
+    const trigger = screen.getByRole('button', { name: '用户菜单' })
+    expect(trigger).toHaveAttribute('title', '管理员 · 系统管理员 · 备注：运营负责人')
+    await user.click(trigger)
+    const userMenu = screen.getByRole('menu', { name: '用户菜单' })
+    expect(userMenu.querySelector('.sidebar-user-menu__header-name')).toHaveTextContent(/^管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__username')).toHaveTextContent(/^admin$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(userMenu.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：运营负责人$/)
     const folio = screen.getByRole('checkbox', { name: 'Folio 已开通' })
     expect(folio).toHaveAttribute('data-trada-checkbox', 'true')
     expect(folio).toHaveAttribute('aria-readonly', 'true')

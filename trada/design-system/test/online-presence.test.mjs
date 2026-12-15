@@ -48,7 +48,7 @@ function makeSnapshot() {
   }
 }
 
-test('AppShell splits desktop sidebar bottom row into pure version (left) and online count trigger (right), expanding right with recent offline users and zero top-bar handle', async () => {
+test('AppShell places online count pill in the single-row sidebar dock, expanding right with recent offline users and zero top-bar handle', async () => {
   const heartbeats = []
   const leaves = []
   const snapshot = makeSnapshot()
@@ -78,31 +78,21 @@ test('AppShell splits desktop sidebar bottom row into pure version (left) and on
       },
     })
 
-    // Expanded desktop: two-column row — pure version on left, independent green dot + count trigger on right
+    // Expanded desktop: compact single-row dock — user footer on left, app switch + online count pill on right
     await render(h(AppShell, props(false), '主内容'))
     assert.equal(heartbeats.length, 1)
     assert.equal(document.querySelector('.trada-online-presence__handle'), null)
-    const rowEl = document.querySelector('.sidebar-version-row')
-    assert.ok(rowEl)
-    const versionEl = rowEl.querySelector('.sidebar-version')
-    assert.ok(versionEl)
-    assert.equal(versionEl.querySelector('.sidebar-online-trigger__dot'), null)
-    const onlineTrigger = rowEl.querySelector('.sidebar-online-trigger')
+    const dockEl = document.querySelector('.sidebar-dock')
+    assert.ok(dockEl)
+    assert.equal(dockEl.querySelector('.sidebar-version'), null)
+    const onlineTrigger = dockEl.querySelector('.sidebar-online-trigger')
     assert.ok(onlineTrigger)
     assert.ok(onlineTrigger.querySelector('.sidebar-online-trigger__dot'))
     assert.equal(onlineTrigger.querySelector('.sidebar-online-trigger__count')?.textContent, '2')
     assert.equal(onlineTrigger.getAttribute('aria-label'), '当前在线 2 人')
     assert.equal(document.querySelector('.trada-online-presence__panel'), null)
 
-    // Hovering pure version column does NOT open the presence popover
-    await act(async () => {
-      const event = new window.Event('pointerover', { bubbles: true })
-      Object.defineProperty(event, 'pointerType', { value: 'mouse' })
-      versionEl.dispatchEvent(event)
-    })
-    assert.equal(document.querySelector('.trada-online-presence__panel'), null, 'hovering version text must not open presence popover')
-
-    // Mouse hover on right-column online trigger expands right-aligned popover with online + 3 recent offline users
+    // Mouse hover on online pill expands right-aligned popover with online + 3 recent offline users
     await act(async () => {
       const event = new window.Event('pointerover', { bubbles: true })
       Object.defineProperty(event, 'pointerType', { value: 'mouse' })
