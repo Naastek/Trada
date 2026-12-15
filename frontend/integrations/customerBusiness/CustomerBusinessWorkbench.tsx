@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   ArrowRight,
   ChevronDown,
   ExternalLink,
