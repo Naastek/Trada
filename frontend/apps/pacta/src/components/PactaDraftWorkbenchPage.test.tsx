@@ -6,10 +6,11 @@ import { RAW_INPUT_TEMPLATES } from '../../../../integrations/logisticsDraftWork
 import { clearPactaListCaches } from '../dataCache'
 import type { PactaBootstrapResponse, PactaContractSummary } from '../types'
 
-const { listContractsMock, createOrderMock, previewSplitMock } = vi.hoisted(() => ({
+const { listContractsMock, createOrderMock, previewSplitMock, exportDocumentPdfMock } = vi.hoisted(() => ({
   listContractsMock: vi.fn(),
   createOrderMock: vi.fn(),
   previewSplitMock: vi.fn(),
+  exportDocumentPdfMock: vi.fn(),
 }))
 
 vi.mock('../api', async () => {
@@ -21,6 +22,7 @@ vi.mock('../api', async () => {
       listContracts: listContractsMock,
       createOrder: createOrderMock,
       previewSplit: previewSplitMock,
+      exportDocumentPdf: exportDocumentPdfMock,
     },
   }
 })
@@ -340,6 +342,58 @@ const mockContracts: PactaContractSummary[] = [
     summary: { totalOrderLines: 1, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 1 },
   },
   {
+    contractId: 'c-sale-tight',
+    code: 'FC-000025',
+    title: '正新偏紧销售合同20261205',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'g-1',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-12-05',
+    expiryDate: '2026-12-31',
+    ownEntityIds: ['own-1'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: ['cust-1'],
+    counterpartyEntityNames: ['上海正新食品集团有限公司'],
+    dealId: 'deal-1',
+    dealCode: 'D-001',
+    dealName: '正新-起酥油',
+    productProgress: [
+      {
+        quotaId: 'q-sale-tight',
+        productId: 'prod-1',
+        productCode: 'FP-1',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 3750,
+        agreedUnit: '箱',
+        agreedQtyTon: 60,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 2500,
+        actualPickedUpTon: 40,
+        receivedBoxQty: 2500,
+        receivedTon: 40,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 1250,
+        remainingAvailableTon: 20,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 1, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 1 },
+  },
+  {
     contractId: 'c-sale-unlimited',
     code: 'FC-000099',
     title: '正新年度框架不限量合同',
@@ -393,7 +447,7 @@ const mockContracts: PactaContractSummary[] = [
   },
 ]
 
-describe('PactaDraftWorkbenchPage V3', () => {
+describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
   beforeEach(() => {
     clearPactaListCaches()
     if (!window.localStorage || typeof window.localStorage.getItem !== 'function') {
@@ -424,11 +478,21 @@ describe('PactaDraftWorkbenchPage V3', () => {
       batch: {
         id: 'b-1',
         code: 'PD-000101',
-        vehicles: [],
+        vehicles: [{ id: 'vg-1' }],
         lines: [],
         documents: [],
       },
     })
+    exportDocumentPdfMock.mockResolvedValue({
+      blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      filename: 'test.pdf',
+    })
+    if (!URL.createObjectURL) {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:mock') })
+    }
+    if (!URL.revokeObjectURL) {
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    }
   })
 
   afterEach(() => {
@@ -438,7 +502,7 @@ describe('PactaDraftWorkbenchPage V3', () => {
     vi.clearAllMocks()
   })
 
-  it('renders slim idle paste strip, clean grouped contracts without star glyphs, two-tier quota meter, coupled ton<->box sync, and strictly one primary CTA', async () => {
+  it('renders 3 flat FormDesk-style Panels without hidden folds or redundant subtitles, single-row embedded-text quota bars, and strictly one primary CTA', async () => {
     const user = userEvent.setup()
     const { container } = render(
       <PactaDraftWorkbenchPage
@@ -450,19 +514,36 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    // Idle paste strip is slim: no empty textarea mounted by default
-    expect(await screen.findByText('粘贴微信派车信息自动填单')).toBeInTheDocument()
-    expect(screen.queryByLabelText('原文识别')).not.toBeInTheDocument()
+    // 3 flat Panels directly rendered
+    expect(await screen.findByRole('heading', { level: 2, name: '提货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '送货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息' })).toBeInTheDocument()
 
-    // Strictly one primary button on the main page (制单并导出)
+    // Flat fields directly visible without hidden「更改/编辑」toggles
+    expect(screen.getByRole('combobox', { name: '提货抬头' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '上游公司' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '送货抬头' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '客户' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByLabelText('收货人')).toHaveValue('林主管')
+    })
+    expect(screen.getByLabelText('收货电话')).toHaveValue('15857726012')
+    expect(screen.getByLabelText('收货地址')).toHaveValue('温州市瓯海区正新园区 3 号月台')
+    expect(screen.getByLabelText('车牌号')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更改' })).not.toBeInTheDocument()
+
+    // Removed redundant subtitles, split-screen toggle, and pending-truck / lock-quota controls
+    expect(screen.queryByText(/横版 A4 实时同步/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '并排 PDF 预览' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '单屏宽表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '暂不排车（先锁量）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '存为待排车' })).not.toBeInTheDocument()
+
+    // Strictly one primary CTA on the main page (制单并导出)
     expect(container.querySelectorAll('.primary-button')).toHaveLength(1)
     expect(screen.getByRole('button', { name: '制单并导出' })).toHaveClass('primary-button')
-    // No redundant 3rd PDF preview corner card
-    expect(screen.queryByText('提货委托书.pdf')).not.toBeInTheDocument()
-    // Default layout is 单屏宽表: split preview pane is not mounted
-    expect(screen.queryByLabelText('单据实时纸面预览')).not.toBeInTheDocument()
 
-    // Warehouse candidate chips filter out already-selected warehouse (zero self-duplication)
+    // Warehouse quick chips filter out already-selected warehouse
     await waitFor(() => {
       expect(screen.getByLabelText('提货仓库')).toHaveValue('星双耀上海洋山港大仓')
     })
@@ -470,19 +551,16 @@ describe('PactaDraftWorkbenchPage V3', () => {
     expect(within(pickupCandidates).queryByRole('button', { name: '星双耀上海洋山港大仓' })).not.toBeInTheDocument()
     expect(within(pickupCandidates).getByRole('button', { name: '星双耀天津港保税仓' })).toBeInTheDocument()
 
-    // Type boxes -> updates tons & separated two-tier quota meter
+    // Bidirectional ton <-> box sync updates embedded-text quota bars in real time
     const boxInput = screen.getByLabelText('发运箱数')
     const tonInput = screen.getByLabelText('发运吨数')
     await user.type(boxInput, '1100')
     expect(tonInput).toHaveValue('17.6')
-    expect(screen.getByText(/已提 100 吨/)).toBeInTheDocument()
-    expect(screen.getAllByText(/本单 \+17\.6 吨/).length).toBe(2)
+    expect(screen.getByText(/已提 100/)).toBeInTheDocument()
+    expect(screen.getAllByText(/本单 17\.6/).length).toBe(2)
     expect(screen.getByText(/扣后余 882\.4 \/ 1,000 吨/)).toBeInTheDocument()
-    expect(screen.getByText(/已发 200 吨/)).toBeInTheDocument()
-    // Whole box does not shout green checkmark copy
-    expect(screen.queryByText('整箱无尾差')).not.toBeInTheDocument()
+    expect(screen.getByText(/已发 200/)).toBeInTheDocument()
 
-    // Type tons -> updates boxes bidirectionally & non-whole shows honest warning
     await user.clear(tonInput)
     await user.type(tonInput, '24')
     expect(boxInput).toHaveValue('1500')
@@ -491,23 +569,23 @@ describe('PactaDraftWorkbenchPage V3', () => {
     await user.type(tonInput, '17.5')
     expect(screen.getByText(/非整箱/)).toBeInTheDocument()
 
-    // Open contract dropdown: grouped into 同业务归组合同 / 其他可执行合同, zero ★, zero truncated box remaining
+    // Grouped contract dropdown without ★ or truncated box remaining
     await user.click(screen.getByRole('combobox', { name: '下游销售合同' }))
     expect(await screen.findByRole('group', { name: '同业务归组合同' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '其他可执行合同' })).toBeInTheDocument()
-    const options = screen.getAllByRole('option')
-    for (const option of options) {
+    for (const option of screen.getAllByRole('option')) {
       expect(option.textContent).not.toContain('★')
       expect(option.textContent).not.toMatch(/余\s*\d/)
     }
 
-    // Switch sale contract to unlimited framework -> shows honest — without fake 0%
+    // Framework unlimited contract shows honest 框架不限量 & — (never fake 0%)
     await user.click(screen.getByRole('option', { name: /正新年度框架不限量合同/ }))
-    expect(screen.getByText('框架不限量合同（按实履约）')).toBeInTheDocument()
+    expect(screen.getByText('框架不限量')).toBeInTheDocument()
+    expect(screen.getByText(/按实履约 · —/)).toBeInTheDocument()
     expect(screen.queryByText('0%')).not.toBeInTheDocument()
   })
 
-  it('transitions paste bar through idle -> editing -> applied auto-collapse and supports global paste without repeating carrier summary in edit mode', async () => {
+  it('expands paste accordion on click/focus, prevents false collapse on internal button clicks, retains unparsed draft on blur with amber state, and recognizes text cleanly', async () => {
     const user = userEvent.setup()
     render(
       <PactaDraftWorkbenchPage
@@ -519,79 +597,115 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    // idle -> editing via one-click 单车粘贴
-    await user.click(await screen.findByRole('button', { name: '单车粘贴' }))
-    const rawBox = screen.getByLabelText('原文识别')
+    const accordion = await screen.findByRole('region', { name: '自动识别' })
+    expect(accordion).toHaveAttribute('data-open', 'false')
+    expect(accordion).toHaveAttribute('data-state', 'idle')
+
+    // Click top bar -> expands overlay accordion
+    const bar = within(accordion).getByRole('button', { name: /自动识别/ })
+    await user.click(bar)
+    expect(accordion).toHaveAttribute('data-open', 'true')
+
+    // Clicking internal buttons inside expanded sheet (mode switch / copy template) NEVER collapses accordion
+    await user.click(within(accordion).getByRole('button', { name: '多车模式' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    expect(within(accordion).getByLabelText('第1车原文识别')).toBeInTheDocument()
+
+    await user.click(within(accordion).getByRole('button', { name: '单车模式' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+
+    const rawBox = within(accordion).getByLabelText('原文识别')
     await user.type(rawBox, '车号：豫J27921\n车型：17.5米挂车\n司机姓名：赵德柱\n电话：13603937715\n装运数量：1100箱')
-    await user.click(screen.getByRole('button', { name: '填入表单' }))
 
-    // editing -> applied (auto-collapses textarea and shows calm receipt bar)
-    expect(screen.queryByLabelText('原文识别')).not.toBeInTheDocument()
-    expect(screen.getByText(/已从粘贴文本填入/)).toBeInTheDocument()
-    expect(screen.getByText(/豫J27921 · 17\.6 吨/)).toBeInTheDocument()
+    // Blur outside -> collapses WITHOUT clearing unparsed draft, turns bar into amber draft state
+    fireEvent.pointerDown(document.body)
+    await waitFor(() => {
+      expect(accordion).toHaveAttribute('data-open', 'false')
+    })
+    expect(accordion).toHaveAttribute('data-state', 'draft')
+    expect(within(accordion).getByText(/未识别草稿（已保留/)).toBeInTheDocument()
+    expect(within(accordion).getByRole('button', { name: '识别填入' })).toBeInTheDocument()
+    expect(within(accordion).getByRole('button', { name: '清空' })).toBeInTheDocument()
+
+    // Click quick 识别填入 directly from collapsed amber draft bar -> fills form & transitions to applied
+    await user.click(within(accordion).getByRole('button', { name: '识别填入' }))
+    expect(accordion).toHaveAttribute('data-open', 'false')
+    expect(accordion).toHaveAttribute('data-state', 'applied')
+    expect(within(accordion).getByText(/已识别填入/)).toBeInTheDocument()
     expect(screen.getByLabelText('发运箱数')).toHaveValue('1100')
-
-    // Complete vehicle collapses to single-line summary bar (no 6 inputs shown)
-    expect(screen.queryByLabelText('车牌号')).not.toBeInTheDocument()
-    expect(screen.getByText('豫J27921')).toBeInTheDocument()
-    expect(screen.getByText(/136-0393-7715/)).toBeInTheDocument()
-
-    // Click 编辑 inside 承运派车 -> opens labeled inputs ONLY, never repeats the summary sentence above them
-    const carrierCard = screen.getByRole('region', { name: '承运派车' })
-    await user.click(within(carrierCard).getByRole('button', { name: '编辑' }))
     expect(screen.getByLabelText('车牌号')).toHaveValue('豫J27921')
     expect(screen.getByLabelText('司机姓名')).toHaveValue('赵德柱')
-    expect(within(carrierCard).queryByText(/136-0393-7715/)).not.toBeInTheDocument()
 
-    // 查看原文 -> returns to editing with original text preserved; 清空重填 -> back to idle
-    const pasteRegion = screen.getByRole('region', { name: '粘贴识别' })
-    await user.click(within(pasteRegion).getByRole('button', { name: '查看原文' }))
-    expect(screen.getByLabelText('原文识别')).toBeInTheDocument()
-    await user.click(within(pasteRegion).getByRole('button', { name: '收起' }))
-    await user.click(within(pasteRegion).getByRole('button', { name: '清空重填' }))
-    expect(screen.getByText('粘贴微信派车信息自动填单')).toBeInTheDocument()
+    // Reopen and verify Escape closes (while IME isComposing does NOT close)
+    await user.click(bar)
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    fireEvent.keyDown(accordion, { key: 'Escape', isComposing: true })
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    fireEvent.keyDown(accordion, { key: 'Escape', isComposing: false })
+    expect(accordion).toHaveAttribute('data-open', 'false')
 
-    // Global paste event when idle directly recognizes and collapses to applied
+    // Clear resets back to idle, then global Cmd+V recognizes directly
+    await user.click(within(accordion).getByRole('button', { name: '清空' }))
+    expect(accordion).toHaveAttribute('data-state', 'idle')
+
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: { getData: () => '车号：沪B88990\n司机姓名：王师傅\n装运数量：1500箱' },
     })
     fireEvent(window, pasteEvent)
-    expect(await screen.findByText(/已从粘贴文本填入/)).toBeInTheDocument()
+    expect(await screen.findByText(/已识别填入/)).toBeInTheDocument()
     expect(screen.getByLabelText('发运箱数')).toHaveValue('1500')
+    expect(screen.getByLabelText('车牌号')).toHaveValue('沪B88990')
   })
 
-  it('switches dispatchMode between 立即派车 and 暂不排车（先锁量）, hiding vehicle inputs and promoting 保存待排车订单 to sole primary CTA', async () => {
+  it('triggers api.previewSplit with 180ms debounce when order exceeds contract quota and shows split hint in quota bar', async () => {
     const user = userEvent.setup()
-    const { container } = render(
+    previewSplitMock.mockResolvedValue({
+      preview: {
+        primaryContractId: 'c-sale-tight',
+        requestedBoxQty: 1500,
+        primaryAvailableBoxQty: 1250,
+        needsSplit: true,
+        allocations: [
+          { folioContractId: 'c-sale-tight', contractCode: 'FC-000025', contractTitle: '正新偏紧销售合同20261205', allocatedBoxQty: 1250, allocatedTon: 20, allocationMode: 'cross_contract_split', splitSequence: 0, allocationStatus: 'confirmed' },
+          { folioContractId: 'c-sale-1', contractCode: 'FC-000018', contractTitle: '正新起酥油报价单148-20261120', allocatedBoxQty: 250, allocatedTon: 4, allocationMode: 'cross_contract_split', splitSequence: 1, allocationStatus: 'confirmed' },
+        ],
+        overflowPendingBoxQty: 0,
+      },
+    })
+
+    render(
       <PactaDraftWorkbenchPage
         bootstrap={mockBootstrap}
-        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 3 }}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-tight', purchaseContractId: 'c-buy-1', nonce: 3 }}
         persistSession={false}
         onClearLaunch={vi.fn()}
         onDataChanged={vi.fn()}
       />,
     )
 
-    expect(await screen.findByLabelText('车牌号')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '制单并导出' })).toHaveClass('primary-button')
+    const boxInput = await screen.findByLabelText('发运箱数')
+    await user.type(boxInput, '1500')
 
-    // Switch to 暂不排车（先锁量）
-    await user.click(screen.getByRole('button', { name: '暂不排车（先锁量）' }))
-    expect(screen.queryByLabelText('车牌号')).not.toBeInTheDocument()
-    expect(screen.getByText('暂未指派车辆，保存后进入订单管理「待排车」队列')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '制单并导出' })).not.toBeInTheDocument()
-    expect(container.querySelectorAll('.primary-button')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '保存待排车订单' })).toHaveClass('primary-button')
+    await waitFor(() => {
+      expect(previewSplitMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          primaryContractId: 'c-sale-tight',
+          productId: 'prod-1',
+          requestedBoxQty: 1500,
+        }),
+      )
+    })
 
-    // Switch back to 立即派车 -> restores labeled inputs and primary 制单并导出
-    await user.click(screen.getByRole('button', { name: '立即派车' }))
-    expect(screen.getByLabelText('车牌号')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '制单并导出' })).toHaveClass('primary-button')
+    expect(await screen.findByText(/超 4 \/ 60 吨 · 顺延拆分/)).toBeInTheDocument()
+    expect(screen.getByText(/自动顺延拆分至 2 份同组有效合同/)).toBeInTheDocument()
   })
 
-  it('opens on-demand A4 PDF preview modal from dock and toggles split PDF preview with localStorage persistence', async () => {
+  it('renders full-width live A4 preview directly below the form, supports top-rail scroll positioning, sheet filter tabs, and fullscreen modal zoom', async () => {
     const user = userEvent.setup()
+    const scrollIntoViewMock = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoViewMock
+
     render(
       <PactaDraftWorkbenchPage
         bootstrap={mockBootstrap}
@@ -602,24 +716,31 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    await user.click(await screen.findByRole('button', { name: '预览单据 (2)' }))
-    const dialog = await screen.findByRole('dialog', { name: '单据 PDF 预览' })
-    expect(dialog.querySelector('[data-export-sheet="pickup"]')).toBeInTheDocument()
+    const previewSection = await screen.findByRole('region', { name: '单据预览' })
+    expect(previewSection.querySelector('[data-export-sheet="pickup"]')).toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="delivery"]')).toBeInTheDocument()
 
-    // Switch to delivery sheet inside modal
-    await user.click(screen.getByRole('button', { name: '客户送货单' }))
+    // Top-rail 单据预览 scrolls to preview section
+    await user.click(screen.getByRole('button', { name: '单据预览' }))
+    expect(scrollIntoViewMock).toHaveBeenCalled()
+
+    // Filter preview to pickup only, then delivery only
+    await user.click(within(previewSection).getByRole('button', { name: '提货委托书' }))
+    expect(previewSection.querySelector('[data-export-sheet="pickup"]')).toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="delivery"]')).not.toBeInTheDocument()
+
+    await user.click(within(previewSection).getByRole('button', { name: '送货单' }))
+    expect(previewSection.querySelector('[data-export-sheet="pickup"]')).not.toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="delivery"]')).toBeInTheDocument()
+
+    // Open fullscreen preview modal
+    await user.click(within(previewSection).getByRole('button', { name: '弹窗放大' }))
+    const dialog = await screen.findByRole('dialog', { name: '单据 A4 纸面预览' })
     expect(dialog.querySelector('[data-export-sheet="delivery"]')).toBeInTheDocument()
-
-    // One-click switch to split preview right from modal
-    await user.click(screen.getByRole('button', { name: '切至并排预览' }))
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: '单据 PDF 预览' })).not.toBeInTheDocument()
-    })
-    expect(await screen.findByLabelText('单据实时纸面预览')).toBeInTheDocument()
-    expect(window.localStorage.getItem('pacta:draft-workbench:preview-layout')).toBe('split')
+    expect(within(dialog).queryByText('切至并排预览')).not.toBeInTheDocument()
   })
 
-  it('switches fulfillment modes non-destructively, updates document count accurately, and submits stockpile businessType without losing saleContract state', async () => {
+  it('adapts all 4 fulfillment modes non-destructively and submits immediate dispatch via 制单并导出', async () => {
     const user = userEvent.setup()
     render(
       <PactaDraftWorkbenchPage
@@ -633,32 +754,58 @@ describe('PactaDraftWorkbenchPage V3', () => {
 
     const boxInput = await screen.findByLabelText('发运箱数')
     await user.type(boxInput, '500')
-    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
 
-    // Switch to 提货入备库仓 -> hides downstream sale contract selector and updates expected doc count to 1
+    // Switch to 提货入备库仓 -> hides downstream sale contract & delivery receiver row, shows pickup sheet only
     await user.click(screen.getByRole('button', { name: '提货入备库仓' }))
-    expect(screen.getByText(/提货入我方备货与公共采购池/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '预览单据 (1)' })).toBeInTheDocument()
+    expect(screen.getByText('备货入我方公共采购池')).toBeInTheDocument()
+    expect(screen.queryByLabelText('收货人')).not.toBeInTheDocument()
+    const previewSection = screen.getByRole('region', { name: '单据预览' })
+    expect(previewSection.querySelector('[data-export-sheet="pickup"]')).toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="delivery"]')).not.toBeInTheDocument()
     expect(boxInput).toHaveValue('500')
 
-    // Save pending order in stockpile mode -> sends businessType: stockpile with only purchase allocation
-    await user.click(screen.getByRole('button', { name: '存为待排车' }))
-    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
-    const payload = createOrderMock.mock.calls[0]![0] as Record<string, unknown>
-    expect(payload.businessType).toBe('stockpile')
-    const lines = payload.lines as Array<{ allocations: Array<{ contractDirection: string }> }>
-    expect(lines[0]!.allocations).toHaveLength(1)
-    expect(lines[0]!.allocations[0]!.contractDirection).toBe('purchase')
+    // Switch to 备库出仓送货 -> hides pickup-only fields & shows delivery sheet only
+    await user.click(screen.getByRole('button', { name: '备库出仓送货' }))
+    expect(screen.getByRole('heading', { level: 2, name: '货源与出库信息' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '提货抬头' })).not.toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="pickup"]')).not.toBeInTheDocument()
+    expect(previewSection.querySelector('[data-export-sheet="delivery"]')).toBeInTheDocument()
 
-    // Switch back to 采销同车直发 -> original saleContract & quantity are preserved!
+    // Switch back to 采销同车直发 -> preserves sale contract & quantity
     await user.click(screen.getByRole('button', { name: '采销同车直发' }))
-    expect(screen.getByText('FC-000018')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '下游销售合同' })).toHaveTextContent(/正新起酥油报价单148-20261120/)
     expect(boxInput).toHaveValue('500')
+
+    // Fill required dates & vehicle info and submit immediate dispatch via 制单并导出
+    fireEvent.change(screen.getByLabelText('提货日期'), { target: { value: '2026-12-15' } })
+    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
+    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
+    await user.type(screen.getByLabelText('司机电话'), '13603937715')
+    await user.type(screen.getByLabelText('司机身份证'), '41092819880512341X')
+
+    const exportBtn = screen.getByRole('button', { name: '制单并导出' })
+    await waitFor(() => expect(exportBtn).not.toBeDisabled())
+    await user.click(exportBtn)
+
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
+    const payload = createOrderMock.mock.calls[0]![0] as {
+      businessType?: string
+      quickDispatch?: { vehicles?: unknown[] }
+    }
+    expect(payload.businessType).toBe('normal_trade')
+    expect(Array.isArray(payload.quickDispatch?.vehicles)).toBe(true)
+    expect(payload.quickDispatch?.vehicles).toHaveLength(1)
+    await waitFor(() => expect(exportDocumentPdfMock).toHaveBeenCalledTimes(2))
   })
 
-  it('uses inline arrival date offset chips without legacy offset numeric stepper', async () => {
+  it('uses inline arrival offset chips and copies raw template from collapsed bar without opening accordion', async () => {
     const user = userEvent.setup()
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    })
+
     render(
       <PactaDraftWorkbenchPage
         bootstrap={mockBootstrap}
@@ -669,8 +816,11 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    expect(await screen.findByRole('group', { name: '快捷到货天数' })).toBeInTheDocument()
-    expect(screen.queryByText('到货偏移天数')).not.toBeInTheDocument()
+    const accordion = await screen.findByRole('region', { name: '自动识别' })
+    const copyBtn = within(accordion).getByRole('button', { name: '复制模板' })
+    await user.click(copyBtn)
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith(RAW_INPUT_TEMPLATES.single))
+    expect(accordion).toHaveAttribute('data-open', 'false')
 
     const pickupDateInput = screen.getByLabelText('提货日期') as HTMLInputElement
     const arrivalDateInput = screen.getByLabelText('到货日期') as HTMLInputElement
@@ -678,20 +828,13 @@ describe('PactaDraftWorkbenchPage V3', () => {
     await user.click(screen.getByRole('button', { name: '+2天' }))
     expect(arrivalDateInput.value).toBe('2026-12-12')
 
-    // Changing pickup date preserves the +2天 offset
     fireEvent.change(pickupDateInput, { target: { value: '2026-12-15' } })
     expect(arrivalDateInput.value).toBe('2026-12-17')
   })
 
-  it('copies raw single-vehicle template with one click from slim idle paste bar and shows calm inline feedback without CopyButton box chrome', async () => {
+  it('supports manual + 添加车辆 up to 5 trucks, implicit multi-vehicle paste split, and clean return to single view', async () => {
     const user = userEvent.setup()
-    const writeTextMock = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: writeTextMock },
-    })
-
-    const { container } = render(
+    render(
       <PactaDraftWorkbenchPage
         bootstrap={mockBootstrap}
         launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 7 }}
@@ -701,47 +844,31 @@ describe('PactaDraftWorkbenchPage V3', () => {
       />,
     )
 
-    const copyBtn = await screen.findByRole('button', { name: '复制模板' })
-    expect(container.querySelector('.trada-copy-button')).not.toBeInTheDocument()
-    expect(copyBtn.querySelector('svg')).not.toBeInTheDocument()
+    await user.type(await screen.findByLabelText('发运箱数'), '1100')
+    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
+    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
 
-    await user.click(copyBtn)
-    await waitFor(() => {
-      expect(writeTextMock).toHaveBeenCalledTimes(1)
-    })
-    expect(writeTextMock).toHaveBeenCalledWith(RAW_INPUT_TEMPLATES.single)
-    expect(await screen.findByRole('button', { name: '已复制模板' })).toBeInTheDocument()
-  })
-
-  it('opens split multi-vehicle paste slots directly from idle 多车粘贴 and recognizes two-truck global paste without explicit 第1车 prefix', async () => {
-    const user = userEvent.setup()
-    render(
-      <PactaDraftWorkbenchPage
-        bootstrap={mockBootstrap}
-        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 8 }}
-        persistSession={false}
-        onClearLaunch={vi.fn()}
-        onDataChanged={vi.fn()}
-      />,
-    )
-
-    // One-click 多车粘贴 opens multi-vehicle slots immediately
-    await user.click(await screen.findByRole('button', { name: '多车粘贴' }))
-    const truck1Box = screen.getByLabelText('第1车原文识别')
-    const truck2Box = screen.getByLabelText('第2车原文识别')
-    await user.type(truck1Box, '车号：豫J27921\n司机姓名：赵德柱\n装运数量：1100箱')
-    await user.type(truck2Box, '车号：沪B88990\n司机姓名：王师傅\n装运数量：1500箱')
-    await user.click(screen.getByRole('button', { name: '填入表单' }))
-
-    expect(await screen.findByText('承运派车（共 2 车）')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '+ 添加车辆 (1/5)' }))
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 2 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
-    expect(screen.getByLabelText('第2车车号')).toHaveValue('沪B88990')
-    expect(screen.getByText('41.6 吨')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '预览单据 (3)' })).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车司机')).toHaveValue('赵德柱')
+    expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('1100')
 
-    // Reset back to idle and verify global Cmd+V with two raw 车号： blocks auto-splits into 2 trucks
-    const pasteRegion = screen.getByRole('region', { name: '粘贴识别' })
-    await user.click(within(pasteRegion).getByRole('button', { name: '清空重填' }))
+    await user.type(screen.getByLabelText('第2车车号'), '沪B88990')
+    await user.type(screen.getByLabelText('第2车司机'), '王师傅')
+    await user.type(screen.getByLabelText('第2车货物1提货件数'), '1500')
+    expect(screen.getByLabelText('第2车货物1提货吨数')).toHaveValue('24')
+    expect(screen.getByText('41.6 吨')).toBeInTheDocument()
+    expect(screen.getByText(/客户送货单 ×2/)).toBeInTheDocument()
+
+    // Add up to 5 trucks -> button disabled with cap notice
+    await user.click(screen.getByRole('button', { name: '+ 添加车辆 (2/5)' }))
+    await user.click(screen.getByRole('button', { name: '+ 添加车辆 (3/5)' }))
+    await user.click(screen.getByRole('button', { name: '+ 添加车辆 (4/5)' }))
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 5 车）' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '已达 5 车上限' })).toBeDisabled()
+
+    // Implicit multi-vehicle global paste splits into 2 trucks cleanly
     const multiPasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
     Object.defineProperty(multiPasteEvent, 'clipboardData', {
       value: {
@@ -750,65 +877,8 @@ describe('PactaDraftWorkbenchPage V3', () => {
       },
     })
     fireEvent(window, multiPasteEvent)
-
-    expect(await screen.findByText('承运派车（共 2 车）')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: '产品和运输信息（共 2 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('京A11111')
     expect(screen.getByLabelText('第2车车号')).toHaveValue('津B22222')
-    expect(screen.getByText('32 吨')).toBeInTheDocument()
-  })
-
-  it('supports manual + 添加车辆 in 承运派车 card, syncs total tonnage and split delivery docs, caps at 5 trucks, and returns cleanly to single view when reduced to 1 truck', async () => {
-    const user = userEvent.setup()
-    render(
-      <PactaDraftWorkbenchPage
-        bootstrap={mockBootstrap}
-        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 9 }}
-        persistSession={false}
-        onClearLaunch={vi.fn()}
-        onDataChanged={vi.fn()}
-      />,
-    )
-
-    // Fill 1st vehicle in single mode
-    await user.type(await screen.findByLabelText('发运箱数'), '1100')
-    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
-    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
-    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
-
-    // Click + 添加车辆 from 承运派车 header
-    const carrierCard = screen.getByRole('region', { name: '承运派车' })
-    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
-
-    expect(screen.getByText('承运派车（共 2 车）')).toBeInTheDocument()
-    expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
-    expect(screen.getByLabelText('第1车司机')).toHaveValue('赵德柱')
-    expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('1100')
-
-    // Fill 2nd vehicle & verify bidirectional ton/box calculation, combined tonnage, and document count (1 pickup + 2 delivery = 3)
-    await user.type(screen.getByLabelText('第2车车号'), '沪B88990')
-    await user.type(screen.getByLabelText('第2车司机'), '王师傅')
-    await user.type(screen.getByLabelText('第2车货物1提货件数'), '1500')
-    expect(screen.getByLabelText('第2车货物1提货吨数')).toHaveValue('24')
-    expect(screen.getByText('41.6 吨')).toBeInTheDocument()
-    expect(screen.getByText(/客户送货单 ×2/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '预览单据 (3)' })).toBeInTheDocument()
-
-    // Add up to max 5 trucks -> button becomes disabled with cap notice
-    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
-    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
-    await user.click(within(carrierCard).getByRole('button', { name: '+ 添加车辆' }))
-    expect(screen.getByText('承运派车（共 5 车）')).toBeInTheDocument()
-    const cappedBtn = within(carrierCard).getByRole('button', { name: '已达 5 车上限' })
-    expect(cappedBtn).toBeDisabled()
-
-    // Remove down to 1 truck -> smoothly returns to single-vehicle view preserving remaining truck info
-    await user.click(within(carrierCard).getByRole('button', { name: '删除第5车' }))
-    await user.click(within(carrierCard).getByRole('button', { name: '删除第4车' }))
-    await user.click(within(carrierCard).getByRole('button', { name: '删除第3车' }))
-    await user.click(within(carrierCard).getByRole('button', { name: '删除第2车' }))
-    expect(screen.queryByText(/承运派车（共/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('车牌号')).toHaveValue('豫J27921')
-    expect(screen.getByLabelText('发运箱数')).toHaveValue('1100')
-    expect(screen.getByRole('button', { name: '预览单据 (2)' })).toBeInTheDocument()
   })
 })

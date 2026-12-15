@@ -502,6 +502,15 @@ function installFetchMock(
         headers: { 'Content-Type': 'application/json' },
       })
     }
+    if (url.includes('/documents/export/')) {
+      return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'attachment; filename="test.pdf"',
+        },
+      })
+    }
     if (url.includes('/dispatches/document/resolve')) {
       return new Response(JSON.stringify({ pickupDocument: { signatureLayers: { pickup: [], delivery: [] } } }), {
         status: 200,
@@ -1185,15 +1194,28 @@ describe('Pacta App workspace', () => {
     await user.click(within(rowMenu).getByRole('menuitem', { name: '发起排车制单' }))
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('粘贴微信派车信息自动填单')).toBeInTheDocument()
-    expect(screen.getByText('上游采购合同')).toBeInTheDocument()
-    expect(screen.getByText('下游销售合同')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '自动识别' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '提货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '送货单信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息' })).toBeInTheDocument()
 
-    // Enter quantity without vehicle info and click「存为待排车」-> deducts both contracts
+    // Enter quantity, dates & vehicle info and click「制单并导出」-> deducts both contracts immediately
+    if (!URL.createObjectURL) {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:mock') })
+    }
+    if (!URL.revokeObjectURL) {
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    }
     const pickupQtyInput = await screen.findByLabelText('发运箱数')
     await user.type(pickupQtyInput, '120')
-    const savePendingBtn = await screen.findByRole('button', { name: '存为待排车' })
-    await user.click(savePendingBtn)
+    fireEvent.change(screen.getByLabelText('提货日期'), { target: { value: '2026-12-15' } })
+    await user.type(screen.getByLabelText('车牌号'), '豫J27921')
+    await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
+    await user.type(screen.getByLabelText('司机电话'), '13603937715')
+    await user.type(screen.getByLabelText('司机身份证'), '41092819880512341X')
+    const exportBtn = await screen.findByRole('button', { name: '制单并导出' })
+    await waitFor(() => expect(exportBtn).not.toBeDisabled())
+    await user.click(exportBtn)
 
     await waitFor(() => {
       expect(createdPayloads).toHaveLength(1)
