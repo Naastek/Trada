@@ -939,10 +939,12 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     // Plain language check: zero technical jargon leaks
     expect(modalBody.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对/)
 
-    // Expand Lane 1 (default 0-click state zooms Lane 2) to inspect purchase destinations ("看供给了谁") and verify plain-language out-of-scope note
+    // Expand Lane 1 (default 0-click state zooms Lane 2) -> deep single-column card directly exposes supply batches & destinations without secondary toggle!
     expect(within(modalBody).getByTestId('cbp-ln-ledger-sheet')).toHaveAttribute('data-zoom', '2')
     await user.click(within(modalBody).getByTestId('cbp-ln-zoom-btn-1'))
-    await user.click(within(modalBody).getByTestId('cbp-ln-dest-toggle-purchase:fc-p1'))
+    expect(within(modalBody).getByTestId('cbp-lineage-node-purchase:fc-p1')).toHaveAttribute('data-deep', 'true')
+    expect(within(modalBody).queryByTestId('cbp-ln-dest-toggle-purchase:fc-p1')).toBeNull()
+    expect(within(modalBody).getByTestId('cbp-ln-purchase-deep-supply-purchase:fc-p1')).toHaveTextContent('PD-000101')
     expect(within(modalBody).getByTestId('cbp-ln-dest-masked-purchase:fc-p1')).toHaveTextContent(
       '另有 1 笔其他客户订单（不在当前查看范围）',
     )
@@ -2389,9 +2391,9 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(lane1Cards[1]).toBe('purchase:fc-p-unlinked')
     expect(within(lane1).getByTestId('cbp-lineage-node-purchase:fc-p-unlinked')).toHaveClass('is-dimmed')
 
-    // 3. Inline detail on redacted/mixed order strictly honors masking (no leaked customer warehouse, no phone copy button, plain out-of-scope counts)
-    await user.click(within(board).getByTestId('cbp-ln-open-order-detail-batch:line-masked'))
-    const detail = await within(board).findByTestId('cbp-ln-order-inline-detail-batch:line-masked')
+    // 3. In zoomed Lane 2 deep mode, full inline order detail is ALREADY visible on first load (no secondary click needed) and strictly honors masking!
+    expect(within(board).queryByTestId('cbp-ln-open-order-detail-batch:line-masked')).toBeNull()
+    const detail = within(board).getByTestId('cbp-ln-order-inline-detail-batch:line-masked')
     expect(detail).toHaveTextContent('其他客户收货仓')
     expect(detail).toHaveTextContent('另含 1 笔范围外采购配货（不在当前查看范围）')
     expect(detail).toHaveTextContent('另含 2 笔范围外销售配货（不在当前查看范围）')
@@ -2414,5 +2416,222 @@ describe('CustomerBusinessWorkbench shared panorama component', () => {
     expect(within(board).getByTestId('cbp-lineage-node-batch:line-masked')).toHaveAttribute('data-compact', 'true')
     await user.keyboard('3')
     expect(sheet).toHaveAttribute('data-zoom', '0')
+  })
+
+  it('[Item #39] renders single-column full-width deep cards for all 3 lineage lanes (0 secondary clicks) and upgrades Workbench Pane 01 customer panorama table + Pane 03 same-screen orders & costs', async () => {
+    const user = userEvent.setup()
+    const baseApi = buildMockApi()
+    const onOpenDispatchBatch = vi.fn()
+
+    // 1. Test CustomerBusinessWorkbench: Pane 02 9 columns, Pane 01 full-width customer panorama table, Pane 03 same-screen orders + costs
+    const { unmount } = render(<CustomerBusinessWorkbench host="pacta" api={baseApi} />)
+    const wb = await screen.findByTestId('customer-business-workbench')
+    await waitFor(() => {
+      expect(screen.getByTestId('cbp-workspace-title')).toHaveTextContent('华东烘焙集团')
+    })
+
+    // Pane 02 sales table has all 9 columns
+    const salesTable = screen.getByRole('table', { name: '销售合同列表' })
+    const salesHeaders = within(salesTable)
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent?.trim() ?? '')
+    expect(salesHeaders).toHaveLength(9)
+    expect(salesHeaders).toEqual(
+      expect.arrayContaining([
+        '销售合同',
+        '签约主体',
+        '所属子业务',
+        '合同总额',
+        '约定量',
+        '待提/在途/实收（吨）',
+        '单/费/链路',
+        '协同状态',
+      ]),
+    )
+
+    // Expand Pane 01 -> full-width 客户全景经营总表 DataTable (NOT shallow card grid!)
+    await user.click(screen.getByTestId('cbp-rail-expand-dir'))
+    expect(wb).toHaveAttribute('data-active-pane', 'customers')
+    const dirTable = screen.getByRole('table', { name: '客户全景经营总表' })
+    expect(dirTable).toBeInTheDocument()
+    const dirRow = within(dirTable).getByTestId('cbp-customer-item-group:grp-hd')
+    expect(dirRow).toHaveTextContent('华东烘焙集团')
+    expect(dirRow).toHaveTextContent('集团')
+    expect(dirRow).toHaveTextContent('2 个')
+    expect(dirRow).toHaveTextContent('3 份')
+    expect(dirRow).toHaveTextContent('1 份')
+    expect(dirRow).toHaveTextContent('120 吨')
+    expect(dirRow).toHaveTextContent('未覆盖 1 份')
+    expect(dirRow).toHaveTextContent('600,000.00 CNY')
+    expect(dirRow).toHaveTextContent('40,000.00 USD')
+
+    // Click [直看订单与费用] directly from Pane 01 customer panorama table -> glides Pane 03 open in 全部同屏 mode!
+    await user.click(within(dirRow).getByTestId('cbp-dir-fulfillment-group:grp-hd'))
+    expect(wb).toHaveAttribute('data-active-pane', 'fulfillment')
+    const stage = await screen.findByTestId('cbp-detail-stage')
+    expect(await within(stage).findByTestId('cbp-orders-section')).toBeInTheDocument()
+    expect(within(stage).getByTestId('cbp-costs-section')).toBeInTheDocument()
+    expect(within(stage).getByRole('tab', { name: '全部同屏' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(stage).getByRole('table', { name: '履约订单明细表' })).toBeInTheDocument()
+    expect(within(stage).getByRole('table', { name: '关联费用明细表' })).toBeInTheDocument()
+
+    // Switch to 仅关联费用 and back to 仅履约订单
+    await user.click(within(stage).getByRole('tab', { name: /仅关联费用/ }))
+    expect(within(stage).queryByTestId('cbp-orders-section')).toBeNull()
+    expect(within(stage).getByTestId('cbp-costs-section')).toBeInTheDocument()
+    await user.click(within(stage).getByRole('tab', { name: /仅履约订单/ }))
+    expect(within(stage).getByTestId('cbp-orders-section')).toBeInTheDocument()
+    expect(within(stage).queryByTestId('cbp-costs-section')).toBeNull()
+
+    unmount()
+
+    // 2. Test CustomerBusinessLineageBoard deep single-column cards across Lanes 1, 2, 3
+    const deepApi: CustomerBusinessApiClient = {
+      ...baseApi,
+      fetchLineage: vi.fn(async (params): Promise<CustomerBusinessLineagePayload> => {
+        const base = await baseApi.fetchLineage!(params)
+        return {
+          ...base,
+          upstreamPurchases: [
+            {
+              ...base.upstreamPurchases[0]!,
+              pendingPickupTon: 40,
+              inTransitTon: 20,
+              receivedTon: 40,
+              relatedAddendums: [
+                {
+                  folioContractId: 'fc-p1-add',
+                  code: 'PO-2026-01-ADD',
+                  title: '增补采购补充协议',
+                  documentNature: 'addendum',
+                  addendumMode: 'incremental',
+                  agreedTon: 20,
+                  currency: 'CNY',
+                  totalTaxInclusiveAmount: '100000.00',
+                  isIncludedInDenominator: true,
+                  exclusionReason: null,
+                },
+              ],
+            },
+          ],
+          fulfillmentHub: {
+            ...base.fulfillmentHub,
+            batches: [
+              {
+                ...base.fulfillmentHub.batches[0]!,
+                shipFromWarehouseName: '太仓监管仓',
+                shipToWarehouseName: '华东烘焙松江仓',
+                receivingCompanyName: '华东烘焙中心有限公司',
+                receiverName: '陈仓管',
+                receiverPhone: '13800138000',
+                receiverAddress: '上海市松江区食品工业园88号',
+                varianceBoxQty: -3,
+                varianceReason: '外箱受潮拒收3箱',
+                notes: '冷链车需提前30分钟预约卸货口',
+                vehicles: [
+                  {
+                    id: 'veh-1',
+                    code: 'PV-01',
+                    vehicleNumber: '沪A·88990',
+                    vehicleType: '9.6米冷藏车',
+                    driverName: '李师傅',
+                    driverPhone: '13911112222',
+                    externalSharedTonnage: null,
+                    isAssignedToLine: true,
+                  },
+                  {
+                    id: 'veh-2',
+                    code: 'PV-02',
+                    vehicleNumber: '苏E·66552',
+                    vehicleType: '6.8米冷藏车',
+                    driverName: '周师傅',
+                    driverPhone: '13933334444',
+                    externalSharedTonnage: 4.5,
+                    isAssignedToLine: false,
+                  },
+                ],
+                costItems: [
+                  {
+                    id: 'ci-1',
+                    code: 'BC-9001',
+                    costType: 'freight',
+                    label: '上海干线冷链运费',
+                    sourceScope: 'order_allocated',
+                    borneBy: 'company',
+                    currency: 'CNY',
+                    effectiveAmount: '4500.00',
+                    scopedAmount: '4500.00',
+                    isScopeTruncated: false,
+                    allocationLines: [],
+                    maskedAllocationCount: 0,
+                  },
+                ],
+              },
+            ],
+          },
+        }
+      }),
+      fetchLineageOptions: vi.fn().mockResolvedValue({
+        customers: [],
+        deals: [],
+        contracts: [],
+        batches: [],
+        defaultAnchor: {
+          anchorKind: 'customer',
+          anchorId: 'group:grp-hd',
+          label: '华东烘焙集团',
+          customerKey: 'group:grp-hd',
+        },
+      }),
+    }
+
+    render(
+      <CustomerBusinessLineageBoard
+        host="pacta"
+        api={deepApi}
+        active
+        onOpenDispatchBatch={onOpenDispatchBatch}
+      />,
+    )
+    const board = await screen.findByTestId('customer-business-lineage-board')
+
+    // Lane 2 (0-click default): deep card directly exposes ALL 2 vehicles, handover contacts, variance reason & direct costs!
+    const batchCard = await within(board).findByTestId('cbp-lineage-node-batch:line-1')
+    expect(batchCard).toHaveAttribute('data-deep', 'true')
+    expect(batchCard).toHaveTextContent('第 1 车')
+    expect(batchCard).toHaveTextContent('第 2 车')
+    expect(batchCard).toHaveTextContent('沪A·88990')
+    expect(batchCard).toHaveTextContent('苏E·66552')
+    expect(batchCard).toHaveTextContent('李师傅')
+    expect(batchCard).toHaveTextContent('周师傅')
+    expect(batchCard).toHaveTextContent('陈仓管')
+    expect(batchCard).toHaveTextContent('外箱受潮拒收3箱')
+    expect(batchCard).toHaveTextContent('冷链车需提前30分钟预约卸货口')
+    expect(batchCard).toHaveTextContent('4,500.00 CNY')
+
+    // Expand Lane 1 (买进合同): deep card directly exposes 4-state progress, supply batches table & addendums (NO secondary toggle!)
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-1'))
+    const purCard = within(board).getByTestId('cbp-lineage-node-purchase:fc-p1')
+    expect(purCard).toHaveAttribute('data-deep', 'true')
+    expect(purCard).toHaveTextContent('恒天然供应商')
+    expect(purCard).toHaveTextContent('广荟食品')
+    expect(purCard).toHaveTextContent('待提余量')
+    expect(purCard).toHaveTextContent('增补采购补充协议')
+    expect(within(purCard).getByTestId('cbp-ln-purchase-deep-supply-purchase:fc-p1')).toHaveTextContent('PD-000101')
+    expect(within(purCard).getByTestId('cbp-ln-purchase-deep-supply-purchase:fc-p1')).toHaveTextContent('沪A·88990')
+
+    // Expand Lane 3 (卖出合同): deep card directly exposes 4-state delivery progress, upstream supply batches & addendums!
+    await user.click(within(board).getByTestId('cbp-ln-zoom-btn-3'))
+    const saleCard = within(board).getByTestId('cbp-lineage-node-sale:fc-s1')
+    expect(saleCard).toHaveAttribute('data-deep', 'true')
+    expect(saleCard).toHaveTextContent('华东烘焙中心有限公司')
+    expect(saleCard).toHaveTextContent('广荟食品')
+    expect(saleCard).toHaveTextContent('待排车余量')
+    expect(saleCard).toHaveTextContent('调价覆盖协议')
+    expect(within(saleCard).getByTestId('cbp-ln-sale-deep-delivery-sale:fc-s1')).toHaveTextContent('PD-000101')
+    expect(within(saleCard).getByTestId('cbp-ln-sale-deep-delivery-sale:fc-s1')).toHaveTextContent('华东黄油采购主合同')
+
+    // Plain language check across all 3 deep states
+    expect(board.textContent).not.toMatch(/锚点|四环|分母|脱敏|覆盖不累加|重查|显式合同配对|聚焦主干/)
   })
 })

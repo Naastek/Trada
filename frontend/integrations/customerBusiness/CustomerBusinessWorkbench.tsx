@@ -45,6 +45,7 @@ import {
   type CustomerBusinessMetric,
   type CustomerBusinessStatusFilter,
   type CustomerBusinessWorkspacePayload,
+  type CustomerDirectoryItem,
   type CustomerDirectoryPayload,
   type PanoramaContractRow,
   type SubBusinessShareItem,
@@ -135,7 +136,7 @@ export function CustomerBusinessWorkbench({
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [drawerAnchor, setDrawerAnchor] = useState<OrdersCostsDrawerAnchor | null>(null)
-  const [activeDetailTab, setActiveDetailTab] = useState<DrawerTabKey>('orders')
+  const [activeDetailTab, setActiveDetailTab] = useState<DrawerTabKey>('all')
   const [lineageAnchor, setLineageAnchor] = useState<CustomerBusinessLineageAnchor | null>(null)
   const [isWideDesktop, setIsWideDesktop] = useState<boolean>(readIsWideDesktop)
   const pendingAutoDrillRef = useRef<{ customerKey: string; tab: DrawerTabKey } | null>(null)
@@ -422,7 +423,7 @@ export function CustomerBusinessWorkbench({
   )
 
   const openContractDrawer = useCallback(
-    (contract: PanoramaContractRow, initialTab: 'orders' | 'costs' = 'orders') => {
+    (contract: PanoramaContractRow, initialTab: DrawerTabKey = 'all') => {
       setActiveDetailTab(initialTab)
       setDrawerAnchor({
         scopeKind: 'contract',
@@ -446,7 +447,7 @@ export function CustomerBusinessWorkbench({
   )
 
   const openSubBusinessDrawer = useCallback(
-    (sub: SubBusinessShareItem, initialTab: 'orders' | 'costs') => {
+    (sub: SubBusinessShareItem, initialTab: DrawerTabKey) => {
       if (sub.isVirtual) return
       setActiveDetailTab(initialTab)
       setDrawerAnchor({
@@ -518,20 +519,38 @@ export function CustomerBusinessWorkbench({
   )
 
   const openFulfillmentPane = useCallback(
-    (preferredTab?: DrawerTabKey) => {
-      const nextTab = preferredTab ?? activeDetailTab
+    (preferredTab: DrawerTabKey = 'all') => {
+      const nextTab = preferredTab
       setActiveDetailTab(nextTab)
       const currentCustomerKey = workspace?.customer.key ?? selectedCustomerKey
       if (drawerAnchor && drawerAnchor.customerKey === currentCustomerKey) {
-        if (preferredTab && drawerAnchor.initialTab !== preferredTab) {
-          setDrawerAnchor({ ...drawerAnchor, initialTab: preferredTab })
+        if (drawerAnchor.initialTab !== nextTab) {
+          setDrawerAnchor({ ...drawerAnchor, initialTab: nextTab })
         }
       } else {
         setDrawerAnchor(resolveDefaultFulfillmentAnchor(nextTab))
       }
       setActiveAccordionPane('fulfillment')
     },
-    [activeDetailTab, workspace, selectedCustomerKey, drawerAnchor, resolveDefaultFulfillmentAnchor],
+    [workspace, selectedCustomerKey, drawerAnchor, resolveDefaultFulfillmentAnchor],
+  )
+
+  const handleSelectCustomerAndOpenFulfillment = useCallback(
+    (nextKey: string) => {
+      setActiveDetailTab('all')
+      if (nextKey === selectedCustomerKey && workspace?.customer.key === nextKey) {
+        setDrawerAnchor(resolveDefaultFulfillmentAnchor('all'))
+        setActiveAccordionPane('fulfillment')
+        return
+      }
+      pendingAutoDrillRef.current = { customerKey: nextKey, tab: 'all' }
+      setSelectedCustomerKey(nextKey)
+      setSelectedSubBusinessId(null)
+      setSelectedProductId('')
+      setActiveAccordionPane('fulfillment')
+      onSelectionChange?.({ customerKey: nextKey, subBusinessId: null })
+    },
+    [selectedCustomerKey, workspace, resolveDefaultFulfillmentAnchor, onSelectionChange],
   )
 
   // Keyboard shortcuts: Alt+1/2/3 switch accordion panes, Escape returns focus to Pane 02 (contracts)
@@ -612,7 +631,8 @@ export function CustomerBusinessWorkbench({
         key: 'contract',
         title: section === 'sale' ? '销售合同' : '配套采购合同',
         pinned: true,
-        minWidth: 168,
+        minWidth: 112,
+        pixelWidth: 128,
         render: (row) => (
           <div className="cbp-contract-cell">
             <div className="cbp-contract-cell__top">
@@ -632,7 +652,7 @@ export function CustomerBusinessWorkbench({
                   className="cbp-micro-tag cbp-micro-tag--warning"
                   title="跨客户共享采购合同，仅作关联参考，不重复认列整单量额"
                 >
-                  跨客户共享
+                  共享
                 </span>
               ) : null}
             </div>
@@ -644,11 +664,15 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'counterparty',
-        title: section === 'sale' ? '签约法律主体' : '供应商主体',
-        minWidth: 146,
+        title: section === 'sale' ? '签约主体' : '供应商主体',
+        minWidth: 98,
+        pixelWidth: 112,
         render: (row) => (
           <div className="cbp-contract-cell">
-            <span className="cbp-contract-cell__code">
+            <span
+              className="cbp-contract-cell__code"
+              title={row.counterpartyEntityNames.join('、') || undefined}
+            >
               {row.counterpartyEntityNames.length > 0
                 ? row.counterpartyEntityNames.join('、')
                 : MISSING_VALUE}
@@ -696,7 +720,9 @@ export function CustomerBusinessWorkbench({
                 })}
               </div>
             ) : row.ownEntityNames.length > 0 ? (
-              <span className="cbp-contract-cell__sub">我方：{row.ownEntityNames.join('、')}</span>
+              <span className="cbp-contract-cell__sub" title={`我方：${row.ownEntityNames.join('、')}`}>
+                我方：{row.ownEntityNames.join('、')}
+              </span>
             ) : null}
           </div>
         ),
@@ -704,22 +730,26 @@ export function CustomerBusinessWorkbench({
       {
         key: 'subBusiness',
         title: '所属子业务',
-        minWidth: 112,
+        minWidth: 78,
+        pixelWidth: 90,
         render: (row) =>
           row.dealName ? (
-            <span>{row.dealName}</span>
+            <span className="cbp-cell-ellipsis" title={row.dealName}>
+              {row.dealName}
+            </span>
           ) : (
             <span className="cbp-muted">未归组合同</span>
           ),
       },
       {
         key: 'totalAmount',
-        title: '合同总额（含税）',
+        title: '合同总额',
         numeric: true,
-        minWidth: 146,
+        minWidth: 118,
+        pixelWidth: 124,
         render: (row) =>
           row.totalTaxInclusiveAmount !== null && row.currency ? (
-            <span className="cbp-num">
+            <span className="cbp-num" style={{ whiteSpace: 'nowrap' }}>
               {formatMoney(row.totalTaxInclusiveAmount, { currency: row.currency, scale: 2 })}
             </span>
           ) : (
@@ -730,12 +760,13 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'agreedTon',
-        title: '约定量 / 折吨',
+        title: '约定量',
         numeric: true,
-        minWidth: 96,
+        minWidth: 68,
+        pixelWidth: 74,
         render: (row) => (
           <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
-            <span className="cbp-num">
+            <span className="cbp-num" style={{ whiteSpace: 'nowrap' }}>
               {row.agreedTon !== null
                 ? formatQuantity(row.agreedTon, { scale: 3, trimZeros: true, unit: '吨' })
                 : row.isFrameworkUnlimited
@@ -756,9 +787,10 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'progress',
-        title: '待提 / 在途 / 实收（吨）',
+        title: '待提/在途/实收（吨）',
         numeric: true,
-        minWidth: 126,
+        minWidth: 96,
+        pixelWidth: 104,
         render: (row) => (
           <span className="cbp-progress-cell">
             {formatQuantity(row.pendingPickupTon, { scale: 2, trimZeros: true })} /{' '}
@@ -769,14 +801,15 @@ export function CustomerBusinessWorkbench({
       },
       {
         key: 'ordersAndCosts',
-        title: '订单 / 费用 / 链路',
+        title: '单/费/链路',
         numeric: true,
-        minWidth: 162,
+        minWidth: 148,
+        pixelWidth: 154,
         render: (row) => (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <div className="cbp-contract-pills">
             <button
               type="button"
-              className="cbp-pill-btn"
+              className="cbp-pill-btn cbp-pill-btn--compact"
               onClick={(e) => {
                 e.stopPropagation()
                 openContractDrawer(row, 'orders')
@@ -786,7 +819,7 @@ export function CustomerBusinessWorkbench({
             </button>
             <button
               type="button"
-              className="cbp-pill-btn"
+              className="cbp-pill-btn cbp-pill-btn--compact"
               onClick={(e) => {
                 e.stopPropagation()
                 openContractDrawer(row, 'costs')
@@ -796,7 +829,7 @@ export function CustomerBusinessWorkbench({
             </button>
             <button
               type="button"
-              className="cbp-pill-btn"
+              className="cbp-pill-btn cbp-pill-btn--compact"
               data-testid={`cbp-contract-lineage-${row.folioContractId}`}
               title="查看该合同的上下游拆分与归属链路"
               onClick={(e) => {
@@ -808,7 +841,7 @@ export function CustomerBusinessWorkbench({
                 })
               }}
             >
-              <GitBranch size={12} aria-hidden="true" />
+              <GitBranch size={11} aria-hidden="true" />
               <span>链路</span>
             </button>
           </div>
@@ -817,7 +850,8 @@ export function CustomerBusinessWorkbench({
       {
         key: 'financeMicro',
         title: '协同状态',
-        minWidth: 94,
+        minWidth: 74,
+        pixelWidth: 80,
         render: (row) => {
           const fs = row.financeStatus
           if (!fs) return <span className="cbp-muted">{MISSING_VALUE}</span>
@@ -856,8 +890,7 @@ export function CustomerBusinessWorkbench({
       {
         key: 'actions',
         title: '',
-        pinnedEnd: true,
-        pixelWidth: 48,
+        pixelWidth: 36,
         resizable: false,
         render: (row) => {
           const triggerProps = contractMenu.getTriggerProps(row.folioContractId, row, {
@@ -879,6 +912,142 @@ export function CustomerBusinessWorkbench({
       },
     ],
     [contractMenu, openContractDrawer, openLineageModal],
+  )
+
+  const customerDirectoryColumns = useMemo<DataTableColumn<CustomerDirectoryItem>[]>(
+    () => [
+      {
+        key: 'customerName',
+        title: '客户名称与编号',
+        pinned: true,
+        minWidth: 136,
+        pixelWidth: 152,
+        render: (cust) => (
+          <div className="cbp-contract-cell">
+            <span className="cbp-contract-cell__code" title={cust.name}>
+              {cust.name}
+            </span>
+            <span className="cbp-contract-cell__sub cbp-ln-mono">
+              {cust.code || MISSING_VALUE}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'kind',
+        title: '主体性质',
+        minWidth: 64,
+        pixelWidth: 70,
+        render: (cust) => (
+          <span className={`cbp-micro-tag ${cust.kind === 'group' ? 'cbp-micro-tag--brand' : ''}`}>
+            {cust.kind === 'group' ? '集团' : '独立主体'}
+          </span>
+        ),
+      },
+      {
+        key: 'dealCount',
+        title: '活跃子业务',
+        numeric: true,
+        minWidth: 58,
+        pixelWidth: 68,
+        render: (cust) => <span className="cbp-num">{cust.dealCount} 个</span>,
+      },
+      {
+        key: 'saleContractCount',
+        title: '销售合同',
+        numeric: true,
+        minWidth: 58,
+        pixelWidth: 64,
+        render: (cust) => <span className="cbp-num">{cust.saleContractCount} 份</span>,
+      },
+      {
+        key: 'purchaseContractCount',
+        title: '配套采购',
+        numeric: true,
+        minWidth: 58,
+        pixelWidth: 64,
+        render: (cust) => <span className="cbp-num">{cust.purchaseContractCount} 份</span>,
+      },
+      {
+        key: 'saleTotalTon',
+        title: '销售签约总吨',
+        numeric: true,
+        minWidth: 96,
+        pixelWidth: 108,
+        render: (cust) => (
+          <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
+            <span className="cbp-num" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+              {cust.saleTotalTon !== null
+                ? formatQuantity(cust.saleTotalTon, { scale: 2, trimZeros: true, unit: '吨' })
+                : MISSING_VALUE}
+            </span>
+            {cust.saleMissingTonCount > 0 ? (
+              <span className="cbp-contract-cell__sub" style={{ color: 'var(--color-warning)' }}>
+                未覆盖 {cust.saleMissingTonCount} 份
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'saleAmountsByCurrency',
+        title: '销售含税总额（分币种）',
+        numeric: true,
+        minWidth: 136,
+        pixelWidth: 152,
+        render: (cust) => (
+          <div className="cbp-contract-cell" style={{ alignItems: 'flex-end' }}>
+            {cust.saleAmountsByCurrency.length > 0 ? (
+              cust.saleAmountsByCurrency.map((amt) => (
+                <span key={amt.currency} className="cbp-num" style={{ whiteSpace: 'nowrap' }}>
+                  {formatMoney(amt.amount, { currency: amt.currency, scale: 2 })}
+                </span>
+              ))
+            ) : (
+              <span className="cbp-muted">{MISSING_VALUE}</span>
+            )}
+            {cust.saleAmountMissingCount > 0 ? (
+              <span className="cbp-contract-cell__sub" style={{ color: 'var(--color-warning)' }}>
+                缺额 {cust.saleAmountMissingCount} 份
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'actions',
+        title: '直达操作',
+        minWidth: 176,
+        pixelWidth: 184,
+        render: (cust) => (
+          <div className="cbp-dir-table-actions">
+            <button
+              type="button"
+              className="cbp-pill-btn cbp-pill-btn--compact"
+              data-testid={`cbp-dir-enter-${cust.key}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleSelectCustomerAndOpenContracts(cust.key)
+              }}
+            >
+              <span>子业务与合同</span>
+            </button>
+            <button
+              type="button"
+              className="cbp-pill-btn cbp-pill-btn--compact"
+              data-testid={`cbp-dir-fulfillment-${cust.key}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleSelectCustomerAndOpenFulfillment(cust.key)
+              }}
+            >
+              <span>订单与费用</span>
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [handleSelectCustomerAndOpenContracts, handleSelectCustomerAndOpenFulfillment],
   )
 
   const salesColumns = useMemo(() => buildContractColumns('sale'), [buildContractColumns])
@@ -1078,9 +1247,9 @@ export function CustomerBusinessWorkbench({
             >
               <span className="cbp-pane-rail-head__title">
                 <span className="cbp-pane-badge" aria-hidden="true">01</span>
-                <span className="cbp-pane-rail-head__name">客户名录</span>
+                <span className="cbp-pane-rail-head__name">客户</span>
               </span>
-              <span className="cbp-pane-rail-head__hint">展开</span>
+              <span className="cbp-pane-rail-head__hint">总表</span>
             </button>
 
             <div className="cbp-dir-rail__list" role="listbox" aria-label="快速切换客户">
@@ -1206,7 +1375,7 @@ export function CustomerBusinessWorkbench({
             <header className="cbp-dir-stage__head">
               <div className="cbp-dir-stage__title-group">
                 <span className="cbp-pane-badge" aria-hidden="true">01</span>
-                <h2 className="cbp-dir-stage__title">客户名录总览</h2>
+                <h2 className="cbp-dir-stage__title">客户全景经营总表</h2>
                 {directory ? (
                   <span className="cbp-muted cbp-num" style={{ fontSize: 12 }}>
                     {directory.allSummary.totalCustomerCount} 家客户 · {directory.allSummary.totalDealCount} 子业务 ·{' '}
@@ -1283,80 +1452,24 @@ export function CustomerBusinessWorkbench({
               ) : directoryError ? (
                 <ErrorState message={directoryError} />
               ) : (
-                <div className="cbp-dir-grid" role="listbox" aria-label="客户列表">
-                  {(directory?.customers ?? []).map((cust) => {
-                    const active = selectedCustomerKey === cust.key
-                    return (
-                      <div
-                        key={cust.key}
-                        role="option"
-                        tabIndex={0}
-                        data-testid={`cbp-customer-item-${cust.key}`}
-                        aria-selected={active}
-                        className={[
-                          'cbp-dir-card',
-                          active ? 'cbp-dir-card--active' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                        onClick={() => handleSelectCustomer(cust.key)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            handleSelectCustomer(cust.key)
-                          }
-                        }}
-                      >
-                        <div className="cbp-dir-card__top">
-                          <span className="cbp-dir-card__name" title={cust.name}>
-                            {cust.name}
-                          </span>
-                          {cust.code ? <span className="cbp-micro-tag">{cust.code}</span> : null}
-                        </div>
-                        <div className="cbp-dir-card__metrics cbp-num">
-                          <span>
-                            销售合同 <strong>{cust.saleContractCount}</strong> 份
-                          </span>
-                          <span>
-                            配套采购 <strong>{cust.purchaseContractCount}</strong> 份
-                          </span>
-                          <span>
-                            子业务 <strong>{cust.dealCount}</strong> 个
-                          </span>
-                          <span>
-                            销售总吨{' '}
-                            <strong>
-                              {cust.saleTotalTon !== null
-                                ? formatQuantity(cust.saleTotalTon, { scale: 2, trimZeros: true, unit: '吨' })
-                                : MISSING_VALUE}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="cbp-dir-card__foot">
-                          <span className="cbp-dir-card__amounts cbp-num">
-                            {cust.saleAmountsByCurrency.length > 0
-                              ? cust.saleAmountsByCurrency
-                                  .map((a) => formatMoney(a.amount, { currency: a.currency, scale: 0 }))
-                                  .join(' / ')
-                              : MISSING_VALUE}
-                          </span>
-                          <button
-                            type="button"
-                            className="cbp-pill-btn"
-                            data-testid={`cbp-dir-enter-${cust.key}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleSelectCustomerAndOpenContracts(cust.key)
-                            }}
-                          >
-                            <span>查看子业务与合同</span>
-                            <ArrowRight size={12} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+                <section className="cbp-section-block" aria-label="客户全景经营总表">
+                  <DataTable
+                    ariaLabel="客户全景经营总表"
+                    columns={customerDirectoryColumns}
+                    rows={directory?.customers ?? []}
+                    rowKey={(row) => row.key}
+                    stickyFirstColumn
+                    compact
+                    getRowProps={(cust) => ({
+                      'data-testid': `cbp-customer-item-${cust.key}`,
+                      'aria-selected': selectedCustomerKey === cust.key,
+                      className: selectedCustomerKey === cust.key ? 'cbp-dir-row--active' : undefined,
+                    })}
+                    onRowClick={(cust) => handleSelectCustomer(cust.key)}
+                    emptyTitle="暂无匹配客户"
+                    emptyMessage="当前筛选条件下未找到客户记录，请清空搜索词重试。"
+                  />
+                </section>
               )}
 
               {directory ? (
@@ -1376,9 +1489,15 @@ export function CustomerBusinessWorkbench({
                         .join(' ')}
                       onClick={() => handleSelectCustomerAndOpenContracts(STOCKPILE_PURCHASE_BUCKET_KEY)}
                     >
-                      <span className="cbp-dir-bucket-card__name">
-                        {directory.specialBuckets.stockpilePurchase.label}
-                      </span>
+                      <div className="cbp-dir-bucket-card__info">
+                        <span className="cbp-dir-bucket-card__name">
+                          {directory.specialBuckets.stockpilePurchase.label}
+                        </span>
+                        <span className="cbp-dir-bucket-card__meta cbp-num">
+                          采购 {directory.specialBuckets.stockpilePurchase.purchaseContractCount} 份 · 销售{' '}
+                          {directory.specialBuckets.stockpilePurchase.saleContractCount} 份
+                        </span>
+                      </div>
                       <span className="cbp-bucket-badge">
                         {directory.specialBuckets.stockpilePurchase.contractCount} 份
                       </span>
@@ -1396,9 +1515,15 @@ export function CustomerBusinessWorkbench({
                         .join(' ')}
                       onClick={() => handleSelectCustomerAndOpenContracts(PENDING_ATTRIBUTION_BUCKET_KEY)}
                     >
-                      <span className="cbp-dir-bucket-card__name">
-                        {directory.specialBuckets.pendingAttribution.label}
-                      </span>
+                      <div className="cbp-dir-bucket-card__info">
+                        <span className="cbp-dir-bucket-card__name">
+                          {directory.specialBuckets.pendingAttribution.label}
+                        </span>
+                        <span className="cbp-dir-bucket-card__meta cbp-num">
+                          销售 {directory.specialBuckets.pendingAttribution.saleContractCount} 份 · 采购{' '}
+                          {directory.specialBuckets.pendingAttribution.purchaseContractCount} 份
+                        </span>
+                      </div>
                       <span
                         className={[
                           'cbp-bucket-badge',
@@ -1856,7 +1981,7 @@ export function CustomerBusinessWorkbench({
                 stickyFirstColumn
                 compact
                 getRowProps={getContractRowProps}
-                onRowClick={(row) => openContractDrawer(row, 'orders')}
+                onRowClick={(row) => openContractDrawer(row, 'all')}
                 onRowContextMenu={handleRowContextMenu}
                 emptyTitle="暂无销售合同"
                 emptyMessage={
@@ -1883,7 +2008,7 @@ export function CustomerBusinessWorkbench({
                 stickyFirstColumn
                 compact
                 getRowProps={getContractRowProps}
-                onRowClick={(row) => openContractDrawer(row, 'orders')}
+                onRowClick={(row) => openContractDrawer(row, 'all')}
                 onRowContextMenu={handleRowContextMenu}
                 emptyTitle="暂无配套采购合同"
                 emptyMessage="当前范围内尚未关联上游采购合同。"
@@ -1929,7 +2054,7 @@ export function CustomerBusinessWorkbench({
             <div
               className="cbp-fulfillment-rail"
               data-testid="cbp-fulfillment-rail"
-              onClick={() => openFulfillmentPane('orders')}
+              onClick={() => openFulfillmentPane('all')}
             >
               <button
                 type="button"
@@ -1939,14 +2064,13 @@ export function CustomerBusinessWorkbench({
                 title="展开 03 履约订单与关联费用明细（Alt+3）"
                 onClick={(e) => {
                   e.stopPropagation()
-                  openFulfillmentPane('orders')
+                  openFulfillmentPane('all')
                 }}
               >
                 <span className="cbp-pane-rail-head__title">
                   <span className="cbp-pane-badge" aria-hidden="true">03</span>
-                  <span className="cbp-pane-rail-head__name">订单与费用</span>
+                  <span className="cbp-pane-rail-head__name">订单费用</span>
                 </span>
-                <span className="cbp-pane-rail-head__hint">展开</span>
               </button>
 
               <div className="cbp-fulfillment-rail__scope" title={fulfillmentRailSummary.scopeLabel}>
@@ -1964,8 +2088,8 @@ export function CustomerBusinessWorkbench({
                   }}
                 >
                   <span className="cbp-fulfillment-metric__label">
-                    <Truck size={12} aria-hidden="true" />
-                    <span>履约订单</span>
+                    <Truck size={11} aria-hidden="true" />
+                    <span>订单</span>
                   </span>
                   <strong className="cbp-fulfillment-metric__value cbp-num">
                     {fulfillmentRailSummary.orderCount !== null
@@ -1980,21 +2104,22 @@ export function CustomerBusinessWorkbench({
                   data-testid="cbp-fulfillment-metric-tonnage"
                   onClick={(e) => {
                     e.stopPropagation()
-                    openFulfillmentPane('orders')
+                    openFulfillmentPane('all')
                   }}
                 >
                   <span className="cbp-fulfillment-metric__label">
-                    <span>实收 / 约定吨数</span>
+                    <span>实收吨数</span>
                   </span>
                   <strong className="cbp-fulfillment-metric__value cbp-num">
                     {fulfillmentRailSummary.receivedTon !== null
-                      ? formatQuantity(fulfillmentRailSummary.receivedTon, { scale: 1, trimZeros: true })
-                      : MISSING_VALUE}
-                    {' / '}
-                    {fulfillmentRailSummary.agreedTon !== null
-                      ? formatQuantity(fulfillmentRailSummary.agreedTon, { scale: 1, trimZeros: true, unit: '吨' })
+                      ? formatQuantity(fulfillmentRailSummary.receivedTon, { scale: 1, trimZeros: true, unit: '吨' })
                       : MISSING_VALUE}
                   </strong>
+                  {fulfillmentRailSummary.agreedTon !== null ? (
+                    <span className="cbp-fulfillment-metric__sub cbp-muted cbp-num">
+                      / {formatQuantity(fulfillmentRailSummary.agreedTon, { scale: 1, trimZeros: true, unit: '吨' })}
+                    </span>
+                  ) : null}
                 </button>
 
                 <button
@@ -2007,8 +2132,8 @@ export function CustomerBusinessWorkbench({
                   }}
                 >
                   <span className="cbp-fulfillment-metric__label">
-                    <ReceiptText size={12} aria-hidden="true" />
-                    <span>关联费用</span>
+                    <ReceiptText size={11} aria-hidden="true" />
+                    <span>费用</span>
                   </span>
                   <strong className="cbp-fulfillment-metric__value cbp-num">
                     {fulfillmentRailSummary.costCount !== null
@@ -2017,7 +2142,7 @@ export function CustomerBusinessWorkbench({
                   </strong>
                   {fulfillmentRailSummary.dealBundleCostCount > 0 ? (
                     <span className="cbp-fulfillment-metric__sub">
-                      含 {fulfillmentRailSummary.dealBundleCostCount} 笔统包费
+                      含{fulfillmentRailSummary.dealBundleCostCount}统包
                     </span>
                   ) : null}
                 </button>
@@ -2034,14 +2159,14 @@ export function CustomerBusinessWorkbench({
                       title={`展开 ${row.contractNumber || row.code} 履约订单与费用`}
                       onClick={(e) => {
                         e.stopPropagation()
-                        openContractDrawer(row, row.orderCount > 0 ? 'orders' : 'costs')
+                        openContractDrawer(row, 'all')
                       }}
                     >
                       <span className="cbp-fulfillment-quick-row__code cbp-num">
                         {row.contractNumber || row.code}
                       </span>
                       <span className="cbp-fulfillment-quick-row__meta cbp-num">
-                        单 {row.orderCount} · 费 {row.costCount}
+                        单{row.orderCount} · 费{row.costCount}
                       </span>
                     </button>
                   ))}
@@ -2049,8 +2174,8 @@ export function CustomerBusinessWorkbench({
               ) : null}
 
               <div className="cbp-fulfillment-rail__cta">
-                <span>点击整柱展开明细</span>
-                <ArrowRight size={12} aria-hidden="true" />
+                <span>展开明细</span>
+                <ArrowRight size={11} aria-hidden="true" />
               </div>
             </div>
           )}

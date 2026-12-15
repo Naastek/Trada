@@ -16,7 +16,7 @@ import type {
   PanoramaOrderRow,
 } from './types'
 
-export type DrawerTabKey = 'orders' | 'costs'
+export type DrawerTabKey = 'all' | 'orders' | 'costs'
 
 export interface OrdersCostsDrawerAnchor {
   scopeKind: 'deal' | 'contract'
@@ -96,7 +96,7 @@ export function OrdersCostsDrawer({
   onActiveTabChange,
   loadingOverride = false,
 }: OrdersCostsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<DrawerTabKey>('orders')
+  const [activeTab, setActiveTab] = useState<DrawerTabKey>(presentation === 'inline' ? 'all' : 'orders')
   const [ordersData, setOrdersData] = useState<CustomerBusinessOrdersPayload | null>(null)
   const [costsData, setCostsData] = useState<CustomerBusinessCostsPayload | null>(null)
   const [loading, setLoading] = useState(false)
@@ -680,6 +680,128 @@ export function OrdersCostsDrawer({
     </nav>
   ) : null
 
+  const effectiveTab: DrawerTabKey = !isInline && activeTab === 'all' ? 'orders' : activeTab
+
+  const renderOrdersSection = (showHeading: boolean) => (
+    <section className="cbp-stage-subsec" data-testid="cbp-orders-section" aria-label="履约订单明细">
+      {showHeading ? (
+        <div className="cbp-stage-subsec__head">
+          <h3 className="cbp-stage-subsec__title">
+            <span>履约车次与订单明细</span>
+            <span className="cbp-section-block__count">({ordersData?.summary.totalOrderCount ?? 0})</span>
+          </h3>
+        </div>
+      ) : null}
+      {ordersData ? (
+        <div className="cbp-drawer-summary-strip">
+          <div className="cbp-drawer-summary-items">
+            <span className="cbp-drawer-summary-metric">
+              订单笔数 <strong>{ordersData.summary.totalOrderCount}</strong>
+            </span>
+            <span className="cbp-drawer-summary-metric">
+              约定总吨
+              <strong>
+                {ordersData.summary.totalOrderedTon !== null
+                  ? formatQuantity(ordersData.summary.totalOrderedTon, {
+                      scale: 3,
+                      trimZeros: true,
+                      unit: '吨',
+                    })
+                  : MISSING_VALUE}
+              </strong>
+            </span>
+            <span className="cbp-drawer-summary-metric">
+              实收总吨
+              <strong>
+                {ordersData.summary.totalReceivedTon !== null
+                  ? formatQuantity(ordersData.summary.totalReceivedTon, {
+                      scale: 3,
+                      trimZeros: true,
+                      unit: '吨',
+                    })
+                  : MISSING_VALUE}
+              </strong>
+            </span>
+            {ordersData.summary.contractAmountsByCurrency.map((amt) => (
+              <span key={amt.currency} className="cbp-drawer-summary-metric">
+                订单合同额
+                <strong>{formatMoney(amt.amount, { currency: amt.currency, scale: 2 })}</strong>
+              </span>
+            ))}
+          </div>
+          {ordersData.summary.missingAmountCount > 0 ? (
+            <span className="cbp-muted">
+              另有 {ordersData.summary.missingAmountCount} 笔缺条款单价
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <DataTable
+        ariaLabel="履约订单明细表"
+        columns={orderColumns}
+        rows={ordersData?.orders ?? []}
+        rowKey={(row) => row.id}
+        stickyFirstColumn
+        compact
+        emptyTitle="暂无履约订单"
+        emptyMessage="当前范围内尚未产生发运批次或历史执行记录。"
+      />
+    </section>
+  )
+
+  const renderCostsSection = (showHeading: boolean) => (
+    <section className="cbp-stage-subsec" data-testid="cbp-costs-section" aria-label="关联费用分摊明细">
+      {showHeading ? (
+        <div className="cbp-stage-subsec__head">
+          <h3 className="cbp-stage-subsec__title">
+            <span>关联费用分摊明细</span>
+            <span className="cbp-section-block__count">({costsData?.costs.length ?? 0})</span>
+          </h3>
+        </div>
+      ) : null}
+      {anchor &&
+      anchor.scopeKind === 'contract' &&
+      costsData &&
+      costsData.dealBundleCostCount > 0 &&
+      effectiveParentDeal ? (
+        <div className="cbp-bundle-hint" data-testid="cbp-deal-bundle-hint">
+          <span>
+            本子业务另有 {costsData.dealBundleCostCount} 笔归组统包费用，点击上方子业务名查看全集。
+          </span>
+          <TextAction onClick={() => switchToParentDeal(effectiveTab === 'all' ? 'all' : 'costs')}>
+            查看「{effectiveParentDeal.name || effectiveParentDeal.code}」全部费用
+          </TextAction>
+        </div>
+      ) : null}
+
+      <DataTable
+        ariaLabel="关联费用明细表"
+        columns={costColumns}
+        rows={costsData?.costs ?? []}
+        rowKey={(row) => row.id}
+        stickyFirstColumn
+        compact
+        emptyTitle="暂无关联费用"
+        emptyMessage="当前范围内未登记归组统包费、合同费或订单分摊费用。"
+      />
+
+      {costsData && costsData.summaryByBorneAndCurrency.length > 0 ? (
+        <div className="cbp-cost-footer-summary" data-testid="cbp-cost-summary">
+          <span>按承担方与币种汇总（仅计本范围分摊额，不双计）：</span>
+          {costsData.summaryByBorneAndCurrency.map((item) => (
+            <span key={`${item.borneBy}-${item.currency}`}>
+              {BORNE_BY_LABELS[item.borneBy]}（{item.itemCount} 笔）
+              <strong>
+                {formatMoney(item.totalScopedAmount, { currency: item.currency, scale: 2 })}
+              </strong>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+
   const innerContent = anchor ? (
     <div
       className={['cbp-drawer-content', isInline ? 'cbp-drawer-content--inline' : '']
@@ -703,18 +825,35 @@ export function OrdersCostsDrawer({
       <div className={['cbp-drawer-tabs-row', isInline ? 'cbp-drawer-tabs-row--inline' : ''].filter(Boolean).join(' ')}>
         <SegmentedControl<DrawerTabKey>
           ariaLabel="明细视图切换"
-          value={activeTab}
+          value={effectiveTab}
           onChange={handleTabChange}
-          options={[
-            {
-              value: 'orders',
-              label: `履约订单 (${ordersData?.summary.totalOrderCount ?? 0})`,
-            },
-            {
-              value: 'costs',
-              label: `关联费用 (${costsData?.costs.length ?? 0})`,
-            },
-          ]}
+          options={
+            isInline
+              ? [
+                  {
+                    value: 'all',
+                    label: '全部同屏',
+                  },
+                  {
+                    value: 'orders',
+                    label: `仅履约订单 (${ordersData?.summary.totalOrderCount ?? 0})`,
+                  },
+                  {
+                    value: 'costs',
+                    label: `仅关联费用 (${costsData?.costs.length ?? 0})`,
+                  },
+                ]
+              : [
+                  {
+                    value: 'orders',
+                    label: `履约订单 (${ordersData?.summary.totalOrderCount ?? 0})`,
+                  },
+                  {
+                    value: 'costs',
+                    label: `关联费用 (${costsData?.costs.length ?? 0})`,
+                  },
+                ]
+          }
         />
 
         {isInline ? (
@@ -737,105 +876,15 @@ export function OrdersCostsDrawer({
           <LoadingState message="正在加载订单与费用明细..." />
         ) : error ? (
           <ErrorState message={error} />
-        ) : activeTab === 'orders' ? (
+        ) : effectiveTab === 'all' ? (
           <>
-            {ordersData ? (
-              <div className="cbp-drawer-summary-strip">
-                <div className="cbp-drawer-summary-items">
-                  <span className="cbp-drawer-summary-metric">
-                    订单笔数 <strong>{ordersData.summary.totalOrderCount}</strong>
-                  </span>
-                  <span className="cbp-drawer-summary-metric">
-                    约定总吨
-                    <strong>
-                      {ordersData.summary.totalOrderedTon !== null
-                        ? formatQuantity(ordersData.summary.totalOrderedTon, {
-                            scale: 3,
-                            trimZeros: true,
-                            unit: '吨',
-                          })
-                        : MISSING_VALUE}
-                    </strong>
-                  </span>
-                  <span className="cbp-drawer-summary-metric">
-                    实收总吨
-                    <strong>
-                      {ordersData.summary.totalReceivedTon !== null
-                        ? formatQuantity(ordersData.summary.totalReceivedTon, {
-                            scale: 3,
-                            trimZeros: true,
-                            unit: '吨',
-                          })
-                        : MISSING_VALUE}
-                    </strong>
-                  </span>
-                  {ordersData.summary.contractAmountsByCurrency.map((amt) => (
-                    <span key={amt.currency} className="cbp-drawer-summary-metric">
-                      订单合同额
-                      <strong>{formatMoney(amt.amount, { currency: amt.currency, scale: 2 })}</strong>
-                    </span>
-                  ))}
-                </div>
-                {ordersData.summary.missingAmountCount > 0 ? (
-                  <span className="cbp-muted">
-                    另有 {ordersData.summary.missingAmountCount} 笔缺条款单价
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            <DataTable
-              ariaLabel="履约订单明细表"
-              columns={orderColumns}
-              rows={ordersData?.orders ?? []}
-              rowKey={(row) => row.id}
-              stickyFirstColumn
-              compact
-              emptyTitle="暂无履约订单"
-              emptyMessage="当前范围内尚未产生发运批次或历史执行记录。"
-            />
+            {renderOrdersSection(true)}
+            {renderCostsSection(true)}
           </>
+        ) : effectiveTab === 'orders' ? (
+          renderOrdersSection(false)
         ) : (
-          <>
-            {anchor.scopeKind === 'contract' &&
-            costsData &&
-            costsData.dealBundleCostCount > 0 &&
-            effectiveParentDeal ? (
-              <div className="cbp-bundle-hint" data-testid="cbp-deal-bundle-hint">
-                <span>
-                  本子业务另有 {costsData.dealBundleCostCount} 笔归组统包费用，点击上方子业务名查看全集。
-                </span>
-                <TextAction onClick={() => switchToParentDeal('costs')}>
-                  查看「{effectiveParentDeal.name || effectiveParentDeal.code}」全部费用
-                </TextAction>
-              </div>
-            ) : null}
-
-            <DataTable
-              ariaLabel="关联费用明细表"
-              columns={costColumns}
-              rows={costsData?.costs ?? []}
-              rowKey={(row) => row.id}
-              stickyFirstColumn
-              compact
-              emptyTitle="暂无关联费用"
-              emptyMessage="当前范围内未登记归组统包费、合同费或订单分摊费用。"
-            />
-
-            {costsData && costsData.summaryByBorneAndCurrency.length > 0 ? (
-              <div className="cbp-cost-footer-summary" data-testid="cbp-cost-summary">
-                <span>按承担方与币种汇总（仅计本范围分摊额，不双计）：</span>
-                {costsData.summaryByBorneAndCurrency.map((item) => (
-                  <span key={`${item.borneBy}-${item.currency}`}>
-                    {BORNE_BY_LABELS[item.borneBy]}（{item.itemCount} 笔）
-                    <strong>
-                      {formatMoney(item.totalScopedAmount, { currency: item.currency, scale: 2 })}
-                    </strong>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </>
+          renderCostsSection(false)
         )}
       </div>
     </div>

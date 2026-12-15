@@ -69,9 +69,9 @@
   }
 }
 
-/* Pane flex proportions: 1 wide main stage + 2 semantic narrow pillars */
+/* Pane flex proportions: 1 wide main stage (~78%–80%) + 2 ultra-slim semantic pillars (112px / 116px) */
 .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="customers"] {
-  flex: 0 0 148px;
+  flex: 0 0 112px;
 }
 
 .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="contracts"] {
@@ -79,7 +79,7 @@
 }
 
 .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="fulfillment"] {
-  flex: 0 0 168px;
+  flex: 0 0 116px;
 }
 
 .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="customers"] {
@@ -87,19 +87,19 @@
 }
 
 .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="contracts"] {
-  flex: 0 0 184px;
+  flex: 0 0 144px;
 }
 
 .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="fulfillment"] {
-  flex: 0 0 168px;
+  flex: 0 0 116px;
 }
 
 .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="customers"] {
-  flex: 0 0 140px;
+  flex: 0 0 112px;
 }
 
 .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="contracts"] {
-  flex: 0 0 184px;
+  flex: 0 0 148px;
 }
 
 .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="fulfillment"] {
@@ -108,27 +108,27 @@
 
 @media (max-width: 1180px) and (min-width: 840px) {
   .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="customers"] {
-    flex: 0 0 138px;
+    flex: 0 0 108px;
   }
 
   .cbp-workbench--accordion[data-active-pane="contracts"] .cbp-pane[data-accordion-pane="fulfillment"] {
-    flex: 0 0 148px;
+    flex: 0 0 112px;
   }
 
   .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="contracts"] {
-    flex: 0 0 156px;
+    flex: 0 0 132px;
   }
 
   .cbp-workbench--accordion[data-active-pane="customers"] .cbp-pane[data-accordion-pane="fulfillment"] {
-    flex: 0 0 144px;
+    flex: 0 0 112px;
   }
 
   .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="customers"] {
-    flex: 0 0 128px;
+    flex: 0 0 108px;
   }
 
   .cbp-workbench--accordion[data-active-pane="fulfillment"] .cbp-pane[data-accordion-pane="contracts"] {
-    flex: 0 0 156px;
+    flex: 0 0 136px;
   }
 }
 
@@ -227,8 +227,8 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 8px 8px;
-  gap: 7px;
+  padding: 8px 6px 8px;
+  gap: 6px;
   overflow: hidden;
 }
 
@@ -277,6 +277,13 @@
 .cbp-dir-stage__search {
   width: 210px;
   max-width: 100%;
+  min-width: 0;
+}
+
+.cbp-dir-stage__search .trada-search-field {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cbp-dir-stage__body {
@@ -316,84 +323,35 @@
   font-size: 13px;
 }
 
-.cbp-dir-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-  gap: 10px;
+.cbp-dir-stage__body table th,
+.cbp-dir-stage__body table td {
+  padding-left: 6px;
+  padding-right: 6px;
+  font-size: 12px;
 }
 
-.cbp-dir-card {
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
+.cbp-dir-row--active {
+  background: color-mix(in srgb, var(--color-brand-soft) 36%, var(--color-surface));
+}
+
+.cbp-dir-table-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cbp-dir-bucket-card__info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
-  transition: background-color 140ms ease, box-shadow 140ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .cbp-dir-card:hover {
-    background: var(--color-surface-control);
-    box-shadow: inset 0 0 0 1px var(--color-border-strong);
-  }
-}
-
-.cbp-dir-card--active {
-  background: color-mix(in srgb, var(--color-brand-soft) 36%, var(--color-surface));
-  box-shadow: inset 0 0 0 1.5px var(--color-brand);
-}
-
-.cbp-dir-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
+  text-align: left;
   min-width: 0;
 }
 
-.cbp-dir-card__name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--color-heading);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cbp-dir-card__metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.cbp-dir-card__metrics strong {
-  color: var(--color-heading);
-  font-weight: 600;
-}
-
-.cbp-dir-card__foot {
-  padding-top: 6px;
-  border-top: 1px solid var(--color-border-hairline);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.cbp-dir-card__amounts {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
+.cbp-dir-bucket-card__meta {
+  font-size: 11px;
+  color: var(--color-text-muted);
 }
 
 .cbp-dir-buckets {
@@ -709,11 +667,32 @@
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
-  padding: 16px 20px 22px;
+  padding: 14px 14px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   container-type: inline-size;
+}
+
+.cbp-contracts-stage table th,
+.cbp-contracts-stage table td {
+  padding-left: 6px;
+  padding-right: 6px;
+  font-size: 12px;
+}
+
+.cbp-contract-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cbp-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @container (max-width: 660px) {
@@ -744,10 +723,10 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 8px 12px;
+  padding: 8px 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .cbp-rail-back-btn {
@@ -919,6 +898,11 @@
   min-width: 0;
 }
 
+.cbp-anchor-card__foot > span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .cbp-anchor-card__deal {
   white-space: nowrap;
   overflow: hidden;
@@ -961,10 +945,10 @@
 .cbp-fulfillment-rail {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 9px 10px;
+  padding: 8px 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
   overflow-y: auto;
 }
 
@@ -1143,7 +1127,36 @@
   padding: 12px 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+}
+
+.cbp-stage-subsec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cbp-stage-subsec + .cbp-stage-subsec {
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.cbp-stage-subsec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cbp-stage-subsec__title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-heading);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .cbp-stage-body table th,
@@ -1161,7 +1174,8 @@
 
 .cbp-pill-btn--compact {
   height: 22px;
-  padding: 0 7px;
+  padding: 0 6px;
+  gap: 3px;
   font-size: 11px;
 }
 
@@ -1615,7 +1629,8 @@
 .cbp-micro-dots {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 3px 4px;
 }
 
 .cbp-micro-tag {
@@ -2525,31 +2540,43 @@
   flex: 29 1 0%;
 }
 
+/* Accordion Focus: 1 full-width deep main stage (~72%-76%) + 2 ultra-slim signpost pillars (148px) */
 .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="1"] {
-  flex: 62 1 0%;
+  flex: 1 1 0%;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="2"],
 .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 19 1 0%;
+  flex: 0 0 148px;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="1"],
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 19 1 0%;
+  flex: 0 0 148px;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="2"] {
-  flex: 62 1 0%;
+  flex: 1 1 0%;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="1"],
 .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="2"] {
-  flex: 19 1 0%;
+  flex: 0 0 148px;
 }
 
 .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="3"] {
-  flex: 62 1 0%;
+  flex: 1 1 0%;
+}
+
+@media (max-width: 1200px) and (min-width: 841px) {
+  .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="2"],
+  .cbp-ln-ledger-sheet[data-zoom="1"] .cbp-ln-ledger-col[data-lane="3"],
+  .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="1"],
+  .cbp-ln-ledger-sheet[data-zoom="2"] .cbp-ln-ledger-col[data-lane="3"],
+  .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="1"],
+  .cbp-ln-ledger-sheet[data-zoom="3"] .cbp-ln-ledger-col[data-lane="2"] {
+    flex: 0 0 140px;
+  }
 }
 
 .cbp-ln-shell--board .cbp-ln-ledger-col {
@@ -2570,6 +2597,25 @@
 
 .cbp-ln-ledger-col.is-compact {
   cursor: pointer;
+  padding: 8px;
+}
+
+.cbp-ln-ledger-col.is-compact .cbp-ln-ledger-col__head {
+  padding: 0 2px;
+  gap: 4px;
+}
+
+.cbp-ln-ledger-col.is-compact .cbp-ln-ledger-col__summary {
+  display: none;
+}
+
+.cbp-ln-ledger-col.is-compact .cbp-ln-ledger-col__title {
+  font-size: 12px;
+  gap: 4px;
+}
+
+.cbp-ln-ledger-col.is-compact .cbp-ln-zoom-btn {
+  padding: 0 6px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2669,26 +2715,323 @@
   gap: 10px;
 }
 
-@container (min-width: 600px) {
-  .cbp-ln-ledger-col.is-zoomed .cbp-ln-ledger-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-flow: dense;
-    gap: 10px;
-    align-content: start;
+/* Zoomed main stage ALWAYS stays 1fr single-column full-width deep ledger (never 2-column shallow tiles) */
+.cbp-ln-ledger-col.is-zoomed .cbp-ln-ledger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Deep Single-Column Full-Width Analytical Cards (Lanes 1, 2, 3 when expanded) */
+.cbp-ln-item--deep {
+  padding: 14px 16px;
+  gap: 11px;
+}
+
+.cbp-ln-deep-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.cbp-ln-deep-head__main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cbp-ln-deep-head__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-heading);
+  line-height: 1.35;
+}
+
+.cbp-ln-deep-head__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cbp-ln-deep-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--color-divider-row);
+  border-bottom: 1px solid var(--color-divider-row);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-deep-meta__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cbp-ln-deep-meta__item--push {
+  margin-left: auto;
+}
+
+.cbp-ln-deep-meta__label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.cbp-ln-deep-meta__val {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.cbp-ln-deep-meta__item strong.cbp-ln-deep-meta__val {
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-ln-deep-schedule {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-deep-schedule__sep {
+  margin-right: 8px;
+  color: var(--color-text-muted);
+}
+
+.cbp-ln-deep-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cbp-ln-4state {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 2px 2px;
+}
+
+.cbp-ln-4state__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cbp-ln-4state__cell + .cbp-ln-4state__cell {
+  padding-left: 10px;
+  border-left: 1px solid var(--color-divider-row);
+}
+
+.cbp-ln-4state__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.cbp-ln-4state__val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.cbp-ln-4state__sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-deep-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid var(--color-divider-row);
+  cursor: default;
+}
+
+.cbp-ln-deep-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.cbp-ln-deep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.cbp-ln-deep-table th,
+.cbp-ln-deep-table td {
+  padding: 6px 9px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-hairline);
+  vertical-align: middle;
+}
+
+.cbp-ln-deep-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.cbp-ln-deep-table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.cbp-ln-deep-dests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.cbp-ln-deep-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  font-size: 12px;
+}
+
+.cbp-ln-deep-empty {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  padding: 4px 0;
+}
+
+/* Lane 2 Deep Order Full-Width Multi-Block Grid */
+.cbp-ln-order-deep-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 12px 16px;
+  padding-top: 9px;
+  border-top: 1px solid var(--color-divider-row);
+  cursor: default;
+}
+
+@container (max-width: 680px) {
+  .cbp-ln-order-deep-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .cbp-ln-ledger-col.is-zoomed .cbp-ln-item--detail-open,
-  .cbp-ln-ledger-col.is-zoomed .cbp-ln-load-more-row,
-  .cbp-ln-ledger-col.is-zoomed .cbp-ln-ledger-empty {
-    grid-column: 1 / -1;
+  .cbp-ln-4state {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.cbp-ln-order-deep-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cbp-ln-order-deep-block--full {
+  grid-column: 1 / -1;
+  padding-top: 9px;
+  border-top: 1px solid var(--color-divider-row);
+}
+
+.cbp-ln-deep-allocs {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+.cbp-ln-deep-alloc-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.cbp-ln-deep-alloc-row__main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  min-width: 0;
+}
+
+.cbp-order-mod-qtys--deep {
+  padding-top: 4px;
+}
+
+.cbp-ln-order-deep-block .cbp-ln-inline-od__veh-row {
+  background: var(--color-surface-subtle);
+}
+
+.cbp-od-route-grid--deep .cbp-od-route-stop {
+  background: var(--color-surface-subtle);
+  padding: 8px 10px;
+}
+
+.cbp-ln-deep-notes {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  line-height: 1.45;
+}
+
+.cbp-ln-deep-costs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+.cbp-ln-deep-cost-row {
+  display: grid;
+  grid-template-columns: 112px 92px 84px minmax(0, 1fr) 118px;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.cbp-ln-deep-cost-row:last-child {
+  border-bottom: 0;
 }
 
 /* Compact Semantic Anchor Cards for Contracted Lanes */
 .cbp-ln-item--compact {
-  padding: 8px 9px;
-  gap: 5px;
+  padding: 7px 8px;
+  gap: 4px;
 }
 
 .cbp-ln-compact__top {
@@ -3873,6 +4216,7 @@
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
