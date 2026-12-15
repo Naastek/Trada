@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Coins, Edit3, Eye, GitBranch, Plus, Receipt, RefreshCw, Trash2 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, CopyButton, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
@@ -84,11 +84,12 @@ export interface VarianceClaimDeepLink {
 
 const AMOUNT_TYPE_LABELS: Record<string, string> = {
   compensation: '货损 / 责任方赔付',
-  liquidated_damages: '违约金 / 扣款',
-  price_adjustment: '价差调整',
-  rebate_refund: '折让 / 退款',
+  penalty: '违约金 / 扣款',
+  price_difference: '价差调整',
+  discount_refund: '折让 / 退款',
   termination_compensation: '终止补偿',
   rescission_compensation: '解约补偿',
+  other: '其他差额 / 扣款',
 }
 
 const AMOUNT_EFFECT_LABELS: Record<string, string> = {
@@ -187,17 +188,30 @@ export function CostsVariancesPage({
   const [varianceContracts, setVarianceContracts] = useState<
     Array<{ id: string; contractNumber: string; title: string; direction: string }>
   >(() => initialVariances?.contracts ?? [])
+  const [varianceCarriers, setVarianceCarriers] = useState<Array<{ id: string; name: string }>>(
+    () => initialVariances?.carriers ?? [],
+  )
+  const [varianceOwnEntities, setVarianceOwnEntities] = useState<Array<{ id: string; name: string }>>(
+    () => initialVariances?.ownEntities ?? [],
+  )
   const [varianceModalOpen, setVarianceModalOpen] = useState(false)
   const [varianceContextBanner, setVarianceContextBanner] = useState<{
     batchCode: string
     productName: string
     purchaseContractId?: string | null
     saleContractId?: string | null
+    suggestedCarrierPartyId?: string | null
+    suggestedCarrierName?: string | null
   } | null>(null)
+  const [varianceClaimTargetKind, setVarianceClaimTargetKind] = useState<'carrier' | 'contract'>('carrier')
+  const [varianceFulfillmentLineId, setVarianceFulfillmentLineId] = useState<string | null>(null)
+  const [varianceDealId, setVarianceDealId] = useState<string | null>(null)
   const [varianceExecutionId, setVarianceExecutionId] = useState<string | null>(null)
   const [varianceContractId, setVarianceContractId] = useState('')
+  const [variancePartyId, setVariancePartyId] = useState('')
+  const [varianceOwnEntityId, setVarianceOwnEntityId] = useState('')
   const [varianceAmountType, setVarianceAmountType] = useState('compensation')
-  const [varianceEffect, setVarianceEffect] = useState('decrease_payable')
+  const [varianceEffect, setVarianceEffect] = useState('increase_receivable')
   const [varianceAmount, setVarianceAmount] = useState('')
   const [varianceCurrency, setVarianceCurrency] = useState('CNY')
   const [varianceOccurredOn, setVarianceOccurredOn] = useState(todayDateString())
@@ -206,6 +220,17 @@ export function CostsVariancesPage({
   const [varianceReason, setVarianceReason] = useState('')
   const [varianceNotes, setVarianceNotes] = useState('')
   const [savingVariance, setSavingVariance] = useState(false)
+
+  // Channel A: Freight / business expense damage claim deduction modal state
+  const [claimDeductionTarget, setClaimDeductionTarget] = useState<{
+    expense: PactaBusinessExpenseView
+    fulfillmentLineId?: string | null
+  } | null>(null)
+  const [deductionAmount, setDeductionAmount] = useState('')
+  const [deductionDate, setDeductionDate] = useState(todayDateString())
+  const [deductionReason, setDeductionReason] = useState('')
+  const [deductionNotes, setDeductionNotes] = useState('')
+  const [savingDeduction, setSavingDeduction] = useState(false)
 
   const handledExpenseNonceRef = useRef<number | null>(null)
   const handledVarianceNonceRef = useRef<number | null>(null)
@@ -232,6 +257,8 @@ export function CostsVariancesPage({
         candidates: varianceRes?.candidates ?? [],
         amountItems: varianceRes?.amountItems ?? [],
         contracts: varianceRes?.contracts ?? [],
+        carriers: varianceRes?.carriers ?? [],
+        ownEntities: varianceRes?.ownEntities ?? [],
       }
 
       pactaBusinessExpensesCache.write(normalizedExpenses)
@@ -241,6 +268,8 @@ export function CostsVariancesPage({
       setVarianceCandidates(normalizedVariances.candidates)
       setAmountItems(normalizedVariances.amountItems)
       setVarianceContracts(normalizedVariances.contracts)
+      setVarianceCarriers(normalizedVariances.carriers)
+      setVarianceOwnEntities(normalizedVariances.ownEntities)
 
       if (contractRes) {
         getContractsCache('all', 'active').write(contractRes)
@@ -315,18 +344,93 @@ export function CostsVariancesPage({
     onClearExpenseDeepLink?.()
   }, [loading, expenseDeepLink, batches, expenses, onClearExpenseDeepLink])
 
+  const allCarrierOptions = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>()
+    for (const c of varianceCarriers) map.set(c.id, c)
+    for (const c of carriers) {
+      if (!map.has(c.id) && ![...map.values()].some((x) => x.name === c.name)) {
+        map.set(c.id, c)
+      }
+    }
+    for (const ent of catalog.entities ?? []) {
+      if (
+        ent.usage.includes('往来主体') &&
+        !map.has(ent.id) &&
+        ![...map.values()].some((x) => x.name === ent.name)
+      ) {
+        map.set(ent.id, { id: ent.id, name: ent.name })
+      }
+    }
+    return [...map.values()]
+  }, [varianceCarriers, carriers, catalog.entities])
+
+  const allOwnEntityOptions = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>()
+    for (const oe of varianceOwnEntities) map.set(oe.id, oe)
+    for (const sc of catalog.serviceCompanies ?? []) {
+      if (!map.has(sc.id) && ![...map.values()].some((x) => x.name === sc.name)) {
+        map.set(sc.id, { id: sc.id, name: sc.name })
+      }
+    }
+    for (const ent of catalog.entities ?? []) {
+      if (
+        ent.usage.includes('我方主体') &&
+        !map.has(ent.id) &&
+        ![...map.values()].some((x) => x.name === ent.name)
+      ) {
+        map.set(ent.id, { id: ent.id, name: ent.name })
+      }
+    }
+    return [...map.values()]
+  }, [varianceOwnEntities, catalog.serviceCompanies, catalog.entities])
+
+  const openClaimDeductionModal = useCallback(
+    (expense: PactaBusinessExpenseView, options?: { fulfillmentLineId?: string | null; defaultReason?: string }) => {
+      setClaimDeductionTarget({
+        expense,
+        fulfillmentLineId: options?.fulfillmentLineId ?? null,
+      })
+      setDeductionAmount('')
+      setDeductionDate(todayDateString())
+      setDeductionReason(
+        options?.defaultReason ?? `物流运费货损扣减（${expense.code ?? expense.label}）`,
+      )
+      setDeductionNotes('')
+    },
+    [],
+  )
+
   const openVarianceFromCandidate = useCallback(
     (c: PactaVarianceCandidateView) => {
+      const preferCarrier =
+        c.receiptStatus === 'partial_receipt' ||
+        c.returnDisposition === 'damaged_loss' ||
+        Boolean(c.suggestedCarrierPartyId)
+      const defaultCarrierId = c.suggestedCarrierPartyId ?? allCarrierOptions[0]?.id ?? ''
+      const defaultOwnEntityId = c.ownEntityId ?? allOwnEntityOptions[0]?.id ?? ''
       setVarianceContextBanner({
         batchCode: c.batchCode,
         productName: c.productName,
         purchaseContractId: c.purchaseContractId,
         saleContractId: c.saleContractId,
+        suggestedCarrierPartyId: c.suggestedCarrierPartyId ?? null,
+        suggestedCarrierName: c.suggestedCarrierName ?? null,
       })
+      setVarianceClaimTargetKind(preferCarrier && allCarrierOptions.length > 0 ? 'carrier' : 'contract')
+      setVarianceFulfillmentLineId(c.fulfillmentLineId)
+      setVarianceDealId(c.dealId ?? null)
       setVarianceExecutionId(c.executionId)
       setVarianceContractId(c.purchaseContractId ?? c.saleContractId ?? varianceContracts[0]?.id ?? '')
+      setVariancePartyId(defaultCarrierId)
+      setVarianceOwnEntityId(defaultOwnEntityId)
       setVarianceAmountType('compensation')
-      setVarianceEffect(c.purchaseContractId ? 'decrease_payable' : 'decrease_receivable')
+      setVarianceEffect(
+        preferCarrier && allCarrierOptions.length > 0
+          ? 'increase_receivable'
+          : c.purchaseContractId
+            ? 'decrease_payable'
+            : 'decrease_receivable',
+      )
       setVarianceAmount('')
       setVarianceCurrency('CNY')
       setVarianceOccurredOn(c.actualReceivedDate ?? todayDateString())
@@ -338,15 +442,20 @@ export function CostsVariancesPage({
       setVarianceNotes('')
       setVarianceModalOpen(true)
     },
-    [varianceContracts],
+    [varianceContracts, allCarrierOptions, allOwnEntityOptions],
   )
 
   const openBlankVarianceModal = useCallback(() => {
     setVarianceContextBanner(null)
+    setVarianceClaimTargetKind(allCarrierOptions.length > 0 ? 'carrier' : 'contract')
+    setVarianceFulfillmentLineId(null)
+    setVarianceDealId(null)
     setVarianceExecutionId(null)
     setVarianceContractId(varianceContracts[0]?.id ?? '')
+    setVariancePartyId(allCarrierOptions[0]?.id ?? '')
+    setVarianceOwnEntityId(allOwnEntityOptions[0]?.id ?? '')
     setVarianceAmountType('compensation')
-    setVarianceEffect('decrease_payable')
+    setVarianceEffect(allCarrierOptions.length > 0 ? 'increase_receivable' : 'decrease_payable')
     setVarianceAmount('')
     setVarianceCurrency('CNY')
     setVarianceOccurredOn(todayDateString())
@@ -355,7 +464,7 @@ export function CostsVariancesPage({
     setVarianceReason('')
     setVarianceNotes('')
     setVarianceModalOpen(true)
-  }, [varianceContracts])
+  }, [varianceContracts, allCarrierOptions, allOwnEntityOptions])
 
   // Handle deep links into 货损与扣款
   useEffect(() => {
@@ -388,6 +497,12 @@ export function CostsVariancesPage({
           preferredContractId === varianceClaimDeepLink.purchaseContractId,
       )
 
+    const preferCarrier =
+      matchedCandidate?.receiptStatus === 'partial_receipt' ||
+      matchedCandidate?.returnDisposition === 'damaged_loss' ||
+      Boolean(matchedCandidate?.suggestedCarrierPartyId)
+    const useCarrierDefault = preferCarrier && allCarrierOptions.length > 0
+
     setVarianceContextBanner(
       varianceClaimDeepLink.batchCode
         ? {
@@ -397,13 +512,20 @@ export function CostsVariancesPage({
               varianceClaimDeepLink.purchaseContractId ?? matchedCandidate?.purchaseContractId ?? null,
             saleContractId:
               varianceClaimDeepLink.saleContractId ?? matchedCandidate?.saleContractId ?? null,
+            suggestedCarrierPartyId: matchedCandidate?.suggestedCarrierPartyId ?? null,
+            suggestedCarrierName: matchedCandidate?.suggestedCarrierName ?? null,
           }
         : null,
     )
+    setVarianceClaimTargetKind(useCarrierDefault ? 'carrier' : 'contract')
+    setVarianceFulfillmentLineId(varianceClaimDeepLink.fulfillmentLineId ?? matchedCandidate?.fulfillmentLineId ?? null)
+    setVarianceDealId(matchedCandidate?.dealId ?? null)
     setVarianceExecutionId(matchedCandidate?.executionId ?? null)
     setVarianceContractId(preferredContractId)
+    setVariancePartyId(matchedCandidate?.suggestedCarrierPartyId ?? allCarrierOptions[0]?.id ?? '')
+    setVarianceOwnEntityId(matchedCandidate?.ownEntityId ?? allOwnEntityOptions[0]?.id ?? '')
     setVarianceAmountType('compensation')
-    setVarianceEffect(isPurchase ? 'decrease_payable' : 'decrease_receivable')
+    setVarianceEffect(useCarrierDefault ? 'increase_receivable' : isPurchase ? 'decrease_payable' : 'decrease_receivable')
     setVarianceAmount('')
     setVarianceCurrency('CNY')
     setVarianceOccurredOn(
@@ -427,7 +549,7 @@ export function CostsVariancesPage({
     setVarianceNotes('')
     setVarianceModalOpen(true)
     onClearVarianceDeepLink?.()
-  }, [loading, varianceClaimDeepLink, varianceCandidates, varianceContracts, onClearVarianceDeepLink])
+  }, [loading, varianceClaimDeepLink, varianceCandidates, varianceContracts, allCarrierOptions, allOwnEntityOptions, onClearVarianceDeepLink])
 
   const handleDeleteExpense = async (item: PactaBusinessExpenseView) => {
     const ok = await confirm({
@@ -449,14 +571,24 @@ export function CostsVariancesPage({
   }
 
   const handleSaveVariance = async () => {
-    if (!varianceContractId || !varianceAmount.trim() || !varianceReason.trim()) {
+    if (varianceClaimTargetKind === 'carrier') {
+      if (!variancePartyId || !varianceOwnEntityId || !varianceAmount.trim() || !varianceReason.trim()) {
+        toast('请选择物流承运商、我方收款主体，并填写赔款金额与原因说明', 'error')
+        return
+      }
+    } else if (!varianceContractId || !varianceAmount.trim() || !varianceReason.trim()) {
       toast('请填写关联合同、金额与原因说明', 'error')
       return
     }
     setSavingVariance(true)
     try {
       await api.createVariance({
-        contractId: varianceContractId,
+        claimTargetKind: varianceClaimTargetKind,
+        contractId: varianceClaimTargetKind === 'contract' ? varianceContractId : null,
+        partyId: varianceClaimTargetKind === 'carrier' ? variancePartyId : null,
+        ownEntityId: varianceClaimTargetKind === 'carrier' ? varianceOwnEntityId : null,
+        dealId: varianceDealId,
+        fulfillmentLineId: varianceFulfillmentLineId,
         executionId: varianceExecutionId,
         amountType: varianceAmountType,
         financialEffect: varianceEffect,
@@ -468,9 +600,15 @@ export function CostsVariancesPage({
         reason: varianceReason.trim(),
         notes: varianceNotes.trim(),
       })
-      toast('货损/差额记录已保存并同步至 Richer')
+      toast(
+        varianceClaimTargetKind === 'carrier'
+          ? '应收物流赔款已保存并同步至 Richer 应收与毛利'
+          : '货损/差额记录已保存并同步至 Richer',
+      )
       setVarianceModalOpen(false)
       setVarianceExecutionId(null)
+      setVarianceFulfillmentLineId(null)
+      setVarianceDealId(null)
       setVarianceContextBanner(null)
       await loadData()
       onDataChanged()
@@ -478,6 +616,45 @@ export function CostsVariancesPage({
       toast(cause instanceof ApiError ? cause.message : '保存货损差额失败', 'error')
     } finally {
       setSavingVariance(false)
+    }
+  }
+
+  const handleSaveClaimDeduction = async () => {
+    if (!claimDeductionTarget) return
+    const parsedAmt = Number(deductionAmount)
+    const maxRemaining = Number(claimDeductionTarget.expense.effectiveAmount ?? 0)
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      toast('货损扣减金额必须大于 0', 'error')
+      return
+    }
+    if (parsedAmt > maxRemaining + 1e-6) {
+      toast(
+        `扣减金额不能超过当前剩余净应付（${formatPactaMoney(claimDeductionTarget.expense.effectiveAmount, claimDeductionTarget.expense.currency)}），超出部分请登记独立应收物流赔款`,
+        'error',
+      )
+      return
+    }
+    if (!deductionReason.trim()) {
+      toast('请填写货损扣减原因', 'error')
+      return
+    }
+    setSavingDeduction(true)
+    try {
+      await api.applyBusinessExpenseClaimDeduction(claimDeductionTarget.expense.id, {
+        deductionAmount: deductionAmount.trim(),
+        occurredOn: deductionDate || todayDateString(),
+        reason: deductionReason.trim(),
+        fulfillmentLineId: claimDeductionTarget.fulfillmentLineId ?? null,
+        notes: deductionNotes.trim(),
+      })
+      toast('已扣减该笔物流费应付并同步冲回当单经营毛利')
+      setClaimDeductionTarget(null)
+      await loadData()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '登记物流费货损扣减失败', 'error')
+    } finally {
+      setSavingDeduction(false)
     }
   }
 
@@ -824,10 +1001,19 @@ export function CostsVariancesPage({
                           : item.scopedAllocatedTotal !== null
                             ? `${formatPactaMoney(item.scopedAllocatedTotal, item.currency)}（授权内）`
                             : '—'
+                      const claimDeducted =
+                        item.claimDeductionAmount && Number(item.claimDeductionAmount) > 0
+                          ? item.claimDeductionAmount
+                          : null
                       return (
                         <div className="pacta-cell-stack">
                           <strong>{displayAmt}</strong>
                           <MicroStatus tone={statusMeta.tone}>{statusMeta.label}</MicroStatus>
+                          {claimDeducted ? (
+                            <span className="pacta-cell-secondary">
+                              已货损扣减 {formatPactaMoney(claimDeducted, item.currency)}
+                            </span>
+                          ) : null}
                         </div>
                       )
                     },
@@ -918,6 +1104,18 @@ export function CostsVariancesPage({
                             onClick={() => setReconcileTarget(item)}
                           >
                             核平实际
+                          </TextAction>
+                        ) : null}
+                        {item.borneBy === 'company' &&
+                        item.canEdit &&
+                        !readOnlyPreview &&
+                        item.effectiveAmount !== null &&
+                        Number(item.effectiveAmount) > 0 ? (
+                          <TextAction
+                            icon={<AlertTriangle size={13} aria-hidden="true" />}
+                            onClick={() => openClaimDeductionModal(item)}
+                          >
+                            货损扣减
                           </TextAction>
                         ) : null}
                         {item.borneBy === 'company' && !item.isScopeTruncated && hasSubmitInvoicePerm && !readOnlyPreview ? (
@@ -1024,12 +1222,31 @@ export function CostsVariancesPage({
                       key: 'actions',
                       title: '操作',
                       width: 'actions',
-                      minWidth: 156,
+                      minWidth: 210,
                       align: 'right',
                       resizable: false,
-                      render: (c) =>
-                        !c.resolvedAmountItemId ? (
+                      render: (c) => {
+                        const editableFreight = c.linkedFreightExpenses?.find(
+                          (f) => f.canEdit && Number(f.effectiveAmount) > 0,
+                        )
+                        const fullFreightExpense = editableFreight
+                          ? expenses.find((e) => e.id === editableFreight.costItemId) ?? null
+                          : null
+                        return !c.resolvedAmountItemId ? (
                           <TableActions>
+                            {fullFreightExpense && !readOnlyPreview ? (
+                              <TextAction
+                                icon={<Coins size={13} aria-hidden="true" />}
+                                onClick={() =>
+                                  openClaimDeductionModal(fullFreightExpense, {
+                                    fulfillmentLineId: c.fulfillmentLineId,
+                                    defaultReason: `批次 ${c.batchCode} 短少 ${c.varianceBoxQty} ${c.packageUnit} 运费扣减${c.varianceReason ? `（${c.varianceReason}）` : ''}`,
+                                  })
+                                }
+                              >
+                                运费扣减
+                              </TextAction>
+                            ) : null}
                             <TextAction
                               icon={<AlertTriangle size={13} aria-hidden="true" />}
                               onClick={() => openVarianceFromCandidate(c)}
@@ -1039,7 +1256,8 @@ export function CostsVariancesPage({
                           </TableActions>
                         ) : (
                           <MicroStatus tone="ok">已闭环</MicroStatus>
-                        ),
+                        )
+                      },
                     },
                   ] satisfies DataTableColumn<PactaVarianceCandidateView>[]}
                 />
@@ -1057,17 +1275,29 @@ export function CostsVariancesPage({
                   columns={[
                     {
                       key: 'contract',
-                      title: '关联合同 / 归组',
+                      title: '索赔对象 / 关联合同',
                       width: 'identity',
-                      minWidth: 164,
+                      minWidth: 184,
                       required: true,
-                      getValue: (item) => `${item.contractNumber} ${item.dealName ?? ''}`.trim(),
-                      render: (item) => (
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-cell-primary">{item.contractNumber}</span>
-                          {item.dealName ? <span className="pacta-cell-secondary">{item.dealName}</span> : null}
-                        </div>
-                      ),
+                      getValue: (item) =>
+                        `${item.contractNumber ?? ''} ${item.partyName ?? ''} ${item.dealName ?? ''}`.trim(),
+                      render: (item) => {
+                        const isCarrier = item.claimTargetKind === 'carrier' || !item.contractId
+                        return (
+                          <div className="pacta-cell-stack">
+                            <span className="pacta-cell-primary">
+                              {isCarrier
+                                ? `物流索赔 · ${item.partyName || '承运商'}`
+                                : item.contractNumber || '—'}
+                            </span>
+                            {item.dealName || (isCarrier && item.ownEntityName) ? (
+                              <span className="pacta-cell-secondary">
+                                {[item.dealName, isCarrier ? item.ownEntityName : null].filter(Boolean).join(' · ')}
+                              </span>
+                            ) : null}
+                          </div>
+                        )
+                      },
                     },
                     {
                       key: 'type',
@@ -1186,7 +1416,72 @@ export function CostsVariancesPage({
         }}
       />
 
-      {/* Variance / Contract Amount Modal */}
+      {/* Channel A: Freight / Business Expense Damage Claim Deduction Modal */}
+      <Modal
+        open={Boolean(claimDeductionTarget)}
+        mobilePresentation="sheet"
+        title={
+          claimDeductionTarget
+            ? `物流费用货损索赔扣减 · ${claimDeductionTarget.expense.code ?? claimDeductionTarget.expense.label}`
+            : '物流费用货损索赔扣减'
+        }
+        onClose={() => setClaimDeductionTarget(null)}
+      >
+        {claimDeductionTarget ? (
+          <Stack>
+            <div className="pacta-receipt-banner pacta-receipt-banner--warning" role="note">
+              <span>
+                直接从本笔应付物流费中抵扣货损赔款（当前剩余净应付{' '}
+                <strong>
+                  {formatPactaMoney(
+                    claimDeductionTarget.expense.effectiveAmount,
+                    claimDeductionTarget.expense.currency,
+                  )}
+                </strong>
+                ），应付物流减少并同步冲回当单经营毛利。若索赔额超过当单运费，余款可在「货损与扣款」登记独立应收物流赔款。
+              </span>
+            </div>
+            <FormGrid>
+              <Field
+                label={`货损扣减金额（${claimDeductionTarget.expense.currency}）`}
+                required
+                inputMode="decimal"
+                value={deductionAmount}
+                onChange={setDeductionAmount}
+                placeholder={`最多 ${claimDeductionTarget.expense.effectiveAmount ?? '0.00'}`}
+              />
+              <Field
+                label="扣减发生日期"
+                required
+                type="date"
+                value={deductionDate}
+                onChange={setDeductionDate}
+              />
+            </FormGrid>
+            <Field
+              label="扣减原因说明"
+              required
+              value={deductionReason}
+              onChange={setDeductionReason}
+              placeholder="说明短少/破损箱数与物流扣减依据"
+            />
+            <TextAreaField
+              label="补充备注（选填）"
+              value={deductionNotes}
+              onChange={setDeductionNotes}
+              rows={2}
+            />
+            <ModalActions>
+              <Button onClick={() => setClaimDeductionTarget(null)}>取消</Button>
+              <Button variant="primary" loading={savingDeduction} onClick={() => void handleSaveClaimDeduction()}>
+                确认扣减物流费
+              </Button>
+            </ModalActions>
+          </Stack>
+        ) : null}
+      </Modal>
+
+      {/* Channel B: Variance / Carrier Claim / Contract Amount Modal */}
       <Modal
         open={varianceModalOpen}
         mobilePresentation="sheet"
@@ -1194,11 +1489,41 @@ export function CostsVariancesPage({
         onClose={() => setVarianceModalOpen(false)}
       >
         <Stack>
+          <SegmentedControl
+            ariaLabel="索赔或调整对象"
+            value={varianceClaimTargetKind}
+            onChange={(next) => {
+              const kind = next as 'carrier' | 'contract'
+              setVarianceClaimTargetKind(kind)
+              if (kind === 'carrier') {
+                setVarianceEffect('increase_receivable')
+              } else {
+                const resolvedContract = varianceContracts.find((c) => c.id === varianceContractId)
+                setVarianceEffect(resolvedContract?.direction === 'purchase' ? 'decrease_payable' : 'decrease_receivable')
+              }
+            }}
+            options={[
+              { value: 'carrier', label: '向物流承运商索赔' },
+              { value: 'contract', label: '关联采销合同调整' },
+            ]}
+          />
+
+          {varianceClaimTargetKind === 'carrier' ? (
+            <div className="pacta-receipt-banner" role="note">
+              <span>
+                无需绑定货品采销合同，直接生成应收物流承运商赔款并同步进入 Richer 应收对账、收款提醒与经营毛利冲回。
+              </span>
+            </div>
+          ) : null}
+
           {varianceContextBanner ? (
             <div className="pacta-claim-context-strip">
               <span>
                 关联订单：<strong>{varianceContextBanner.batchCode}</strong>
                 {varianceContextBanner.productName ? ` · ${varianceContextBanner.productName}` : ''}
+                {varianceContextBanner.suggestedCarrierName
+                  ? ` · 承运商：${varianceContextBanner.suggestedCarrierName}`
+                  : ''}
               </span>
               {(varianceContextBanner.purchaseContractId || varianceContextBanner.saleContractId) ? (
                 <span className="pacta-claim-context-strip__actions">
@@ -1206,6 +1531,7 @@ export function CostsVariancesPage({
                   varianceContracts.some((c) => c.id === varianceContextBanner.purchaseContractId) ? (
                     <TextAction
                       onClick={() => {
+                        setVarianceClaimTargetKind('contract')
                         setVarianceContractId(varianceContextBanner.purchaseContractId!)
                         setVarianceEffect('decrease_payable')
                       }}
@@ -1217,6 +1543,7 @@ export function CostsVariancesPage({
                   varianceContracts.some((c) => c.id === varianceContextBanner.saleContractId) ? (
                     <TextAction
                       onClick={() => {
+                        setVarianceClaimTargetKind('contract')
                         setVarianceContractId(varianceContextBanner.saleContractId!)
                         setVarianceEffect('decrease_receivable')
                       }}
@@ -1230,14 +1557,35 @@ export function CostsVariancesPage({
           ) : null}
 
           <FormGrid>
-            <SelectField
-              label="关联合同"
-              required
-              value={varianceContractId}
-              onChange={setVarianceContractId}
-              options={varianceContracts.map((c) => ({ value: c.id, label: `${c.contractNumber} · ${c.title}` }))}
-              emptyLabel="请选择合同"
-            />
+            {varianceClaimTargetKind === 'carrier' ? (
+              <>
+                <SelectField
+                  label="物流承运商 / 索赔对象"
+                  required
+                  value={variancePartyId}
+                  onChange={setVariancePartyId}
+                  options={allCarrierOptions.map((c) => ({ value: c.id, label: c.name }))}
+                  emptyLabel="请选择物流承运商"
+                />
+                <SelectField
+                  label="我方收款主体"
+                  required
+                  value={varianceOwnEntityId}
+                  onChange={setVarianceOwnEntityId}
+                  options={allOwnEntityOptions.map((oe) => ({ value: oe.id, label: oe.name }))}
+                  emptyLabel="请选择我方主体"
+                />
+              </>
+            ) : (
+              <SelectField
+                label="关联合同"
+                required
+                value={varianceContractId}
+                onChange={setVarianceContractId}
+                options={varianceContracts.map((c) => ({ value: c.id, label: `${c.contractNumber} · ${c.title}` }))}
+                emptyLabel="请选择合同"
+              />
+            )}
             <SelectField
               label="差额类型"
               value={varianceAmountType}
@@ -1249,7 +1597,11 @@ export function CostsVariancesPage({
               label="财务影响方向"
               value={varianceEffect}
               onChange={setVarianceEffect}
-              options={Object.entries(AMOUNT_EFFECT_LABELS).map(([value, label]) => ({ value, label }))}
+              options={
+                varianceClaimTargetKind === 'carrier'
+                  ? [{ value: 'increase_receivable', label: AMOUNT_EFFECT_LABELS.increase_receivable! }]
+                  : Object.entries(AMOUNT_EFFECT_LABELS).map(([value, label]) => ({ value, label }))
+              }
               showEmptyOption={false}
             />
             <Field label="金额" required inputMode="decimal" value={varianceAmount} onChange={setVarianceAmount} placeholder="0.00" />
@@ -1275,7 +1627,7 @@ export function CostsVariancesPage({
           <ModalActions>
             <Button onClick={() => setVarianceModalOpen(false)}>取消</Button>
             <Button variant="primary" loading={savingVariance} onClick={() => void handleSaveVariance()}>
-              保存差额记录
+              {varianceClaimTargetKind === 'carrier' ? '保存应收物流赔款' : '保存差额记录'}
             </Button>
           </ModalActions>
         </Stack>

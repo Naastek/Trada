@@ -679,6 +679,55 @@ export function FinanceRemindersView({
       else nextReceivables.push(item)
     }
 
+    // Include standalone logistics/carrier damage claim items (contractId === null) in reminders
+    const seenAmountItemIds = new Set(
+      boot.legalContracts.flatMap((c) => (c.amountItems ?? []).map((item) => item.id)),
+    )
+    for (const item of boot.reporting?.contractAmountSummary?.items ?? []) {
+      if (item.contractId || seenAmountItemIds.has(item.id)) continue
+      if (item.status === "received" || item.status === "paid") continue
+      const isInflow = item.financialEffect === "increase_receivable" || item.financialEffect === "decrease_payable"
+      const counterparty = item.partyId ? labelOfParty(boot.parties, item.partyId) : "物流承运商"
+      const deal = item.dealId ? dealsById.get(item.dealId) ?? null : null
+      if (!item.expectedPaymentDate) {
+        nextMissing.push({
+          id: `amount-item:${item.id}`,
+          kind: "contract",
+          title: `物流赔款 · ${item.reason}`,
+          directionLabel: isInflow ? "物流货损赔款（应收）" : "物流附加款（应付）",
+          counterparty,
+          deal,
+          contract: null,
+          otherCost: null,
+          missingReasons: ["缺少预计收付日期"],
+        })
+        continue
+      }
+      const reminder: ScheduledReminderItem = {
+        id: `amount-item:${item.id}`,
+        kind: "contract_amount",
+        direction: isInflow ? "receivable" : "payable",
+        dueDate: item.expectedPaymentDate,
+        daysUntilDue: diffCalendarDays(today, item.expectedPaymentDate),
+        title: `物流赔款 · ${item.reason}`,
+        subtitle: "独立应收物流货损赔款",
+        counterparty,
+        ownEntityId: item.ownEntityId ?? null,
+        partyId: item.partyId ?? null,
+        arApSourceKey: `contract_amount_item:${item.id}`,
+        deal,
+        contract: null,
+        otherCost: null,
+        currency: item.currency,
+        amount: item.amount,
+        basisText: `预计收付日 ${formatBusinessDate(item.expectedPaymentDate)}`,
+        statusText: item.status === "confirmed" ? "已确认" : "预计待确认",
+        statusTone: item.status === "confirmed" ? "positive" : "warning",
+      }
+      if (isInflow) nextReceivables.push(reminder)
+      else nextPayables.push(reminder)
+    }
+
     const migratedLegacyFreightOrderIds = new Set(
       boot.otherCosts
         .map((c) => c.legacyFreightOrderId)

@@ -19,6 +19,7 @@ import type {
   VerifiedProfitReview,
 } from './domain.js'
 import { DecimalValue, sumDecimals } from './decimal.js'
+import { isContractAmountReflectedInExecutions } from './reporting.js'
 
 export type ContributionExecution = { execution: Execution; currency: Currency }
 export type ContributionContractAmount = { item: ContractAmountItem; dealId: string }
@@ -106,18 +107,63 @@ function currentSettlementLines(scope: DealScope, periods: SettlementPeriod[]) {
 }
 
 function attributedOtherCost(item: OtherCostItem, month: string) {
+  const hasMonthActualOffset =
+    actualOffsetsForMonth(item, month).length > 0 &&
+    item.entries.some(entry => entry.entryType === 'actual')
   if (item.periodStart && item.periodEnd) {
     const startMonth = item.periodStart.slice(0, 7)
     const endMonth = item.periodEnd.slice(0, 7)
-    if (startMonth !== endMonth) return item.periodStart <= `${month}-31` && item.periodEnd >= monthStart(month) ? 'allocation_required' as const : 'outside' as const
-    return startMonth === month ? 'included' as const : 'outside' as const
+    if (startMonth !== endMonth) {
+      if (item.periodStart <= `${month}-31` && item.periodEnd >= monthStart(month)) return 'allocation_required' as const
+      return hasMonthActualOffset ? 'included' as const : 'outside' as const
+    }
+    return startMonth === month || hasMonthActualOffset ? 'included' as const : 'outside' as const
   }
-  return item.entries.some(entry => entry.entryType === 'actual' && entry.occurredOn.startsWith(`${month}-`)) ? 'included' as const : 'outside' as const
+  return item.entries.some(entry => entry.entryType === 'actual' && entry.occurredOn.startsWith(`${month}-`)) || hasMonthActualOffset
+    ? 'included' as const
+    : 'outside' as const
 }
 
 function actualEntriesForMonth(item: OtherCostItem, month: string) {
-  const fixedToMonth = item.periodStart?.startsWith(`${month}-`) && item.periodEnd?.startsWith(`${month}-`)
-  return item.entries.filter(entry => entry.entryType === 'actual' && (fixedToMonth || entry.occurredOn.startsWith(`${month}-`)))
+  if (item.periodStart && item.periodEnd && item.periodStart.slice(0, 7) === item.periodEnd.slice(0, 7)) {
+    return item.periodStart.startsWith(`${month}-`)
+      ? item.entries.filter(entry => entry.entryType === 'actual')
+      : []
+  }
+  return item.entries.filter(entry => entry.entryType === 'actual' && entry.occurredOn.startsWith(`${month}-`))
+}
+
+function actualOffsetsForMonth(item: OtherCostItem, month: string) {
+  // Final #3: Attribute actual-side offsets STRICTLY by their own occurredOn month (NEVER pulling a later month's
+  // claim deduction back into periodStart/periodEnd's month, which would double-count across months!).
+  const entryTypeById = new Map(item.entries.map(e => [e.id, e.entryType]))
+  return item.entries.filter(entry => {
+    if (entry.entryType !== 'offset') return false
+    if (!entry.occurredOn.startsWith(`${month}-`)) return false
+    const key = entry.idempotencyKey ?? ''
+    const reversedType = entry.reversalOfEntryId ? entryTypeById.get(entry.reversalOfEntryId) : undefined
+    const isExplicitEstimateOffset =
+      key.includes(':est_offset') ||
+      key.includes(':reopen_rev_estimate:') ||
+      key.includes(':void_rev_estimate:') ||
+      reversedType === 'estimate'
+    if (isExplicitEstimateOffset) return false
+    const isExplicitActualOffset =
+      key.includes(':act_offset') ||
+      key.includes(':reopen_rev_actual:') ||
+      key.includes(':void_rev_actual:') ||
+      key.includes(':claim') ||
+      reversedType === 'actual'
+    return isExplicitActualOffset
+  })
+}
+
+function hasVerifiedMonthAdjustments(sources: VerifiedSources): boolean {
+  return (
+    sources.freightOtherCostIds.length > 0 ||
+    sources.otherCostIds.length > 0 ||
+    sources.adjustmentItems.length > 0
+  )
 }
 
 function verifiedSources(
@@ -161,21 +207,55 @@ function verifiedSources(
     if (attribution === 'allocation_required') blockers.push(sourceBlocker('other_cost_allocation_required', '跨月其他费用缺少月度分摊，不能进入整月已核实利润', scope.deal.id, item.id))
     return attribution === 'included' ? [item] : []
   })
+  const hasVerifiedOffsetOnly = (item: OtherCostItem) =>
+    actualOffsetsForMonth(item, month).length > 0 && item.entries.some(entry => entry.entryType === 'actual')
   for (const item of attributedCosts) {
-    if (!actualEntriesForMonth(item, month).length) blockers.push(sourceBlocker('other_cost_not_actual', '其他费用仍只有预估金额', scope.deal.id, item.id))
-    if (actualEntriesForMonth(item, month).some(entry => !entry.evidenceDocumentId)) blockers.push(sourceBlocker('other_cost_evidence_missing', '实际其他费用缺少费用凭证', scope.deal.id, item.id))
+    const monthActuals = actualEntriesForMonth(item, month)
+    if (!monthActuals.length && !hasVerifiedOffsetOnly(item)) {
+      blockers.push(sourceBlocker('other_cost_not_actual', '其他费用仍只有预估金额', scope.deal.id, item.id))
+    }
+    if (monthActuals.some(entry => !entry.evidenceDocumentId)) {
+      blockers.push(sourceBlocker('other_cost_evidence_missing', '实际其他费用缺少费用凭证', scope.deal.id, item.id))
+    }
   }
-  const actualCosts = attributedCosts.filter(item => actualEntriesForMonth(item, month).length)
+  const actualCosts = attributedCosts.filter(item => actualEntriesForMonth(item, month).length || hasVerifiedOffsetOnly(item))
   const freightOtherCosts = actualCosts.filter(item => item.costType === 'freight')
   const otherCosts = actualCosts.filter(item => item.costType !== 'freight')
-  const actualAmount = (items: OtherCostItem[]) => sumDecimals(items.flatMap(item => actualEntriesForMonth(item, month).map(entry => DecimalValue.parse(entry.amount))))
+  const actualAmount = (items: OtherCostItem[]) =>
+    sumDecimals(
+      items.flatMap((item) => {
+        const gross = sumDecimals(actualEntriesForMonth(item, month).map((entry) => DecimalValue.parse(entry.amount)))
+        const offsets = sumDecimals(actualOffsetsForMonth(item, month).map((entry) => DecimalValue.parse(entry.amount)))
+        // Preserve negative net amounts for standalone cross-month freight claim deductions (e.g. -400.00 in month M+1 => +400.00 profit recovery)
+        return [gross.subtract(offsets)]
+      }),
+    )
 
   const directSnapshots = scope.executions.filter(execution => !DecimalValue.parse(execution.profitSnapshot.allocatedDirectCostAmount).isZero())
-  const adjustmentItems = data.contractAmountItems.filter(context => context.dealId === scope.deal.id && context.item.currency === scope.currency && context.item.occurredOn.startsWith(`${month}-`)).map(context => context.item)
+  const allExecutions = data.executions.map(row => row.execution)
+  const adjustmentItems = data.contractAmountItems
+    .filter(
+      context =>
+        context.dealId === scope.deal.id &&
+        context.item.currency === scope.currency &&
+        context.item.occurredOn.startsWith(`${month}-`) &&
+        !isContractAmountReflectedInExecutions(context.item, allExecutions),
+    )
+    .map(context => context.item)
   for (const item of adjustmentItems) {
-    if (item.status === 'expected') blockers.push(sourceBlocker('contract_adjustment_not_confirmed', '合同额外金额仍为预计状态', scope.deal.id, item.id))
-    else if (!item.evidenceDocumentId) blockers.push(sourceBlocker('contract_adjustment_evidence_missing', '已确认合同额外金额缺少凭证', scope.deal.id, item.id))
+    if (item.status === 'expected') {
+      blockers.push(sourceBlocker('contract_adjustment_not_confirmed', '合同额外金额仍为预计状态', scope.deal.id, item.id))
+    } else if (item.contractId !== null && !item.evidenceDocumentId) {
+      // Standalone carrier claims (contractId === null) may bind their claim proof directly via declaration components.adjustments.evidenceDocumentIds
+      // (enforced by validateComponent below) when created from Pacta before Richer document upload.
+      blockers.push(sourceBlocker('contract_adjustment_evidence_missing', '已确认合同额外金额缺少凭证', scope.deal.id, item.id))
+    }
   }
+
+  const verifiedEntriesForItem = (item: OtherCostItem) => [
+    ...actualEntriesForMonth(item, month),
+    ...actualOffsetsForMonth(item, month),
+  ]
 
   return {
     settlements: { receivableLineIds: uniqueSorted(receivableLineIds), payableLineIds: uniqueSorted(payableLineIds) },
@@ -183,14 +263,14 @@ function verifiedSources(
     purchase: sum(purchaseAmounts),
     freightOrderIds: uniqueSorted(freightOrders.map(order => order.id)),
     freightOrderAmount,
-    freightOtherCostIds: uniqueSorted(freightOtherCosts.flatMap(item => actualEntriesForMonth(item, month).map(entry => entry.id))),
+    freightOtherCostIds: uniqueSorted(freightOtherCosts.flatMap(item => verifiedEntriesForItem(item).map(entry => entry.id))),
     freightOtherCostAmount: actualAmount(freightOtherCosts),
-    freightOtherCostEvidenceIds: uniqueSorted(freightOtherCosts.flatMap(item => actualEntriesForMonth(item, month).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value)))),
+    freightOtherCostEvidenceIds: uniqueSorted(freightOtherCosts.flatMap(item => verifiedEntriesForItem(item).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value)))),
     directSnapshotIds: uniqueSorted(directSnapshots.map(execution => execution.profitSnapshot.id)),
     directAmount: sum(directSnapshots.map(execution => execution.profitSnapshot.allocatedDirectCostAmount)),
-    otherCostIds: uniqueSorted(otherCosts.flatMap(item => actualEntriesForMonth(item, month).map(entry => entry.id))),
+    otherCostIds: uniqueSorted(otherCosts.flatMap(item => verifiedEntriesForItem(item).map(entry => entry.id))),
     otherCostAmount: actualAmount(otherCosts),
-    otherCostEvidenceIds: uniqueSorted(otherCosts.flatMap(item => actualEntriesForMonth(item, month).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value)))),
+    otherCostEvidenceIds: uniqueSorted(otherCosts.flatMap(item => verifiedEntriesForItem(item).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value)))),
     adjustmentItems: adjustmentItems.filter(item => item.status !== 'expected'),
     blockers,
   }
@@ -233,7 +313,7 @@ export function prepareVerifiedProfitComponents(
   const legacyFreightMode = input.components.freight.source === 'freight_orders'
   const sources = verifiedSources(scope, data, input.month, { legacyFreightMode })
   if (sources.blockers.length) throw new Error(sources.blockers[0]!.message)
-  if (!scope.executions.length) throw new Error('所选月份没有可核实执行')
+  if (!scope.executions.length && !hasVerifiedMonthAdjustments(sources)) throw new Error('所选月份没有可核实执行')
   const freightSource = input.components.freight.source
   if (!['freight_orders', 'other_costs', 'none'].includes(freightSource)) throw new Error('运费核实来源不受支持')
   if (freightSource === 'none' && (sources.freightOrderIds.length || sources.freightOtherCostIds.length)) throw new Error('运费存在可核实金额，必须明确选择唯一权威来源')
@@ -266,6 +346,11 @@ export function prepareVerifiedProfitComponents(
 function allowedAdjustmentTreatments(item: ContractAmountItem): VerifiedProfitAdjustmentTreatment[] {
   const profitTreatment = item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable'
     ? 'profit_increase' : 'profit_decrease'
+  // Standalone logistics carrier claims (contractId === null) recover cargo-damage loss into profit ONLY;
+  // they are NEVER sales revenue and NEVER included_in_receivable of a customer settlement!
+  if (item.contractId === null) {
+    return [profitTreatment]
+  }
   if (item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_receivable') {
     return ['included_in_receivable', 'sales_adjustment', profitTreatment]
   }
@@ -280,12 +365,12 @@ export function buildVerifiedProfitReview(
   const sources = verifiedSources(scope, data, month)
   const blockers = [...sources.blockers]
   if (scope.deal.status !== 'active') blockers.push(sourceBlocker('deal_not_active', '只有进行中的业务可以新增已核实利润声明', scope.deal.id))
-  if (!scope.executions.length) blockers.push(sourceBlocker('execution_missing', '所选月份没有可核实执行', scope.deal.id))
+  if (!scope.executions.length && !hasVerifiedMonthAdjustments(sources)) blockers.push(sourceBlocker('execution_missing', '所选月份没有可核实执行', scope.deal.id))
   const current = currentDeclaration(scope, data.declarations, month) ?? null
   const candidate = (source: VerifiedProfitComponentDeclaration['source'], sourceIds: string[], amount: DecimalValue, evidenceDocumentIds: string[] = []) => ({ source, sourceIds, evidenceDocumentIds: uniqueSorted(evidenceDocumentIds), amount: amount.toString(2) })
   const freightCandidates = [
     ...(sources.freightOrderIds.length ? [candidate('freight_orders', sources.freightOrderIds, sources.freightOrderAmount)] : []),
-    ...(sources.freightOtherCostIds.length ? [candidate('other_costs', sources.freightOtherCostIds, sources.freightOtherCostAmount, data.otherCosts.flatMap(row => actualEntriesForMonth(row, month)).filter(entry => sources.freightOtherCostIds.includes(entry.id)).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value)))] : []),
+    ...(sources.freightOtherCostIds.length ? [candidate('other_costs', sources.freightOtherCostIds, sources.freightOtherCostAmount, sources.freightOtherCostEvidenceIds)] : []),
   ]
   if (!freightCandidates.length) freightCandidates.push(candidate('none', [], zero()))
   return {
@@ -301,7 +386,7 @@ export function buildVerifiedProfitReview(
     components: {
       freight: { candidates: freightCandidates },
       directCost: { candidates: [sources.directSnapshotIds.length ? candidate('profit_snapshots', sources.directSnapshotIds, sources.directAmount) : candidate('none', [], zero())] },
-      otherCost: { candidates: [sources.otherCostIds.length ? candidate('other_costs', sources.otherCostIds, sources.otherCostAmount, data.otherCosts.flatMap(row => actualEntriesForMonth(row, month)).filter(entry => sources.otherCostIds.includes(entry.id)).map(entry => entry.evidenceDocumentId).filter((value): value is string => Boolean(value))) : candidate('none', [], zero())] },
+      otherCost: { candidates: [sources.otherCostIds.length ? candidate('other_costs', sources.otherCostIds, sources.otherCostAmount, sources.otherCostEvidenceIds) : candidate('none', [], zero())] },
       adjustments: {
         sourceIds: sources.adjustmentItems.map(row => row.id).sort(),
         items: sources.adjustmentItems.map(item => ({
@@ -413,11 +498,24 @@ function estimatedDeal(scope: DealScope, data: ContributionSourceData, month: st
     profit = profit.subtract(sum(crossMonthDeltas))
   }
 
-  const adjustments = data.contractAmountItems.filter(context => context.dealId === scope.deal.id && context.item.currency === scope.currency && context.item.occurredOn.startsWith(`${month}-`)).map(context => context.item)
+  const allExecutions = data.executions.map(row => row.execution)
+  const adjustments = data.contractAmountItems
+    .filter(
+      context =>
+        context.dealId === scope.deal.id &&
+        context.item.currency === scope.currency &&
+        context.item.occurredOn.startsWith(`${month}-`) &&
+        !isContractAmountReflectedInExecutions(context.item, allExecutions),
+    )
+    .map(context => context.item)
   for (const item of adjustments) {
     if (item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_receivable') {
       const impact = signed(item.amount, item.financialEffect === 'increase_receivable')
-      sales = sales.add(impact)
+      // Standalone logistics carrier claims (contractId === null) recover cargo-damage loss into profit ONLY;
+      // NEVER add carrier claim recoveries into sales revenue!
+      if (item.contractId !== null) {
+        sales = sales.add(impact)
+      }
       profit = profit.add(impact)
     } else {
       const impact = signed(item.amount, item.financialEffect === 'increase_payable')
@@ -508,22 +606,40 @@ export function buildContributionReport(data: ContributionSourceData, filters: C
     if (current) current.executions.push(row.execution)
     else scopes.set(key, { deal: selectedDeals.find(deal => deal.id === row.execution.dealId)!, currency: row.currency, executions: [row.execution] })
   }
-  // In estimated mode, ensure deals with cross-month allocation ledger adjustments in `month` appear even if no new executions happened in `month`.
-  if (filters.mode === 'estimated') {
-    for (const item of data.otherCosts) {
-      if (item.borneBy && item.borneBy !== 'company') continue
-      if (item.allocationScope !== 'order_allocated') continue
-      if (filters.currency && item.currency !== filters.currency) continue
+  // Ensure deals with pure-adjustment activity in `month` (cross-month freight claim deductions, standalone carrier claims,
+  // or cross-month allocation ledger deltas) appear even when there are 0 new executions in `month` (both estimated & verified modes).
+  const ensureZeroExecScope = (dealId: string | null | undefined, currency: Currency) => {
+    if (!dealId || !dealIds.has(dealId)) return
+    if (filters.currency && currency !== filters.currency) return
+    const key = `${dealId}\u0000${currency}`
+    if (!scopes.has(key)) {
+      const deal = selectedDeals.find((d) => d.id === dealId)
+      if (deal) scopes.set(key, { deal, currency, executions: [] })
+    }
+  }
+  const allExecutionsForReport = data.executions.map((row) => row.execution)
+  for (const item of data.otherCosts) {
+    if (item.borneBy && item.borneBy !== 'company') continue
+    if (filters.currency && item.currency !== filters.currency) continue
+    if (item.dealId && attributedOtherCost(item, month) === 'included') {
+      ensureZeroExecScope(item.dealId, item.currency)
+    }
+    if (filters.mode === 'estimated' && item.allocationScope === 'order_allocated') {
       for (const ledger of item.allocationLedgerEntries ?? []) {
         if (ledger.effectiveMonth !== month) continue
         if (ledger.entryKind === 'initial' || ledger.entryKind === 'migration') continue
-        if (!ledger.dealId || !dealIds.has(ledger.dealId)) continue
-        const key = `${ledger.dealId}\u0000${item.currency}`
-        if (!scopes.has(key)) {
-          const deal = selectedDeals.find((d) => d.id === ledger.dealId)
-          if (deal) scopes.set(key, { deal, currency: item.currency, executions: [] })
-        }
+        ensureZeroExecScope(ledger.dealId, item.currency)
       }
+    }
+  }
+  for (const ctx of data.contractAmountItems) {
+    if (!ctx.item.occurredOn.startsWith(`${month}-`)) continue
+    if (isContractAmountReflectedInExecutions(ctx.item, allExecutionsForReport)) continue
+    ensureZeroExecScope(ctx.dealId, ctx.item.currency)
+  }
+  if (filters.mode === 'verified') {
+    for (const decl of data.declarations) {
+      if (decl.month === month) ensureZeroExecScope(decl.dealId, decl.currency)
     }
   }
   const results = [...scopes.values()].map(dealScope => filters.mode === 'verified' ? verifiedDeal(dealScope, data, month) : estimatedDeal(dealScope, data, month))

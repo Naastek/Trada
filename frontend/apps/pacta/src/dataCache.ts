@@ -50,6 +50,8 @@ export const pactaVariancesCache: SessionSwrCache<{
   candidates: PactaVarianceCandidateView[]
   amountItems: PactaContractAmountItemView[]
   contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
+  carriers?: Array<{ id: string; name: string }>
+  ownEntities?: Array<{ id: string; name: string }>
 }> = createSessionSwrCache({
   key: 'pacta.costs.variances.v2',
 })

@@ -693,7 +693,7 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
       received_qty_ton numeric(18, 3),
       variance_box_qty integer,
       variance_reason text,
-      receipt_status text NOT NULL DEFAULT 'pending_receipt' CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance')),
+      receipt_status text NOT NULL DEFAULT 'pending_receipt' CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_receipt', 'partial_return', 'rejected', 'received_with_variance')),
       return_disposition text CHECK (return_disposition IS NULL OR return_disposition IN ('reusable', 'damaged_loss')),
       batch_text text,
       pickup_notes text,
@@ -1279,7 +1279,11 @@ export async function ensurePactaReceiptAdjustmentSchema(client: Queryable): Pro
   let hasNullableReturnDispCheck = false
   for (const row of flChecks) {
     if (row.condef.includes('receipt_status')) {
-      if (row.condef.includes('partial_return') && row.condef.includes('rejected')) {
+      if (
+        row.condef.includes('partial_receipt') &&
+        row.condef.includes('partial_return') &&
+        row.condef.includes('rejected')
+      ) {
         hasExtendedReceiptCheck = true
       } else {
         flReceiptChecksToDrop.push(row.conname)
@@ -1326,7 +1330,7 @@ export async function ensurePactaReceiptAdjustmentSchema(client: Queryable): Pro
       await tx.query(
         `ALTER TABLE pacta.fulfillment_lines
          ADD CONSTRAINT chk_pacta_fulfillment_lines_receipt_status
-         CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_return', 'rejected', 'received_with_variance'))`,
+         CHECK (receipt_status IN ('pending_receipt', 'received', 'partial_receipt', 'partial_return', 'rejected', 'received_with_variance'))`,
       )
     }
 
@@ -1959,6 +1963,62 @@ export async function ensureUnifiedBusinessCostSchema(client: Queryable): Promis
     await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_legal ON public.other_cost_contracts (legal_contract_id)`).catch(() => {})
     await client.query(`CREATE INDEX IF NOT EXISTS idx_other_cost_contracts_folio ON public.other_cost_contracts (folio_contract_id)`).catch(() => {})
   }
+  await ensureContractAmountItemCarrierClaimSchema(client)
+  clearCoreSchemaCache(client)
+}
+
+/**
+ * Strictly additive, idempotent extension on `public.contract_amount_items` so independent
+ * logistics/carrier damage claims can be recorded without binding to a goods purchase/sale contract.
+ * Compatible with both PostgreSQL 16+ and pg-mem (no inline CHECK on ADD COLUMN).
+ */
+export async function ensureContractAmountItemCarrierClaimSchema(client: Queryable): Promise<void> {
+  const hasTable = await client
+    .query(`SELECT 1 FROM public.contract_amount_items LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasTable) return
+
+  const addColIfMissing = async (col: string, ddl: string) => {
+    const exists = await client
+      .query(`SELECT ${col} FROM public.contract_amount_items LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!exists) {
+      await client.query(ddl).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (!msg.includes('already exists')) throw err
+      })
+    }
+  }
+
+  await client
+    .query(`ALTER TABLE public.contract_amount_items ALTER COLUMN contract_id DROP NOT NULL`)
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!msg.includes('is not') && !msg.includes('already')) throw err
+    })
+
+  await addColIfMissing('party_id', `ALTER TABLE public.contract_amount_items ADD COLUMN party_id text`)
+  await addColIfMissing('own_entity_id', `ALTER TABLE public.contract_amount_items ADD COLUMN own_entity_id text`)
+  await addColIfMissing('deal_id', `ALTER TABLE public.contract_amount_items ADD COLUMN deal_id text`)
+  await addColIfMissing(
+    'fulfillment_line_id',
+    `ALTER TABLE public.contract_amount_items ADD COLUMN fulfillment_line_id text`,
+  )
+
+  await client
+    .query(`CREATE INDEX IF NOT EXISTS idx_contract_amount_items_party ON public.contract_amount_items (party_id)`)
+    .catch(() => {})
+  await client
+    .query(`CREATE INDEX IF NOT EXISTS idx_contract_amount_items_deal ON public.contract_amount_items (deal_id)`)
+    .catch(() => {})
+  await client
+    .query(
+      `CREATE INDEX IF NOT EXISTS idx_contract_amount_items_fulfillment_line ON public.contract_amount_items (fulfillment_line_id)`,
+    )
+    .catch(() => {})
+
   clearCoreSchemaCache(client)
 }
 

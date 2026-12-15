@@ -2,14 +2,17 @@ import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 import {
   assignPactaDispatchAndPickup,
+  buildPriceFreeAllocationMatrix,
   createFolioContract,
   createPactaOrderBatch,
   ensureCoreSchema,
   ensurePactaReceiptAdjustmentSchema,
   getContractFulfillmentProgress,
   listPriceFreeFolioContracts,
+  listStockpileFifoSources,
   listStokaCustomerOrdersProjection,
   nextPactaCode,
+  normalizePactaReceiptStatus,
   previewCrossContractSplit,
   recordPactaReceipt,
   syncFormDeskExportToPacta,
@@ -469,7 +472,7 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
       varianceDisposition: 'keep_open',
       returnDisposition: 'damaged_loss',
     })
-    expect(r3.receiptStatus).toBe('partial_return')
+    expect(r3.receiptStatus).toBe('partial_receipt')
     expect(r3.varianceBoxQty).toBe(20)
     expect(r3.batchFulfillmentStatus).toBe('received')
 
@@ -481,7 +484,150 @@ describe('Pacta core-db contract-order-pickup-receipt foundation', () => {
     // Sale: 95 + 0 + 80 = 175, remaining 125
     expect(sProg!.productProgress[0]!.receivedBoxQty).toBe(175)
     expect(sProg!.productProgress[0]!.remainingAvailableQty).toBe(125)
-    expect(sProg!.summary.partialReturnLines).toBe(1)
+    expect(sProg!.summary.partialReceiptLines).toBe(1)
+    expect(sProg!.summary.partialReturnLines).toBe(0)
+  })
+
+  it('supports first-class partial_receipt across direct-ship, stockpile inbound (no broken stock inflation), port outbound, edit switching, and legacy partial_return+damaged_loss compatibility', async () => {
+    const pool = createTestPool()
+    await seedBaseMasterData(pool)
+
+    const purchaseContract = await createFolioContract(pool, {
+      title: '采购合同 P-PARTIAL-RECEIPT',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 500, agreedUnit: '箱', quotaDeductionBasis: 'received' }],
+      actorAuthUserId: 'u-1',
+    })
+    const saleContract = await createFolioContract(pool, {
+      title: '销售合同 S-PARTIAL-RECEIPT',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 500, agreedUnit: '箱', quotaDeductionBasis: 'outbound' }],
+      actorAuthUserId: 'u-1',
+    })
+
+    // 1) Stockpile purchase inbound: picked up 100 boxes, only 80 boxes arrive intact -> partial_receipt
+    const stockpileBatch = await createPactaOrderBatch(pool, {
+      businessType: 'stockpile',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'supplier_factory',
+      orderDate: '2026-06-10',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            {
+              contractDirection: 'purchase',
+              folioContractId: purchaseContract.id,
+              allocatedOrderedBoxQty: 100,
+              targetWarehouseFolioId: 'wh-sh',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, stockpileBatch.dispatchBatchId, {
+      pickupDate: '2026-06-11',
+      vehicles: [{ vehicleNumber: '沪C88801', lineUpdates: [{ fulfillmentLineId: stockpileBatch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    const spReceipt = await recordPactaReceipt(pool, stockpileBatch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-06-12',
+      varianceReason: '途损破损 20 箱',
+      receiptMode: 'partial_receipt',
+    })
+    expect(spReceipt.receiptStatus).toBe('partial_receipt')
+    expect(spReceipt.varianceBoxQty).toBe(20)
+
+    // Verify purchase contract retains 100% pickup quota (100 boxes), while stockpile warehouse inbound is ONLY 80 boxes!
+    const pAfterStockpile = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    expect(pAfterStockpile!.productProgress[0]!.receivedBoxQty).toBe(100)
+    expect(pAfterStockpile!.productProgress[0]!.remainingAvailableQty).toBe(400)
+
+    const matrixAfterStockpile = await buildPriceFreeAllocationMatrix(pool, { perspective: 'purchase' })
+    const pRow = matrixAfterStockpile.rows.find((r) => r.contractId === purchaseContract.id)!
+    // Purchase fulfilled qty retains full 100 boxes, NOT shrunk to 80
+    expect(pRow.purchaseUsedQty).toBe(100)
+    expect(pRow.purchasePickedUpQty).toBe(100)
+    const fifoSources = await listStockpileFifoSources(pool, { productId: 'prod-16' })
+    const spSource = fifoSources.find((s) => s.contractId === purchaseContract.id)!
+    // Stockpile warehouse inbound is strictly 80 boxes (never inflates broken stock into available warehouse stock)
+    expect(spSource.stockpileInboundQty).toBe(80)
+    expect(spSource.remainingStockpileQty).toBe(80)
+
+    // 2) Direct-ship / port-warehouse outbound partial_receipt (100 -> 85) + edit switching (partial_receipt -> partial_return -> partial_receipt)
+    const directBatch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      upstreamEntityId: 'sup-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-06-13',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, directBatch.dispatchBatchId, {
+      pickupDate: '2026-06-14',
+      vehicles: [{ vehicleNumber: '沪C88802', lineUpdates: [{ fulfillmentLineId: directBatch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    const directPartial = await recordPactaReceipt(pool, directBatch.lineIds[0]!, {
+      receivedBoxQty: 85,
+      actualReceivedDate: '2026-06-15',
+      varianceReason: '外箱挤压破损 15 箱',
+      varianceDisposition: 'keep_open',
+      receiptMode: 'partial_receipt',
+    })
+    expect(directPartial.receiptStatus).toBe('partial_receipt')
+
+    // Switch via edit mode to partial_return (reusable) -> purchase shrinks to 85
+    const switchedToReturn = await recordPactaReceipt(pool, directBatch.lineIds[0]!, {
+      receivedBoxQty: 85,
+      actualReceivedDate: '2026-06-15',
+      varianceReason: '改判为好货退回仓库',
+      varianceDisposition: 'keep_open',
+      receiptMode: 'partial_return',
+    })
+    expect(switchedToReturn.receiptStatus).toBe('partial_return')
+    const pAfterReturn = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    expect(pAfterReturn!.productProgress[0]!.receivedBoxQty).toBe(185) // 100 stockpile + 85 reusable return
+
+    // Switch back to partial_receipt -> purchase restores to 200 (100 + 100), sale stays 85
+    const switchedBack = await recordPactaReceipt(pool, directBatch.lineIds[0]!, {
+      receivedBoxQty: 85,
+      actualReceivedDate: '2026-06-15',
+      varianceReason: '最终确认破损无法回库',
+      varianceDisposition: 'keep_open',
+      receiptMode: 'partial_receipt',
+    })
+    expect(switchedBack.receiptStatus).toBe('partial_receipt')
+    const pAfterBack = await getContractFulfillmentProgress(pool, purchaseContract.id)
+    const sAfterBack = await getContractFulfillmentProgress(pool, saleContract.id)
+    expect(pAfterBack!.productProgress[0]!.receivedBoxQty).toBe(200)
+    expect(sAfterBack!.productProgress[0]!.receivedBoxQty).toBe(85)
+
+    // 3) Legacy compatibility: historical `partial_return` + `damaged_loss` normalizes to `partial_receipt`
+    expect(normalizePactaReceiptStatus('partial_return', 85, 'damaged_loss')).toBe('partial_receipt')
+    expect(normalizePactaReceiptStatus('partial_return', 85, 'reusable')).toBe('partial_return')
+    expect(normalizePactaReceiptStatus('partial_receipt', 85, 'damaged_loss')).toBe('partial_receipt')
   })
 
   it('preserves legacy received_with_variance quota semantics across schema upgrade (nullable return_disposition)', async () => {

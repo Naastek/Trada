@@ -410,6 +410,7 @@ export const api = {
       actualReceivedDate?: string | null
       varianceReason?: string | null
       varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+      receiptMode?: 'full_receipt' | 'partial_receipt' | 'partial_return' | 'rejected'
       returnDisposition?: 'reusable' | 'damaged_loss'
       allocationReceivedOverrides?: Array<{
         allocationId: string
@@ -675,6 +676,25 @@ export const api = {
     return res
   },
 
+  applyBusinessExpenseClaimDeduction: async (
+    id: string,
+    input: {
+      deductionAmount: string | number
+      occurredOn: string
+      reason: string
+      fulfillmentLineId?: string | null
+      notes?: string
+    },
+  ) => {
+    const res = await requestJson<{ item: PactaBusinessExpenseView }>(
+      `/costs/expenses/${encodeURIComponent(id)}/claim-deduction`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+    pactaBusinessExpensesCache.clear()
+    pactaVariancesCache.clear()
+    return res
+  },
+
   deleteBusinessExpense: async (id: string) => {
     const res = await requestJson<{ deleted: true; id: string }>(
       `/costs/expenses/${encodeURIComponent(id)}`,
@@ -756,11 +776,18 @@ export const api = {
         candidates: PactaVarianceCandidateView[]
         amountItems: PactaContractAmountItemView[]
         contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
+        carriers?: Array<{ id: string; name: string }>
+        ownEntities?: Array<{ id: string; name: string }>
       }>('/costs/variances', pactaVariancesCache),
     ),
 
-  createVariance: (input: {
-    contractId: string
+  createVariance: async (input: {
+    claimTargetKind?: 'contract' | 'carrier'
+    contractId?: string | null
+    partyId?: string | null
+    ownEntityId?: string | null
+    dealId?: string | null
+    fulfillmentLineId?: string | null
     executionId?: string | null
     amountType: string
     financialEffect: string
@@ -771,11 +798,14 @@ export const api = {
     status?: string
     reason: string
     notes?: string
-  }) =>
-    requestJson<{ item: PactaContractAmountItemView }>('/costs/variances', {
+  }) => {
+    const res = await requestJson<{ item: PactaContractAmountItemView }>('/costs/variances', {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
+    })
+    pactaVariancesCache.clear()
+    return res
+  },
 
   updateVarianceStatus: (id: string, input: { status: string; expectedPaymentDate?: string | null }) =>
     requestJson<{ item: PactaContractAmountItemView }>(`/costs/variances/${encodeURIComponent(id)}/status`, {

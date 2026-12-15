@@ -78,6 +78,7 @@ function fulfillmentStateKey(order: CustomerOrderOverviewRow): string {
   if (order.pickupStatus === 'pending_pickup') return 'pending_pickup'
   if (order.receiptStatus === 'pending_receipt') return 'in_transit'
   if (order.receiptStatus === 'rejected') return 'rejected'
+  if (order.receiptStatus === 'partial_receipt') return 'partial_receipt'
   if (order.receiptStatus === 'partial_return') return 'partial_return'
   if (order.receiptStatus === 'received_with_variance') {
     return order.receivedBoxQty === 0 ? 'rejected' : 'partial_return'
@@ -91,6 +92,8 @@ function fulfillmentStateLabel(key: string): string {
       return '待排车'
     case 'in_transit':
       return '在途待收'
+    case 'partial_receipt':
+      return '部分签收'
     case 'partial_return':
       return '部分退货'
     case 'rejected':
@@ -760,7 +763,15 @@ export function CustomerOrdersPage({
         }
         return (
           <div className="co-cell-stack">
-            <MicroStatus tone={state === 'rejected' ? 'danger' : state === 'partial_return' ? 'warning' : 'ok'}>
+            <MicroStatus
+              tone={
+                state === 'rejected'
+                  ? 'danger'
+                  : state === 'partial_receipt' || state === 'partial_return'
+                    ? 'warning'
+                    : 'ok'
+              }
+            >
               {fulfillmentStateLabel(state)}
             </MicroStatus>
             {row.receivedBoxQty != null && row.receivedQtyTon != null ? (

@@ -2,7 +2,7 @@ import { isGlobalReader } from './domain.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import { isMissingRelationOrSchemaError, safeCoreTableExists } from '@trada/core-db/folio-read'
+import { isMissingRelationOrSchemaError, safeCoreTableColumns, safeCoreTableExists } from '@trada/core-db/folio-read'
 import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepositoryTypes.js'
 import type { ExternalSyncOptions, ReadSyncOptions } from './businessRepositoryTypes.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
@@ -17,9 +17,9 @@ import { repo_archiveDeal,repo_contractCommercial,repo_contractProductIds,repo_c
 import { repo_allocateVehicleGroupFreight,repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
 import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustomerTitle,repo_createOwnEntity,repo_createParty,repo_createProduct,repo_deleteBusinessPortfolio,repo_deleteCustomerGroup,repo_deleteCustomerTitle,repo_deleteOwnEntity,repo_deleteParty,repo_deleteProduct,repo_listBusinessPortfolios,repo_listCustomerGroups,repo_listCustomerTitles,repo_listOwnEntities,repo_listParties,repo_listProducts,repo_updateBusinessPortfolio,repo_updateCustomerGroup,repo_updateCustomerGroupBusinessSettings,repo_updateCustomerTitle,repo_updateOwnEntity,repo_updateOwnEntityBusinessSettings,repo_updateParty,repo_updatePartyBusinessSettings,repo_updateProduct,repo_updateProductBusinessSettings } from './postgresMasterData.js'
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
-import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,loadStandaloneAmountItems,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,summarizeReportingOtherCostAdjustments } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting,isContractAmountReflectedInExecutions,summarizeReportingOtherCostAdjustments } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
 
 
@@ -1401,7 +1401,33 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const executions = month
       ? allVisibleExecutions.filter(execution => execution.executionDate.startsWith(`${month}-`))
       : allVisibleExecutions
-    const amountContexts = visibleContracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
+    const standaloneAmountItems = await loadStandaloneAmountItems(this.pool, actor)
+    const hasDealScopedFilters = Boolean(
+      customerGroupId ||
+        businessPortfolioId ||
+        dealId ||
+        customerPartyId ||
+        productId ||
+        tradeType,
+    )
+    const standaloneAmountContexts = standaloneAmountItems
+      .filter((item) => !month || item.occurredOn.startsWith(`${month}-`))
+      .flatMap((item) => {
+        const resolvedDealId = item.dealId ?? (item.executionId ? executionDealIdById.get(item.executionId) ?? null : null)
+        const deal = resolvedDealId ? dealsById.get(resolvedDealId) ?? null : null
+        if (hasDealScopedFilters && !deal) return []
+        return [{ item, deal }]
+      })
+    const amountContexts = [
+      ...visibleContracts
+        .filter((contract) => Boolean(contract.dealId))
+        .flatMap((contract) =>
+          (contract.amountItems ?? [])
+            .filter((item) => !month || item.occurredOn.startsWith(`${month}-`))
+            .map((item) => ({ item, deal: dealsById.get(contract.dealId!)! })),
+        ),
+      ...standaloneAmountContexts,
+    ].filter((ctx) => !isContractAmountReflectedInExecutions(ctx.item, allVisibleExecutions, contractsById))
     const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
       await loadOtherCosts(this.pool, actor),
       dealsById,
@@ -1444,7 +1470,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
-    const analyticsOptions = { month, allDealsById: dealsById, executionMonthById, executionDealIdById }
+    const analyticsOptions = {
+      month,
+      allDealsById: dealsById,
+      executionMonthById,
+      executionDealIdById,
+      allExecutions: allVisibleExecutions,
+      contractsById,
+    }
     const otherCostAdj = summarizeReportingOtherCostAdjustments(otherCostContexts, analyticsOptions)
     const currencySet = new Set<Currency>([
       ...contexts.map(context => context.currency),
@@ -1612,15 +1645,22 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           )
         : Promise.resolve(new Set<string>()),
       amountItemIds.length
-        ? queryVisibleIds(
-            `select cai.id
-             from contract_amount_items cai
-             join legal_contracts lc on lc.id = cai.contract_id
-             left join trade_deals td on td.id = lc.deal_id
-             where cai.id in (${placeholders(amountItemIds.length, 1)})
-               and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id) in (${placeholders(ownerIds.length, amountItemIds.length + 1)})`,
-            [...amountItemIds, ...ownerIds],
-          )
+        ? (async () => {
+            const caiCols = await safeCoreTableColumns(queryable, 'public', 'contract_amount_items')
+            const dealExpr = caiCols.has('deal_id') ? 'coalesce(cai.deal_id, lc.deal_id)' : 'lc.deal_id'
+            const ownerExpr = caiCols.has('created_by_auth_user_id')
+              ? 'coalesce(td.owner_auth_user_id, lc.owner_auth_user_id, cai.created_by_auth_user_id)'
+              : 'coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)'
+            return queryVisibleIds(
+              `select cai.id
+               from contract_amount_items cai
+               left join legal_contracts lc on lc.id = cai.contract_id
+               left join trade_deals td on td.id = ${dealExpr}
+               where cai.id in (${placeholders(amountItemIds.length, 1)})
+                 and ${ownerExpr} in (${placeholders(ownerIds.length, amountItemIds.length + 1)})`,
+              [...amountItemIds, ...ownerIds],
+            )
+          })()
         : Promise.resolve(new Set<string>()),
       otherCostIds.length
         ? (async () => {

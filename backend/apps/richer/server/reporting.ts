@@ -36,7 +36,7 @@ export type ReportingExecutionContext = {
 
 export type ReportingContractAmountContext = {
   item: ContractAmountItem
-  deal: TradeDeal
+  deal: TradeDeal | null
 }
 
 export type ReportingOtherCostContext = {
@@ -419,7 +419,7 @@ export function calculateEstimatedPeakCashOccupation(
     const direction = item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable' ? 'inflow' : 'outflow'
     const amount = DecimalValue.parse(item.amount)
     addFlow(cashDate, direction === 'outflow' ? amount.multiply(DecimalValue.parse('-1')) : amount)
-    includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal.id, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
+    includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal?.id ?? null, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
   }
 
   if (!excludedFreight.isZero()) {
@@ -476,11 +476,54 @@ export function calculateEstimatedPeakCashOccupation(
   }
 }
 
+export const UNGROUPED_CARRIER_CLAIM_DEAL_ID = '__ungrouped_carrier_claims__'
+
+/**
+ * Mirrors `arApSourceValuation.ts` anti-double-deduction rule so `reporting.ts` and `verifiedProfit.ts`
+ * NEVER double-deduct a contract amount item already reflected in an execution's received-qty settlement:
+ * - Sale `decrease_receivable` on `exec.saleContractId` linked via `varianceResolvedAmountItemId`
+ * - Purchase `decrease_payable` on `exec.purchaseContractId` linked via `varianceResolvedAmountItemId`
+ *   ONLY when purchase cost was already shrunk to received qty (never `damaged_loss` / `partial_receipt`).
+ * NEVER skips independent logistics carrier claims (`item.contractId === null`) or `increase_*` items.
+ */
+export function isContractAmountReflectedInExecutions(
+  item: ContractAmountItem,
+  executions: ReadonlyArray<Execution>,
+  contractsById?: ReadonlyMap<string, LegalContract>,
+): boolean {
+  if (item.contractId === null) return false
+  if (item.financialEffect !== 'decrease_receivable' && item.financialEffect !== 'decrease_payable') {
+    return false
+  }
+  const exec = executions.find((e) => e.varianceResolvedAmountItemId === item.id)
+  if (!exec) return false
+  if (item.financialEffect === 'decrease_receivable' && item.contractId === exec.saleContractId) {
+    return true
+  }
+  if (item.financialEffect === 'decrease_payable' && item.contractId === exec.purchaseContractId) {
+    if (exec.frozenPurchaseUnitPrice && exec.receivedQuantity && exec.pickupQuantity) {
+      const unitPrice = DecimalValue.parse(exec.frozenPurchaseUnitPrice)
+      const receivedCost = DecimalValue.parse(exec.receivedQuantity).multiply(unitPrice)
+      const pickupCost = DecimalValue.parse(exec.pickupQuantity).multiply(unitPrice)
+      const actualPurchaseCost = DecimalValue.parse(exec.profitSnapshot.purchaseCostAmount)
+      if (receivedCost.units !== pickupCost.units) {
+        const abs = (u: bigint) => (u < 0n ? -u : u)
+        return abs(actualPurchaseCost.units - receivedCost.units) <= abs(actualPurchaseCost.units - pickupCost.units)
+      }
+    }
+    const purchaseContract = exec.purchaseContractId ? contractsById?.get(exec.purchaseContractId) : undefined
+    return purchaseContract?.quotaDeductionBasis === 'received'
+  }
+  return false
+}
+
 export interface ReportingAnalyticsOptions {
   month?: string
   allDealsById?: Map<string, TradeDeal>
   executionMonthById?: Map<string, string>
   executionDealIdById?: Map<string, string>
+  allExecutions?: ReadonlyArray<Execution>
+  contractsById?: ReadonlyMap<string, LegalContract>
 }
 
 /**
@@ -604,7 +647,15 @@ export function buildReportingAnalytics(
   const fallbackExecDealIdById = new Map<string, string>(options.executionDealIdById ?? [])
   const dealLookup = new Map<string, TradeDeal>(options.allDealsById ?? [])
 
+  const executionsForAntiDouble = options.allExecutions ?? contexts.map((c) => c.execution)
+  const effectiveContractAmounts = contractAmounts.filter(
+    (ctx) => !isContractAmountReflectedInExecutions(ctx.item, executionsForAntiDouble, options.contractsById),
+  )
+
   for (const ctx of otherCosts) {
+    if (ctx.deal && !dealLookup.has(ctx.deal.id)) dealLookup.set(ctx.deal.id, ctx.deal)
+  }
+  for (const ctx of effectiveContractAmounts) {
     if (ctx.deal && !dealLookup.has(ctx.deal.id)) dealLookup.set(ctx.deal.id, ctx.deal)
   }
 
@@ -624,6 +675,51 @@ export function buildReportingAnalytics(
     }
     const trendKey = `${context.execution.executionDate}\u0000${context.currency}\u0000${context.quantityUnit}`
     trendBuckets.set(trendKey, [...(trendBuckets.get(trendKey) ?? []), context])
+  }
+
+  const signedContractAmountImpact = (item: ContractAmountItem): DecimalValue => {
+    const raw = DecimalValue.parse(item.amount)
+    return item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable'
+      ? raw
+      : raw.multiply(DecimalValue.parse('-1'))
+  }
+  const contractAmountImpactByDealCurrency = new Map<string, DecimalValue>()
+  const contractAmountImpactByTrendKey = new Map<string, DecimalValue>()
+  const orphanTrendImpacts = new Map<string, { date: string; currency: Currency; impact: DecimalValue }>()
+  for (const ctx of effectiveContractAmounts) {
+    const impact = signedContractAmountImpact(ctx.item)
+    if (impact.isZero()) continue
+    const rawResolvedDealId =
+      ctx.deal?.id ??
+      ctx.item.dealId ??
+      (ctx.item.executionId ? fallbackExecDealIdById.get(ctx.item.executionId) : undefined) ??
+      null
+    // Final #5: Route ungrouped (dealId == null or not in dealLookup) independent claims to an explicit
+    // synthetic portfolio bucket so `sum(portfolio.contributionMarginAmount) === total` ALWAYS holds!
+    const resolvedDealId =
+      rawResolvedDealId && dealLookup.has(rawResolvedDealId)
+        ? rawResolvedDealId
+        : UNGROUPED_CARRIER_CLAIM_DEAL_ID
+    const key = `${resolvedDealId}\u0000${ctx.item.currency}`
+    const prev = contractAmountImpactByDealCurrency.get(key)
+    contractAmountImpactByDealCurrency.set(key, prev ? prev.add(impact) : impact)
+    // Final #5: Match marginTrend STRICTLY by (occurredOn, currency) — NEVER cross dates or sum across currencies!
+    const matchedDateTrendKey = [...trendBuckets.keys()].find((k) =>
+      k.startsWith(`${ctx.item.occurredOn}\u0000${ctx.item.currency}\u0000`),
+    )
+    if (matchedDateTrendKey) {
+      const prevTrend = contractAmountImpactByTrendKey.get(matchedDateTrendKey)
+      contractAmountImpactByTrendKey.set(matchedDateTrendKey, prevTrend ? prevTrend.add(impact) : impact)
+    } else {
+      const oKey = `${ctx.item.occurredOn}\u0000${ctx.item.currency}`
+      const prevOrphan = orphanTrendImpacts.get(oKey)
+      orphanTrendImpacts.set(
+        oKey,
+        prevOrphan
+          ? { ...prevOrphan, impact: prevOrphan.impact.add(impact) }
+          : { date: ctx.item.occurredOn, currency: ctx.item.currency, impact },
+      )
+    }
   }
 
   const adjSummary = summarizeReportingOtherCostAdjustments(otherCosts, {
@@ -655,6 +751,9 @@ export function buildReportingAnalytics(
       : DecimalValue.parse('0')
     const crossMonthDeltaTotal = shouldApplyDealLevel
       ? (adjSummary.crossMonthDeltaByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
+      : DecimalValue.parse('0')
+    const dealContractAmountImpact = shouldApplyDealLevel
+      ? (contractAmountImpactByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
       : DecimalValue.parse('0')
 
     // Policy A-2: Foreign-currency costs are strictly isolated and returned side-by-side (never FX-guessed)
@@ -688,6 +787,7 @@ export function buildReportingAnalytics(
       .add(relationshipCosts)
       .add(crossMonthDeltaTotal)
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
+      .add(dealContractAmountImpact)
       .subtract(relationshipCosts)
       .subtract(crossMonthDeltaTotal)
     const marginRate = marginRateAmount(margin, revenue)
@@ -702,7 +802,7 @@ export function buildReportingAnalytics(
       return context.deal?.id === deal.id
     })
     const cash = first.currency === 'CNY'
-      ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === deal.id), dealCashOtherCosts, freightOrders)
+      ? calculateEstimatedPeakCashOccupation(cashContexts, effectiveContractAmounts.filter(context => context.deal?.id === deal.id), dealCashOtherCosts, freightOrders)
       : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
@@ -751,29 +851,37 @@ export function buildReportingAnalytics(
     }
   })
 
-  // Hard Constraint #2: Emit adjustment-only portfolio rows for deals that have cross-month cost deltas
-  // in the queried month even when that deal has ZERO new executions in that month!
-  for (const [dealCurrencyKey, crossMonthDeltaTotal] of adjSummary.crossMonthDeltaByDealCurrency.entries()) {
-    if (appliedDealCurrencyCosts.has(dealCurrencyKey) || crossMonthDeltaTotal.isZero()) continue
+  // Hard Constraint #2 & P0 #9: Emit adjustment-only portfolio rows for deals that have cross-month cost deltas
+  // or contract-amount / carrier-claim adjustments in the queried period even when that deal has ZERO new executions!
+  const pendingAdjustmentKeys = new Set<string>([
+    ...adjSummary.crossMonthDeltaByDealCurrency.keys(),
+    ...contractAmountImpactByDealCurrency.keys(),
+  ])
+  for (const dealCurrencyKey of pendingAdjustmentKeys) {
+    if (appliedDealCurrencyCosts.has(dealCurrencyKey)) continue
+    const crossMonthDeltaTotal = adjSummary.crossMonthDeltaByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
+    const dealContractAmountImpact = contractAmountImpactByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
+    if (crossMonthDeltaTotal.isZero() && dealContractAmountImpact.isZero()) continue
     const [dealId, currencyStr] = dealCurrencyKey.split('\u0000')
+    const isUngroupedCarrierClaim = dealId === UNGROUPED_CARRIER_CLAIM_DEAL_ID
     const deal = dealId ? dealLookup.get(dealId) : undefined
-    if (!deal) continue
+    if (!deal && !isUngroupedCarrierClaim) continue
     const rowCurrency = currencyStr as Currency
     const relationshipCosts = adjSummary.contractOnlyByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
     appliedDealCurrencyCosts.add(dealCurrencyKey)
     const direct = relationshipCosts.add(crossMonthDeltaTotal)
-    const margin = DecimalValue.parse('0').subtract(direct)
+    const margin = dealContractAmountImpact.subtract(direct)
     portfolio.push({
-      dealId: deal.id,
-      code: deal.code,
-      category: deal.category,
-      productId: deal.productId,
-      productName: deal.productName,
-      customerPartyId: deal.customerPartyId,
-      customerName: deal.customerName,
-      customerGroupId: deal.customerGroupId,
-      customerGroupName: deal.customerGroupName,
-      ownerAuthUserId: deal.ownerAuthUserId,
+      dealId: deal ? deal.id : UNGROUPED_CARRIER_CLAIM_DEAL_ID,
+      code: deal ? deal.code : 'UNGROUPED-CLAIM',
+      category: deal ? deal.category : '未归属业务赔款',
+      productId: deal ? deal.productId : null,
+      productName: deal ? deal.productName : '独立物流赔款',
+      customerPartyId: deal ? deal.customerPartyId : null,
+      customerName: deal ? deal.customerName : null,
+      customerGroupId: deal ? deal.customerGroupId : null,
+      customerGroupName: deal ? deal.customerGroupName : null,
+      ownerAuthUserId: deal ? deal.ownerAuthUserId : '',
       currency: rowCurrency,
       quantityUnit: '件',
       quantity: '0.000',
@@ -784,34 +892,45 @@ export function buildReportingAnalytics(
       contributionMarginAmount: margin.toString(2),
       marginRate: '0.00',
       unitMargin: '0.00',
-      crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2),
+      ...(!crossMonthDeltaTotal.isZero() ? { crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2) } : {}),
       health: classifyBusinessHealth(margin.toString(2), null),
       cashOccupation: {
         currency: rowCurrency,
         peakAmount: null,
         peakDate: null,
         coverage: 'unavailable' as const,
-        warnings: ['本月仅含跨月业务费用调整，无新增执行现金流'],
+        warnings: [isUngroupedCarrierClaim ? '无业务归属的独立物流赔款，单独归组统计' : '本月仅含业务费用或赔款调整，无新增执行现金流'],
       },
     })
   }
 
   portfolio.sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
-  const marginTrend: MarginTrendPoint[] = [...trendBuckets.values()].map(rows => {
-    const quantity = sum(rows.map(({ execution }) => execution.quantity))
-    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
-    return {
-      date: rows[0]!.execution.executionDate,
-      currency: rows[0]!.currency,
-      quantityUnit: rows[0]!.quantityUnit,
-      quantity: quantity.toString(3),
-      contributionMarginAmount: margin.toString(2),
-      unitMargin: ratioAmount(margin, quantity),
-    }
-  }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
+  const marginTrend: MarginTrendPoint[] = [
+    ...[...trendBuckets.entries()].map(([trendKey, rows]) => {
+      const quantity = sum(rows.map(({ execution }) => execution.quantity))
+      const adjustmentImpact = contractAmountImpactByTrendKey.get(trendKey) ?? DecimalValue.parse('0')
+      const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).add(adjustmentImpact)
+      return {
+        date: rows[0]!.execution.executionDate,
+        currency: rows[0]!.currency,
+        quantityUnit: rows[0]!.quantityUnit,
+        quantity: quantity.toString(3),
+        contributionMarginAmount: margin.toString(2),
+        unitMargin: ratioAmount(margin, quantity),
+      }
+    }),
+    ...[...orphanTrendImpacts.values()].map(({ date, currency, impact }) => ({
+      date,
+      currency,
+      quantityUnit: '件',
+      quantity: '0.000',
+      contributionMarginAmount: impact.toString(2),
+      unitMargin: ratioAmount(impact, DecimalValue.parse('0')),
+    })),
+  ].sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
-  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, contractAmounts, otherCosts, freightOrders) }
+  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, effectiveContractAmounts, otherCosts, freightOrders) }
 }
 
 function contractAmount(contract: LegalContract) {

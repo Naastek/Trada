@@ -425,10 +425,10 @@ function resolveSettledSource(
   returnDisposition: string | null,
 ): 'outbound' | 'received' {
   if (contractKind === 'purchase') {
-    if (returnDisposition === 'damaged_loss') return 'outbound'
+    if (receiptStatus === 'partial_receipt' || returnDisposition === 'damaged_loss') return 'outbound'
     if (returnDisposition === 'reusable') return 'received'
   } else if (contractKind === 'sale') {
-    if (receiptStatus === 'partial_return' || receiptStatus === 'rejected') return 'received'
+    if (receiptStatus === 'partial_receipt' || receiptStatus === 'partial_return' || receiptStatus === 'rejected') return 'received'
   }
   if (basis === 'outbound') return 'outbound'
   if (basis === 'received') return 'received'
@@ -1142,7 +1142,7 @@ export async function loadFulfillmentLineage(
                  AND db.id IN (
                    SELECT fl.dispatch_batch_id
                    FROM pacta.fulfillment_lines fl
-                   WHERE fl.receipt_status IN ('partial_return', 'rejected', 'received_with_variance')
+                   WHERE fl.receipt_status IN ('partial_receipt', 'partial_return', 'rejected', 'received_with_variance')
                       OR COALESCE(fl.variance_box_qty, 0) > 0
                  )`,
               authParams,

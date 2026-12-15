@@ -15,7 +15,7 @@
 - **经营毛利** = `销售确认收入 − 采购成本 − 本公司承担运费 − 统一业务费用 − 未获补偿的特殊损失`（不计人力/办公/租金；单份合同不称「合同利润」，经营毛利不称「净利润/贡献毛利」）。
 - **统一业务费用防双计**：`other_cost_items` 采用追加式账本（实绩追平冲抵预估，跨月差记 `crossMonthCostAdjustmentAmount` 不回写历史月）；汇总与风险聚合必须复用 `@trada/core-db/richer-finance` `isCompanyContractOnlyBusinessCost` / `COMPANY_CONTRACT_ONLY_BUSINESS_COST_SQL_FILTER`，**仅计 `borne_by = 'company'` 且 `allocation_scope = 'contract_only'` 的未结净额**，严禁重复累加已计入订单快照的 `order_allocated` 费用。
 - **合同嵌套与 MWAC**：`public.legal_contracts` 与 `folio.contracts` 1:1 绑定；补充协议区分 `incremental` 与 `override`（有效区间禁重叠、禁总价反算伪装单价）；采销 M2M 走 `folio.contract_supply_links`，港口/自有库存仓走 MWAC 分桶；AI 视觉识图仅出草稿不自动落账。
-- **特殊损失与赔付**：独立登记于 `contract_amount_items` 不回写单价；同一扣款/赔付严禁重复计入毛利或收入。
+- **特殊损失与赔付**：独立登记于 `contract_amount_items` 不回写单价；支持无 `contract_id` 但带 `party_id` / `own_entity_id` 的独立应收物流承运商赔款（进入 AR 对账估值、到期提醒与经营毛利/月度核实利润冲回）。部分签收（`partial_receipt` / `damaged_loss`）下，销售收入与客户 AR 统一按实签量、上游采购成本与应付统一按原实提量，中间差额直入当单经营毛利损耗；应付物流费货损扣减（`:claim` 抵扣分录）同步扣减应付物流估值、当单成本与月度核实运费；防双计跳过（`variance_resolved_amount_item_id`）仅跳过已由实收缩量体现的销售减收/可退货采购减付，绝不误跳物流追偿应收或自担货损项。
 - **最大现金占用** = `max(0, 截至日累计预计流出 − 截至日累计预计流入)`（按 `Asia/Shanghai` 同日合并，不把「应收减应付」冒充峰值；缺锚点日期单列缺口不编造日期）。
 - **Pacta 零金额回写**：核心核销事务内原子回写 `pacta.order_finance_status_projections`，仅含离散微状态与锁定/逾期布尔，严禁回传任何金额、税额或比例。
 

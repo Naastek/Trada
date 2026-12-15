@@ -713,6 +713,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         actualReceivedDate?: string | null
         varianceReason?: string | null
         varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+        receiptMode?: 'full_receipt' | 'partial_receipt' | 'partial_return' | 'rejected'
         returnDisposition?: 'reusable' | 'damaged_loss'
         allocationReceivedOverrides?: Array<{
           allocationId: string
@@ -723,6 +724,15 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       }
       if (!Number.isInteger(body?.receivedBoxQty) || Number(body.receivedBoxQty) < 0) {
         throw new HttpError(400, '实收箱数必须是非负整数')
+      }
+      if (
+        body?.receiptMode !== undefined &&
+        body.receiptMode !== 'full_receipt' &&
+        body.receiptMode !== 'partial_receipt' &&
+        body.receiptMode !== 'partial_return' &&
+        body.receiptMode !== 'rejected'
+      ) {
+        throw new HttpError(400, '收货确认模式无效')
       }
       if (
         body?.returnDisposition !== undefined &&
@@ -737,7 +747,8 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         actualReceivedDate: body.actualReceivedDate ?? null,
         varianceReason: body.varianceReason ?? null,
         varianceDisposition: body.varianceDisposition ?? 'keep_open',
-        returnDisposition: body.returnDisposition ?? 'reusable',
+        receiptMode: body.receiptMode,
+        returnDisposition: body.returnDisposition,
         allocationReceivedOverrides: body.allocationReceivedOverrides,
         receiptFileIds: Array.isArray(body.receiptFileIds)
           ? body.receiptFileIds.filter((id): id is string => typeof id === 'string')
@@ -1211,6 +1222,23 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  app.post('/api/costs/expenses/:id/claim-deduction', async (request, response, next) => {
+    try {
+      if (isReadonlyPreview(request)) {
+        throw new HttpError(403, '只读模拟期间禁止登记物流费用货损扣减')
+      }
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.applyBusinessExpenseClaimDeduction(
+        actor,
+        String(request.params.id),
+        request.body ?? {},
+      )
+      response.json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.delete('/api/costs/expenses/:id', async (request, response, next) => {
     try {
       if (isReadonlyPreview(request)) {
@@ -1305,6 +1333,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const item = await businessStore.updateVarianceAmountStatus(actor, String(request.params.id), {
         status: typeof request.body?.status === 'string' ? request.body.status : '',
         expectedPaymentDate: request.body?.expectedPaymentDate,
+        evidenceDocumentId: request.body?.evidenceDocumentId,
       })
       response.json({ item })
     } catch (error) {

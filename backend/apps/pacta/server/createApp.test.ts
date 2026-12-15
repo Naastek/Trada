@@ -4,7 +4,7 @@ import path from 'node:path'
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { createFolioContract } from '@trada/core-db/folio-master'
+import { createFolioContract, ensureUnifiedBusinessCostSchema } from '@trada/core-db/folio-master'
 import { getContractFulfillmentProgress, syncFormDeskExportToPacta } from '@trada/core-db/pacta-fulfillment'
 import { listStokaCustomerOrdersProjection } from '@trada/core-db/stoka-projection'
 import type { Pool } from 'pg'
@@ -2114,5 +2114,608 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(serializedScopedMatrix).not.toContain(otherGroupSale.id)
     expect(serializedScopedMatrix).not.toContain(otherGroupSale.code)
     expect(serializedScopedMatrix).not.toContain('sl-legacy-2')
+  })
+
+  it('supports partial_receipt mode, Channel A freight damage claim deduction validation, and Channel B standalone carrier claim + PG-aligned enum validation', async () => {
+    const { pool, store, adminApp } = await createTestFixture()
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.customer_groups (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.parties (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', customer_group_id text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, UNIQUE (party_id, role));
+      CREATE TABLE IF NOT EXISTS public.own_entities (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS public.trade_deals (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, customer_group_id text, owner_auth_user_id text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.legal_contracts (id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete', own_entity_id text, party_id text, contract_number text NOT NULL, title text, currency text, signed_date date, effective_date date, expiry_date date, status text NOT NULL DEFAULT 'effective', current_revision int NOT NULL DEFAULT 1, owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.other_cost_items (id text PRIMARY KEY, deal_id text, contract_id text, cost_type text NOT NULL, label text NOT NULL, currency text NOT NULL, period_start date, period_end date, expected_payment_date date, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.other_cost_entries (id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL, occurred_on date NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, idempotency_key text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.contract_amount_items (id text PRIMARY KEY, contract_id text NOT NULL, legal_event_id text, execution_id text, settlement_period_id text, amount_type text NOT NULL CHECK (amount_type IN ('compensation', 'penalty', 'price_difference', 'discount_refund', 'termination_compensation', 'rescission_compensation', 'other')), financial_effect text NOT NULL, amount numeric(18,2) NOT NULL CHECK (amount > 0), currency text NOT NULL, occurred_on date NOT NULL, expected_payment_date date, status text NOT NULL DEFAULT 'expected', reason text NOT NULL, notes text NOT NULL DEFAULT '', evidence_document_id text, created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.executions (id text PRIMARY KEY, deal_id text, pacta_vehicle_group_id text, pacta_fulfillment_line_id text, quantity numeric(18,3), unit_weight_kg numeric(18,4), received_quantity numeric(18,3), variance_resolved_amount_item_id text);
+      CREATE TABLE IF NOT EXISTS public.settlement_periods (id text PRIMARY KEY, deal_id text, status text NOT NULL DEFAULT 'open');
+      CREATE TABLE IF NOT EXISTS public.richer_profiles (auth_user_id text PRIMARY KEY, display_name text NOT NULL);
+      INSERT INTO public.parties (id, name, status) VALUES ('carrier-sf', '顺丰冷运有限公司', 'active') ON CONFLICT DO NOTHING;
+      INSERT INTO public.own_entities (id, name) VALUES ('own-hw-richer', '恒伟实创（上海）') ON CONFLICT DO NOTHING;
+    `)
+    await ensureUnifiedBusinessCostSchema(pool)
+
+    // Create order batch and confirm partial_receipt
+    const purchaseContract = await createFolioContract(pool, {
+      title: '采-部分签收测试',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' }],
+      actorAuthUserId: 'admin-1',
+    })
+    const saleContract = await createFolioContract(pool, {
+      title: '销-部分签收测试',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' }],
+      actorAuthUserId: 'admin-1',
+    })
+
+    const createOrderRes = await request(adminApp)
+      .post('/api/orders')
+      .send({
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        upstreamEntityId: 'sup-1',
+        shipFromWarehouseId: 'wh-sh',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-01',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+    const batchId = (createOrderRes.body.dispatchBatchId ?? createOrderRes.body.batch?.id) as string
+    const lineId = (createOrderRes.body.lineIds?.[0] ?? createOrderRes.body.batch?.lines?.[0]?.id) as string
+
+    await request(adminApp)
+      .post(`/api/dispatches/${batchId}/assign`)
+      .send({
+        pickupDate: '2026-07-02',
+        vehicles: [{ vehicleNumber: '沪D99001', lineUpdates: [{ fulfillmentLineId: lineId, pickupBoxQty: 100 }] }],
+      })
+      .expect(200)
+
+    const receiptRes = await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt`)
+      .send({
+        receivedBoxQty: 80,
+        actualReceivedDate: '2026-07-03',
+        varianceReason: '途中短少破损 20 箱',
+        varianceDisposition: 'keep_open',
+        receiptMode: 'partial_receipt',
+      })
+      .expect(200)
+    expect(receiptRes.body.result.receiptStatus).toBe('partial_receipt')
+    expect(receiptRes.body.batch.lines[0].receiptStatus).toBe('partial_receipt')
+    expect(receiptRes.body.batch.lines[0].returnDisposition).toBe('damaged_loss')
+
+    // Channel A: Create company-borne freight expense (3000.00 CNY) linked to this order, then apply claim deduction
+    const expRes = await request(adminApp)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: '冷链专车运费',
+        allocationScope: 'order_allocated',
+        allocationBasis: 'auto_tonnage',
+        borneBy: 'company',
+        currency: 'CNY',
+        entryType: 'actual',
+        grossAmount: '3000.00',
+        occurredOn: '2026-07-03',
+        payeePartyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        orderAllocations: [{ dispatchBatchId: batchId, fulfillmentLineId: lineId }],
+      })
+      .expect(201)
+    const costItemId = expRes.body.item.id as string
+    expect(expRes.body.item.effectiveAmount).toBe('3000.00')
+
+    // Exceeding net payable (> 3000) MUST fail with 400
+    const overDeductRes = await request(adminApp)
+      .post(`/api/costs/expenses/${costItemId}/claim-deduction`)
+      .send({
+        deductionAmount: '3500.00',
+        occurredOn: '2026-07-04',
+        reason: '超额扣减测试',
+      })
+      .expect(400)
+    expect(overDeductRes.body.error).toContain('不能超过')
+
+    // Valid deduction (1200.00) succeeds -> net payable drops to 1800.00, claimDeductionAmount = 1200.00
+    const deductRes = await request(adminApp)
+      .post(`/api/costs/expenses/${costItemId}/claim-deduction`)
+      .send({
+        deductionAmount: '1200.00',
+        occurredOn: '2026-07-04',
+        reason: '途中短少20箱运费扣减',
+        fulfillmentLineId: lineId,
+      })
+      .expect(200)
+    expect(deductRes.body.item.effectiveAmount).toBe('1800.00')
+    expect(deductRes.body.item.claimDeductionAmount).toBe('1200.00')
+    expect(deductRes.body.item.orderAllocations[0].allocatedAmount).toBe('1800.00')
+
+    // Channel B: Reject legacy invalid enum 'liquidated_damages' (400), accept PG-aligned 'penalty' & independent carrier claim
+    await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineId,
+        amountType: 'liquidated_damages',
+        financialEffect: 'increase_receivable',
+        amount: '800.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        reason: '旧枚举应被拒绝',
+      })
+      .expect(400)
+
+    const carrierClaimRes = await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineId,
+        amountType: 'penalty',
+        financialEffect: 'increase_receivable',
+        amount: '800.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        expectedPaymentDate: '2026-07-20',
+        status: 'confirmed',
+        reason: '运费抵扣后余款向顺丰冷运独立索赔',
+      })
+      .expect(201)
+    expect(carrierClaimRes.body.item.claimTargetKind).toBe('carrier')
+    expect(carrierClaimRes.body.item.contractId).toBeNull()
+    expect(carrierClaimRes.body.item.partyId).toBe('carrier-sf')
+    expect(carrierClaimRes.body.item.partyName).toBe('顺丰冷运有限公司')
+    expect(carrierClaimRes.body.item.amountType).toBe('penalty')
+    expect(carrierClaimRes.body.item.amount).toBe('800.00')
+
+    // Verify variances workspace exposes candidate with linked freight & marks resolved via fulfillment_line_id
+    const wsRes = await request(adminApp).get('/api/costs/variances').expect(200)
+    const cand = wsRes.body.candidates.find((c: { fulfillmentLineId: string }) => c.fulfillmentLineId === lineId)
+    expect(cand).toBeTruthy()
+    expect(cand.receiptStatus).toBe('partial_receipt')
+    expect(cand.resolvedAmountItemId).toBe(carrierClaimRes.body.item.id)
+    expect(cand.linkedFreightExpenses).toHaveLength(1)
+    expect(cand.linkedFreightExpenses[0].effectiveAmount).toBe('1800.00')
+    expect(store).toBeTruthy()
+  })
+
+  it('[P0 #1/#2/#3/#4/#8] enforces write RBAC, cross-group IDOR, finance locks, carrier direction & currency validation, non-clobber of variance_resolved_amount_item_id, freight-only/line-scoped deductions, and evidenceDocumentId persistence', async () => {
+    const { pool, store, adminApp } = await createTestFixture()
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.customer_groups (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.parties (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', customer_group_id text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, UNIQUE (party_id, role));
+      CREATE TABLE IF NOT EXISTS public.own_entities (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS public.trade_deals (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, customer_group_id text, owner_auth_user_id text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.legal_contracts (id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete', own_entity_id text, party_id text, contract_number text NOT NULL, title text, currency text, signed_date date, effective_date date, expiry_date date, status text NOT NULL DEFAULT 'effective', current_revision int NOT NULL DEFAULT 1, owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.other_cost_items (id text PRIMARY KEY, deal_id text, contract_id text, cost_type text NOT NULL, label text NOT NULL, currency text NOT NULL, period_start date, period_end date, expected_payment_date date, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.other_cost_entries (id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL, occurred_on date NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, idempotency_key text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.contract_amount_items (id text PRIMARY KEY, contract_id text NOT NULL, legal_event_id text, execution_id text, settlement_period_id text, amount_type text NOT NULL CHECK (amount_type IN ('compensation', 'penalty', 'price_difference', 'discount_refund', 'termination_compensation', 'rescission_compensation', 'other')), financial_effect text NOT NULL, amount numeric(18,2) NOT NULL CHECK (amount > 0), currency text NOT NULL, occurred_on date NOT NULL, expected_payment_date date, status text NOT NULL DEFAULT 'expected', reason text NOT NULL, notes text NOT NULL DEFAULT '', evidence_document_id text, created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS public.executions (id text PRIMARY KEY, deal_id text, purchase_contract_id text, sale_contract_id text, pacta_vehicle_group_id text, pacta_fulfillment_line_id text, execution_date date DEFAULT '2026-07-03', quantity numeric(18,3), unit_weight_kg numeric(18,4), received_quantity numeric(18,3), variance_resolved_amount_item_id text);
+      CREATE TABLE IF NOT EXISTS public.settlement_periods (id text PRIMARY KEY, deal_id text, legal_contract_id text, direction text, period_start date, period_end date, status text NOT NULL DEFAULT 'open');
+      CREATE TABLE IF NOT EXISTS public.settlement_revisions (id text PRIMARY KEY, period_id text NOT NULL, revision_number int NOT NULL DEFAULT 1, status text NOT NULL DEFAULT 'confirmed');
+      CREATE TABLE IF NOT EXISTS public.settlement_lines (id text PRIMARY KEY, revision_id text NOT NULL, execution_id text NOT NULL, estimated_amount numeric(18,2) DEFAULT 0, confirmed_amount numeric(18,2) DEFAULT 0, adjustment_amount numeric(18,2) DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS public.documents (id text PRIMARY KEY, file_name text NOT NULL);
+      CREATE TABLE IF NOT EXISTS public.richer_profiles (auth_user_id text PRIMARY KEY, display_name text NOT NULL);
+      INSERT INTO public.parties (id, name, status) VALUES ('carrier-sf', '顺丰冷运有限公司', 'active') ON CONFLICT DO NOTHING;
+      INSERT INTO public.own_entities (id, name) VALUES ('own-hw-richer', '恒伟实创（上海）') ON CONFLICT DO NOTHING;
+      INSERT INTO public.documents (id, file_name) VALUES ('doc-claim-proof-1', '顺丰货损定损单.pdf'), ('doc-claim-proof-2', '顺丰赔付回执.pdf') ON CONFLICT DO NOTHING;
+    `)
+    await ensureUnifiedBusinessCostSchema(pool)
+
+    const purchaseContract = await createFolioContract(pool, {
+      title: '采-P0红线回归',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16', 'prod-20'],
+      productQuotas: [
+        { productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' },
+        { productId: 'prod-20', agreedQuantity: 200, agreedUnit: '箱' },
+      ],
+      actorAuthUserId: 'admin-1',
+    })
+    const saleContract = await createFolioContract(pool, {
+      title: '销-P0红线回归',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['cust-1'],
+      customerGroupId: 'grp-zx',
+      productIds: ['prod-16', 'prod-20'],
+      productQuotas: [
+        { productId: 'prod-16', agreedQuantity: 200, agreedUnit: '箱' },
+        { productId: 'prod-20', agreedQuantity: 200, agreedUnit: '箱' },
+      ],
+      actorAuthUserId: 'admin-1',
+    })
+
+    // Create a 2-line batch (Line A: prod-16, Line B: prod-20) to verify cross-line isolation
+    const batchRes = await request(adminApp)
+      .post('/api/orders')
+      .send({
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        upstreamEntityId: 'sup-1',
+        shipFromWarehouseId: 'wh-sh',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-07-01',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+          {
+            productId: 'prod-20',
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
+              { contractDirection: 'sale', folioContractId: saleContract.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+    const batchId = batchRes.body.dispatchBatchId as string
+    const lineA = batchRes.body.lineIds[0] as string
+    const lineB = batchRes.body.lineIds[1] as string
+
+    await request(adminApp)
+      .post(`/api/dispatches/${batchId}/assign`)
+      .send({
+        pickupDate: '2026-07-02',
+        vehicles: [
+          {
+            vehicleNumber: '沪F88001',
+            lineUpdates: [
+              { fulfillmentLineId: lineA, pickupBoxQty: 100 },
+              { fulfillmentLineId: lineB, pickupBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      .expect(200)
+    await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineA}/receipt`)
+      .send({ receivedBoxQty: 80, actualReceivedDate: '2026-07-03', varianceReason: 'A行途损20箱', receiptMode: 'partial_receipt' })
+      .expect(200)
+    await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineB}/receipt`)
+      .send({ receivedBoxQty: 100, actualReceivedDate: '2026-07-03' })
+      .expect(200)
+
+    // P0 #1: Read-only (no pacta.contracts.write) & cross-group IDOR users MUST be rejected with 403 BEFORE writing
+    const readOnlyApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'ro-user-1',
+        username: 'ro_user',
+        displayName: '只读观察员',
+        isPlatformAdmin: false,
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+        permissionKeys: ['pacta.fulfillment.read', 'pacta.contracts.read'],
+      },
+    })
+    const otherGroupApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'other-grp-user',
+        username: 'other_grp',
+        displayName: '他组调度',
+        isPlatformAdmin: false,
+        role: 'dispatcher',
+        customerGroupIds: ['grp-other'],
+      },
+    })
+
+    await request(readOnlyApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        amountType: 'compensation',
+        financialEffect: 'increase_receivable',
+        amount: '500.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        reason: '无权写入拦截测试',
+      })
+      .expect(403)
+
+    await request(otherGroupApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        amountType: 'compensation',
+        financialEffect: 'increase_receivable',
+        amount: '500.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        reason: '跨集团 IDOR 拦截测试',
+      })
+      .expect(403)
+
+    // P0 #1: Carrier claim reverse payable direction -> 400; invalid currency -> 400 (NEVER silent CNY)
+    await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        amountType: 'compensation',
+        financialEffect: 'increase_payable',
+        amount: '500.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        reason: '承运商反向应付应被拒绝',
+      })
+      .expect(400)
+
+    await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        amountType: 'compensation',
+        financialEffect: 'increase_receivable',
+        amount: '500.00',
+        currency: 'BTC',
+        occurredOn: '2026-07-04',
+        reason: '无效币种不得静默转CNY',
+      })
+      .expect(400)
+
+    // Final #1: Blank / whitespace / omitted currency on standalone carrier claim -> 400 (NEVER silent CNY!)
+    for (const badCurrency of ['', '   ', undefined]) {
+      await request(adminApp)
+        .post('/api/costs/variances')
+        .send({
+          claimTargetKind: 'carrier',
+          partyId: 'carrier-sf',
+          ownEntityId: 'own-hw-richer',
+          fulfillmentLineId: lineA,
+          amountType: 'compensation',
+          financialEffect: 'increase_receivable',
+          amount: '500.00',
+          ...(badCurrency !== undefined ? { currency: badCurrency } : {}),
+          occurredOn: '2026-07-04',
+          reason: '空白币种不得静默转CNY',
+        })
+        .expect(400)
+    }
+
+    // Verify ZERO junk rows were written by the rejected requests above
+    const countAfterRejects = Number((await pool.query('SELECT count(*)::int AS c FROM contract_amount_items')).rows[0].c)
+    expect(countAfterRejects).toBe(0)
+
+    // P0 #2 & #8: Seed execution with existing sale decrease_receivable link; adding standalone carrier claim
+    // MUST preserve original variance_resolved_amount_item_id AND persist evidenceDocumentId!
+    await pool.query(
+      `INSERT INTO public.executions (id, pacta_fulfillment_line_id, execution_date, quantity, variance_resolved_amount_item_id)
+       VALUES ('exec-line-a', $1, '2026-07-03', 80, 'orig-sale-dec-item-1')`,
+      [lineA],
+    )
+    const claimCreateRes = await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        executionId: 'exec-line-a',
+        amountType: 'compensation',
+        financialEffect: 'increase_receivable',
+        amount: '900.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-04',
+        status: 'expected',
+        reason: 'A行货损承运商独立索赔',
+        evidenceDocumentId: 'doc-claim-proof-1',
+      })
+      .expect(201)
+    expect(claimCreateRes.body.item.evidenceDocumentId).toBe('doc-claim-proof-1')
+
+    // Original variance_resolved_amount_item_id MUST stay untouched!
+    const execRowAfterClaim = (
+      await pool.query('SELECT variance_resolved_amount_item_id FROM public.executions WHERE id = $1', ['exec-line-a'])
+    ).rows[0]
+    expect(execRowAfterClaim.variance_resolved_amount_item_id).toBe('orig-sale-dec-item-1')
+
+    // P0 #1 & #8: PATCH status blocks read-only & cross-group IDOR (403), allows authorized update of status + evidenceDocumentId
+    const claimId = claimCreateRes.body.item.id as string
+    await request(readOnlyApp).patch(`/api/costs/variances/${claimId}/status`).send({ status: 'confirmed' }).expect(403)
+    await request(otherGroupApp).patch(`/api/costs/variances/${claimId}/status`).send({ status: 'confirmed' }).expect(403)
+    const patchedRes = await request(adminApp)
+      .patch(`/api/costs/variances/${claimId}/status`)
+      .send({ status: 'confirmed', evidenceDocumentId: 'doc-claim-proof-2' })
+      .expect(200)
+    expect(patchedRes.body.item.status).toBe('confirmed')
+    expect(patchedRes.body.item.evidenceDocumentId).toBe('doc-claim-proof-2')
+
+    // P0 #4: Create non-freight warehousing expense on Line A, freight expense ONLY on Line B, and shared freight (1500/1500) on A+B
+    const whExpRes = await request(adminApp)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'warehousing',
+        label: 'A行冷库仓储费',
+        allocationScope: 'order_allocated',
+        allocationBasis: 'auto_tonnage',
+        borneBy: 'company',
+        currency: 'CNY',
+        entryType: 'actual',
+        grossAmount: '1000.00',
+        occurredOn: '2026-07-03',
+        payeePartyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        orderAllocations: [{ dispatchBatchId: batchId, fulfillmentLineId: lineA }],
+      })
+      .expect(201)
+    const whExpId = whExpRes.body.item.id as string
+
+    const freightBRes = await request(adminApp)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: 'B行专车运费',
+        allocationScope: 'order_allocated',
+        allocationBasis: 'auto_tonnage',
+        borneBy: 'company',
+        currency: 'CNY',
+        entryType: 'actual',
+        grossAmount: '2000.00',
+        occurredOn: '2026-07-03',
+        payeePartyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        orderAllocations: [{ dispatchBatchId: batchId, fulfillmentLineId: lineB }],
+      })
+      .expect(201)
+    const freightBId = freightBRes.body.item.id as string
+
+    const sharedFreightRes = await request(adminApp)
+      .post('/api/costs/expenses')
+      .send({
+        costType: 'freight',
+        label: 'A+B合车运费',
+        allocationScope: 'order_allocated',
+        allocationBasis: 'manual_override',
+        borneBy: 'company',
+        currency: 'CNY',
+        entryType: 'actual',
+        grossAmount: '3000.00',
+        occurredOn: '2026-07-03',
+        payeePartyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        orderAllocations: [
+          { dispatchBatchId: batchId, fulfillmentLineId: lineA, manualAllocatedAmount: '1500.00' },
+          { dispatchBatchId: batchId, fulfillmentLineId: lineB, manualAllocatedAmount: '1500.00' },
+        ],
+      })
+      .expect(201)
+    const sharedFreightId = sharedFreightRes.body.item.id as string
+
+    // Line A's linkedFreightExpenses MUST exclude warehousing (whExpId) AND exclude Line B's freight (freightBId)!
+    const wsAfter = await request(adminApp).get('/api/costs/variances').expect(200)
+    const candA = wsAfter.body.candidates.find((c: { fulfillmentLineId: string }) => c.fulfillmentLineId === lineA)
+    expect(candA.linkedFreightExpenses.map((e: { costItemId: string }) => e.costItemId)).toEqual([sharedFreightId])
+
+    // Deducting non-freight warehousing expense -> 400
+    await request(adminApp)
+      .post(`/api/costs/expenses/${whExpId}/claim-deduction`)
+      .send({ deductionAmount: '200.00', occurredOn: '2026-07-04', reason: '非运费拦截', fulfillmentLineId: lineA })
+      .expect(400)
+
+    // Cross-line deduction (Line A trying to deduct Line B's freight) -> 400
+    await request(adminApp)
+      .post(`/api/costs/expenses/${freightBId}/claim-deduction`)
+      .send({ deductionAmount: '200.00', occurredOn: '2026-07-04', reason: '跨行拦截', fulfillmentLineId: lineA })
+      .expect(400)
+
+    // Final #2: Omitting fulfillmentLineId on multi-line allocated freight (1500 + 1500) -> 400, both lines stay strictly 1500.00!
+    await request(adminApp)
+      .post(`/api/costs/expenses/${sharedFreightId}/claim-deduction`)
+      .send({ deductionAmount: '2000.00', occurredOn: '2026-07-04', reason: '漏传行号不得跨行分摊成各剩500' })
+      .expect(400)
+    const expAfterOmitLine = await request(adminApp).get(`/api/costs/expenses/${sharedFreightId}`).expect(200)
+    expect(expAfterOmitLine.body.item.effectiveAmount).toBe('3000.00')
+    expect(
+      expAfterOmitLine.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineA)
+        .allocatedAmount,
+    ).toBe('1500.00')
+    expect(
+      expAfterOmitLine.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineB)
+        .allocatedAmount,
+    ).toBe('1500.00')
+
+    // Exceeding Line A's 1500 share (trying 2000 on 3000 shared freight) -> 400 (NEVER spill onto Line B!)
+    await request(adminApp)
+      .post(`/api/costs/expenses/${sharedFreightId}/claim-deduction`)
+      .send({ deductionAmount: '2000.00', occurredOn: '2026-07-04', reason: '超出行分摊拦截', fulfillmentLineId: lineA })
+      .expect(400)
+
+    // Valid deduction 1000 on Line A -> Line A drops 1500->500, Line B stays strictly 1500.00!
+    const okDeduct = await request(adminApp)
+      .post(`/api/costs/expenses/${sharedFreightId}/claim-deduction`)
+      .send({ deductionAmount: '1000.00', occurredOn: '2026-07-04', reason: 'A行货损合理扣减', fulfillmentLineId: lineA })
+      .expect(200)
+    const allocA = okDeduct.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineA)
+    const allocB = okDeduct.body.item.orderAllocations.find((a: { fulfillmentLineId: string }) => a.fulfillmentLineId === lineB)
+    expect(allocA.allocatedAmount).toBe('500.00')
+    expect(allocB.allocatedAmount).toBe('1500.00')
+
+    // P0 #1 & #3: Lock exec-line-a via confirmed settlement_period/settlement_line -> BOTH claim-deduction AND create/update variance MUST return 409!
+    await pool.query(`
+      INSERT INTO public.settlement_periods (id, status) VALUES ('sp-lock-1', 'confirmed');
+      INSERT INTO public.settlement_revisions (id, period_id, revision_number, status) VALUES ('sr-lock-1', 'sp-lock-1', 1, 'confirmed');
+      INSERT INTO public.settlement_lines (id, revision_id, execution_id, confirmed_amount) VALUES ('sl-lock-1', 'sr-lock-1', 'exec-line-a', 12000.00);
+    `)
+    await request(adminApp)
+      .post(`/api/costs/expenses/${sharedFreightId}/claim-deduction`)
+      .send({ deductionAmount: '100.00', occurredOn: '2026-07-05', reason: '已结算执行扣减应409', fulfillmentLineId: lineA })
+      .expect(409)
+    // Verify sharedFreight effectiveAmount remained strictly 2000.00 (no AP/margin divergence!)
+    const expAfterLock = await request(adminApp).get(`/api/costs/expenses/${sharedFreightId}`).expect(200)
+    expect(expAfterLock.body.item.effectiveAmount).toBe('2000.00')
+
+    await request(adminApp)
+      .post('/api/costs/variances')
+      .send({
+        claimTargetKind: 'carrier',
+        partyId: 'carrier-sf',
+        ownEntityId: 'own-hw-richer',
+        fulfillmentLineId: lineA,
+        executionId: 'exec-line-a',
+        amountType: 'compensation',
+        financialEffect: 'increase_receivable',
+        amount: '100.00',
+        currency: 'CNY',
+        occurredOn: '2026-07-05',
+        reason: '已锁账执行新增索赔应409',
+      })
+      .expect(409)
+    await request(adminApp)
+      .patch(`/api/costs/variances/${claimId}/status`)
+      .send({ status: 'received' })
+      .expect(409)
   })
 })

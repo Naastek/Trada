@@ -2455,9 +2455,10 @@ export async function queryCustomerBusinessLineageOptions(
     (await safeCoreTableExists(pool, 'pacta', 'fulfillment_lines')) &&
     (await safeCoreTableExists(pool, 'pacta', 'contract_allocations'))
   ) {
-    const [dbCols, caCols, hasVehicles] = await Promise.all([
+    const [dbCols, caCols, flCols, hasVehicles] = await Promise.all([
       safeCoreTableColumns(pool, 'pacta', 'dispatch_batches'),
       safeCoreTableColumns(pool, 'pacta', 'contract_allocations'),
+      safeCoreTableColumns(pool, 'pacta', 'fulfillment_lines'),
       safeCoreTableExists(pool, 'pacta', 'vehicle_groups'),
     ])
     const hasDbDeleted = dbCols.has('deleted_at')
@@ -2507,6 +2508,8 @@ export async function queryCustomerBusinessLineageOptions(
                   fl.ordered_qty_ton,
                   fl.pickup_qty_ton,
                   fl.received_qty_ton,
+                  ${flCols.has('receipt_status') ? 'fl.receipt_status' : 'NULL::text AS receipt_status'},
+                  ${flCols.has('return_disposition') ? 'fl.return_disposition' : 'NULL::text AS return_disposition'},
                   ${hasVehicles ? 'vg.vehicle_number' : 'NULL::text AS vehicle_number'},
                   ca.contract_direction,
                   ca.folio_contract_id,
@@ -2637,10 +2640,14 @@ export async function queryCustomerBusinessLineageOptions(
           lineAllocs = { saleTons: [], purchaseTons: [], lineFallbackTon }
           agg.lineAllocsByLineId.set(lineId, lineAllocs)
         }
-        const allocTon =
-          toNumberOrNull(r.allocated_received_qty_ton) ??
-          toNumberOrNull(r.allocated_pickup_qty_ton) ??
-          toNumberOrNull(r.allocated_ordered_qty_ton)
+        const isPurchaseDamagedLoss =
+          r.contract_direction === 'purchase' &&
+          (r.receipt_status === 'partial_receipt' || r.return_disposition === 'damaged_loss')
+        const allocTon = isPurchaseDamagedLoss
+          ? (toNumberOrNull(r.allocated_pickup_qty_ton) ?? toNumberOrNull(r.allocated_ordered_qty_ton))
+          : (toNumberOrNull(r.allocated_received_qty_ton) ??
+              toNumberOrNull(r.allocated_pickup_qty_ton) ??
+              toNumberOrNull(r.allocated_ordered_qty_ton))
         if (r.contract_direction === 'purchase') {
           lineAllocs.purchaseTons.push(allocTon)
         } else {

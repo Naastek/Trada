@@ -2522,7 +2522,14 @@ export class PactaStore {
         receivedBoxQty: input.receivedBoxQty,
         varianceBoxQty: recRes.varianceBoxQty,
         receiptStatus: recRes.receiptStatus,
-        returnDisposition: input.returnDisposition ?? 'reusable',
+        returnDisposition:
+          recRes.receiptStatus === 'received'
+            ? null
+            : recRes.receiptStatus === 'partial_receipt'
+              ? 'damaged_loss'
+              : recRes.receiptStatus === 'partial_return'
+                ? 'reusable'
+                : input.returnDisposition ?? 'reusable',
       })
       return recRes
     })
@@ -2531,7 +2538,7 @@ export class PactaStore {
     return { result, batch }
   }
 
-  private async assertLineNotFinanciallyLocked(client: Queryable, lineId: string): Promise<void> {
+  async assertLineNotFinanciallyLocked(client: Queryable, lineId: string): Promise<void> {
     // 0. Check zero-amount Pacta finance micro-status projection lock first (P1-1)
     const projLock = await client
       .query(

@@ -32,7 +32,14 @@ export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncont
 export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
 export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
 export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
-export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type PactaReceiptStatus =
+  | 'pending_receipt'
+  | 'received'
+  | 'partial_receipt'
+  | 'partial_return'
+  | 'rejected'
+  | 'received_with_variance'
+export type PactaReceiptMode = 'full_receipt' | 'partial_receipt' | 'partial_return' | 'rejected'
 export type PactaReturnDisposition = 'reusable' | 'damaged_loss'
 export type PactaAllocationMode = 'single' | 'cross_contract_split'
 export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
@@ -110,13 +117,18 @@ export async function assertExecutableContractsByIds(client: Queryable, contract
 export function normalizePactaReceiptStatus(
   status: PactaReceiptStatus | string,
   receivedBoxQty?: number | null,
-): 'pending_receipt' | 'received' | 'partial_return' | 'rejected' {
+  returnDisposition?: PactaReturnDisposition | string | null,
+): 'pending_receipt' | 'received' | 'partial_receipt' | 'partial_return' | 'rejected' {
   if (status === 'pending_receipt') return 'pending_receipt'
   if (status === 'received') return 'received'
   if (status === 'rejected') return 'rejected'
-  if (status === 'partial_return') return 'partial_return'
+  if (status === 'partial_receipt') return 'partial_receipt'
+  if (status === 'partial_return') {
+    return returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
+  }
   if (status === 'received_with_variance') {
-    return receivedBoxQty === 0 ? 'rejected' : 'partial_return'
+    if (receivedBoxQty === 0) return 'rejected'
+    return returnDisposition === 'damaged_loss' ? 'partial_receipt' : 'partial_return'
   }
   return 'pending_receipt'
 }
@@ -286,6 +298,7 @@ export interface PactaContractFulfillmentProgress {
     pendingPickupLines: number
     pickedUpInTransitLines: number
     receivedLines: number
+    partialReceiptLines?: number
     partialReturnLines: number
     rejectedLines: number
   }
@@ -408,6 +421,8 @@ export interface RecordPactaReceiptInput {
   actualReceivedDate?: string | null
   varianceReason?: string | null
   varianceDisposition?: PactaVarianceDisposition
+  /** First-class receipt mode: distinguishes partial_receipt (damaged_loss) from partial_return (reusable). */
+  receiptMode?: PactaReceiptMode
   /** Whether returned/rejected goods are reusable (releases purchase quota & cost) or damaged loss (retains full purchase liability). */
   returnDisposition?: PactaReturnDisposition
   /** Optional explicit per-allocation received box quantities; if omitted, FIFO by split_sequence is used. */
@@ -676,18 +691,20 @@ function resolveSettledQuantitySource(
     return_disposition: PactaReturnDisposition | null
   },
 ): 'outbound' | 'received' {
-  const isExplicitReturnOrReject =
-    alloc.receipt_status === 'partial_return' || alloc.receipt_status === 'rejected'
+  const isExplicitPartialOrReject =
+    alloc.receipt_status === 'partial_receipt' ||
+    alloc.receipt_status === 'partial_return' ||
+    alloc.receipt_status === 'rejected'
 
   if (contractKind === 'purchase') {
-    // Purchase side: explicit return_disposition overrides contract basis on returns/rejections.
-    // Legacy `received_with_variance` rows have `return_disposition === null` and keep their original basis.
-    if (alloc.return_disposition === 'damaged_loss') return 'outbound'
+    // Purchase side: partial_receipt / damaged_loss ALWAYS retains full pickup qty/liability;
+    // reusable returns shrink to received qty. Legacy `received_with_variance` (return_disposition=null) keeps basis.
+    if (alloc.receipt_status === 'partial_receipt' || alloc.return_disposition === 'damaged_loss') return 'outbound'
     if (alloc.return_disposition === 'reusable') return 'received'
   } else if (contractKind === 'sale') {
     // Sale side: governed strictly by sale-side `keep_open` / `close_as_fulfilled` (never by purchase return_disposition).
-    // For partial_return / rejected, always settle received qty here; `close_as_fulfilled` adds the closed variance in the caller.
-    if (isExplicitReturnOrReject) return 'received'
+    // For partial_receipt / partial_return / rejected, always settle received qty here; `close_as_fulfilled` adds closed variance in caller.
+    if (isExplicitPartialOrReject) return 'received'
   }
 
   return basis === 'outbound'
@@ -1133,8 +1150,11 @@ async function computeContractFulfillmentProgressBatch(
           hasUnknownFulfilled: false,
         }
         const lineWeight = toNum(row.unit_weight_kg)
+        const purchaseDamagedLoss =
+          row.contract_direction === 'purchase' &&
+          (row.receipt_status === 'partial_receipt' || row.return_disposition === 'damaged_loss')
         const rawBoxes =
-          row.receipt_status !== 'pending_receipt'
+          row.receipt_status !== 'pending_receipt' && !purchaseDamagedLoss
             ? (row.allocated_received_box_qty ?? row.allocated_pickup_box_qty)
             : row.allocated_pickup_box_qty
         if (rawBoxes == null) {
@@ -1146,7 +1166,7 @@ async function computeContractFulfillmentProgressBatch(
         }
         const boxes = Number(rawBoxes)
         const resolvedTon =
-          row.receipt_status !== 'pending_receipt'
+          row.receipt_status !== 'pending_receipt' && !purchaseDamagedLoss
             ? (toNum(row.allocated_received_qty_ton) ?? boxesToTon(boxes, lineWeight))
             : (toNum(row.allocated_pickup_qty_ton) ?? boxesToTon(boxes, lineWeight))
         descFulfilledByContract.set(row.folio_contract_id, {
@@ -1539,11 +1559,14 @@ async function computeContractFulfillmentProgressBatch(
           (o) => o.pickupStatus === 'picked_up' && o.receiptStatus === 'pending_receipt',
         ).length,
         receivedLines: confirmedOrders.filter((o) => o.receiptStatus !== 'pending_receipt').length,
+        partialReceiptLines: confirmedOrders.filter(
+          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty, o.returnDisposition) === 'partial_receipt',
+        ).length,
         partialReturnLines: confirmedOrders.filter(
-          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty) === 'partial_return',
+          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty, o.returnDisposition) === 'partial_return',
         ).length,
         rejectedLines: confirmedOrders.filter(
-          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty) === 'rejected',
+          (o) => normalizePactaReceiptStatus(o.receiptStatus, o.lineReceivedBoxQty, o.returnDisposition) === 'rejected',
         ).length,
       },
     }
@@ -2107,18 +2130,41 @@ export async function recordPactaReceipt(
   const effectivePickupBoxes =
     line.pickup_box_qty != null ? Number(line.pickup_box_qty) : Number(line.ordered_box_qty)
   const varianceBoxQty = Math.max(0, effectivePickupBoxes - input.receivedBoxQty)
+  if (input.receiptMode === 'full_receipt' && input.receivedBoxQty !== effectivePickupBoxes) {
+    throw new Error('足额实收的实收箱数必须等于实际提货箱数')
+  }
+  if (input.receiptMode === 'rejected' && input.receivedBoxQty !== 0) {
+    throw new Error('整单拒收的实收箱数必须为 0')
+  }
+  if (
+    (input.receiptMode === 'partial_receipt' || input.receiptMode === 'partial_return') &&
+    (input.receivedBoxQty <= 0 || input.receivedBoxQty >= effectivePickupBoxes)
+  ) {
+    throw new Error('部分签收/部分退货的实收箱数必须大于 0 且小于实际提货箱数')
+  }
+  const isPartialQty = input.receivedBoxQty > 0 && input.receivedBoxQty < effectivePickupBoxes
+  const isPartialReceiptMode =
+    isPartialQty &&
+    (input.receiptMode === 'partial_receipt' ||
+      (!input.receiptMode && input.returnDisposition === 'damaged_loss'))
   const receiptStatus: PactaReceiptStatus =
     input.receivedBoxQty === 0
       ? 'rejected'
-      : input.receivedBoxQty < effectivePickupBoxes
-        ? 'partial_return'
-        : 'received'
+      : isPartialReceiptMode
+        ? 'partial_receipt'
+        : isPartialQty
+          ? 'partial_return'
+          : 'received'
   const returnDisposition: PactaReturnDisposition | null =
     receiptStatus === 'received'
       ? null
-      : input.returnDisposition === 'damaged_loss'
+      : receiptStatus === 'partial_receipt'
         ? 'damaged_loss'
-        : 'reusable'
+        : receiptStatus === 'partial_return'
+          ? 'reusable'
+          : input.returnDisposition === 'damaged_loss'
+            ? 'damaged_loss'
+            : 'reusable'
   const receivedQtyTon = boxesToTon(input.receivedBoxQty, unitWeightKg, input.receivedQtyTon)
 
   await client.query(

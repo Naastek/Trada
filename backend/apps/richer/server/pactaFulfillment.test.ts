@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { applyOverrideAddendumToParent, createFolioContract, updateFolioContract } from '@trada/core-db/folio-master'
+import { applyOverrideAddendumToParent, createFolioContract, ensureUnifiedBusinessCostSchema, updateFolioContract } from '@trada/core-db/folio-master'
 import {
   assignPactaDispatchAndPickup,
   createPactaOrderBatch,
@@ -12,12 +12,14 @@ import {
 } from '@trada/core-db/pacta-fulfillment'
 import { ensureCoreSchema } from '@trada/core-db/folio-read'
 import { listActiveOverrideRetroactiveGrants, type RicherFulfillmentFeedItem } from '@trada/core-db/richer-finance'
+import { loadBillableSourceValuations } from './arApSourceValuation.js'
 import { createApp } from './createApp.js'
 import type { Execution, LegalContract } from './domain.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { pairFeedItemAllocations } from './pactaFulfillment.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { PostgresProfileRepository } from './profileRepository.js'
+import { buildContributionReport, buildVerifiedProfitReview, prepareVerifiedProfitComponents } from './verifiedProfit.js'
 
 const admin = { authUserId: 'admin-1', displayName: '管理员', role: 'admin' as const, isPlatformAdmin: true }
 const salesA = { authUserId: 'sales-a', displayName: '业务员甲', role: 'sales' as const, isPlatformAdmin: false }
@@ -3004,5 +3006,1067 @@ describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss 
     expect(latestPoolAfterE3).toBeTruthy()
     expect(latestPoolAfterE3!.runningPoolQty).toBe(110)
     expect(latestPoolAfterE3!.runningMwacUnitCost).toBe(13.913043)
+  })
+
+  it('keeps partial_receipt revenue/AR consistent (even on outbound saleBasis), reflects freight claim deduction in AP/margin/verifiedProfit, and includes standalone carrier claim without anti-double-deduction skip', async () => {
+    // 0) Verify real 0048 migration SQL file exists and is strictly additive
+    const migrationSql = readFileSync(
+      path.resolve(import.meta.dirname, '../drizzle/0048_partial_receipt_and_carrier_claims.sql'),
+      'utf8',
+    )
+    expect(migrationSql).toContain('ALTER TABLE "contract_amount_items" ALTER COLUMN "contract_id" DROP NOT NULL')
+    expect(migrationSql).toContain('ADD COLUMN IF NOT EXISTS "party_id"')
+    expect(migrationSql).toContain('partial_receipt')
+    expect(migrationSql).not.toMatch(/\b(?:drop\s+(?:table|column)|truncate)\b/i)
+
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('wh-1', 'locations', 'FL-000001', '{"仓库名称":"上海冷库"}'::jsonb) ON CONFLICT DO NOTHING`,
+    )
+    await ensureUnifiedBusinessCostSchema(pool)
+
+    // Create deal + Folio purchase (100/box) & sale (150/box) contracts and sync to Richer
+    const dealId = 'deal-partial-receipt-1'
+    await pool.query(
+      `INSERT INTO trade_deals (id, code, name, customer_group_id, owner_auth_user_id, status)
+       VALUES ($1, 'TD-PR-01', '部分签收账务闭环项目', 'grp-1', $2, 'active')`,
+      [dealId, admin.authUserId],
+    )
+    const folioPurchase = await createFolioContract(pool, {
+      title: '部分签收上游采购合同 PR-P1',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const folioSale = await createFolioContract(pool, {
+      title: '部分签收下游销售合同 PR-S1',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 150, lineTotalAmount: 75000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const contracts = await repo.listLegalContracts(admin)
+    const lcPurchase = contracts.find((c) => c.folioContractId === folioPurchase.id)!
+    const lcSale = contracts.find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET deal_id = $1, status = 'effective' WHERE id IN ($2, $3)`, [
+      dealId,
+      lcPurchase.id,
+      lcSale.id,
+    ])
+    // Configure sale contract with quota_deduction_basis = 'outbound' to test Bug #4 consistency
+    await pool.query(`UPDATE legal_contracts SET quota_deduction_basis = 'outbound' WHERE id = $1`, [lcSale.id])
+
+    const ids = {
+      dealId,
+      ownEntityId: 'own-1',
+      carrierPartyId: 'car-1',
+      saleContractId: lcSale.id,
+      purchaseContractId: lcPurchase.id,
+      folioPurchaseId: folioPurchase.id,
+      folioSaleId: folioSale.id,
+    }
+
+    // Create direct-ship order: 100 boxes picked up, 80 boxes received under partial_receipt (damaged_loss)
+    const batch = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-1',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-08-01',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: ids.folioPurchaseId, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: ids.folioSaleId, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    const lineId = batch.lineIds[0]!
+    await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+      pickupDate: '2026-08-02',
+      vehicles: [{ vehicleNumber: '沪E66601', lineUpdates: [{ fulfillmentLineId: lineId, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, lineId, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-03',
+      varianceReason: '运输货损 20 箱',
+      varianceDisposition: 'keep_open',
+      receiptMode: 'partial_receipt',
+    })
+
+    // Sync Pacta fulfillment into Richer
+    const syncRes = await repo.syncPactaFulfillments({}, admin)
+    expect(syncRes.createdCount).toBe(1)
+    const exec = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === lineId)!
+    expect(exec).toBeTruthy()
+    // Sale price = 150, Purchase price = 100 (from fixture):
+    // Sale revenue MUST be 80 * 150 = 12,000.00 (NOT 15,000.00 even with saleBasis='outbound'!)
+    // Purchase cost MUST be 100 * 100 = 10,000.00 (100% pickup qty retained!)
+    expect(exec.profitSnapshot.revenueAmount).toBe('12000.00')
+    expect(exec.profitSnapshot.purchaseCostAmount).toBe('10000.00')
+    expect(exec.profitSnapshot.contributionMarginAmount).toBe('2000.00')
+
+    // Verify AR/AP source valuation matches execution revenue & purchase cost 100%!
+    const execValuations = await loadBillableSourceValuations(pool, { sourceIds: [exec.id] })
+    const saleAr = execValuations.find((v) => v.sourceType === 'execution_sale')!
+    const purchaseAp = execValuations.find((v) => v.sourceType === 'execution_purchase')!
+    expect(saleAr.billableAmount).toBe('12000.00')
+    expect(purchaseAp.billableAmount).toBe('10000.00')
+
+    // Channel A: Add actual company-borne freight cost (1000.00) + claim deduction offset (400.00)
+    await pool.query(
+      `INSERT INTO other_cost_items (
+         id, deal_id, cost_type, label, currency, allocation_scope, borne_by,
+         own_entity_id, payee_party_id, gross_amount, expected_payment_date, notes, created_by_auth_user_id
+       ) VALUES ('cost-freight-1', $1, 'freight', '主线冷链运费', 'CNY', 'contract_only', 'company',
+                 $2, $3, 600.00, '2026-08-25', '', 'admin-1')`,
+      [ids.dealId, ids.ownEntityId, ids.carrierPartyId],
+    )
+    await pool.query(
+      `INSERT INTO other_cost_entries (
+         id, cost_item_id, entry_type, amount, occurred_on, notes, created_by_auth_user_id, idempotency_key
+       ) VALUES
+         ('oce-act-1', 'cost-freight-1', 'actual', 1000.00, '2026-08-03', '原始运费', 'admin-1', 'k-act-1'),
+         ('oce-claim-1', 'cost-freight-1', 'offset', 400.00, '2026-08-04', '[货损扣减] 短少20箱扣减', 'admin-1', 'pacta-bc-claim:cost-freight-1:act_offset:claim')`,
+    )
+
+    // AP valuation for freight cost MUST equal net 600.00
+    const freightVal = (await loadBillableSourceValuations(pool, { sourceType: 'other_cost_item', sourceIds: ['cost-freight-1'] }))[0]!
+    expect(freightVal.billableAmount).toBe('600.00')
+
+    // Channel B: Add standalone carrier receivable claim (contract_id IS NULL, party_id = carrier, linked via variance_resolved_amount_item_id)
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-1', NULL, $1, $2, $3, $4, $5,
+         'compensation', 'increase_receivable', 1600.00, 'CNY', '2026-08-04', '2026-08-20',
+         'confirmed', '顺丰冷运货损余款赔付', '', 'admin-1'
+       )`,
+      [ids.carrierPartyId, ids.ownEntityId, ids.dealId, lineId, exec.id],
+    )
+    await pool.query(`UPDATE executions SET variance_resolved_amount_item_id = 'cai-carrier-1' WHERE id = $1`, [exec.id])
+
+    // Bug #1 regression: standalone carrier claim MUST appear in AR valuation (NOT skipped by variance_resolved_amount_item_id!)
+    const claimVal = (
+      await loadBillableSourceValuations(pool, { sourceType: 'contract_amount_item', sourceIds: ['cai-carrier-1'] })
+    )[0]!
+    expect(claimVal).toBeTruthy()
+    expect(claimVal.direction).toBe('receivable')
+    expect(claimVal.partyId).toBe(ids.carrierPartyId)
+    expect(claimVal.legalContractId).toBeNull()
+    expect(claimVal.productName).toBe('物流货损赔款')
+    expect(claimVal.billableAmount).toBe('1600.00')
+
+    // Operating margin: base 2000.00 - net freight 600.00 + carrier claim 1600.00 = 3000.00!
+    const summary = await repo.reportingSummary(admin, { dealId: ids.dealId, month: '2026-08' })
+    expect(summary.estimatedRevenueAmount).toBe('12000.00')
+    expect(summary.estimatedPurchaseCostAmount).toBe('10000.00')
+    expect(summary.contractAmountSummary.receivableAdjustmentAmount).toBe('1600.00')
+    expect(summary.estimatedContributionMarginAmount).toBe('3000.00')
+
+    // Verified profit review MUST reflect net freight 600.00 (1000 - 400 claim offset) & carrier claim 1600.00
+    await pool.query(`
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS month date;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS currency text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS revision integer;
+    `)
+    const rawContribData = await repo.contributionSourceData(admin)
+    // pg-mem returns numeric columns on settlement_lines as JS numbers (real node-postgres returns decimal strings)
+    const contribData = {
+      ...rawContribData,
+      settlements: rawContribData.settlements.map((sp) => ({
+        ...sp,
+        revisions: sp.revisions.map((rev) => ({
+          ...rev,
+          totalConfirmedAmount: Number(rev.totalConfirmedAmount).toFixed(2),
+          lines: rev.lines.map((l) => ({
+            ...l,
+            estimatedAmount: Number(l.estimatedAmount).toFixed(2),
+            confirmedAmount: Number(l.confirmedAmount).toFixed(2),
+            adjustmentAmount: Number(l.adjustmentAmount).toFixed(2),
+          })),
+        })),
+      })),
+    }
+    const dealObj = contribData.deals.find((d) => d.id === ids.dealId)!
+    const review = buildVerifiedProfitReview(
+      { deal: dealObj, currency: 'CNY', executions: [exec] },
+      contribData,
+      '2026-08',
+    )
+    const freightCandidate = review.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(freightCandidate).toBeTruthy()
+    expect(freightCandidate.amount).toBe('600.00')
+    expect(review.components.adjustments.items.some((i) => i.id === 'cai-carrier-1' && i.amount === '1600.00')).toBe(true)
+  })
+
+  it('[P0 #5] uses true physical warehouse stock qty in MWAC ledger: stockpile inbound 100->80 enters 80 (not 100) and MWAC outbound 100->80 partial_receipt deducts full 100 (not 80)', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('wh-mwac-1', 'locations', 'FL-MWAC-1', '{"仓库名称":"星双耀上海大仓"}'::jsonb) ON CONFLICT DO NOTHING`,
+    )
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS warehouse_pool_cost_ledgers (
+        id text PRIMARY KEY,
+        warehouse_folio_id text NOT NULL,
+        product_id text NOT NULL,
+        currency text NOT NULL,
+        tax_basis text NOT NULL,
+        event_type text NOT NULL,
+        source_contract_id text,
+        source_execution_id text,
+        quantity numeric(18,3) NOT NULL,
+        unit_cost numeric(18,6),
+        total_cost numeric(18,2),
+        running_pool_qty numeric(18,3) NOT NULL,
+        running_mwac_unit_cost numeric(18,6),
+        occurred_on date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `)
+    const { clearCoreSchemaCache } = await import('@trada/core-db/folio-read')
+    clearCoreSchemaCache(pool)
+
+    const folioPurchase = await createFolioContract(pool, {
+      title: '备库入仓采购合同 P0-5-P',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const folioSale = await createFolioContract(pool, {
+      title: '备库出仓销售合同 P0-5-S',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 150, lineTotalAmount: 75000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const contracts = await repo.listLegalContracts(admin)
+    const lcPurchase = contracts.find((c) => c.folioContractId === folioPurchase.id)!
+    const lcSale = contracts.find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET status = 'effective' WHERE id IN ($1, $2)`, [lcPurchase.id, lcSale.id])
+
+    // 5A) Stockpile inbound: pickup 100 @ 100, first synced in-transit -> 100 in pool;
+    // then confirmed partial_receipt (received 80, transit loss 20) -> resync MUST update inbound ledger to 80 (not 100)
+    // while keeping supplier purchase cost at full 100 * 100 = 10,000.00!
+    const spBatch = await createPactaOrderBatch(pool, {
+      businessType: 'stockpile',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-mwac-1',
+      shipFromWarehouseKind: 'supplier_factory',
+      orderDate: '2026-08-01',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            {
+              contractDirection: 'purchase',
+              folioContractId: folioPurchase.id,
+              allocatedOrderedBoxQty: 100,
+              targetWarehouseFolioId: 'wh-mwac-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, spBatch.dispatchBatchId, {
+      pickupDate: '2026-08-02',
+      vehicles: [{ vehicleNumber: '沪G50001', lineUpdates: [{ fulfillmentLineId: spBatch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await repo.syncPactaFulfillments({ folioContractId: folioPurchase.id }, admin)
+    const spExecBefore = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === spBatch.lineIds[0])!
+    expect(spExecBefore.profitSnapshot.purchaseCostAmount).toBe('10000.00')
+
+    await recordPactaReceipt(pool, spBatch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-03',
+      varianceReason: '备库入仓途损 20 箱',
+      receiptMode: 'partial_receipt',
+    })
+    await repo.syncPactaFulfillments({ folioContractId: folioPurchase.id }, admin)
+    const spExecAfter = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === spBatch.lineIds[0])!
+    expect(spExecAfter.profitSnapshot.purchaseCostAmount).toBe('10000.00')
+
+    const inLedger = (
+      await pool.query<{ quantity: string; running_pool_qty: string; total_cost: string; running_mwac_unit_cost: string }>(
+        `SELECT quantity, running_pool_qty, total_cost, running_mwac_unit_cost
+         FROM public.warehouse_pool_cost_ledgers
+         WHERE source_execution_id = $1 AND event_type = 'inbound_stockpile'`,
+        [spExecAfter.id],
+      )
+    ).rows[0]!
+    expect(Number(inLedger.quantity)).toBe(80)
+    expect(Number(inLedger.running_pool_qty)).toBe(80)
+    expect(Number(inLedger.total_cost)).toBe(8000)
+    expect(Number(inLedger.running_mwac_unit_cost)).toBe(100)
+
+    // Seed another 120 boxes @ 100 into the same warehouse pool so pool has 200 boxes @ 100
+    await pool.query(`
+      INSERT INTO public.warehouse_pool_cost_ledgers (
+        id, warehouse_folio_id, product_id, currency, tax_basis, event_type,
+        quantity, unit_cost, total_cost, running_pool_qty, running_mwac_unit_cost, occurred_on, created_at
+      ) VALUES (
+        'wl-seed-120', 'wh-mwac-1', 'prod-1', 'CNY', 'tax_inclusive', 'inbound_stockpile',
+        120.000, 100.000000, 12000.00, 200.000, 100.000000, '2026-08-04', now() + interval '1 second'
+      )
+    `)
+
+    // 5B) MWAC outbound sale order: dispatch 100 boxes, confirm partial_receipt (received 80, damaged_loss 20)
+    // Revenue = 80 * 150 = 12,000.00; MWAC outbound MUST deduct full 100 boxes (running_pool_qty = 100, NOT 120!)
+    // and COGS = 100 * 100 = 10,000.00, margin = 2,000.00!
+    const outBatch = await createPactaOrderBatch(pool, {
+      businessType: 'normal_trade',
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      orderDate: '2026-08-05',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            {
+              contractDirection: 'sale',
+              folioContractId: folioSale.id,
+              allocatedOrderedBoxQty: 100,
+              costSourceMode: 'warehouse_pool_mwac',
+              targetWarehouseFolioId: 'wh-mwac-1',
+            },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, outBatch.dispatchBatchId, {
+      pickupDate: '2026-08-05',
+      vehicles: [{ vehicleNumber: '沪G50002', lineUpdates: [{ fulfillmentLineId: outBatch.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, outBatch.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-06',
+      varianceReason: '备库出仓途中货损 20 箱',
+      receiptMode: 'partial_receipt',
+    })
+    await repo.syncPactaFulfillments({ folioContractId: folioSale.id }, admin)
+    const outExec = (await repo.listExecutions(admin)).find((e) => e.pactaFulfillmentLineId === outBatch.lineIds[0])!
+    expect(outExec.profitSnapshot.revenueAmount).toBe('12000.00')
+    expect(outExec.profitSnapshot.purchaseCostAmount).toBe('10000.00')
+    expect(outExec.profitSnapshot.contributionMarginAmount).toBe('2000.00')
+
+    const outLedger = (
+      await pool.query<{ quantity: string; running_pool_qty: string; total_cost: string }>(
+        `SELECT quantity, running_pool_qty, total_cost
+         FROM public.warehouse_pool_cost_ledgers
+         WHERE source_execution_id = $1 AND event_type = 'outbound_consumption'`,
+        [outExec.id],
+      )
+    ).rows[0]!
+    expect(Number(outLedger.quantity)).toBe(-100)
+    expect(Number(outLedger.running_pool_qty)).toBe(100)
+    expect(Number(outLedger.total_cost)).toBe(10000)
+  })
+
+  it('[P0 #6] values MxN splits on execution-level split qty without doubling: 1-purchase-2-sales AP = 10000 (not 20000) and 2-purchases-1-sale AR = 8000 (not 16000)', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('wh-mxn', 'locations', 'FL-MXN-1', '{"仓库名称":"上海冷库"}'::jsonb) ON CONFLICT DO NOTHING`,
+    )
+
+    const p1 = await createFolioContract(pool, {
+      title: '采1-P0-6',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const p2 = await createFolioContract(pool, {
+      title: '采2-P0-6',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const s1 = await createFolioContract(pool, {
+      title: '销1-P0-6',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const s2 = await createFolioContract(pool, {
+      title: '销2-P0-6',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const allContracts = await repo.listLegalContracts(admin)
+    for (const c of allContracts) {
+      await pool.query(`UPDATE legal_contracts SET status = 'effective' WHERE id = $1`, [c.id])
+    }
+
+    // 6A) 一采两销: Purchase 100 @ 100 paired with Sale1 (60) + Sale2 (40), partial_receipt 80
+    const batch1P2S = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-mxn',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-08-10',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: p1.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: s1.id, allocatedOrderedBoxQty: 60, allocationMode: 'cross_contract_split', splitSequence: 0 },
+            { contractDirection: 'sale', folioContractId: s2.id, allocatedOrderedBoxQty: 40, allocationMode: 'cross_contract_split', splitSequence: 1 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch1P2S.dispatchBatchId, {
+      pickupDate: '2026-08-10',
+      vehicles: [{ vehicleNumber: '沪H60001', lineUpdates: [{ fulfillmentLineId: batch1P2S.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, batch1P2S.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-11',
+      varianceReason: '一采两销货损20箱',
+      receiptMode: 'partial_receipt',
+    })
+
+    // 6B) 两采一销: Purchase1 (60) + Purchase2 (40) paired with Sale1 (100 @ 100), partial_receipt 80
+    const batch2P1S = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-mxn',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-08-12',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: p1.id, allocatedOrderedBoxQty: 60, allocationMode: 'cross_contract_split', splitSequence: 0 },
+            { contractDirection: 'purchase', folioContractId: p2.id, allocatedOrderedBoxQty: 40, allocationMode: 'cross_contract_split', splitSequence: 1 },
+            { contractDirection: 'sale', folioContractId: s1.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, batch2P1S.dispatchBatchId, {
+      pickupDate: '2026-08-12',
+      vehicles: [{ vehicleNumber: '沪H60002', lineUpdates: [{ fulfillmentLineId: batch2P1S.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, batch2P1S.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-13',
+      varianceReason: '两采一销货损20箱',
+      receiptMode: 'partial_receipt',
+    })
+
+    await repo.syncPactaFulfillments({}, admin)
+    const allExecs = await repo.listExecutions(admin)
+    const execs1P2S = allExecs.filter((e) => e.pactaFulfillmentLineId === batch1P2S.lineIds[0])
+    const execs2P1S = allExecs.filter((e) => e.pactaFulfillmentLineId === batch2P1S.lineIds[0])
+    expect(execs1P2S).toHaveLength(2)
+    expect(execs2P1S).toHaveLength(2)
+
+    const vals1P2S = await loadBillableSourceValuations(pool, { sourceIds: execs1P2S.map((e) => e.id) })
+    const totalAp1P2S = vals1P2S
+      .filter((v) => v.sourceType === 'execution_purchase')
+      .reduce((acc, v) => acc + Number(v.billableAmount), 0)
+    const totalAr1P2S = vals1P2S
+      .filter((v) => v.sourceType === 'execution_sale')
+      .reduce((acc, v) => acc + Number(v.billableAmount), 0)
+    expect(totalAp1P2S).toBe(10000) // Strictly 10,000 (NOT 20,000!)
+    expect(totalAr1P2S).toBe(8000)
+
+    const vals2P1S = await loadBillableSourceValuations(pool, { sourceIds: execs2P1S.map((e) => e.id) })
+    const totalAr2P1S = vals2P1S
+      .filter((v) => v.sourceType === 'execution_sale')
+      .reduce((acc, v) => acc + Number(v.billableAmount), 0)
+    const totalAp2P1S = vals2P1S
+      .filter((v) => v.sourceType === 'execution_purchase')
+      .reduce((acc, v) => acc + Number(v.billableAmount), 0)
+    expect(totalAr2P1S).toBe(8000) // Strictly 8,000 (NOT 16,000!)
+    expect(totalAp2P1S).toBe(10000)
+  })
+
+  it('[P0 #2/#7/#8/#9] preserves sale deduction anti-double-count, captures next-month 400 freight claim offset in verified profit, unblocks confirmed carrier claim with proof doc, keeps 1600 claim out of sales (12000), and aligns grouped portfolio/trend margin (3600) with total (3600)', async () => {
+    const { pool, repo } = await createPactaRicherFixture()
+    await seedMasterData(pool)
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('wh-9', 'locations', 'FL-9', '{"仓库名称":"上海冷库"}'::jsonb) ON CONFLICT DO NOTHING`,
+    )
+    await ensureUnifiedBusinessCostSchema(pool)
+
+    const dealId = 'deal-p0-789'
+    await pool.query(
+      `INSERT INTO trade_deals (id, code, name, customer_group_id, owner_auth_user_id, status)
+       VALUES ($1, 'TD-P0-789', '月度核实与分组口径回归', 'grp-1', $2, 'active')`,
+      [dealId, admin.authUserId],
+    )
+    const folioPurchase = await createFolioContract(pool, {
+      title: '采-P0-789',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-sup-1'],
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'EXW',
+      priceBasis: 'factory',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 100, lineTotalAmount: 50000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    const folioSale = await createFolioContract(pool, {
+      title: '销-P0-789',
+      contractKind: 'sale',
+      documentNature: 'formal',
+      ownEntityIds: ['f-own-1'],
+      counterpartyEntityIds: ['f-cust-1'],
+      customerGroupId: 'f-grp-1',
+      currency: 'CNY',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        { productId: 'f-prod-1', agreedQuantity: 500, agreedUnit: '箱', unitWeightKg: 10, pricingMode: 'unit_price', unitPrice: 150, lineTotalAmount: 75000, taxRate: 13 },
+      ],
+      actorAuthUserId: admin.authUserId,
+    })
+    await repo.ensureExternalDataSynced()
+    const contracts = await repo.listLegalContracts(admin)
+    const lcPurchase = contracts.find((c) => c.folioContractId === folioPurchase.id)!
+    const lcSale = contracts.find((c) => c.folioContractId === folioSale.id)!
+    await pool.query(`UPDATE legal_contracts SET deal_id = $1, status = 'effective' WHERE id IN ($2, $3)`, [
+      dealId,
+      lcPurchase.id,
+      lcSale.id,
+    ])
+
+    // Month 1 (2026-08): 100 pickup -> 80 partial_receipt => revenue 12,000, purchase 10,000, base margin 2,000
+    const bAug = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-9',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-08-01',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: folioPurchase.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, bAug.dispatchBatchId, {
+      pickupDate: '2026-08-02',
+      vehicles: [{ vehicleNumber: '沪J90001', lineUpdates: [{ fulfillmentLineId: bAug.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, bAug.lineIds[0]!, {
+      receivedBoxQty: 80,
+      actualReceivedDate: '2026-08-03',
+      varianceReason: '8月货损20箱',
+      receiptMode: 'partial_receipt',
+    })
+
+    // Month 2 (2026-09): Normal full receipt 100 -> revenue 15,000, purchase 10,000, base margin 5,000
+    const bSep = await createPactaOrderBatch(pool, {
+      customerGroupId: 'f-grp-1',
+      customerEntityId: 'f-cust-1',
+      upstreamEntityId: 'f-sup-1',
+      shipFromWarehouseId: 'wh-9',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      orderDate: '2026-09-01',
+      lines: [
+        {
+          productId: 'f-prod-1',
+          orderedBoxQty: 100,
+          allocations: [
+            { contractDirection: 'purchase', folioContractId: folioPurchase.id, allocatedOrderedBoxQty: 100 },
+            { contractDirection: 'sale', folioContractId: folioSale.id, allocatedOrderedBoxQty: 100 },
+          ],
+        },
+      ],
+    })
+    await assignPactaDispatchAndPickup(pool, bSep.dispatchBatchId, {
+      pickupDate: '2026-09-02',
+      vehicles: [{ vehicleNumber: '沪J90002', lineUpdates: [{ fulfillmentLineId: bSep.lineIds[0]!, pickupBoxQty: 100 }] }],
+    })
+    await recordPactaReceipt(pool, bSep.lineIds[0]!, {
+      receivedBoxQty: 100,
+      actualReceivedDate: '2026-09-03',
+      receiptMode: 'full',
+    })
+
+    await repo.syncPactaFulfillments({}, admin)
+    const execs = await repo.listExecutions(admin)
+    const execAug = execs.find((e) => e.pactaFulfillmentLineId === bAug.lineIds[0])!
+    const execSep = execs.find((e) => e.pactaFulfillmentLineId === bSep.lineIds[0])!
+
+    // P0 #2: Preserve original sale decrease_receivable (linked via variance_resolved_amount_item_id) AND add standalone carrier claim 1600.00
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, execution_id, amount_type, financial_effect, amount, currency,
+         occurred_on, status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-sale-dec-orig', $1, $2, 'price_difference', 'decrease_receivable', 3000.00, 'CNY',
+         '2026-08-03', 'confirmed', '原销售减收记录（已在实收80箱体现）', '', 'admin-1'
+       )`,
+      [lcSale.id, execAug.id],
+    )
+    await pool.query(`UPDATE executions SET variance_resolved_amount_item_id = 'cai-sale-dec-orig' WHERE id = $1`, [execAug.id])
+
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-p9', NULL, 'car-1', 'own-1', $1, $2, $3,
+         'compensation', 'increase_receivable', 1600.00, 'CNY', '2026-08-04', '2026-08-20',
+         'confirmed', '承运商赔付1600元', '', 'admin-1'
+       )`,
+      [dealId, bAug.lineIds[0], execAug.id],
+    )
+
+    // P0 #2 check: AR valuation MUST skip 'cai-sale-dec-orig' (NO double deduction) AND include 'cai-carrier-p9' (+1600.00)!
+    const arItems = await loadBillableSourceValuations(pool, {
+      sourceType: 'contract_amount_item',
+      sourceIds: ['cai-sale-dec-orig', 'cai-carrier-p9'],
+    })
+    expect(arItems.map((i) => i.sourceId)).toEqual(['cai-carrier-p9'])
+    expect(arItems[0]!.billableAmount).toBe('1600.00')
+
+    // Final #4 & P0 #9: Keep BOTH 'cai-sale-dec-orig' (reflected sale decrease_receivable 3000.00) AND 'cai-carrier-p9' (1600.00)
+    // active simultaneously! reportingSummary MUST filter out the already-reflected 3000.00 so margin stays strictly 3600.00 (NEVER 600.00!)
+    const summaryAug = await repo.reportingSummary(admin, { dealId, month: '2026-08' })
+    expect(summaryAug.estimatedRevenueAmount).toBe('12000.00')
+    expect(summaryAug.estimatedContributionMarginAmount).toBe('3600.00')
+    const portfolioMarginSum = summaryAug.portfolio.reduce((acc, r) => acc + Number(r.contributionMarginAmount), 0)
+    const trendMarginSum = summaryAug.marginTrend.reduce((acc, r) => acc + Number(r.contributionMarginAmount), 0)
+    expect(portfolioMarginSum).toBe(3600)
+    expect(trendMarginSum).toBe(3600)
+
+    // Final #5: Ungrouped standalone carrier claim (deal_id = NULL, execution_id = NULL, 500.00 CNY) MUST enter an explicit
+    // ungrouped portfolio row so sum(portfolio.contributionMarginAmount) === estimatedContributionMarginAmount (3600 + 500 = 4100.00)!
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-ungrouped-cny', NULL, 'car-1', 'own-1', NULL, NULL, NULL,
+         'compensation', 'increase_receivable', 500.00, 'CNY', '2026-08-06', '2026-08-22',
+         'confirmed', '无业务归属独立物流赔款500CNY', '', 'admin-1'
+       )`,
+    )
+    const summaryAugGlobalCny = await repo.reportingSummary(admin, { month: '2026-08' })
+    expect(summaryAugGlobalCny.currency).toBe('CNY')
+    expect(summaryAugGlobalCny.estimatedContributionMarginAmount).toBe('4100.00')
+    const ungroupedRow = summaryAugGlobalCny.portfolio.find((r) => r.dealId === '__ungrouped_carrier_claims__')
+    expect(ungroupedRow).toBeTruthy()
+    expect(ungroupedRow!.code).toBe('UNGROUPED-CLAIM')
+    expect(ungroupedRow!.contributionMarginAmount).toBe('500.00')
+    const globalPortfolioSum = summaryAugGlobalCny.portfolio.reduce((acc, r) => acc + Number(r.contributionMarginAmount), 0)
+    expect(globalPortfolioSum).toBe(4100)
+
+    // Final #5 (multi-currency marginTrend isolation): Add a USD carrier claim (200.00 USD on 2026-08-05) even linked to
+    // the CNY execution — marginTrend MUST isolate by (occurredOn, currency) and NEVER add USD into CNY!
+    await pool.query(
+      `INSERT INTO contract_amount_items (
+         id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id, execution_id,
+         amount_type, financial_effect, amount, currency, occurred_on, expected_payment_date,
+         status, reason, notes, created_by_auth_user_id
+       ) VALUES (
+         'cai-carrier-usd', NULL, 'car-1', 'own-1', $1, $2, $3,
+         'compensation', 'increase_receivable', 200.00, 'USD', '2026-08-05', '2026-08-25',
+         'confirmed', '美元物流赔款200USD', '', 'admin-1'
+       )`,
+      [dealId, bAug.lineIds[0], execAug.id],
+    )
+    const summaryAugMixed = await repo.reportingSummary(admin, { month: '2026-08' })
+    expect(summaryAugMixed.currency).toBe('MIXED')
+    expect(summaryAugMixed.estimatedContributionMarginAmount).toBeNull()
+    const cnyTrendSum = summaryAugMixed.marginTrend
+      .filter((pt) => pt.currency === 'CNY')
+      .reduce((acc, pt) => acc + Number(pt.contributionMarginAmount), 0)
+    const usdTrendPoints = summaryAugMixed.marginTrend.filter((pt) => pt.currency === 'USD')
+    expect(cnyTrendSum).toBe(4100) // NEVER 4300!
+    expect(usdTrendPoints).toEqual([
+      expect.objectContaining({
+        date: '2026-08-05',
+        currency: 'USD',
+        contributionMarginAmount: '200.00',
+      }),
+    ])
+    // Clean up temporary global ungrouped/USD claims so the CNY deal-scoped verifiedProfit assertions below remain crisp
+    await pool.query(`DELETE FROM contract_amount_items WHERE id IN ('cai-carrier-ungrouped-cny', 'cai-carrier-usd')`)
+
+    // P0 #7 & Final #3: Freight item with explicit Aug period (period_start/end = 2026-08-01..31),
+    // actual 1000 in 2026-08, standalone claim deduction offset 400 in 2026-09!
+    await pool.query(
+      `INSERT INTO other_cost_items (
+         id, deal_id, cost_type, label, currency, allocation_scope, borne_by,
+         own_entity_id, payee_party_id, gross_amount, period_start, period_end, expected_payment_date, notes, created_by_auth_user_id
+       ) VALUES ('cost-cross-month', $1, 'freight', '8月冷链运费', 'CNY', 'contract_only', 'company',
+                 'own-1', 'car-1', 600.00, '2026-08-01', '2026-08-31', '2026-08-25', '', 'admin-1')`,
+      [dealId],
+    )
+    await pool.query(
+      `INSERT INTO other_cost_entries (
+         id, cost_item_id, entry_type, amount, occurred_on, evidence_document_id, notes, created_by_auth_user_id, idempotency_key
+       ) VALUES
+         ('oce-aug-act', 'cost-cross-month', 'actual', 1000.00, '2026-08-03', 'doc-freight-aug', '8月实际运费', 'admin-1', 'k-aug-act'),
+         ('oce-sep-claim', 'cost-cross-month', 'offset', 400.00, '2026-09-05', NULL, '[货损扣减] 次月运费索赔400', 'admin-1', 'pacta-bc-claim:cost-cross-month:act_offset:claim')`,
+    )
+
+    // Seed confirmed receivable & payable settlements for Aug & Sep so verified profit declarations can run
+    await pool.query(`
+      INSERT INTO settlement_periods (id, deal_id, legal_contract_id, party_id, direction, period_start, period_end, status, current_revision)
+      VALUES
+        ('sp-ar-aug', $1, $2, 'cust-1', 'receivable', '2026-08-01', '2026-08-31', 'confirmed', 1),
+        ('sp-ap-aug', $1, $3, 'sup-1', 'payable', '2026-08-01', '2026-08-31', 'confirmed', 1),
+        ('sp-ar-sep', $1, $2, 'cust-1', 'receivable', '2026-09-01', '2026-09-30', 'confirmed', 1),
+        ('sp-ap-sep', $1, $3, 'sup-1', 'payable', '2026-09-01', '2026-09-30', 'confirmed', 1);
+      INSERT INTO settlement_revisions (id, period_id, revision_number, status, total_confirmed_amount, confirmed_by_auth_user_id)
+      VALUES
+        ('sr-ar-aug', 'sp-ar-aug', 1, 'confirmed', 12000.00, 'admin-1'),
+        ('sr-ap-aug', 'sp-ap-aug', 1, 'confirmed', 10000.00, 'admin-1'),
+        ('sr-ar-sep', 'sp-ar-sep', 1, 'confirmed', 15000.00, 'admin-1'),
+        ('sr-ap-sep', 'sp-ap-sep', 1, 'confirmed', 10000.00, 'admin-1');
+      INSERT INTO settlement_lines (id, revision_id, execution_id, estimated_amount, confirmed_amount, adjustment_amount)
+      VALUES
+        ('sl-ar-aug', 'sr-ar-aug', $4, 12000.00, 12000.00, 0.00),
+        ('sl-ap-aug', 'sr-ap-aug', $4, 10000.00, 10000.00, 0.00),
+        ('sl-ar-sep', 'sr-ar-sep', $5, 15000.00, 15000.00, 0.00),
+        ('sl-ap-sep', 'sr-ap-sep', $5, 10000.00, 10000.00, 0.00);
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS month date;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS currency text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS revision integer;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS components jsonb;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS reason text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS evidence_document_ids jsonb;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS created_by_auth_user_id text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS idempotency_key text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS input_hash text;
+      ALTER TABLE verified_profit_declarations ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+    `, [dealId, lcSale.id, lcPurchase.id, execAug.id, execSep.id])
+
+    const rawContribData = await repo.contributionSourceData(admin)
+    // pg-mem returns numeric columns on settlement_lines as JS numbers (real node-postgres returns decimal strings)
+    const contribData = {
+      ...rawContribData,
+      settlements: rawContribData.settlements.map((sp) => ({
+        ...sp,
+        revisions: sp.revisions.map((rev) => ({
+          ...rev,
+          totalConfirmedAmount: Number(rev.totalConfirmedAmount).toFixed(2),
+          lines: rev.lines.map((l) => ({
+            ...l,
+            estimatedAmount: Number(l.estimatedAmount).toFixed(2),
+            confirmedAmount: Number(l.confirmedAmount).toFixed(2),
+            adjustmentAmount: Number(l.adjustmentAmount).toFixed(2),
+          })),
+        })),
+      })),
+    }
+    const dealObj = contribData.deals.find((d) => d.id === dealId)!
+
+    // P0 #9 & Final #4 (estimated mode): WITH reflected sale decrease_receivable (3000.00) still in DB,
+    // 2026-08 sales MUST remain 12000.00 (NEVER 9000.00 or 13600.00!) and profit = 2000 - 1000 + 1600 = 2600.00 (NEVER -400.00!)
+    const estAug = buildContributionReport(contribData, { mode: 'estimated', dimension: 'deal', month: '2026-08', dealId }, 'global')
+    expect(estAug.buckets[0]!.totalSalesAmount).toBe('12000.00')
+    expect(estAug.buckets[0]!.totalProfitAmount).toBe('2600.00')
+
+    // P0 #8, #9, Final #3 & Final #4 (verified mode for 2026-08):
+    // - Freight candidate MUST be strictly 1000.00 (NEVER 600.00 — September -400 offset MUST NOT be pulled into August!)
+    // - Adjustments MUST filter out reflected 'cai-sale-dec-orig' (3000.00) and ONLY list 'cai-carrier-p9' (1600.00)!
+    const reviewAug = buildVerifiedProfitReview({ deal: dealObj, currency: 'CNY', executions: [execAug] }, contribData, '2026-08')
+    expect(reviewAug.canSubmit).toBe(true)
+    const augFreightCand = reviewAug.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(augFreightCand.sourceIds).toEqual(['oce-aug-act'])
+    expect(augFreightCand.amount).toBe('1000.00')
+    expect(reviewAug.components.adjustments.items.map((i) => i.id)).toEqual(['cai-carrier-p9'])
+    const carrierAdjItem = reviewAug.components.adjustments.items.find((i) => i.id === 'cai-carrier-p9')!
+    expect(carrierAdjItem.allowedTreatments).toEqual(['profit_increase'])
+
+    // Submitting without adjustment evidence doc MUST still be rejected
+    expect(() =>
+      prepareVerifiedProfitComponents({ deal: dealObj, currency: 'CNY', executions: [execAug] }, contribData, {
+        month: '2026-08',
+        currency: 'CNY',
+        reason: '8月核实缺凭证应拦截',
+        evidenceDocumentIds: ['doc-freight-aug'],
+        idempotencyKey: 'vp-aug-no-proof',
+        components: {
+          freight: { state: 'verified_complete', source: 'other_costs', sourceIds: ['oce-aug-act'], verificationBasis: '8月运费单', evidenceDocumentIds: ['doc-freight-aug'] },
+          directCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          otherCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          adjustments: { state: 'verified_complete', source: 'contract_amount_items', sourceIds: ['cai-carrier-p9'], verificationBasis: '无凭证', evidenceDocumentIds: [], decisions: [{ itemId: 'cai-carrier-p9', treatment: 'profit_increase' }] },
+          specialLoss: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+        },
+      }),
+    ).toThrow(/必须绑定本组件的人工核实凭证/)
+
+    // Submitting WITH claim proof doc succeeds and keeps sales at 12,000.00 while crediting +1,600.00 profit!
+    const verifiedAugComponents = prepareVerifiedProfitComponents(
+      { deal: dealObj, currency: 'CNY', executions: [execAug] },
+      contribData,
+      {
+        month: '2026-08',
+        currency: 'CNY',
+        reason: '8月利润核实',
+        evidenceDocumentIds: ['doc-freight-aug', 'doc-carrier-proof-aug'],
+        idempotencyKey: 'vp-aug-ok',
+        components: {
+          freight: { state: 'verified_complete', source: 'other_costs', sourceIds: ['oce-aug-act'], verificationBasis: '8月运费单', evidenceDocumentIds: ['doc-freight-aug'] },
+          directCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          otherCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          adjustments: { state: 'verified_complete', source: 'contract_amount_items', sourceIds: ['cai-carrier-p9'], verificationBasis: '顺丰赔付回执', evidenceDocumentIds: ['doc-carrier-proof-aug'], decisions: [{ itemId: 'cai-carrier-p9', treatment: 'profit_increase' }] },
+          specialLoss: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+        },
+      },
+    )
+    const verifiedAugReport = buildContributionReport(
+      {
+        ...contribData,
+        declarations: [
+          {
+            id: 'decl-aug-1',
+            dealId,
+            month: '2026-08',
+            currency: 'CNY',
+            revision: 1,
+            components: verifiedAugComponents,
+            reason: '8月利润核实',
+            evidenceDocumentIds: ['doc-freight-aug', 'doc-carrier-proof-aug'],
+            createdByAuthUserId: 'admin-1',
+            idempotencyKey: 'vp-aug-ok',
+            inputHash: 'h-aug',
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { mode: 'verified', dimension: 'deal', month: '2026-08', dealId },
+      'global',
+    )
+    expect(verifiedAugReport.buckets[0]!.totalSalesAmount).toBe('12000.00') // NEVER 13,600.00!
+    expect(verifiedAugReport.buckets[0]!.totalProfitAmount).toBe('2600.00') // 12000 - 10000 - 1000 + 1600
+
+    // P0 #7: Month 2 (2026-09) MUST pick up the standalone -400.00 freight claim offset (NOT dropped / NOT clamped to 0!)
+    const reviewSep = buildVerifiedProfitReview({ deal: dealObj, currency: 'CNY', executions: [execSep] }, contribData, '2026-09')
+    expect(reviewSep.canSubmit).toBe(true)
+    const sepFreightCand = reviewSep.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(sepFreightCand).toBeTruthy()
+    expect(sepFreightCand.sourceIds).toEqual(['oce-sep-claim'])
+    expect(sepFreightCand.amount).toBe('-400.00')
+
+    const verifiedSepComponents = prepareVerifiedProfitComponents(
+      { deal: dealObj, currency: 'CNY', executions: [execSep] },
+      contribData,
+      {
+        month: '2026-09',
+        currency: 'CNY',
+        reason: '9月利润核实（含次月运费扣减400冲回）',
+        evidenceDocumentIds: ['doc-freight-claim-sep'],
+        idempotencyKey: 'vp-sep-ok',
+        components: {
+          freight: { state: 'verified_complete', source: 'other_costs', sourceIds: ['oce-sep-claim'], verificationBasis: '9月运费索赔扣减凭证', evidenceDocumentIds: ['doc-freight-claim-sep'] },
+          directCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          otherCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          adjustments: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [], decisions: [] },
+          specialLoss: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+        },
+      },
+    )
+    const verifiedSepReport = buildContributionReport(
+      {
+        ...contribData,
+        declarations: [
+          {
+            id: 'decl-sep-1',
+            dealId,
+            month: '2026-09',
+            currency: 'CNY',
+            revision: 1,
+            components: verifiedSepComponents,
+            reason: '9月利润核实',
+            evidenceDocumentIds: ['doc-freight-claim-sep'],
+            createdByAuthUserId: 'admin-1',
+            idempotencyKey: 'vp-sep-ok',
+            inputHash: 'h-sep',
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { mode: 'verified', dimension: 'deal', month: '2026-09', dealId },
+      'global',
+    )
+    expect(verifiedSepReport.buckets[0]!.totalSalesAmount).toBe('15000.00')
+    expect(verifiedSepReport.buckets[0]!.totalProfitAmount).toBe('5400.00') // 15000 - 10000 - (-400) = 5400.00!
+
+    // Final #3 (0-execution pure adjustment month): September with ZERO executions MUST still pass verified profit review,
+    // allow declaration creation, report freight = -400.00 (Aug 1000 + Sep -400 = 600 total, ZERO double count!), and credit +400.00 profit!
+    const zeroExecSepData = {
+      ...contribData,
+      executions: contribData.executions.filter((row) => row.execution.id !== execSep.id),
+      settlements: contribData.settlements.filter((sp) => sp.id !== 'sp-ar-sep' && sp.id !== 'sp-ap-sep'),
+    }
+    const reviewZeroExecSep = buildVerifiedProfitReview(
+      { deal: dealObj, currency: 'CNY', executions: [] },
+      zeroExecSepData,
+      '2026-09',
+    )
+    expect(reviewZeroExecSep.canSubmit).toBe(true)
+    expect(reviewZeroExecSep.blockers).toEqual([])
+    const zeroExecFreightCand = reviewZeroExecSep.components.freight.candidates.find((c) => c.source === 'other_costs')!
+    expect(zeroExecFreightCand.sourceIds).toEqual(['oce-sep-claim'])
+    expect(zeroExecFreightCand.amount).toBe('-400.00')
+
+    const verifiedZeroExecSepComponents = prepareVerifiedProfitComponents(
+      { deal: dealObj, currency: 'CNY', executions: [] },
+      zeroExecSepData,
+      {
+        month: '2026-09',
+        currency: 'CNY',
+        reason: '9月零执行纯运费索赔冲回核实',
+        evidenceDocumentIds: ['doc-freight-claim-sep'],
+        idempotencyKey: 'vp-sep-zero-exec',
+        components: {
+          freight: { state: 'verified_complete', source: 'other_costs', sourceIds: ['oce-sep-claim'], verificationBasis: '9月运费索赔扣减凭证', evidenceDocumentIds: ['doc-freight-claim-sep'] },
+          directCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          otherCost: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+          adjustments: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [], decisions: [] },
+          specialLoss: { state: 'not_applicable', source: 'none', sourceIds: [], verificationBasis: '无', evidenceDocumentIds: [] },
+        },
+      },
+    )
+    const verifiedZeroExecSepReport = buildContributionReport(
+      {
+        ...zeroExecSepData,
+        declarations: [
+          {
+            id: 'decl-sep-zero-exec',
+            dealId,
+            month: '2026-09',
+            currency: 'CNY',
+            revision: 1,
+            components: verifiedZeroExecSepComponents,
+            reason: '9月零执行纯调整核实',
+            evidenceDocumentIds: ['doc-freight-claim-sep'],
+            createdByAuthUserId: 'admin-1',
+            idempotencyKey: 'vp-sep-zero-exec',
+            inputHash: 'h-sep-zero',
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { mode: 'verified', dimension: 'deal', month: '2026-09', dealId },
+      'global',
+    )
+    expect(verifiedZeroExecSepReport.buckets[0]!.totalSalesAmount).toBe('0.00')
+    expect(verifiedZeroExecSepReport.buckets[0]!.totalProfitAmount).toBe('400.00')
   })
 })

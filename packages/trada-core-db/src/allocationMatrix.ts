@@ -769,14 +769,22 @@ export async function buildPriceFreeAllocationMatrix(
     product_id: string
     pickup_status: string
     receipt_status: string
+    return_disposition: string | null
     business_type: string
     ship_from_warehouse_id: string | null
   }
-  const caCols = await safeCoreTableColumns(client, 'pacta', 'contract_allocations').catch((err) => {
-    if (isMissingRelationOrSchemaError(err)) return new Set<string>()
-    throw err
-  })
+  const [caCols, flCols] = await Promise.all([
+    safeCoreTableColumns(client, 'pacta', 'contract_allocations').catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) return new Set<string>()
+      throw err
+    }),
+    safeCoreTableColumns(client, 'pacta', 'fulfillment_lines').catch((err) => {
+      if (isMissingRelationOrSchemaError(err)) return new Set<string>()
+      throw err
+    }),
+  ])
   const hasPairedAllocCol = caCols.has('paired_allocation_id')
+  const hasReturnDispCol = flCols.has('return_disposition')
   const allocRows: AllocQueryRow[] = (
     await client
       .query<AllocQueryRow>(
@@ -797,6 +805,7 @@ export async function buildPriceFreeAllocationMatrix(
            fl.product_id,
            fl.pickup_status,
            fl.receipt_status,
+           ${hasReturnDispCol ? 'fl.return_disposition' : 'NULL::text AS return_disposition'},
            db.business_type,
            db.ship_from_warehouse_id
          FROM pacta.contract_allocations ca
@@ -882,10 +891,17 @@ export async function buildPriceFreeAllocationMatrix(
       }
       const dispatched = isAllocationDispatched(p)
       const actualQty = resolveActualDeliveredQty(p)
+      const isPurchaseDamagedLoss =
+        p.receipt_status === 'partial_receipt' || p.return_disposition === 'damaged_loss'
+      const purchaseFulfilledQty =
+        dispatched && isPurchaseDamagedLoss
+          ? parseNum(p.allocated_pickup_box_qty ?? p.allocated_ordered_box_qty)
+          : actualQty
       const pendingQty = resolvePendingOrderQty(p)
       if (dispatched) {
-        st.pickedUp = round3(st.pickedUp + actualQty)
-        // Only actually picked-up/arrived stockpile counts as port warehouse stockpile inbound
+        // Purchase contract usage retains 100% pickup qty on damaged_loss / partial_receipt,
+        // while physical stockpile warehouse inbound MUST strictly use actual received qty (actualQty) so broken goods never inflate usable stock.
+        st.pickedUp = round3(st.pickedUp + purchaseFulfilledQty)
         if (p.business_type === 'stockpile' && actualQty > 0) {
           st.stockpileInbound = round3(st.stockpileInbound + actualQty)
         }

@@ -407,7 +407,11 @@ export type ContractLegalEventRow = QueryResultRow & {
 
 export type ContractAmountItemRow = QueryResultRow & {
   id: string
-  contract_id: string
+  contract_id: string | null
+  party_id?: string | null
+  own_entity_id?: string | null
+  deal_id?: string | null
+  fulfillment_line_id?: string | null
   legal_event_id: string | null
   execution_id: string | null
   settlement_period_id: string | null
@@ -423,6 +427,68 @@ export type ContractAmountItemRow = QueryResultRow & {
   evidence_document_id: string | null
   created_by_auth_user_id: string
   created_at: Date
+}
+
+export async function loadStandaloneAmountItems(
+  queryable: Queryable,
+  actor: RicherActor,
+): Promise<ContractAmountItem[]> {
+  if (!(await safeCoreTableExists(queryable, 'public', 'contract_amount_items'))) return []
+  const cols = await safeCoreTableColumns(queryable, 'public', 'contract_amount_items')
+  if (!cols.has('party_id')) return []
+  const hasDeletedAt = cols.has('deleted_at')
+  const params: unknown[] = []
+  let ownerWhere = ''
+  if (!isGlobalReader(actor)) {
+    const owners = visibleOwnerAuthUserIds(actor)
+    if (!owners.length) return []
+    params.push(owners)
+    ownerWhere = ` and coalesce(td.owner_auth_user_id, td_exec.owner_auth_user_id, cai.created_by_auth_user_id) = any($${params.length}::text[])`
+  }
+  const hasExecs = await safeCoreTableExists(queryable, 'public', 'executions')
+  const rows = (
+    await queryable.query<ContractAmountItemRow>(
+      `select cai.id, cai.contract_id, cai.party_id, cai.own_entity_id,
+              ${cols.has('deal_id') ? 'cai.deal_id' : 'null::text as deal_id'},
+              ${cols.has('fulfillment_line_id') ? 'cai.fulfillment_line_id' : 'null::text as fulfillment_line_id'},
+              cai.legal_event_id, cai.execution_id, cai.settlement_period_id,
+              cai.amount_type, cai.financial_effect, cai.amount, cai.currency,
+              cai.occurred_on, cai.expected_payment_date, cai.status,
+              cai.reason, cai.notes, cai.evidence_document_id,
+              cai.created_by_auth_user_id, cai.created_at
+       from contract_amount_items cai
+       left join trade_deals td on td.id = ${cols.has('deal_id') ? 'cai.deal_id' : 'null'}
+       ${hasExecs ? 'left join executions ex on ex.id = cai.execution_id left join trade_deals td_exec on td_exec.id = ex.deal_id' : 'left join trade_deals td_exec on false'}
+       where cai.contract_id is null
+         ${hasDeletedAt ? 'and cai.deleted_at is null' : ''}
+         ${ownerWhere}
+       order by cai.occurred_on, cai.created_at, cai.id`,
+      params,
+    )
+  ).rows
+  return rows.map((item): ContractAmountItem => ({
+    id: item.id,
+    contractId: item.contract_id,
+    partyId: item.party_id ?? null,
+    ownEntityId: item.own_entity_id ?? null,
+    dealId: item.deal_id ?? null,
+    fulfillmentLineId: item.fulfillment_line_id ?? null,
+    legalEventId: item.legal_event_id,
+    executionId: item.execution_id,
+    settlementPeriodId: item.settlement_period_id,
+    amountType: item.amount_type,
+    financialEffect: item.financial_effect,
+    amount: DecimalValue.parse(String(item.amount)).toString(2),
+    currency: item.currency,
+    occurredOn: toDateOnly(item.occurred_on) ?? String(item.occurred_on),
+    expectedPaymentDate: toDateOnly(item.expected_payment_date),
+    status: item.status,
+    reason: item.reason,
+    notes: item.notes,
+    evidenceDocumentId: item.evidence_document_id,
+    createdByAuthUserId: item.created_by_auth_user_id,
+    createdAt: nowIso(item.created_at),
+  }))
 }
 
 
@@ -646,7 +712,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
       evidenceDocumentId: event.evidence_document_id, createdByAuthUserId: event.created_by_auth_user_id, createdAt: nowIso(event.created_at),
     }))
     const amountItems = amountRows.filter(item => item.contract_id === row.id).map((item): ContractAmountItem => ({
-      id: item.id, contractId: item.contract_id, legalEventId: item.legal_event_id, executionId: item.execution_id, settlementPeriodId: item.settlement_period_id,
+      id: item.id, contractId: item.contract_id, partyId: item.party_id ?? null, ownEntityId: item.own_entity_id ?? null, dealId: item.deal_id ?? row.deal_id ?? null, fulfillmentLineId: item.fulfillment_line_id ?? null, legalEventId: item.legal_event_id, executionId: item.execution_id, settlementPeriodId: item.settlement_period_id,
       amountType: item.amount_type, financialEffect: item.financial_effect, amount: DecimalValue.parse(String(item.amount)).toString(2), currency: item.currency, occurredOn: toDateOnly(item.occurred_on) ?? String(item.occurred_on),
       expectedPaymentDate: toDateOnly(item.expected_payment_date), status: item.status, reason: item.reason, notes: item.notes, evidenceDocumentId: item.evidence_document_id,
       createdByAuthUserId: item.created_by_auth_user_id, createdAt: nowIso(item.created_at),
@@ -873,6 +939,7 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
             ${entryCols.has('source_statement_id') ? ',source_statement_id' : ''}
             ${entryCols.has('source_statement_revision') ? ',source_statement_revision' : ''}
             ${entryCols.has('reversal_of_entry_id') ? ',reversal_of_entry_id' : ''}
+            ${entryCols.has('idempotency_key') ? ',idempotency_key' : ''}
      from other_cost_entries
      where cost_item_id=any($1::text[])
      order by created_at,id`,
@@ -1014,6 +1081,7 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
       sourceStatementId: entry.source_statement_id ? String(entry.source_statement_id) : null,
       sourceStatementRevision: entry.source_statement_revision != null ? Number(entry.source_statement_revision) : null,
       reversalOfEntryId: entry.reversal_of_entry_id ? String(entry.reversal_of_entry_id) : null,
+      idempotencyKey: entry.idempotency_key ? String(entry.idempotency_key) : null,
       notes: entry.notes,
       createdByAuthUserId: entry.created_by_auth_user_id,
       createdAt: nowIso(entry.created_at),

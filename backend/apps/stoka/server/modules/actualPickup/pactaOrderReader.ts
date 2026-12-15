@@ -15,7 +15,13 @@ import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 
 export type CanonicalOrderPickupStatus = 'pending_pickup' | 'picked_up'
-export type CanonicalOrderReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type CanonicalOrderReceiptStatus =
+  | 'pending_receipt'
+  | 'received'
+  | 'partial_receipt'
+  | 'partial_return'
+  | 'rejected'
+  | 'received_with_variance'
 export type CanonicalOrderReturnDisposition = 'reusable' | 'damaged_loss'
 
 export type CanonicalSaleContractRef = {
@@ -99,6 +105,7 @@ export function effectiveCustomerPlanQty(order: CanonicalStokaOrder): { boxQty: 
 export function effectiveWarehouseNetOutboundQty(order: CanonicalStokaOrder): { boxQty: number; qtyTon: number } {
   if (
     order.receiptStatus !== 'pending_receipt'
+    && order.receiptStatus !== 'partial_receipt'
     && order.returnDisposition === 'reusable'
     && order.receivedBoxQty != null
   ) {

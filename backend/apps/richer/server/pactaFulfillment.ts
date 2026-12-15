@@ -61,6 +61,7 @@ import {
   previewWarehousePoolOutboundCost,
   recordWarehousePoolInbound,
   recordWarehousePoolOutbound,
+  updateWarehousePoolInboundQuantity,
   updateWarehousePoolOutboundConsumption,
 } from './warehousePoolCostLedger.js'
 
@@ -914,24 +915,34 @@ function evaluateUnitPricing(
   const saleBasis: QuotaDeductionBasis = saleContract?.quotaDeductionBasis ?? 'auto_direction'
 
   // Purchase costing precedence:
-  // 1. Explicit `damaged_loss` ALWAYS retains full pickup qty/cost (even when contract purchaseBasis is `received` or whole-order rejected).
+  // 1. Explicit `partial_receipt` or `damaged_loss` ALWAYS retains full pickup qty/cost (even when contract purchaseBasis is `received` or whole-order rejected).
   // 2. Explicit `reusable` ALWAYS follows received qty so re-dispatch never double-counts purchase cost.
   // 3. `null` (full receipt or legacy `received_with_variance` rows) preserves original purchaseBasis behavior.
+  const isDamagedLoss =
+    item.receiptStatus === 'partial_receipt' || item.returnDisposition === 'damaged_loss'
+  const isExplicitPartialOrReject =
+    item.receiptStatus === 'partial_receipt' ||
+    item.receiptStatus === 'partial_return' ||
+    item.receiptStatus === 'rejected'
   const purchasePricingBoxQty =
-    isReceived && item.returnDisposition === 'damaged_loss'
+    isReceived && isDamagedLoss
       ? pickupDec
       : isReceived && item.returnDisposition === 'reusable' && receivedDec !== null
         ? receivedDec
         : purchaseBasis === 'received' && receivedDec !== null
           ? receivedDec
           : pickupDec
-  // Sale defaults to ordered qty while in transit, and customer received qty once received; switches to pickup qty if `outbound`.
+  // Sale revenue MUST stay 100% consistent with customer AR valuation (`arApSourceValuation.ts`):
+  // whenever partial_receipt / partial_return / rejected is confirmed, customer revenue uses received qty;
+  // otherwise defaults to ordered qty while in transit, received qty once received, or pickup qty if `outbound`.
   const salePricingBoxQty =
-    saleBasis === 'outbound'
-      ? pickupDec
-      : receivedDec !== null
-        ? receivedDec
-        : orderedDec
+    isReceived && isExplicitPartialOrReject && receivedDec !== null
+      ? receivedDec
+      : saleBasis === 'outbound'
+        ? pickupDec
+        : receivedDec !== null
+          ? receivedDec
+          : orderedDec
 
   const purchaseQuote = purchaseContract
     ? matchContractQuoteForFulfillment(
@@ -977,9 +988,30 @@ function evaluateUnitPricing(
     ?? purchaseContract?.currency
     ?? null
 
+  // True physical warehouse stock quantities (strictly decoupled from execution display quantity):
+  // - Stockpile inbound: once receipt is confirmed, ONLY actual received good boxes enter warehouse inventory
+  //   (e.g. pickup 100 -> received 80 => qtyIn = 80; the 20 damaged boxes are transit loss, NEVER inflated into stock).
+  const warehouseInboundQtyDec =
+    isReceived && receivedDec !== null
+      ? receivedDec
+      : pickupDec.isGreaterThan(ZERO)
+        ? pickupDec
+        : orderedDec
+  // - MWAC outbound consumption: under partial_receipt / damaged_loss, full dispatched pickup qty physically left
+  //   the warehouse and was NOT returned reusable (e.g. pickup 100 -> received 80 => qtyOut = 100, NOT 80);
+  //   under reusable partial_return / rejected, good boxes returned to warehouse so net qtyOut = receivedDec.
+  const warehouseOutboundQtyDec =
+    isReceived && isDamagedLoss
+      ? (pickupDec.isGreaterThan(ZERO) ? pickupDec : orderedDec)
+      : isReceived && receivedDec !== null
+        ? receivedDec
+        : pickupDec.isGreaterThan(ZERO)
+          ? pickupDec
+          : orderedDec
+
   // Execution display quantity must remain positive (DB check constraint quantity > 0).
   const preferredDisplayQty =
-    saleContract && isReceived && receivedDec && receivedDec.isGreaterThan(ZERO) && saleBasis !== 'outbound'
+    saleContract && isReceived && receivedDec && receivedDec.isGreaterThan(ZERO) && (isExplicitPartialOrReject || saleBasis !== 'outbound')
       ? receivedDec
       : pickupDec.isGreaterThan(ZERO)
         ? pickupDec
@@ -994,6 +1026,8 @@ function evaluateUnitPricing(
     orderedDec,
     pickupDec,
     receivedDec,
+    warehouseInboundQtyDec,
+    warehouseOutboundQtyDec,
     preferredDisplayQty,
     purchaseQuote,
     saleQuote,
@@ -1242,6 +1276,8 @@ export async function syncPactaFulfillmentsWithClient(
       const salePriceBasis = evaluated.saleQuote?.matched ? evaluated.saleQuote.priceBasis : 'delivered'
       const dealId = resolveExecutionDealId(purchaseContract, saleContract)
       const quantityStr = evaluated.preferredDisplayQty.toString(3)
+      const warehouseInboundQtyStr = evaluated.warehouseInboundQtyDec.toString(3)
+      const warehouseOutboundQtyStr = evaluated.warehouseOutboundQtyDec.toString(3)
       const orderedStr = evaluated.orderedDec.toString(3)
       const pickupStr = evaluated.pickupDec.toString(3)
       const receivedStr = evaluated.receivedDec ? evaluated.receivedDec.toString(3) : null
@@ -1255,20 +1291,25 @@ export async function syncPactaFulfillmentsWithClient(
         const executionId = randomUUID()
         const isMwacSaleOutbound =
           costSourceMode === 'warehouse_pool_mwac' && Boolean(saleContract) && !purchaseContract && Boolean(targetWhId) && Boolean(localProductId)
+        const outboundQtyNum = Number(warehouseOutboundQtyStr)
         // Preview MWAC outbound cost BEFORE inserting executions; only write FK-linked ledger row AFTER executions exists!
         if (isMwacSaleOutbound) {
-          const mwacPreview = await previewWarehousePoolOutboundCost(client, {
-            warehouseFolioId: targetWhId!,
-            productId: localProductId!,
-            currency: (saleContract!.currency ?? 'CNY') as Currency,
-            taxBasis,
-            qtyOut: Number(quantityStr),
-          })
-          if (mwacPreview.totalCost === null) {
-            pendingQuoteCount++
-            continue
+          if (outboundQtyNum <= 0) {
+            purchaseCostAmount = '0.00'
+          } else {
+            const mwacPreview = await previewWarehousePoolOutboundCost(client, {
+              warehouseFolioId: targetWhId!,
+              productId: localProductId!,
+              currency: (saleContract!.currency ?? 'CNY') as Currency,
+              taxBasis,
+              qtyOut: outboundQtyNum,
+            })
+            if (mwacPreview.totalCost === null) {
+              pendingQuoteCount++
+              continue
+            }
+            purchaseCostAmount = mwacPreview.totalCost.toFixed(2)
           }
-          purchaseCostAmount = mwacPreview.totalCost.toFixed(2)
         }
 
         await client.query(
@@ -1376,7 +1417,7 @@ export async function syncPactaFulfillmentsWithClient(
           .catch(() => {})
 
         // Write MWAC outbound consumption ledger AFTER parent execution exists so FK source_execution_id succeeds
-        if (isMwacSaleOutbound) {
+        if (isMwacSaleOutbound && outboundQtyNum > 0) {
           await recordWarehousePoolOutbound(client, {
             warehouseFolioId: targetWhId!,
             productId: localProductId!,
@@ -1385,17 +1426,19 @@ export async function syncPactaFulfillmentsWithClient(
             eventDate: evaluated.executionDate,
             currency: (saleContract!.currency ?? 'CNY') as Currency,
             taxBasis,
-            qtyOut: Number(quantityStr),
+            qtyOut: outboundQtyNum,
           })
         }
 
         // Stockpile purchase inbound automatically feeds Richer's own warehouse_pool_cost_ledgers (zero invasion to Stoka)
+        // Strictly uses true physical received inbound quantity (warehouseInboundQtyStr), NEVER inflating transit loss into stock.
         if (
           item.businessType === 'stockpile' &&
           purchaseContract &&
           purchaseRole === 'direct_fulfillment' &&
           targetWhId &&
-          localProductId
+          localProductId &&
+          Number(warehouseInboundQtyStr) > 0
         ) {
           const unitCostNum = evaluated.purchaseQuote?.matched ? Number(evaluated.purchaseQuote.unitPrice) : null
           await recordWarehousePoolInbound(client, {
@@ -1406,7 +1449,7 @@ export async function syncPactaFulfillmentsWithClient(
             eventDate: evaluated.executionDate,
             currency: (purchaseContract.currency ?? 'CNY') as Currency,
             taxBasis,
-            qtyIn: Number(quantityStr),
+            qtyIn: Number(warehouseInboundQtyStr),
             unitCost: unitCostNum !== null && Number.isFinite(unitCostNum) ? unitCostNum : null,
           })
         }
@@ -1458,6 +1501,7 @@ export async function syncPactaFulfillmentsWithClient(
       // Preserve pure-sale warehouse_pool_mwac weighted cost on unlocked resyncs (NEVER overwrite with fake '0.00')
       type MwacExistingAction =
         | { kind: 'update_ledger'; ledgerId: string; newQtyOut: number; newTotalCost: string }
+        | { kind: 'update_inbound'; ledgerId: string; newQtyIn: number; unitCost: number | null }
         | {
             kind: 'record_outbound'
             warehouseFolioId: string
@@ -1476,8 +1520,8 @@ export async function syncPactaFulfillmentsWithClient(
         const hasLedgerTable = await safeCoreTableExists(client, 'public', 'warehouse_pool_cost_ledgers')
         const ledgerRow = hasLedgerTable
           ? (
-              await client.query<{ id: string; unit_cost: string | number | null }>(
-                `select id, unit_cost
+              await client.query<{ id: string; quantity: string | number; unit_cost: string | number | null }>(
+                `select id, quantity, unit_cost
                  from public.warehouse_pool_cost_ledgers
                  where source_execution_id = $1 and event_type = 'outbound_consumption'
                  limit 1`,
@@ -1485,20 +1529,24 @@ export async function syncPactaFulfillmentsWithClient(
               )
             ).rows[0]
           : undefined
+        const targetOutboundQtyNum = Number(warehouseOutboundQtyStr)
         if (ledgerRow && ledgerRow.unit_cost !== null && ledgerRow.unit_cost !== undefined && Number.isFinite(Number(ledgerRow.unit_cost))) {
           const frozenLedgerUnit = DecimalValue.parse(Number(ledgerRow.unit_cost).toFixed(6))
-          effectivePurchaseCostAmount = frozenLedgerUnit.multiply(DecimalValue.parse(quantityStr)).toString(2)
-          if (quantityStr !== existing.quantity) {
+          effectivePurchaseCostAmount = frozenLedgerUnit.multiply(evaluated.warehouseOutboundQtyDec).toString(2)
+          const existingLedgerQtyOut = Math.abs(Number(ledgerRow.quantity)).toFixed(3)
+          if (existingLedgerQtyOut !== warehouseOutboundQtyStr) {
             mwacExistingAction = {
               kind: 'update_ledger',
               ledgerId: ledgerRow.id,
-              newQtyOut: Number(quantityStr),
+              newQtyOut: targetOutboundQtyNum,
               newTotalCost: effectivePurchaseCostAmount,
             }
           }
         } else if (existingQtyDec.isGreaterThan(ZERO) && Number(existing.profitSnapshot.purchaseCostAmount) > 0) {
           const derivedUnit = DecimalValue.parse(existing.profitSnapshot.purchaseCostAmount).divide(existingQtyDec)
-          effectivePurchaseCostAmount = derivedUnit.multiply(DecimalValue.parse(quantityStr)).toString(2)
+          effectivePurchaseCostAmount = derivedUnit.multiply(evaluated.warehouseOutboundQtyDec).toString(2)
+        } else if (targetOutboundQtyNum <= 0) {
+          effectivePurchaseCostAmount = '0.00'
         } else {
           const resolvedWhId = targetWhId ?? existing.targetWarehouseFolioId ?? null
           if (resolvedWhId && localProductId) {
@@ -1507,7 +1555,7 @@ export async function syncPactaFulfillmentsWithClient(
               productId: localProductId,
               currency: (saleContract!.currency ?? 'CNY') as Currency,
               taxBasis,
-              qtyOut: Number(quantityStr),
+              qtyOut: targetOutboundQtyNum,
             })
             if (mwacPreview.totalCost === null) {
               pendingQuoteCount++
@@ -1521,7 +1569,41 @@ export async function syncPactaFulfillmentsWithClient(
               productId: localProductId,
               currency: (saleContract!.currency ?? 'CNY') as Currency,
               taxBasis,
-              qtyOut: Number(quantityStr),
+              qtyOut: targetOutboundQtyNum,
+            }
+          }
+        }
+      } else if (
+        item.businessType === 'stockpile' &&
+        purchaseContract &&
+        purchaseRole === 'direct_fulfillment' &&
+        targetWhId &&
+        localProductId
+      ) {
+        // P0 #5: If an unlocked stockpile inbound execution confirms partial_receipt (e.g. 100 -> 80),
+        // adjust the inbound_stockpile warehouse pool ledger row to actual received quantity (80) and replay.
+        const hasLedgerTable = await safeCoreTableExists(client, 'public', 'warehouse_pool_cost_ledgers')
+        if (hasLedgerTable) {
+          const inLedgerRow = (
+            await client.query<{ id: string; quantity: string | number; unit_cost: string | number | null }>(
+              `select id, quantity, unit_cost
+               from public.warehouse_pool_cost_ledgers
+               where source_execution_id = $1 and event_type = 'inbound_stockpile'
+               limit 1`,
+              [existing.id],
+            )
+          ).rows[0]
+          if (inLedgerRow && Number(inLedgerRow.quantity).toFixed(3) !== warehouseInboundQtyStr) {
+            const unitCostNum = evaluated.purchaseQuote?.matched
+              ? Number(evaluated.purchaseQuote.unitPrice)
+              : inLedgerRow.unit_cost !== null && inLedgerRow.unit_cost !== undefined
+                ? Number(inLedgerRow.unit_cost)
+                : null
+            mwacExistingAction = {
+              kind: 'update_inbound',
+              ledgerId: inLedgerRow.id,
+              newQtyIn: Number(warehouseInboundQtyStr),
+              unitCost: unitCostNum !== null && Number.isFinite(unitCostNum) ? unitCostNum : null,
             }
           }
         }
@@ -1620,7 +1702,7 @@ export async function syncPactaFulfillmentsWithClient(
         && (existing.actualReceivedDate ?? null) === (item.actualReceivedDate ?? null)
         && (existing.dealId ?? null) === dealId
 
-      if (financialUnchanged && metadataUnchanged && consumedGrantIds.length === 0) {
+      if (financialUnchanged && metadataUnchanged && consumedGrantIds.length === 0 && !mwacExistingAction) {
         unchangedCount++
         executionIds.push(existing.id)
         continue
@@ -1759,35 +1841,44 @@ export async function syncPactaFulfillmentsWithClient(
       let effectiveNextSnapshot = nextSnapshot
       let targetReplayCostChanged = false
 
-      if (mwacExistingAction?.kind === 'update_ledger') {
-        const replayUpdates = await updateWarehousePoolOutboundConsumption(client, {
-          ledgerId: mwacExistingAction.ledgerId,
-          newQtyOut: mwacExistingAction.newQtyOut,
-          newTotalCost: mwacExistingAction.newTotalCost,
-          isExecutionLocked: async (downstreamExecId) => {
-            const dExec = existingById.get(downstreamExecId)
-            if (!dExec) return true
-            const dContractIds = [dExec.purchaseContractId, dExec.saleContractId].filter((id): id is string => Boolean(id))
-            if (isLockedInBatchSettlementIndex(batchSettlementLocks, dExec.id, dContractIds, dExec.executionDate)) {
-              return true
-            }
-            if (extraFinanceLocks.lockedExecutionIds.has(dExec.id)) return true
-            if (dExec.pactaFulfillmentLineId && extraFinanceLocks.lockedFulfillmentLineIds.has(dExec.pactaFulfillmentLineId)) {
-              return true
-            }
-            const dSale = dExec.saleContractId ? contractById.get(dExec.saleContractId) ?? null : null
-            const dPurchase = dExec.purchaseContractId ? contractById.get(dExec.purchaseContractId) ?? null : null
-            const dCurrency = dSale?.currency ?? dPurchase?.currency ?? execCurrency
-            return isExecutionMonthLocked(client, {
-              executionId: dExec.id,
-              dealId: dExec.dealId,
-              purchaseContractId: dExec.purchaseContractId,
-              saleContractId: dExec.saleContractId,
-              executionDate: dExec.executionDate,
-              currency: dCurrency,
-            })
-          },
-        })
+      if (mwacExistingAction?.kind === 'update_ledger' || mwacExistingAction?.kind === 'update_inbound') {
+        const isDownstreamLocked = async (downstreamExecId: string) => {
+          const dExec = existingById.get(downstreamExecId)
+          if (!dExec) return true
+          const dContractIds = [dExec.purchaseContractId, dExec.saleContractId].filter((id): id is string => Boolean(id))
+          if (isLockedInBatchSettlementIndex(batchSettlementLocks, dExec.id, dContractIds, dExec.executionDate)) {
+            return true
+          }
+          if (extraFinanceLocks.lockedExecutionIds.has(dExec.id)) return true
+          if (dExec.pactaFulfillmentLineId && extraFinanceLocks.lockedFulfillmentLineIds.has(dExec.pactaFulfillmentLineId)) {
+            return true
+          }
+          const dSale = dExec.saleContractId ? contractById.get(dExec.saleContractId) ?? null : null
+          const dPurchase = dExec.purchaseContractId ? contractById.get(dExec.purchaseContractId) ?? null : null
+          const dCurrency = dSale?.currency ?? dPurchase?.currency ?? execCurrency
+          return isExecutionMonthLocked(client, {
+            executionId: dExec.id,
+            dealId: dExec.dealId,
+            purchaseContractId: dExec.purchaseContractId,
+            saleContractId: dExec.saleContractId,
+            executionDate: dExec.executionDate,
+            currency: dCurrency,
+          })
+        }
+        const replayUpdates =
+          mwacExistingAction.kind === 'update_ledger'
+            ? await updateWarehousePoolOutboundConsumption(client, {
+                ledgerId: mwacExistingAction.ledgerId,
+                newQtyOut: mwacExistingAction.newQtyOut,
+                newTotalCost: mwacExistingAction.newTotalCost,
+                isExecutionLocked: isDownstreamLocked,
+              })
+            : await updateWarehousePoolInboundQuantity(client, {
+                ledgerId: mwacExistingAction.ledgerId,
+                newQtyIn: mwacExistingAction.newQtyIn,
+                unitCost: mwacExistingAction.unitCost,
+                isExecutionLocked: isDownstreamLocked,
+              })
         const targetUpdate = replayUpdates.find((u) => u.isTarget)
         if (targetUpdate) {
           const reconciledUnitStr = targetUpdate.unitCost.toFixed(6)

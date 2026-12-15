@@ -4,7 +4,14 @@ export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncont
 export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'rejected' | 'cancelled'
 export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
 export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
-export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'partial_return' | 'rejected' | 'received_with_variance'
+export type PactaReceiptStatus =
+  | 'pending_receipt'
+  | 'received'
+  | 'partial_receipt'
+  | 'partial_return'
+  | 'rejected'
+  | 'received_with_variance'
+export type PactaReceiptMode = 'full_receipt' | 'partial_receipt' | 'partial_return' | 'rejected'
 export type PactaReturnDisposition = 'reusable' | 'damaged_loss'
 export type PactaAllocationMode = 'single' | 'cross_contract_split'
 export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
@@ -619,6 +626,18 @@ export interface PactaOtherCostItemView {
   updatedAt: string
 }
 
+export interface PactaVarianceLinkedFreightExpense {
+  costItemId: string
+  code: string | null
+  label: string
+  payeePartyId: string | null
+  payeePartyName: string | null
+  ownEntityId: string | null
+  currency: string
+  effectiveAmount: string
+  canEdit: boolean
+}
+
 export interface PactaVarianceCandidateView {
   fulfillmentLineId: string
   executionId: string | null
@@ -631,21 +650,34 @@ export interface PactaVarianceCandidateView {
   receivedBoxQty: number
   varianceBoxQty: number
   varianceReason: string | null
+  receiptStatus?: PactaReceiptStatus
+  returnDisposition?: PactaReturnDisposition | null
   actualReceivedDate: string | null
   purchaseContractId: string | null
   purchaseContractNumber: string | null
   saleContractId: string | null
   saleContractNumber: string | null
+  dealId?: string | null
+  ownEntityId?: string | null
+  suggestedCarrierPartyId?: string | null
+  suggestedCarrierName?: string | null
+  linkedFreightExpenses?: PactaVarianceLinkedFreightExpense[]
   resolvedAmountItemId: string | null
 }
 
 export interface PactaContractAmountItemView {
   id: string
-  contractId: string
-  contractNumber: string
+  claimTargetKind?: 'contract' | 'carrier'
+  contractId: string | null
+  contractNumber: string | null
+  partyId?: string | null
+  partyName?: string | null
+  ownEntityId?: string | null
+  ownEntityName?: string | null
   dealId: string | null
   dealName: string | null
   executionId: string | null
+  fulfillmentLineId?: string | null
   amountType: string
   financialEffect: string
   amount: string
@@ -655,6 +687,7 @@ export interface PactaContractAmountItemView {
   status: string
   reason: string
   notes: string
+  evidenceDocumentId?: string | null
   createdAt: string
 }
 
@@ -879,6 +912,7 @@ export interface PactaBusinessExpenseView {
   estimatedAmount: string | null
   actualAmount: string | null
   offsetAmount: string | null
+  claimDeductionAmount?: string | null
   effectiveAmount: string | null
   scopedAllocatedTotal: string | null
   orderAllocations: PactaBusinessExpenseOrderAllocationView[]
