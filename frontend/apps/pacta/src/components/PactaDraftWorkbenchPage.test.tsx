@@ -543,13 +543,14 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     expect(container.querySelectorAll('.primary-button')).toHaveLength(1)
     expect(screen.getByRole('button', { name: '制单并导出' })).toHaveClass('primary-button')
 
-    // Warehouse quick chips filter out already-selected warehouse
+    // Old floating warehouse quick chips are removed; replaced by unified tagged combobox
     await waitFor(() => {
       expect(screen.getByLabelText('提货仓库')).toHaveValue('星双耀上海洋山港大仓')
     })
-    const pickupCandidates = screen.getByRole('group', { name: '常用提货仓' })
-    expect(within(pickupCandidates).queryByRole('button', { name: '星双耀上海洋山港大仓' })).not.toBeInTheDocument()
-    expect(within(pickupCandidates).getByRole('button', { name: '星双耀天津港保税仓' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '常用提货仓' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '常用收货仓' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开提货仓库候选项' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开收货仓库候选项' })).toBeInTheDocument()
 
     // Bidirectional ton <-> box sync updates embedded-text quota bars in real time
     const boxInput = screen.getByLabelText('发运箱数')
@@ -880,5 +881,178 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '产品和运输信息（共 2 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('京A11111')
     expect(screen.getByLabelText('第2车车号')).toHaveValue('津B22222')
+  })
+
+  it('supports editable warehouse combobox with dynamic contract/company tags, live filtering, keyboard selection, and custom free-text entry', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 8 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const pickupInput = await screen.findByLabelText('提货仓库')
+    await waitFor(() => expect(pickupInput).toHaveValue('星双耀上海洋山港大仓'))
+
+    // Open pickup warehouse combobox -> displays contract default & own stockpile tags
+    await user.click(screen.getByRole('button', { name: '展开提货仓库候选项' }))
+    const pickupListbox = await screen.findByRole('listbox', { name: '提货仓库候选项' })
+    const pickupOptions = within(pickupListbox).getAllByRole('option')
+    expect(pickupOptions[0]).toHaveTextContent('星双耀上海洋山港大仓')
+    expect(pickupOptions[0]).toHaveTextContent('合同默认')
+    expect(pickupOptions[1]).toHaveTextContent('星双耀天津港保税仓')
+    expect(pickupOptions[1]).toHaveTextContent('自有备库')
+
+    // Select another warehouse from dropdown
+    await user.click(pickupOptions[1]!)
+    expect(pickupInput).toHaveValue('星双耀天津港保税仓')
+
+    // Typing a custom non-catalog warehouse keeps user input cleanly
+    await user.clear(pickupInput)
+    await user.type(pickupInput, '临时中转冷库A区')
+    const customListbox = await screen.findByRole('listbox', { name: '提货仓库候选项' })
+    expect(within(customListbox).getByText('按当前输入使用：')).toBeInTheDocument()
+    expect(within(customListbox).getByText('临时中转冷库A区')).toBeInTheDocument()
+    // IME composing Escape must NOT close popover
+    fireEvent.keyDown(pickupInput, { key: 'Escape', isComposing: true })
+    expect(screen.getByRole('listbox', { name: '提货仓库候选项' })).toBeInTheDocument()
+    // Normal Escape closes popover while preserving typed custom warehouse
+    fireEvent.keyDown(pickupInput, { key: 'Escape', isComposing: false })
+    expect(pickupInput).toHaveValue('临时中转冷库A区')
+
+    // Open receiving warehouse combobox -> displays 合同默认 & 客户常用 tags and populates linked receiver on select
+    await user.click(screen.getByRole('button', { name: '展开收货仓库候选项' }))
+    const receivingListbox = await screen.findByRole('listbox', { name: '收货仓库候选项' })
+    const receivingOptions = within(receivingListbox).getAllByRole('option')
+    expect(receivingOptions[0]).toHaveTextContent('正新集团温州DC总仓')
+    expect(receivingOptions[0]).toHaveTextContent('合同默认')
+    expect(receivingOptions[1]).toHaveTextContent('正新集团杭州萧山分仓')
+    expect(receivingOptions[1]).toHaveTextContent('客户常用')
+
+    await user.click(receivingOptions[1]!)
+    expect(screen.getByLabelText('收货仓库')).toHaveValue('正新集团杭州萧山分仓')
+    expect(screen.getByLabelText('收货人')).toHaveValue('陈主管')
+    expect(screen.getByLabelText('收货电话')).toHaveValue('13957112233')
+  })
+
+  it('provides 今天 / 明天 / 后天 quick chips next to 发货日期 and keeps pickup & arrival date linkage intact', async () => {
+    const user = userEvent.setup()
+    const formatLocalOffset = (offsetDays: number) => {
+      const date = new Date()
+      date.setHours(12, 0, 0, 0)
+      date.setDate(date.getDate() + offsetDays)
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    }
+
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 9 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const shippingGroup = await screen.findByRole('group', { name: '快捷发货日期' })
+    const todayBtn = within(shippingGroup).getByRole('button', { name: '今天' })
+    const tomorrowBtn = within(shippingGroup).getByRole('button', { name: '明天' })
+    const dayAfterBtn = within(shippingGroup).getByRole('button', { name: '后天' })
+
+    const shippingInput = screen.getByLabelText('发货日期') as HTMLInputElement
+    const pickupInput = screen.getByLabelText('提货日期') as HTMLInputElement
+    const arrivalInput = screen.getByLabelText('到货日期') as HTMLInputElement
+
+    await user.click(todayBtn)
+    expect(shippingInput.value).toBe(formatLocalOffset(0))
+    expect(pickupInput.value).toBe(formatLocalOffset(0))
+    expect(arrivalInput.value).toBe(formatLocalOffset(1))
+    expect(todayBtn).toHaveAttribute('aria-pressed', 'true')
+
+    // Change arrival offset to +2天, then click 明天 -> keeps +2天 offset cleanly
+    await user.click(screen.getByRole('button', { name: '+2天' }))
+    expect(arrivalInput.value).toBe(formatLocalOffset(2))
+
+    await user.click(tomorrowBtn)
+    expect(shippingInput.value).toBe(formatLocalOffset(1))
+    expect(pickupInput.value).toBe(formatLocalOffset(1))
+    expect(arrivalInput.value).toBe(formatLocalOffset(3))
+    expect(tomorrowBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(todayBtn).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(dayAfterBtn)
+    expect(shippingInput.value).toBe(formatLocalOffset(2))
+    expect(arrivalInput.value).toBe(formatLocalOffset(4))
+    expect(dayAfterBtn).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('supports adding/removing tall side-by-side vehicle columns in multi-car paste mode without false collapse and syncs bidirectionally with Panel 3', async () => {
+    const user = userEvent.setup()
+    render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 10 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    const accordion = await screen.findByRole('region', { name: '自动识别' })
+    await user.click(within(accordion).getByRole('button', { name: /自动识别/ }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+
+    // Switch to 多车模式 -> renders 2 tall side-by-side columns with + 添加车辆 (2/5)
+    await user.click(within(accordion).getByRole('button', { name: '多车模式' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    const multiGrid = within(accordion).getByRole('group', { name: '多车分列粘贴区' })
+    expect(multiGrid).toHaveAttribute('data-columns', '2')
+
+    // Add 3rd column inside accordion -> stays open, updates to 3 columns
+    await user.click(within(accordion).getByRole('button', { name: '添加车辆 (2/5)' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    expect(multiGrid).toHaveAttribute('data-columns', '3')
+    expect(within(accordion).getByLabelText('第3车原文识别')).toBeInTheDocument()
+
+    // Fill all 3 columns and recognize -> syncs 3 vehicles & total tonnage/boxes into Panel 3
+    fireEvent.change(within(accordion).getByLabelText('第1车原文识别'), {
+      target: { value: '车号：豫J27921\n车型：17.5米厢式车\n司机姓名：赵德柱\n电话：13603937715\n装运数量：1000箱' },
+    })
+    fireEvent.change(within(accordion).getByLabelText('第2车原文识别'), {
+      target: { value: '车号：沪B88990\n车型：13.5米高栏\n司机姓名：王师傅\n电话：13800002222\n装运数量：1000箱' },
+    })
+    fireEvent.change(within(accordion).getByLabelText('第3车原文识别'), {
+      target: { value: '车号：浙C66552\n车型：9.6米冷藏车\n司机姓名：李师傅\n电话：13900003333\n装运数量：1000箱' },
+    })
+
+    await user.click(within(accordion).getByRole('button', { name: '识别填入' }))
+    expect(accordion).toHaveAttribute('data-open', 'false')
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 3 车）' })).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
+    expect(screen.getByLabelText('第2车车号')).toHaveValue('沪B88990')
+    expect(screen.getByLabelText('第3车车号')).toHaveValue('浙C66552')
+    expect(screen.getByText('48 吨')).toBeInTheDocument()
+    expect(screen.getByText('3,000 箱')).toBeInTheDocument()
+
+    // Re-open accordion in multi mode -> still displays 3 columns matching Panel 3
+    await user.click(within(accordion).getByRole('button', { name: /自动识别/ }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    expect(within(accordion).getByRole('group', { name: '多车分列粘贴区' })).toHaveAttribute('data-columns', '3')
+
+    // Add up to 5 columns -> hits cap cleanly without collapsing
+    await user.click(within(accordion).getByRole('button', { name: '添加车辆 (3/5)' }))
+    await user.click(within(accordion).getByRole('button', { name: '添加车辆 (4/5)' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    expect(within(accordion).getByRole('group', { name: '多车分列粘贴区' })).toHaveAttribute('data-columns', '5')
+    expect(within(accordion).getByRole('button', { name: '已达 5 车上限' })).toBeDisabled()
+
+    // Remove 5th column -> stays open, drops to 4 columns
+    await user.click(within(accordion).getByRole('button', { name: '移除第5车' }))
+    expect(accordion).toHaveAttribute('data-open', 'true')
+    expect(within(accordion).getByRole('group', { name: '多车分列粘贴区' })).toHaveAttribute('data-columns', '4')
   })
 })

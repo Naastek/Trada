@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { ChevronDown, ClipboardList, FileText } from 'lucide-react'
-import { Button, SegmentedControl } from '@trada/ui/controls'
+import { ChevronDown, ClipboardList, FileText, Plus, X } from 'lucide-react'
+import { Button, IconButton, SegmentedControl } from '@trada/ui/controls'
 import { isComposingEvent, TextAreaControl } from '@trada/ui/form'
 import {
   RAW_INPUT_EXAMPLE_PLACEHOLDER,
@@ -27,9 +27,12 @@ export function PactaPasteAccordion({
   templateCopied,
   recognitionVehicleGroups,
   visibleMultiPasteSlots,
+  maxMultiPasteSlots,
   onOpenChange,
   onRawInputChange,
   onRecognitionModeChange,
+  onAddMultiPasteSlot,
+  onRemoveMultiPasteSlot,
   onCopyTemplate,
   onRecognize,
   onClear,
@@ -41,9 +44,12 @@ export function PactaPasteAccordion({
   templateCopied: boolean
   recognitionVehicleGroups: Array<DraftVehicleGroup & { isPlaceholder: boolean }>
   visibleMultiPasteSlots: number
+  maxMultiPasteSlots: number
   onOpenChange: (open: boolean) => void
   onRawInputChange: (slotIndex: number, value: string) => void
   onRecognitionModeChange: (mode: RecognitionMode) => void
+  onAddMultiPasteSlot: () => number | null
+  onRemoveMultiPasteSlot: (vehicleOffset: number) => void
   onCopyTemplate: () => void
   onRecognize: () => void
   onClear: () => void
@@ -51,7 +57,7 @@ export function PactaPasteAccordion({
   const accordionRef = useRef<HTMLElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const singleTextareaRef = useRef<HTMLTextAreaElement>(null)
-  const firstMultiTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const multiTextareaRefs = useRef<Array<HTMLTextAreaElement | null>>([])
 
   const blurTimerRef = useRef<number | null>(null)
   const focusRafRef = useRef<number | null>(null)
@@ -83,18 +89,23 @@ export function PactaPasteAccordion({
   }, [])
 
   const focusActiveTextarea = useCallback(
-    (modeOverride?: RecognitionMode) => {
+    (modeOverride?: RecognitionMode, multiSlotOffset = 0) => {
       const targetMode = modeOverride ?? recognitionModeRef.current
+      clearBlurTimer()
       clearFocusRaf()
       focusRafRef.current = window.requestAnimationFrame(() => {
         focusRafRef.current = null
         if (!isOpenRef.current) return
         const target =
-          targetMode === 'single' ? singleTextareaRef.current : firstMultiTextareaRef.current
-        target?.focus({ preventScroll: true })
+          targetMode === 'single'
+            ? singleTextareaRef.current
+            : (multiTextareaRefs.current[multiSlotOffset] ?? multiTextareaRefs.current[0])
+        if (!target) return
+        target.focus({ preventScroll: true })
+        target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       })
     },
-    [clearFocusRaf],
+    [clearBlurTimer, clearFocusRaf],
   )
 
   const openAccordion = useCallback(
@@ -158,6 +169,10 @@ export function PactaPasteAccordion({
       ? 'applied'
       : 'idle'
   const draftExcerpt = nonEmptyRaws[0] ? nonEmptyRaws[0].replace(/\s+/g, ' ').slice(0, 32) : ''
+
+  const displayedMultiGroups = recognitionVehicleGroups.slice(0, visibleMultiPasteSlots)
+  const isAtMaxMultiSlots = visibleMultiPasteSlots >= maxMultiPasteSlots
+  const canRemoveMultiSlot = visibleMultiPasteSlots > 2
 
   return (
     <section
@@ -230,7 +245,7 @@ export function PactaPasteAccordion({
         }}
       >
         <div className="pacta-wb-paste__lead">
-          <ClipboardList aria-hidden="true" className="pacta-wb-paste__icon" size={16} />
+          <ClipboardList aria-hidden="true" className="pacta-wb-paste__icon" size={15} />
           <span className="pacta-wb-paste__title">自动识别</span>
           <span className="pacta-wb-paste__desc" role={barState === 'idle' ? undefined : 'status'}>
             {barState === 'draft' ? (
@@ -238,7 +253,7 @@ export function PactaPasteAccordion({
                 <span className="pacta-wb-paste__draft-tag">
                   未识别草稿（已保留 {totalDraftChars} 字）
                 </span>
-                <span>“{draftExcerpt}…” — 点击继续编辑</span>
+                {!isOpen ? <span>“{draftExcerpt}…” — 点击继续编辑</span> : null}
               </>
             ) : barState === 'applied' && appliedPasteReceipt ? (
               <>
@@ -264,7 +279,7 @@ export function PactaPasteAccordion({
           {!isOpen ? (
             <>
               <span className="pacta-wb-paste__mode-meta">
-                {recognitionMode === 'multi' ? '多车模式' : '单车模式'}
+                {recognitionMode === 'multi' ? `多车模式 (${visibleMultiPasteSlots}车)` : '单车模式'}
               </span>
               {barState === 'draft' ? (
                 <Button
@@ -303,7 +318,7 @@ export function PactaPasteAccordion({
               </Button>
             </>
           ) : null}
-          <ChevronDown aria-hidden="true" className="pacta-wb-paste__chevron" size={15} />
+          <ChevronDown aria-hidden="true" className="pacta-wb-paste__chevron" size={14} />
         </div>
       </div>
 
@@ -321,10 +336,31 @@ export function PactaPasteAccordion({
                 options={RECOGNITION_MODE_OPTIONS}
                 value={recognitionMode}
                 onChange={(nextMode) => {
+                  clearBlurTimer()
                   onRecognitionModeChange(nextMode)
-                  focusActiveTextarea(nextMode)
+                  focusActiveTextarea(nextMode, 0)
                 }}
               />
+              {recognitionMode === 'multi' ? (
+                <Button
+                  className="pacta-wb-btn-compact pacta-wb-btn-accent-soft"
+                  disabled={isAtMaxMultiSlots}
+                  icon={isAtMaxMultiSlots ? undefined : <Plus aria-hidden="true" size={13} />}
+                  title={isAtMaxMultiSlots ? `最多支持 ${maxMultiPasteSlots} 辆车` : '新增一列车辆粘贴区'}
+                  onClick={() => {
+                    clearBlurTimer()
+                    const nextSlotOffset = onAddMultiPasteSlot()
+                    if (nextSlotOffset !== null) {
+                      accordionRef.current?.focus({ preventScroll: true })
+                      focusActiveTextarea('multi', nextSlotOffset)
+                    }
+                  }}
+                >
+                  {isAtMaxMultiSlots
+                    ? `已达 ${maxMultiPasteSlots} 车上限`
+                    : `添加车辆 (${visibleMultiPasteSlots}/${maxMultiPasteSlots})`}
+                </Button>
+              ) : null}
             </div>
 
             <div className="pacta-wb-paste__sheet-head-right">
@@ -335,6 +371,7 @@ export function PactaPasteAccordion({
                     : 'pacta-wb-btn-compact'
                 }
                 onClick={() => {
+                  clearBlurTimer()
                   onCopyTemplate()
                   focusActiveTextarea()
                 }}
@@ -344,6 +381,7 @@ export function PactaPasteAccordion({
               <Button
                 className="pacta-wb-btn-compact pacta-wb-btn-ghost"
                 onClick={() => {
+                  clearBlurTimer()
                   onClear()
                   focusActiveTextarea()
                 }}
@@ -360,36 +398,67 @@ export function PactaPasteAccordion({
           </div>
 
           {recognitionMode === 'single' ? (
-            <div className="field pacta-wb-paste__field">
+            <div className="field pacta-wb-paste__field pacta-wb-paste__single-body">
               <TextAreaControl
                 ref={singleTextareaRef}
                 aria-label="原文识别"
-                className="pacta-wb-raw-textarea"
+                className="pacta-wb-raw-textarea pacta-wb-raw-textarea--single"
                 placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
-                rows={5}
+                rows={7}
                 value={rawInputs[0] ?? ''}
                 onChange={(event) => onRawInputChange(0, event.target.value)}
               />
             </div>
           ) : (
-            <div className="pacta-wb-paste-multi">
-              {recognitionVehicleGroups.slice(0, visibleMultiPasteSlots).map((group, vehicleOffset) => {
+            <div
+              className="pacta-wb-paste-multi"
+              data-columns={displayedMultiGroups.length}
+              role="group"
+              aria-label="多车分列粘贴区"
+            >
+              {displayedMultiGroups.map((group, vehicleOffset) => {
                 const vehicleIndex = vehicleOffset + 1
                 const primaryLineIndex = group.lineIndexes[0] ?? vehicleOffset
                 const slotValue = rawInputs[primaryLineIndex] ?? ''
                 return (
-                  <div className="pacta-wb-paste-multi__card" key={group.key}>
+                  <div className="pacta-wb-paste-multi__col" key={group.key}>
                     <div className="pacta-wb-paste-multi__head">
-                      <strong>第{vehicleIndex}车</strong>
-                      <span>{slotValue.trim() ? '已粘贴文本' : '待粘贴车辆信息'}</span>
+                      <div className="pacta-wb-paste-multi__title">
+                        <strong>第{vehicleIndex}车</strong>
+                        <span className="pacta-wb-paste-multi__status">
+                          {slotValue.trim() ? '已粘贴' : '待粘贴'}
+                        </span>
+                      </div>
+                      {vehicleOffset >= 1 ? (
+                        <IconButton
+                          className="pacta-wb-paste-multi__remove"
+                          disabled={!canRemoveMultiSlot}
+                          icon={<X aria-hidden="true" size={13} />}
+                          label={
+                            canRemoveMultiSlot
+                              ? `移除第${vehicleIndex}车`
+                              : '多车模式至少保留 2 车'
+                          }
+                          onClick={() => {
+                            if (!canRemoveMultiSlot) return
+                            clearBlurTimer()
+                            accordionRef.current?.focus({ preventScroll: true })
+                            onRemoveMultiPasteSlot(vehicleOffset)
+                            const fallbackOffset = Math.max(0, Math.min(vehicleOffset - 1, visibleMultiPasteSlots - 2))
+                            focusActiveTextarea('multi', fallbackOffset)
+                          }}
+                        />
+                      ) : null}
                     </div>
                     <div className="field pacta-wb-paste__field">
                       <TextAreaControl
-                        ref={vehicleOffset === 0 ? firstMultiTextareaRef : undefined}
+                        ref={(node) => {
+                          multiTextareaRefs.current[vehicleOffset] = node
+                        }}
                         aria-label={`第${vehicleIndex}车原文识别`}
-                        className="pacta-wb-raw-textarea"
-                        placeholder={`粘贴第${vehicleIndex}车车号、车型、数量、司机、电话与身份证...`}
-                        rows={4}
+                        className="pacta-wb-raw-textarea pacta-wb-raw-textarea--tall"
+                        placeholder={`粘贴第${vehicleIndex}车微信派车信息…\n车号：\n车型：\n产品：\n装运数量：\n司机姓名：\n电话：\n身份证：`}
+                        rows={11}
                         value={slotValue}
                         onChange={(event) => onRawInputChange(primaryLineIndex, event.target.value)}
                       />
@@ -402,7 +471,9 @@ export function PactaPasteAccordion({
 
           <div className="pacta-wb-paste__sheet-footer">
             <span className="pacta-wb-paste__footer-hint">
-              点击面板外部自动折叠，未识别草稿自动保留不丢失；支持微信多车原文自动拆分
+              {recognitionMode === 'multi'
+                ? '一列对应一辆车，识别填入后自动同步下方车辆明细与合计发运量'
+                : '点击面板外部自动折叠，未识别草稿自动保留不丢失；支持微信多车原文自动拆分'}
             </span>
             <div className="pacta-wb-paste__footer-actions">
               <Button
