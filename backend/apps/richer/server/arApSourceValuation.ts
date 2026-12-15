@@ -240,6 +240,51 @@ interface ExecutionRow {
   pacta_purchase_received_box_qty: string | number | null
 }
 
+function resolveExecutionSplitBoxQty(
+  siblings: ExecutionRow[],
+  targetExec: ExecutionRow,
+  liveParentRaw: string | number | null | undefined,
+  readStored: (row: ExecutionRow) => string | number | null | undefined,
+): DecimalValue | null {
+  if (siblings.length <= 1) {
+    return parseOptionalDec(liveParentRaw ?? readStored(targetExec), { nonNegative: true })
+  }
+  const liveParent = parseOptionalDec(liveParentRaw, { nonNegative: true })
+  if (liveParent === null) {
+    return null
+  }
+  const storedList = siblings.map((s) => parseOptionalDec(readStored(s), { nonNegative: true }))
+  if (storedList.every((v): v is DecimalValue => v !== null)) {
+    const storedSumUnits = storedList.reduce((acc, v) => acc + v.units, 0n)
+    if (storedSumUnits === liveParent.units) {
+      const idx = siblings.findIndex((s) => s.id === targetExec.id)
+      return idx >= 0 ? storedList[idx]! : null
+    }
+  }
+  // Live parent quantity changed since last sync: distribute across sibling executions with exact sum conservation.
+  const sorted = [...siblings].sort((a, b) => a.id.localeCompare(b.id))
+  const weights = sorted.map((s) => {
+    const w =
+      parseOptionalDec(s.pickup_quantity ?? s.ordered_quantity ?? s.quantity, { nonNegative: true })?.units ?? 0n
+    return w > 0n ? w : 1n
+  })
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0n)
+  if (totalWeight <= 0n) return DecimalValue.fromUnits(0n)
+  let allocated = 0n
+  for (let i = 0; i < sorted.length; i++) {
+    const row = sorted[i]!
+    const shareUnits =
+      i === sorted.length - 1
+        ? liveParent.units - allocated
+        : (liveParent.units * weights[i]!) / totalWeight
+    allocated += shareUnits
+    if (row.id === targetExec.id) {
+      return DecimalValue.fromUnits(shareUnits)
+    }
+  }
+  return null
+}
+
 function evaluateExecutionSide(input: {
   exec: ExecutionRow
   direction: ArApDirection
@@ -249,8 +294,9 @@ function evaluateExecutionSide(input: {
   interval: PriceIntervalRow | null
   revision: ContractRevisionPricingRow | null
   legacyConflictPeriodId: string | null
+  splitSiblings: ExecutionRow[]
 }): BillableSourceValuation {
-  const { exec, direction, contract, contractLine, basis, interval, revision, legacyConflictPeriodId } = input
+  const { exec, direction, contract, contractLine, basis, interval, revision, legacyConflictPeriodId, splitSiblings } = input
   const sourceType: ArApSourceType = direction === 'receivable' ? 'execution_sale' : 'execution_purchase'
 
   const ownEntityId = revision?.own_entity_id ?? contract.own_entity_id ?? null
@@ -343,7 +389,12 @@ function evaluateExecutionSide(input: {
           valuationNote: '销售单尚在途未签收，缺少客户实收确认依据，暂不生成确认应收金额',
         }
       }
-      confirmedBoxQty = parseOptionalDec(liveReceivedRaw, { nonNegative: true })
+      confirmedBoxQty = resolveExecutionSplitBoxQty(
+        splitSiblings,
+        exec,
+        liveReceivedRaw,
+        (row) => row.received_quantity,
+      )
     } else {
       confirmedBoxQty = parseOptionalDec(exec.received_quantity ?? exec.quantity, { nonNegative: true })
     }
@@ -356,8 +407,18 @@ function evaluateExecutionSide(input: {
       const liveReceivedRaw = hasLivePactaReceipt
         ? exec.pacta_purchase_received_box_qty ?? exec.pacta_received_box_qty ?? exec.received_quantity
         : exec.received_quantity
-      const pickupQty = parseOptionalDec(livePickupRaw, { nonNegative: true })
-      const receivedQty = parseOptionalDec(liveReceivedRaw, { nonNegative: true })
+      const pickupQty = resolveExecutionSplitBoxQty(
+        splitSiblings,
+        exec,
+        livePickupRaw,
+        (row) => row.pickup_quantity ?? row.ordered_quantity,
+      )
+      const receivedQty = resolveExecutionSplitBoxQty(
+        splitSiblings,
+        exec,
+        liveReceivedRaw,
+        (row) => row.received_quantity,
+      )
       const purchaseBasis = contract.quota_deduction_basis ?? 'auto_direction'
 
       const isDamagedLoss =
@@ -721,6 +782,29 @@ export async function loadBillableSourceValuations(
       return null
     }
 
+    // P0 #6: Group executions sharing a parent sale/purchase allocation (MxN splits: 1-purchase-N-sales or N-purchases-1-sale)
+    // so each execution is valued strictly on its split share, NEVER doubling parent allocation/line totals!
+    const saleSplitSiblingsByKey = new Map<string, ExecutionRow[]>()
+    const purchaseSplitSiblingsByKey = new Map<string, ExecutionRow[]>()
+    for (const row of execRows) {
+      if (row.sale_contract_id && row.pacta_fulfillment_line_id) {
+        const sKey = row.pacta_sale_allocation_id
+          ? `sa:${row.pacta_sale_allocation_id}`
+          : `fl-s:${row.pacta_fulfillment_line_id}`
+        const list = saleSplitSiblingsByKey.get(sKey) ?? []
+        list.push(row)
+        saleSplitSiblingsByKey.set(sKey, list)
+      }
+      if (row.purchase_contract_id && row.pacta_fulfillment_line_id) {
+        const pKey = row.pacta_purchase_allocation_id
+          ? `pa:${row.pacta_purchase_allocation_id}`
+          : `fl-p:${row.pacta_fulfillment_line_id}`
+        const list = purchaseSplitSiblingsByKey.get(pKey) ?? []
+        list.push(row)
+        purchaseSplitSiblingsByKey.set(pKey, list)
+      }
+    }
+
     for (const exec of execRows) {
       if (filter.sourceIds && !filter.sourceIds.includes(exec.id)) continue
       const execDateStr = toDateStr(exec.execution_date)
@@ -741,6 +825,11 @@ export async function loadBillableSourceValuations(
               : null
           const saleRevisionId =
             exec.sale_contract_revision_id ?? saleInterval?.contract_revision_id ?? saleBasis?.contract_revision_id ?? null
+          const saleSplitKey = exec.pacta_fulfillment_line_id
+            ? exec.pacta_sale_allocation_id
+              ? `sa:${exec.pacta_sale_allocation_id}`
+              : `fl-s:${exec.pacta_fulfillment_line_id}`
+            : null
           const val = evaluateExecutionSide({
             exec,
             direction: 'receivable',
@@ -750,6 +839,7 @@ export async function loadBillableSourceValuations(
             interval: saleInterval,
             revision: saleRevisionId ? revisionMap.get(saleRevisionId) ?? null : null,
             legacyConflictPeriodId: findLegacyPeriodConflict(exec.id, saleContract.contract_id, 'receivable', execDateStr),
+            splitSiblings: saleSplitKey ? (saleSplitSiblingsByKey.get(saleSplitKey) ?? [exec]) : [exec],
           })
           results.push(val)
         }
@@ -776,6 +866,11 @@ export async function loadBillableSourceValuations(
             purchaseInterval?.contract_revision_id ??
             purchaseBasis?.contract_revision_id ??
             null
+          const purchaseSplitKey = exec.pacta_fulfillment_line_id
+            ? exec.pacta_purchase_allocation_id
+              ? `pa:${exec.pacta_purchase_allocation_id}`
+              : `fl-p:${exec.pacta_fulfillment_line_id}`
+            : null
           const val = evaluateExecutionSide({
             exec,
             direction: 'payable',
@@ -785,6 +880,7 @@ export async function loadBillableSourceValuations(
             interval: purchaseInterval,
             revision: purchaseRevisionId ? revisionMap.get(purchaseRevisionId) ?? null : null,
             legacyConflictPeriodId: findLegacyPeriodConflict(exec.id, purchaseContract.contract_id, 'payable', execDateStr),
+            splitSiblings: purchaseSplitKey ? (purchaseSplitSiblingsByKey.get(purchaseSplitKey) ?? [exec]) : [exec],
           })
           results.push(val)
         }

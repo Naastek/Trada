@@ -607,7 +607,11 @@ export function buildReportingAnalytics(
   for (const ctx of otherCosts) {
     if (ctx.deal && !dealLookup.has(ctx.deal.id)) dealLookup.set(ctx.deal.id, ctx.deal)
   }
+  for (const ctx of contractAmounts) {
+    if (ctx.deal && !dealLookup.has(ctx.deal.id)) dealLookup.set(ctx.deal.id, ctx.deal)
+  }
 
+  const execTrendKeyById = new Map<string, string>()
   for (const context of contexts) {
     if (!fallbackExecMonthById.has(context.execution.id)) {
       fallbackExecMonthById.set(context.execution.id, context.execution.executionDate.slice(0, 7))
@@ -623,7 +627,49 @@ export function buildReportingAnalytics(
       cashBuckets.set(cashKey, [...(cashBuckets.get(cashKey) ?? []), context])
     }
     const trendKey = `${context.execution.executionDate}\u0000${context.currency}\u0000${context.quantityUnit}`
+    execTrendKeyById.set(context.execution.id, trendKey)
     trendBuckets.set(trendKey, [...(trendBuckets.get(trendKey) ?? []), context])
+  }
+
+  const signedContractAmountImpact = (item: ContractAmountItem): DecimalValue => {
+    const raw = DecimalValue.parse(item.amount)
+    return item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable'
+      ? raw
+      : raw.multiply(DecimalValue.parse('-1'))
+  }
+  const contractAmountImpactByDealCurrency = new Map<string, DecimalValue>()
+  const contractAmountImpactByTrendKey = new Map<string, DecimalValue>()
+  const orphanTrendImpacts = new Map<string, { date: string; currency: Currency; impact: DecimalValue }>()
+  for (const ctx of contractAmounts) {
+    const impact = signedContractAmountImpact(ctx.item)
+    if (impact.isZero()) continue
+    const resolvedDealId =
+      ctx.deal?.id ??
+      ctx.item.dealId ??
+      (ctx.item.executionId ? fallbackExecDealIdById.get(ctx.item.executionId) : undefined) ??
+      null
+    if (resolvedDealId) {
+      const key = `${resolvedDealId}\u0000${ctx.item.currency}`
+      const prev = contractAmountImpactByDealCurrency.get(key)
+      contractAmountImpactByDealCurrency.set(key, prev ? prev.add(impact) : impact)
+    }
+    const linkedTrendKey = ctx.item.executionId ? execTrendKeyById.get(ctx.item.executionId) : undefined
+    const matchedDateTrendKey =
+      linkedTrendKey ??
+      [...trendBuckets.keys()].find((k) => k.startsWith(`${ctx.item.occurredOn}\u0000${ctx.item.currency}\u0000`))
+    if (matchedDateTrendKey) {
+      const prev = contractAmountImpactByTrendKey.get(matchedDateTrendKey)
+      contractAmountImpactByTrendKey.set(matchedDateTrendKey, prev ? prev.add(impact) : impact)
+    } else {
+      const oKey = `${ctx.item.occurredOn}\u0000${ctx.item.currency}`
+      const prev = orphanTrendImpacts.get(oKey)
+      orphanTrendImpacts.set(
+        oKey,
+        prev
+          ? { ...prev, impact: prev.impact.add(impact) }
+          : { date: ctx.item.occurredOn, currency: ctx.item.currency, impact },
+      )
+    }
   }
 
   const adjSummary = summarizeReportingOtherCostAdjustments(otherCosts, {
@@ -655,6 +701,9 @@ export function buildReportingAnalytics(
       : DecimalValue.parse('0')
     const crossMonthDeltaTotal = shouldApplyDealLevel
       ? (adjSummary.crossMonthDeltaByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
+      : DecimalValue.parse('0')
+    const dealContractAmountImpact = shouldApplyDealLevel
+      ? (contractAmountImpactByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0'))
       : DecimalValue.parse('0')
 
     // Policy A-2: Foreign-currency costs are strictly isolated and returned side-by-side (never FX-guessed)
@@ -688,6 +737,7 @@ export function buildReportingAnalytics(
       .add(relationshipCosts)
       .add(crossMonthDeltaTotal)
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
+      .add(dealContractAmountImpact)
       .subtract(relationshipCosts)
       .subtract(crossMonthDeltaTotal)
     const marginRate = marginRateAmount(margin, revenue)
@@ -751,10 +801,17 @@ export function buildReportingAnalytics(
     }
   })
 
-  // Hard Constraint #2: Emit adjustment-only portfolio rows for deals that have cross-month cost deltas
-  // in the queried month even when that deal has ZERO new executions in that month!
-  for (const [dealCurrencyKey, crossMonthDeltaTotal] of adjSummary.crossMonthDeltaByDealCurrency.entries()) {
-    if (appliedDealCurrencyCosts.has(dealCurrencyKey) || crossMonthDeltaTotal.isZero()) continue
+  // Hard Constraint #2 & P0 #9: Emit adjustment-only portfolio rows for deals that have cross-month cost deltas
+  // or contract-amount / carrier-claim adjustments in the queried period even when that deal has ZERO new executions!
+  const pendingAdjustmentKeys = new Set<string>([
+    ...adjSummary.crossMonthDeltaByDealCurrency.keys(),
+    ...contractAmountImpactByDealCurrency.keys(),
+  ])
+  for (const dealCurrencyKey of pendingAdjustmentKeys) {
+    if (appliedDealCurrencyCosts.has(dealCurrencyKey)) continue
+    const crossMonthDeltaTotal = adjSummary.crossMonthDeltaByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
+    const dealContractAmountImpact = contractAmountImpactByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
+    if (crossMonthDeltaTotal.isZero() && dealContractAmountImpact.isZero()) continue
     const [dealId, currencyStr] = dealCurrencyKey.split('\u0000')
     const deal = dealId ? dealLookup.get(dealId) : undefined
     if (!deal) continue
@@ -762,7 +819,7 @@ export function buildReportingAnalytics(
     const relationshipCosts = adjSummary.contractOnlyByDealCurrency.get(dealCurrencyKey) ?? DecimalValue.parse('0')
     appliedDealCurrencyCosts.add(dealCurrencyKey)
     const direct = relationshipCosts.add(crossMonthDeltaTotal)
-    const margin = DecimalValue.parse('0').subtract(direct)
+    const margin = dealContractAmountImpact.subtract(direct)
     portfolio.push({
       dealId: deal.id,
       code: deal.code,
@@ -784,32 +841,43 @@ export function buildReportingAnalytics(
       contributionMarginAmount: margin.toString(2),
       marginRate: '0.00',
       unitMargin: '0.00',
-      crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2),
+      ...(!crossMonthDeltaTotal.isZero() ? { crossMonthCostAdjustmentAmount: crossMonthDeltaTotal.toString(2) } : {}),
       health: classifyBusinessHealth(margin.toString(2), null),
       cashOccupation: {
         currency: rowCurrency,
         peakAmount: null,
         peakDate: null,
         coverage: 'unavailable' as const,
-        warnings: ['本月仅含跨月业务费用调整，无新增执行现金流'],
+        warnings: ['本月仅含业务费用或赔款调整，无新增执行现金流'],
       },
     })
   }
 
   portfolio.sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
-  const marginTrend: MarginTrendPoint[] = [...trendBuckets.values()].map(rows => {
-    const quantity = sum(rows.map(({ execution }) => execution.quantity))
-    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
-    return {
-      date: rows[0]!.execution.executionDate,
-      currency: rows[0]!.currency,
-      quantityUnit: rows[0]!.quantityUnit,
-      quantity: quantity.toString(3),
-      contributionMarginAmount: margin.toString(2),
-      unitMargin: ratioAmount(margin, quantity),
-    }
-  }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
+  const marginTrend: MarginTrendPoint[] = [
+    ...[...trendBuckets.entries()].map(([trendKey, rows]) => {
+      const quantity = sum(rows.map(({ execution }) => execution.quantity))
+      const adjustmentImpact = contractAmountImpactByTrendKey.get(trendKey) ?? DecimalValue.parse('0')
+      const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).add(adjustmentImpact)
+      return {
+        date: rows[0]!.execution.executionDate,
+        currency: rows[0]!.currency,
+        quantityUnit: rows[0]!.quantityUnit,
+        quantity: quantity.toString(3),
+        contributionMarginAmount: margin.toString(2),
+        unitMargin: ratioAmount(margin, quantity),
+      }
+    }),
+    ...[...orphanTrendImpacts.values()].map(({ date, currency, impact }) => ({
+      date,
+      currency,
+      quantityUnit: '件',
+      quantity: '0.000',
+      contributionMarginAmount: impact.toString(2),
+      unitMargin: ratioAmount(impact, DecimalValue.parse('0')),
+    })),
+  ].sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
   return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, contractAmounts, otherCosts, freightOrders) }
 }

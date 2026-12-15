@@ -5,6 +5,7 @@ import {
   formatFenToMoney,
   inspectBusinessCostClosedPeriod,
   inspectBusinessCostFinanceLock,
+  isExecutionMonthLocked,
   listContractFulfillmentSummaries,
   parseMoneyToFen,
   summarizeBusinessCostEntries,
@@ -210,6 +211,7 @@ export interface PactaContractAmountItemView {
   status: string
   reason: string
   notes: string
+  evidenceDocumentId: string | null
   createdAt: string
 }
 
@@ -1998,6 +2000,7 @@ export class PactaBusinessStore {
       const caiCols = await safeCoreTableColumns(this.pool, 'public', 'contract_amount_items')
       const hasCarrierCols = caiCols.has('party_id') && caiCols.has('own_entity_id') && caiCols.has('deal_id')
       const hasLineCol = caiCols.has('fulfillment_line_id')
+      const hasEvidenceCol = caiCols.has('evidence_document_id')
       const hasDeleted = caiCols.has('deleted_at')
       const hasParties = await tableExists(this.pool, 'parties')
       const hasOwnEntities = await tableExists(this.pool, 'own_entities')
@@ -2026,6 +2029,7 @@ export class PactaBusinessStore {
           status: string
           reason: string
           notes: string
+          evidence_document_id: string | null
           created_by_auth_user_id: string | null
           created_at: Date | string
         }
@@ -2053,6 +2057,7 @@ export class PactaBusinessStore {
                 cai.status,
                 cai.reason,
                 cai.notes,
+                ${hasEvidenceCol ? 'cai.evidence_document_id' : 'NULL::text'} AS evidence_document_id,
                 cai.created_by_auth_user_id,
                 cai.created_at
          FROM contract_amount_items cai
@@ -2099,16 +2104,19 @@ export class PactaBusinessStore {
           status: row.status,
           reason: row.reason,
           notes: row.notes ?? '',
+          evidenceDocumentId: row.evidence_document_id ?? null,
           createdAt: toIso(row.created_at),
         })
       }
     }
 
-    // Index company-borne freight/logistics expenses per fulfillmentLineId and dispatchBatchId
+    // Index strictly company-borne freight expenses per fulfillmentLineId (line-scoped) and batch-level (unallocated line)
     const freightByLineId = new Map<string, PactaVarianceLinkedFreightExpense[]>()
     const freightByBatchId = new Map<string, PactaVarianceLinkedFreightExpense[]>()
     for (const exp of expensesWorkspace.items) {
-      if (exp.borneBy !== 'company' || exp.isScopeTruncated || exp.effectiveAmount === null) continue
+      if (exp.costType !== 'freight' || exp.borneBy !== 'company' || exp.isScopeTruncated || exp.effectiveAmount === null) {
+        continue
+      }
       const summary: PactaVarianceLinkedFreightExpense = {
         costItemId: exp.id,
         code: exp.code,
@@ -2125,8 +2133,7 @@ export class PactaBusinessStore {
           const list = freightByLineId.get(alloc.fulfillmentLineId) ?? []
           if (!list.some((x) => x.costItemId === summary.costItemId)) list.push(summary)
           freightByLineId.set(alloc.fulfillmentLineId, list)
-        }
-        if (alloc.dispatchBatchId) {
+        } else if (alloc.dispatchBatchId) {
           const list = freightByBatchId.get(alloc.dispatchBatchId) ?? []
           if (!list.some((x) => x.costItemId === summary.costItemId)) list.push(summary)
           freightByBatchId.set(alloc.dispatchBatchId, list)
@@ -2250,8 +2257,12 @@ export class PactaBusinessStore {
       status?: string
       reason: string
       notes?: string
+      evidenceDocumentId?: string | null
     },
   ): Promise<PactaContractAmountItemView> {
+    if (!hasPactaPermission(actor, 'pacta.contracts.write')) {
+      throw new HttpError(403, '没有登记货损与扣款的权限')
+    }
     if (!(await tableExists(this.pool, 'contract_amount_items'))) {
       throw new HttpError(503, '合同差额核心数据表尚未初始化')
     }
@@ -2266,44 +2277,134 @@ export class PactaBusinessStore {
     }
     if (!VALID_AMOUNT_TYPES.has(input.amountType)) throw new HttpError(400, '差额/赔付类型无效')
     if (!VALID_AMOUNT_EFFECTS.has(input.financialEffect)) throw new HttpError(400, '财务影响方向无效')
+    if (isCarrierClaim && input.financialEffect !== 'increase_receivable') {
+      throw new HttpError(400, '向物流承运商索赔仅允许「增加应收 / 追偿流入」方向，禁止反向应付')
+    }
     const amount = requirePositiveDecimal(input.amount, '金额')
-    const currency = input.currency && VALID_CURRENCIES.has(input.currency) ? input.currency : 'CNY'
+    const rawCurrency =
+      input.currency !== undefined && input.currency !== null ? String(input.currency).trim().toUpperCase() : ''
+    if (rawCurrency && !VALID_CURRENCIES.has(rawCurrency)) {
+      throw new HttpError(400, '币种无效，仅支持 CNY/USD/HKD/EUR')
+    }
+    const currency = rawCurrency || 'CNY'
     const occurredOn = requireDate(input.occurredOn, '发生日期')
     const expectedPaymentDate = optionalDate(input.expectedPaymentDate, '预计收付日')
+    if (input.status !== undefined && input.status !== null && String(input.status).trim() !== '' && !VALID_AMOUNT_STATUSES.has(String(input.status).trim())) {
+      throw new HttpError(400, '状态无效')
+    }
     const status = input.status && VALID_AMOUNT_STATUSES.has(input.status) ? input.status : 'expected'
     const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
     if (!reason || reason.length > 500) throw new HttpError(400, '请填写货损或差额原因（1~500字）')
     const notes = (input.notes ?? '').trim().slice(0, 500)
+    const evidenceDocumentId =
+      typeof input.evidenceDocumentId === 'string' && input.evidenceDocumentId.trim()
+        ? input.evidenceDocumentId.trim()
+        : null
 
+    const richerToFolioGroupMap = await this.loadCustomerGroupFolioIdMap()
     const id = randomUUID()
     await this.store.withTransaction(async (client) => {
       const execId = input.executionId?.trim() || null
-      const fulfillmentLineId = input.fulfillmentLineId?.trim() || null
+      let fulfillmentLineId = input.fulfillmentLineId?.trim() || null
+      const itemCols = await safeCoreTableColumns(client, 'public', 'contract_amount_items')
+
+      if (evidenceDocumentId && (await safeCoreTableExists(client, 'public', 'documents'))) {
+        const docExists = await client.query('SELECT 1 FROM documents WHERE id = $1 LIMIT 1', [evidenceDocumentId])
+        if (!docExists.rowCount) {
+          throw new HttpError(400, '所选凭证文档不存在')
+        }
+      }
+
+      // Pre-write IDOR & financial lock checks for target fulfillmentLineId
+      if (fulfillmentLineId) {
+        const lineRow = (
+          await client.query<QueryResultRow & { id: string; customer_group_id: string | null }>(
+            `SELECT fl.id, db.customer_group_id
+             FROM pacta.fulfillment_lines fl
+             JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             WHERE fl.id = $1`,
+            [fulfillmentLineId],
+          )
+        ).rows[0]
+        if (!lineRow) throw new HttpError(404, '关联履约订单行不存在')
+        if (!this.store.canActorAccessCustomerGroup(actor, lineRow.customer_group_id)) {
+          throw new HttpError(403, '无权操作该客户集团的订单货损记录')
+        }
+        await this.store.assertLineNotFinanciallyLocked(client, fulfillmentLineId)
+      }
+
+      // Pre-write IDOR & financial lock checks for target executionId
+      let execDealId: string | null = null
+      let execOwnEntityId: string | null = null
+      if (execId && (await safeCoreTableExists(client, 'public', 'executions'))) {
+        const execCols = await safeCoreTableColumns(client, 'public', 'executions')
+        const execMeta = (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              deal_id: string | null
+              purchase_contract_id: string | null
+              sale_contract_id: string | null
+              pacta_fulfillment_line_id: string | null
+              execution_date: string | Date | null
+              currency: string | null
+              own_entity_id: string | null
+              deal_customer_group_id: string | null
+              line_customer_group_id: string | null
+            }
+          >(
+            `SELECT e.id, e.deal_id,
+                    ${execCols.has('purchase_contract_id') ? 'e.purchase_contract_id' : 'NULL::text AS purchase_contract_id'},
+                    ${execCols.has('sale_contract_id') ? 'e.sale_contract_id' : 'NULL::text AS sale_contract_id'},
+                    ${execCols.has('pacta_fulfillment_line_id') ? 'e.pacta_fulfillment_line_id' : 'NULL::text AS pacta_fulfillment_line_id'},
+                    ${execCols.has('execution_date') ? 'e.execution_date' : 'NULL::date AS execution_date'},
+                    COALESCE(sc.currency, pc.currency, $2) AS currency,
+                    COALESCE(sc.own_entity_id, pc.own_entity_id) AS own_entity_id,
+                    td.customer_group_id AS deal_customer_group_id,
+                    db.customer_group_id AS line_customer_group_id
+             FROM executions e
+             LEFT JOIN legal_contracts sc ON sc.id = ${execCols.has('sale_contract_id') ? 'e.sale_contract_id' : 'NULL'}
+             LEFT JOIN legal_contracts pc ON pc.id = ${execCols.has('purchase_contract_id') ? 'e.purchase_contract_id' : 'NULL'}
+             LEFT JOIN trade_deals td ON td.id = e.deal_id
+             LEFT JOIN pacta.fulfillment_lines fl ON fl.id = ${execCols.has('pacta_fulfillment_line_id') ? 'e.pacta_fulfillment_line_id' : 'NULL'}
+             LEFT JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             WHERE e.id = $1`,
+            [execId, currency],
+          )
+        ).rows[0]
+        if (!execMeta) throw new HttpError(404, '关联执行记录不存在')
+        const effectiveExecGroup =
+          execMeta.line_customer_group_id ?? toFolioCustomerGroupId(execMeta.deal_customer_group_id, richerToFolioGroupMap)
+        if (!this.store.canActorAccessCustomerGroup(actor, effectiveExecGroup)) {
+          throw new HttpError(403, '无权操作该客户集团的执行货损记录')
+        }
+        if (!fulfillmentLineId && execMeta.pacta_fulfillment_line_id) {
+          fulfillmentLineId = execMeta.pacta_fulfillment_line_id
+          await this.store.assertLineNotFinanciallyLocked(client, fulfillmentLineId)
+        }
+        const execDateStr = toDateOnly(execMeta.execution_date) ?? occurredOn
+        const execLocked = await isExecutionMonthLocked(client, {
+          executionId: execMeta.id,
+          dealId: execMeta.deal_id,
+          purchaseContractId: execMeta.purchase_contract_id,
+          saleContractId: execMeta.sale_contract_id,
+          executionDate: execDateStr,
+          currency: execMeta.currency ?? currency,
+        })
+        if (execLocked) {
+          throw new HttpError(409, '该执行记录已进入财务对账、结算确认或月度利润核实锁定，禁止新增货损/差额记录')
+        }
+        execDealId = execMeta.deal_id
+        execOwnEntityId = execMeta.own_entity_id
+      }
 
       if (isCarrierClaim) {
         const resolvedPartyId = await resolvePayeePartyId(client, input.partyId)
         if (!resolvedPartyId) throw new HttpError(400, '所选物流承运商不存在')
 
         let resolvedOwnEntityId = await resolveOwnEntityId(client, input.ownEntityId)
-        let resolvedDealId = input.dealId?.trim() || null
-
-        // Auto-derive own_entity_id / deal_id from linked execution or fulfillment line contracts when omitted
-        if ((!resolvedOwnEntityId || !resolvedDealId) && execId && (await safeCoreTableExists(client, 'public', 'executions'))) {
-          const execMeta = (
-            await client
-              .query<QueryResultRow & { deal_id: string | null; own_entity_id: string | null }>(
-                `SELECT e.deal_id, COALESCE(sc.own_entity_id, pc.own_entity_id) AS own_entity_id
-                 FROM executions e
-                 LEFT JOIN legal_contracts sc ON sc.id = e.sale_contract_id
-                 LEFT JOIN legal_contracts pc ON pc.id = e.purchase_contract_id
-                 WHERE e.id = $1`,
-                [execId],
-              )
-              .catch(() => ({ rows: [] as Array<QueryResultRow & { deal_id: string | null; own_entity_id: string | null }> }))
-          ).rows[0]
-          if (!resolvedDealId && execMeta?.deal_id) resolvedDealId = execMeta.deal_id
-          if (!resolvedOwnEntityId && execMeta?.own_entity_id) resolvedOwnEntityId = execMeta.own_entity_id
-        }
+        let resolvedDealId = input.dealId?.trim() || execDealId || null
+        if (!resolvedOwnEntityId && execOwnEntityId) resolvedOwnEntityId = execOwnEntityId
 
         if ((!resolvedOwnEntityId || !resolvedDealId) && fulfillmentLineId) {
           const lineContractMeta = (
@@ -2323,8 +2424,37 @@ export class PactaBusinessStore {
           if (!resolvedOwnEntityId && lineContractMeta?.own_entity_id) resolvedOwnEntityId = lineContractMeta.own_entity_id
         }
 
+        // Pre-write IDOR check on resolvedDealId (and block unattached global writes for scoped non-admin users)
+        if (resolvedDealId && (await safeCoreTableExists(client, 'public', 'trade_deals'))) {
+          const dealRow = (
+            await client.query<QueryResultRow & { id: string; customer_group_id: string | null }>(
+              'SELECT id, customer_group_id FROM trade_deals WHERE id = $1',
+              [resolvedDealId],
+            )
+          ).rows[0]
+          if (!dealRow) throw new HttpError(404, '关联业务不存在')
+          const folioGroupId = toFolioCustomerGroupId(dealRow.customer_group_id, richerToFolioGroupMap)
+          if (!this.store.canActorAccessCustomerGroup(actor, folioGroupId)) {
+            throw new HttpError(403, '无权向该客户集团业务登记物流索赔')
+          }
+        } else if (!fulfillmentLineId && !execId && !this.store.canActorAccessCustomerGroup(actor, null)) {
+          throw new HttpError(403, '受限客户集团账号登记物流索赔时必须关联本人管辖范围内的订单或业务')
+        }
+
         if (!resolvedOwnEntityId) {
           throw new HttpError(400, '向物流承运商索赔时必须明确我方收款主体')
+        }
+
+        const closedLock = await inspectBusinessCostClosedPeriod(client, {
+          occurredOn,
+          currency,
+          ownEntityId: resolvedOwnEntityId,
+          payeePartyId: resolvedPartyId,
+          dealIds: resolvedDealId ? [resolvedDealId] : [],
+          contractIds: [],
+        })
+        if (closedLock.locked) {
+          throw new HttpError(409, closedLock.reason ?? '发生日期所属业务月份已核实关账，禁止新增物流赔款')
         }
 
         await client.query(
@@ -2332,58 +2462,162 @@ export class PactaBusinessStore {
              id, contract_id, party_id, own_entity_id, deal_id, fulfillment_line_id,
              execution_id, amount_type, financial_effect,
              amount, currency, occurred_on, expected_payment_date, status,
-             reason, notes, created_by_auth_user_id
-           ) VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-          [
-            id,
-            resolvedPartyId,
-            resolvedOwnEntityId,
-            resolvedDealId,
-            fulfillmentLineId,
-            execId,
-            input.amountType,
-            input.financialEffect,
-            round2(amount),
-            currency,
-            occurredOn,
-            expectedPaymentDate,
-            status,
-            reason,
-            notes,
-            actor.authUserId,
-          ],
+             reason, notes${itemCols.has('evidence_document_id') ? ', evidence_document_id' : ''}, created_by_auth_user_id
+           ) VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15${itemCols.has('evidence_document_id') ? ', $16, $17' : ', $16'})`,
+          itemCols.has('evidence_document_id')
+            ? [
+                id,
+                resolvedPartyId,
+                resolvedOwnEntityId,
+                resolvedDealId,
+                fulfillmentLineId,
+                execId,
+                input.amountType,
+                input.financialEffect,
+                round2(amount),
+                currency,
+                occurredOn,
+                expectedPaymentDate,
+                status,
+                reason,
+                notes,
+                evidenceDocumentId,
+                actor.authUserId,
+              ]
+            : [
+                id,
+                resolvedPartyId,
+                resolvedOwnEntityId,
+                resolvedDealId,
+                fulfillmentLineId,
+                execId,
+                input.amountType,
+                input.financialEffect,
+                round2(amount),
+                currency,
+                occurredOn,
+                expectedPaymentDate,
+                status,
+                reason,
+                notes,
+                actor.authUserId,
+              ],
         )
       } else {
-        const lc = await ensureRicherLegalContractRow(client, input.contractId!.trim(), actor.authUserId)
+        const rawContractId = input.contractId!.trim()
+        // Pre-write IDOR check on target contract BEFORE creating/mutating legal_contracts or contract_amount_items
+        const contractScopeRow = (
+          await client
+            .query<
+              QueryResultRow & {
+                legal_id: string | null
+                deal_id: string | null
+                own_entity_id: string | null
+                folio_group_id: string | null
+                deal_group_id: string | null
+                party_group_id: string | null
+              }
+            >(
+              `SELECT lc.id AS legal_id, lc.deal_id, lc.own_entity_id,
+                      fc.customer_group_id AS folio_group_id,
+                      td.customer_group_id AS deal_group_id,
+                      p.customer_group_id AS party_group_id
+               FROM legal_contracts lc
+               LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id
+               LEFT JOIN trade_deals td ON td.id = lc.deal_id
+               LEFT JOIN parties p ON p.id = lc.party_id
+               WHERE lc.id = $1 OR lc.folio_contract_id = $1
+               LIMIT 1`,
+              [rawContractId],
+            )
+            .catch(() => ({ rows: [] as Array<QueryResultRow & { legal_id: string | null; deal_id: string | null; own_entity_id: string | null; folio_group_id: string | null; deal_group_id: string | null; party_group_id: string | null }> }))
+        ).rows[0]
+        const folioFallbackRow = !contractScopeRow
+          ? (
+              await client
+                .query<QueryResultRow & { customer_group_id: string | null }>(
+                  `SELECT customer_group_id FROM folio.contracts WHERE id = $1 LIMIT 1`,
+                  [rawContractId],
+                )
+                .catch(() => ({ rows: [] as Array<QueryResultRow & { customer_group_id: string | null }> }))
+            ).rows[0]
+          : undefined
+        const effectiveContractGroup =
+          contractScopeRow?.folio_group_id ??
+          folioFallbackRow?.customer_group_id ??
+          toFolioCustomerGroupId(
+            contractScopeRow?.deal_group_id ?? contractScopeRow?.party_group_id ?? null,
+            richerToFolioGroupMap,
+          )
+        if (!this.store.canActorAccessCustomerGroup(actor, effectiveContractGroup)) {
+          throw new HttpError(403, '无权向该客户集团的合同登记差额与扣款')
+        }
+
+        const lc = await ensureRicherLegalContractRow(client, rawContractId, actor.authUserId)
+        const closedLock = await inspectBusinessCostClosedPeriod(client, {
+          occurredOn,
+          currency,
+          ownEntityId: contractScopeRow?.own_entity_id ?? null,
+          payeePartyId: null,
+          dealIds: contractScopeRow?.deal_id ? [contractScopeRow.deal_id] : [],
+          contractIds: [lc.id],
+        })
+        if (closedLock.locked) {
+          throw new HttpError(409, closedLock.reason ?? '发生日期所属业务月份已核实关账，禁止新增合同差额记录')
+        }
+
         await client.query(
           `INSERT INTO contract_amount_items (
              id, contract_id, fulfillment_line_id, execution_id, amount_type, financial_effect,
              amount, currency, occurred_on, expected_payment_date, status,
-             reason, notes, created_by_auth_user_id
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-          [
-            id,
-            lc.id,
-            fulfillmentLineId,
-            execId,
-            input.amountType,
-            input.financialEffect,
-            round2(amount),
-            currency,
-            occurredOn,
-            expectedPaymentDate,
-            status,
-            reason,
-            notes,
-            actor.authUserId,
-          ],
+             reason, notes${itemCols.has('evidence_document_id') ? ', evidence_document_id' : ''}, created_by_auth_user_id
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13${itemCols.has('evidence_document_id') ? ',$14,$15' : ',$14'})`,
+          itemCols.has('evidence_document_id')
+            ? [
+                id,
+                lc.id,
+                fulfillmentLineId,
+                execId,
+                input.amountType,
+                input.financialEffect,
+                round2(amount),
+                currency,
+                occurredOn,
+                expectedPaymentDate,
+                status,
+                reason,
+                notes,
+                evidenceDocumentId,
+                actor.authUserId,
+              ]
+            : [
+                id,
+                lc.id,
+                fulfillmentLineId,
+                execId,
+                input.amountType,
+                input.financialEffect,
+                round2(amount),
+                currency,
+                occurredOn,
+                expectedPaymentDate,
+                status,
+                reason,
+                notes,
+                actor.authUserId,
+              ],
         )
-      }
 
-      if (execId) {
-        await client
-          .query('UPDATE executions SET variance_resolved_amount_item_id = $2 WHERE id = $1', [execId, id])
-          .catch(() => undefined)
+        // P0 #2: NEVER overwrite an existing variance_resolved_amount_item_id (protects sale anti-double-deduction link),
+        // and NEVER write carrier claims into executions.variance_resolved_amount_item_id (they link via fulfillment_line_id/execution_id).
+        if (execId) {
+          await client
+            .query(
+              'UPDATE executions SET variance_resolved_amount_item_id = $2 WHERE id = $1 AND variance_resolved_amount_item_id IS NULL',
+              [execId, id],
+            )
+            .catch(() => undefined)
+        }
       }
     })
 
@@ -2396,26 +2630,144 @@ export class PactaBusinessStore {
   async updateVarianceAmountStatus(
     actor: PactaActor,
     id: string,
-    input: { status: string; expectedPaymentDate?: string | null },
+    input: { status: string; expectedPaymentDate?: string | null; evidenceDocumentId?: string | null },
   ): Promise<PactaContractAmountItemView> {
+    if (!hasPactaPermission(actor, 'pacta.contracts.write')) {
+      throw new HttpError(403, '没有更新货损与扣款状态的权限')
+    }
     if (!(await tableExists(this.pool, 'contract_amount_items'))) {
       throw new HttpError(503, '合同差额核心数据表尚未初始化')
     }
     if (!VALID_AMOUNT_STATUSES.has(input.status)) throw new HttpError(400, '状态无效')
     const expectedPaymentDate =
       input.expectedPaymentDate !== undefined ? optionalDate(input.expectedPaymentDate, '预计收付日') : undefined
+    const hasEvidenceInput = input.evidenceDocumentId !== undefined
+    const nextEvidenceDocumentId =
+      typeof input.evidenceDocumentId === 'string' && input.evidenceDocumentId.trim()
+        ? input.evidenceDocumentId.trim()
+        : null
 
+    const richerToFolioGroupMap = await this.loadCustomerGroupFolioIdMap()
     await this.store.withTransaction(async (client) => {
-      const existing = (await client.query<{ id: string }>('SELECT id FROM contract_amount_items WHERE id = $1', [id])).rows[0]
-      if (!existing) throw new HttpError(404, '差额记录不存在')
-      if (expectedPaymentDate !== undefined) {
-        await client.query(
-          'UPDATE contract_amount_items SET status = $2, expected_payment_date = $3 WHERE id = $1',
-          [id, input.status, expectedPaymentDate],
+      const lockRes = await client.query<{ id: string }>(
+        'SELECT id FROM contract_amount_items WHERE id = $1 FOR UPDATE',
+        [id],
+      )
+      if (!lockRes.rowCount) throw new HttpError(404, '差额记录不存在')
+
+      const itemCols = await safeCoreTableColumns(client, 'public', 'contract_amount_items')
+      const hasCarrierCols = itemCols.has('party_id') && itemCols.has('deal_id')
+      const hasLineCol = itemCols.has('fulfillment_line_id')
+      const existing = (
+        await client.query<
+          QueryResultRow & {
+            id: string
+            contract_id: string | null
+            deal_id: string | null
+            own_entity_id: string | null
+            party_id: string | null
+            execution_id: string | null
+            fulfillment_line_id: string | null
+            occurred_on: string | Date
+            currency: string
+            deal_customer_group_id: string | null
+            line_customer_group_id: string | null
+            folio_contract_group_id: string | null
+          }
+        >(
+          `SELECT cai.id, cai.contract_id,
+                  ${hasCarrierCols ? 'COALESCE(cai.deal_id, lc.deal_id)' : 'lc.deal_id'} AS deal_id,
+                  ${hasCarrierCols ? 'COALESCE(cai.own_entity_id, lc.own_entity_id)' : 'lc.own_entity_id'} AS own_entity_id,
+                  ${hasCarrierCols ? 'COALESCE(cai.party_id, lc.party_id)' : 'lc.party_id'} AS party_id,
+                  cai.execution_id,
+                  ${hasLineCol ? 'cai.fulfillment_line_id' : 'NULL::text AS fulfillment_line_id'},
+                  cai.occurred_on, cai.currency,
+                  td.customer_group_id AS deal_customer_group_id,
+                  ${hasLineCol ? 'db.customer_group_id' : 'NULL::text'} AS line_customer_group_id,
+                  fc.customer_group_id AS folio_contract_group_id
+           FROM contract_amount_items cai
+           LEFT JOIN legal_contracts lc ON lc.id = cai.contract_id
+           LEFT JOIN folio.contracts fc ON fc.id = lc.folio_contract_id
+           LEFT JOIN trade_deals td ON td.id = ${hasCarrierCols ? 'COALESCE(cai.deal_id, lc.deal_id)' : 'lc.deal_id'}
+           ${
+             hasLineCol
+               ? `LEFT JOIN pacta.fulfillment_lines fl ON fl.id = cai.fulfillment_line_id
+                  LEFT JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id`
+               : ''
+           }
+           WHERE cai.id = $1`,
+          [id],
         )
-      } else {
-        await client.query('UPDATE contract_amount_items SET status = $2 WHERE id = $1', [id, input.status])
+      ).rows[0]
+      if (!existing) throw new HttpError(404, '差额记录不存在')
+
+      const effectiveGroupId =
+        existing.line_customer_group_id ??
+        existing.folio_contract_group_id ??
+        toFolioCustomerGroupId(existing.deal_customer_group_id, richerToFolioGroupMap)
+      if (!this.store.canActorAccessCustomerGroup(actor, effectiveGroupId)) {
+        throw new HttpError(403, '无权修改该客户集团的货损与扣款记录')
       }
+
+      if (hasEvidenceInput && nextEvidenceDocumentId && (await safeCoreTableExists(client, 'public', 'documents'))) {
+        const docExists = await client.query('SELECT 1 FROM documents WHERE id = $1 LIMIT 1', [nextEvidenceDocumentId])
+        if (!docExists.rowCount) throw new HttpError(400, '所选凭证文档不存在')
+      }
+
+      // Financial lock checks before mutating status
+      if (await safeCoreTableExists(client, 'public', 'ar_ap_statement_lines')) {
+        const billed = await client.query(
+          `SELECT 1 FROM ar_ap_statement_lines sl
+           JOIN ar_ap_statements s ON s.id = sl.statement_id
+           WHERE sl.is_active_head = true
+             AND s.status = 'confirmed'
+             AND sl.source_type = 'contract_amount_item'
+             AND sl.source_id = $1
+           LIMIT 1`,
+          [id],
+        )
+        if (billed.rowCount) {
+          throw new HttpError(409, '该差额/赔款记录已进入已确认 AR/AP 对账单，禁止修改状态')
+        }
+      }
+      if (await safeCoreTableExists(client, 'public', 'payment_reminder_settlements')) {
+        const settled = await client.query(
+          `SELECT 1 FROM payment_reminder_settlements
+           WHERE reminder_key IN ($1, $2)
+           LIMIT 1`,
+          [`amount:${id}`, `contract_amount_item:${id}`],
+        )
+        if (settled.rowCount) {
+          throw new HttpError(409, '该差额/赔款记录已在财务完成核销锁定，禁止修改状态')
+        }
+      }
+      if (existing.fulfillment_line_id) {
+        await this.store.assertLineNotFinanciallyLocked(client, existing.fulfillment_line_id)
+      }
+      const occurredOnStr = toDateOnly(existing.occurred_on) ?? new Date().toISOString().slice(0, 10)
+      const closedLock = await inspectBusinessCostClosedPeriod(client, {
+        occurredOn: occurredOnStr,
+        currency: existing.currency,
+        ownEntityId: existing.own_entity_id,
+        payeePartyId: existing.party_id,
+        dealIds: existing.deal_id ? [existing.deal_id] : [],
+        contractIds: existing.contract_id ? [existing.contract_id] : [],
+      })
+      if (closedLock.locked) {
+        throw new HttpError(409, closedLock.reason ?? '所属业务月份已核实关账，禁止修改差额/赔款状态')
+      }
+
+      const sets = ['status = $2']
+      const params: unknown[] = [id, input.status]
+      if (expectedPaymentDate !== undefined) {
+        params.push(expectedPaymentDate)
+        sets.push(`expected_payment_date = $${params.length}`)
+      }
+      if (hasEvidenceInput && itemCols.has('evidence_document_id')) {
+        params.push(nextEvidenceDocumentId)
+        sets.push(`evidence_document_id = $${params.length}`)
+      }
+      await client.query(`UPDATE contract_amount_items SET ${sets.join(', ')} WHERE id = $1`, params)
     })
 
     const workspace = await this.listVariancesWorkspace(actor)

@@ -8,6 +8,7 @@ import {
   formatFenToMoney,
   inspectBusinessCostClosedPeriod,
   inspectBusinessCostFinanceLock,
+  isExecutionMonthLocked,
   parseMoneyToFen,
   recordBusinessCostAllocationLedgerDiffs,
   refreshUnsealedSnapshotsForExecutions,
@@ -2429,6 +2430,29 @@ export class PactaUnifiedCostService {
       if (String(item.borne_by ?? 'company') !== 'company') {
         throw new HttpError(400, '仅我方承担的应付物流/业务费用支持直接做货损索赔扣减')
       }
+      if (String(item.cost_type) !== 'freight') {
+        throw new HttpError(400, '货损索赔扣减仅支持物流运费类费用（freight），不可扣减仓储、报关等其他费用')
+      }
+
+      const targetLineId = input.fulfillmentLineId?.trim() || null
+      let targetLineBatchId: string | null = null
+      if (targetLineId) {
+        const lineRow = (
+          await client.query<QueryResultRow & { id: string; dispatch_batch_id: string; customer_group_id: string | null }>(
+            `SELECT fl.id, fl.dispatch_batch_id, db.customer_group_id
+             FROM pacta.fulfillment_lines fl
+             JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+             WHERE fl.id = $1`,
+            [targetLineId],
+          )
+        ).rows[0]
+        if (!lineRow) throw new HttpError(404, '目标货损履约订单行不存在')
+        if (!this.store.canActorAccessCustomerGroup(actor, lineRow.customer_group_id)) {
+          throw new HttpError(403, '无权操作该客户集团订单的运费货损扣减')
+        }
+        await this.store.assertLineNotFinanciallyLocked(client, targetLineId)
+        targetLineBatchId = lineRow.dispatch_batch_id
+      }
 
       const lock = await inspectBusinessCostFinanceLock(client, costItemId, { occurredOn })
       if (lock.locked) {
@@ -2445,6 +2469,73 @@ export class PactaUnifiedCostService {
       })
       if (closedLock.locked) {
         throw new HttpError(409, closedLock.reason ?? '扣减发生日期所属期间已关账，禁止修改')
+      }
+
+      // P0 #3: Verify NO linked execution is already settled/locked in Richer BEFORE mutating AP/entries
+      const prevExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
+      const linkedExecIdSet = new Set(prevExecIds)
+      if (targetLineId && (await safeCoreTableExists(client, 'public', 'executions'))) {
+        const execCols = await safeCoreTableColumns(client, 'public', 'executions')
+        if (execCols.has('pacta_fulfillment_line_id')) {
+          const lineExecs = await client.query<{ id: string }>(
+            `SELECT id FROM public.executions
+             WHERE pacta_fulfillment_line_id = $1
+               ${execCols.has('deleted_at') ? 'AND deleted_at IS NULL' : ''}`,
+            [targetLineId],
+          )
+          for (const r of lineExecs.rows) linkedExecIdSet.add(r.id)
+        }
+      }
+      if (linkedExecIdSet.size > 0 && (await safeCoreTableExists(client, 'public', 'executions'))) {
+        const execCols = await safeCoreTableColumns(client, 'public', 'executions')
+        const idList = [...linkedExecIdSet]
+        const ph = idList.map((_, i) => `$${i + 1}`).join(', ')
+        const execRows = (
+          await client.query<
+            QueryResultRow & {
+              id: string
+              deal_id: string | null
+              purchase_contract_id: string | null
+              sale_contract_id: string | null
+              pacta_fulfillment_line_id: string | null
+              execution_date: string | Date | null
+              currency: string | null
+            }
+          >(
+            `SELECT e.id, e.deal_id,
+                    ${execCols.has('purchase_contract_id') ? 'e.purchase_contract_id' : 'NULL::text AS purchase_contract_id'},
+                    ${execCols.has('sale_contract_id') ? 'e.sale_contract_id' : 'NULL::text AS sale_contract_id'},
+                    ${execCols.has('pacta_fulfillment_line_id') ? 'e.pacta_fulfillment_line_id' : 'NULL::text AS pacta_fulfillment_line_id'},
+                    ${execCols.has('execution_date') ? 'e.execution_date' : 'NULL::date AS execution_date'},
+                    COALESCE(sc.currency, pc.currency, $${idList.length + 1}) AS currency
+             FROM public.executions e
+             LEFT JOIN public.legal_contracts sc ON sc.id = ${execCols.has('sale_contract_id') ? 'e.sale_contract_id' : 'NULL'}
+             LEFT JOIN public.legal_contracts pc ON pc.id = ${execCols.has('purchase_contract_id') ? 'e.purchase_contract_id' : 'NULL'}
+             WHERE e.id IN (${ph})
+               ${execCols.has('deleted_at') ? 'AND e.deleted_at IS NULL' : ''}`,
+            [...idList, String(item.currency)],
+          )
+        ).rows
+        for (const e of execRows) {
+          const execDateStr = toDateOnly(e.execution_date) ?? occurredOn
+          const lockedExec = await isExecutionMonthLocked(client, {
+            executionId: e.id,
+            dealId: e.deal_id,
+            purchaseContractId: e.purchase_contract_id,
+            saleContractId: e.sale_contract_id,
+            executionDate: execDateStr,
+            currency: e.currency ?? String(item.currency),
+          })
+          if (lockedExec) {
+            throw new HttpError(
+              409,
+              '该物流费用关联的订单执行已在 Richer 锁账或完成结算，无法直接扣减运费（避免应付减少但毛利不同步）；请向物流单独登记独立应收赔款',
+            )
+          }
+          if (e.pacta_fulfillment_line_id) {
+            await this.store.assertLineNotFinanciallyLocked(client, e.pacta_fulfillment_line_id)
+          }
+        }
       }
 
       const entryCols = await safeCoreTableColumns(client, 'public', 'other_cost_entries')
@@ -2477,6 +2568,73 @@ export class PactaUnifiedCostService {
         )
       }
 
+      const allocationScope = String(item.allocation_scope ?? 'contract_only')
+      type ExistingAllocRow = QueryResultRow & {
+        id: string
+        dispatch_batch_id: string | null
+        fulfillment_line_id: string | null
+        legacy_execution_id: string | null
+        weight_ton: string | null
+        weight_source: string
+        allocated_amount: string
+        is_manual_override: boolean
+      }
+      let existingAllocs: ExistingAllocRow[] = []
+      const currentByAllocId = new Map<string, bigint>()
+      let targetAlloc: ExistingAllocRow | undefined
+
+      if (allocationScope === 'order_allocated') {
+        existingAllocs = (
+          await client.query<ExistingAllocRow>(
+            `SELECT id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id,
+                    weight_ton, weight_source, allocated_amount, is_manual_override
+             FROM public.other_cost_order_allocations
+             WHERE cost_item_id = $1
+             ORDER BY id ASC`,
+            [costItemId],
+          )
+        ).rows
+        for (const a of existingAllocs) {
+          currentByAllocId.set(a.id, parseMoneyToFen(a.allocated_amount))
+        }
+        // P0 #4: When targetLineId is specified, strictly verify this freight expense is allocated to that exact line
+        // (or a batch-level allocation of the same batch) and NEVER spill deduction onto sibling lines!
+        if (targetLineId) {
+          targetAlloc =
+            existingAllocs.find((a) => a.fulfillment_line_id === targetLineId) ??
+            existingAllocs.find((a) => !a.fulfillment_line_id && a.dispatch_batch_id === targetLineBatchId)
+          if (!targetAlloc) {
+            throw new HttpError(400, '该物流运费未关联当前货损订单行，禁止跨行扣减')
+          }
+          const targetAllocFen = currentByAllocId.get(targetAlloc.id) ?? 0n
+          if (deductionFen > targetAllocFen) {
+            throw new HttpError(
+              400,
+              `货损扣减金额（${formatFenToMoney(deductionFen)}）不能超过该订单行当前分摊的剩余运费（${formatFenToMoney(targetAllocFen)}），禁止跨行转嫁扣减；余款请登记独立应收物流赔款`,
+            )
+          }
+        }
+      } else if (targetLineId) {
+        // P0 #4: For contract_only freight expense, verify targetLineId belongs to the expense's deal or contract
+        const dealId = item.deal_id ? String(item.deal_id) : null
+        const contractId = item.contract_id ? String(item.contract_id) : null
+        if (dealId || contractId) {
+          const lineMatch = await client.query(
+            `SELECT 1
+             FROM pacta.contract_allocations ca
+             JOIN public.legal_contracts lc ON lc.folio_contract_id = ca.folio_contract_id
+             WHERE ca.fulfillment_line_id = $1
+               AND ca.allocation_status <> 'cancelled'
+               AND (($2::text IS NOT NULL AND lc.deal_id = $2) OR ($3::text IS NOT NULL AND lc.id = $3))
+             LIMIT 1`,
+            [targetLineId, dealId, contractId],
+          )
+          if (!lineMatch.rowCount) {
+            throw new HttpError(400, '该物流运费与目标货损订单行不属于同一合同或业务，禁止跨单扣减')
+          }
+        }
+      }
+
       const nextEffectiveFen = effectiveFen - deductionFen
       const opKey = `pacta-bc-claim:${costItemId}:${Date.now()}:${randomUUID().slice(0, 8)}`
       const entryId = randomUUID()
@@ -2498,113 +2656,80 @@ export class PactaUnifiedCostService {
         [costItemId, formatFenToMoney(nextGrossFen)],
       )
 
-      const allocationScope = String(item.allocation_scope ?? 'contract_only')
-      if (allocationScope === 'order_allocated') {
-        const prevExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
-        const existingAllocs = (
-          await client.query<
-            QueryResultRow & {
-              id: string
-              dispatch_batch_id: string | null
-              fulfillment_line_id: string | null
-              legacy_execution_id: string | null
-              weight_ton: string | null
-              weight_source: string
-              allocated_amount: string
-              is_manual_override: boolean
-            }
-          >(
-            `SELECT id, dispatch_batch_id, fulfillment_line_id, legacy_execution_id,
-                    weight_ton, weight_source, allocated_amount, is_manual_override
-             FROM public.other_cost_order_allocations
-             WHERE cost_item_id = $1
-             ORDER BY id ASC`,
-            [costItemId],
-          )
-        ).rows
-
-        if (existingAllocs.length > 0) {
-          // Proportionally reduce allocations so total allocated matches nextEffectiveFen exactly.
-          // If a specific fulfillmentLineId was targeted and has enough allocated share, deduct from it first;
-          // otherwise allocate the new net total proportionally across existing shares.
-          const targetLineId = input.fulfillmentLineId?.trim() || null
-          const currentByAllocId = new Map<string, bigint>()
-          let totalCurrentFen = 0n
+      if (allocationScope === 'order_allocated' && existingAllocs.length > 0) {
+        const nextShareByAllocId = new Map<string, bigint>()
+        if (targetAlloc) {
           for (const a of existingAllocs) {
-            const fen = parseMoneyToFen(a.allocated_amount)
-            currentByAllocId.set(a.id, fen)
-            totalCurrentFen += fen
+            const prev = currentByAllocId.get(a.id) ?? 0n
+            nextShareByAllocId.set(a.id, a.id === targetAlloc.id ? prev - deductionFen : prev)
           }
-
-          const nextShareByAllocId = new Map<string, bigint>()
-          const targetAlloc = targetLineId
-            ? existingAllocs.find((a) => a.fulfillment_line_id === targetLineId)
-            : undefined
-          if (targetAlloc && (currentByAllocId.get(targetAlloc.id) ?? 0n) >= deductionFen && totalCurrentFen === effectiveFen) {
-            for (const a of existingAllocs) {
-              const prev = currentByAllocId.get(a.id) ?? 0n
-              nextShareByAllocId.set(a.id, a.id === targetAlloc.id ? prev - deductionFen : prev)
-            }
-          } else {
-            const weights = existingAllocs.map((a) => {
-              const prev = currentByAllocId.get(a.id) ?? 0n
-              return { key: a.id, weight: prev > 0n ? prev : 1n }
-            })
-            const allocated = allocateFenByWeights(nextEffectiveFen, weights)
-            for (const a of existingAllocs) {
-              nextShareByAllocId.set(a.id, allocated.get(a.id) ?? 0n)
-            }
-          }
-
-          const computedRows: Array<{
-            key: string
-            dispatchBatchId: string | null
-            fulfillmentLineId: string | null
-            legacyExecutionId: string | null
-            weightTon: string | null
-            weightSource: BusinessCostWeightSource
-            allocatedAmount: string
-            allocatedFen: bigint
-            isManualOverride: boolean
-          }> = []
-          for (const a of existingAllocs) {
-            const nextFen = nextShareByAllocId.get(a.id) ?? 0n
-            const nextAmt = formatFenToMoney(nextFen)
-            await client.query(
-              `UPDATE public.other_cost_order_allocations
-               SET allocated_amount = $2, updated_at = now()
-               WHERE id = $1`,
-              [a.id, nextAmt],
-            )
-            computedRows.push({
-              key: a.fulfillment_line_id ?? a.legacy_execution_id ?? a.id,
-              dispatchBatchId: a.dispatch_batch_id,
-              fulfillmentLineId: a.fulfillment_line_id,
-              legacyExecutionId: a.legacy_execution_id,
-              weightTon: a.weight_ton,
-              weightSource: (a.weight_source || 'received_tonnage') as BusinessCostWeightSource,
-              allocatedAmount: nextAmt,
-              allocatedFen: nextFen,
-              isManualOverride: Boolean(a.is_manual_override),
-            })
-          }
-
-          const nextTargets = await buildLedgerTargets(
-            client,
-            computedRows,
-            item.deal_id ? String(item.deal_id) : null,
-          )
-          await recordBusinessCostAllocationLedgerDiffs(client, {
-            costItemId,
-            currency: toBusinessCostCurrency(item.currency),
-            effectiveMonth: occurredOn.slice(0, 7),
-            entryKind: 'reallocation',
-            idempotencyKey: opKey,
-            sourceEntryId: entryId,
-            nextTargets,
+        } else {
+          const weights = existingAllocs.map((a) => {
+            const prev = currentByAllocId.get(a.id) ?? 0n
+            return { key: a.id, weight: prev > 0n ? prev : 1n }
           })
-          const nextExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
-          await refreshUnsealedSnapshotsForExecutions(client, [...new Set([...prevExecIds, ...nextExecIds])])
+          const allocated = allocateFenByWeights(nextEffectiveFen, weights)
+          for (const a of existingAllocs) {
+            nextShareByAllocId.set(a.id, allocated.get(a.id) ?? 0n)
+          }
+        }
+
+        const computedRows: Array<{
+          key: string
+          dispatchBatchId: string | null
+          fulfillmentLineId: string | null
+          legacyExecutionId: string | null
+          weightTon: string | null
+          weightSource: BusinessCostWeightSource
+          allocatedAmount: string
+          allocatedFen: bigint
+          isManualOverride: boolean
+        }> = []
+        for (const a of existingAllocs) {
+          const nextFen = nextShareByAllocId.get(a.id) ?? 0n
+          const nextAmt = formatFenToMoney(nextFen)
+          await client.query(
+            `UPDATE public.other_cost_order_allocations
+             SET allocated_amount = $2, updated_at = now()
+             WHERE id = $1`,
+            [a.id, nextAmt],
+          )
+          computedRows.push({
+            key: a.fulfillment_line_id ?? a.legacy_execution_id ?? a.id,
+            dispatchBatchId: a.dispatch_batch_id,
+            fulfillmentLineId: a.fulfillment_line_id,
+            legacyExecutionId: a.legacy_execution_id,
+            weightTon: a.weight_ton,
+            weightSource: (a.weight_source || 'received_tonnage') as BusinessCostWeightSource,
+            allocatedAmount: nextAmt,
+            allocatedFen: nextFen,
+            isManualOverride: Boolean(a.is_manual_override),
+          })
+        }
+
+        const nextTargets = await buildLedgerTargets(
+          client,
+          computedRows,
+          item.deal_id ? String(item.deal_id) : null,
+        )
+        await recordBusinessCostAllocationLedgerDiffs(client, {
+          costItemId,
+          currency: toBusinessCostCurrency(item.currency),
+          effectiveMonth: occurredOn.slice(0, 7),
+          entryKind: 'reallocation',
+          idempotencyKey: opKey,
+          sourceEntryId: entryId,
+          nextTargets,
+        })
+        const nextExecIds = await findExecutionIdsForBusinessCost(client, costItemId)
+        const refreshResult = await refreshUnsealedSnapshotsForExecutions(client, [
+          ...new Set([...prevExecIds, ...nextExecIds]),
+        ])
+        if (refreshResult.skippedLockedExecutionIds.length > 0) {
+          throw new HttpError(
+            409,
+            '该物流费用关联的订单执行已在 Richer 锁账或完成结算，无法同步刷新毛利，已拦截运费扣减',
+          )
         }
       }
     })

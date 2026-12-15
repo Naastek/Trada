@@ -1324,6 +1324,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const item = await businessStore.updateVarianceAmountStatus(actor, String(request.params.id), {
         status: typeof request.body?.status === 'string' ? request.body.status : '',
         expectedPaymentDate: request.body?.expectedPaymentDate,
+        evidenceDocumentId: request.body?.evidenceDocumentId,
       })
       response.json({ item })
     } catch (error) {

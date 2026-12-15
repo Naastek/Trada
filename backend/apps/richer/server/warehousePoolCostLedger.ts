@@ -428,7 +428,7 @@ export async function updateWarehousePoolOutboundConsumption(
   },
 ): Promise<WarehousePoolOutboundReplayUpdate[]> {
   if (!(await ensureLedgerTableExists(client))) return []
-  if (!Number.isFinite(input.newQtyOut) || input.newQtyOut <= 0) return []
+  if (!Number.isFinite(input.newQtyOut) || input.newQtyOut < 0) return []
 
   const currentRes = await client.query<{
     id: string
@@ -454,6 +454,94 @@ export async function updateWarehousePoolOutboundConsumption(
      where id = $1`,
     [input.ledgerId, (-input.newQtyOut).toFixed(3)],
   )
+
+  return replayWarehousePoolFromTarget(client, {
+    targetRow,
+    targetLedgerId: input.ledgerId,
+    targetOutboundQtyOverride: input.newQtyOut,
+    isExecutionLocked: input.isExecutionLocked,
+  })
+}
+
+export async function updateWarehousePoolInboundQuantity(
+  client: Queryable,
+  input: {
+    ledgerId: string
+    newQtyIn: number
+    unitCost?: number | null
+    isExecutionLocked?: (executionId: string) => Promise<boolean>
+  },
+): Promise<WarehousePoolOutboundReplayUpdate[]> {
+  if (!(await ensureLedgerTableExists(client))) return []
+  if (!Number.isFinite(input.newQtyIn) || input.newQtyIn < 0) return []
+
+  const currentRes = await client.query<{
+    id: string
+    warehouse_folio_id: string
+    product_id: string
+    currency: Currency
+    tax_basis: 'tax_inclusive' | 'tax_exclusive'
+    source_execution_id: string | null
+    unit_cost: string | number | null
+  }>(
+    `select id, warehouse_folio_id, product_id, currency, tax_basis, source_execution_id, unit_cost
+     from public.warehouse_pool_cost_ledgers
+     where id = $1
+     limit 1`,
+    [input.ledgerId],
+  )
+  const targetRow = currentRes.rows[0]
+  if (!targetRow) return []
+
+  const effectiveUnitCost =
+    input.unitCost !== undefined
+      ? input.unitCost
+      : targetRow.unit_cost !== null && targetRow.unit_cost !== undefined && Number.isFinite(Number(targetRow.unit_cost))
+        ? Number(targetRow.unit_cost)
+        : null
+  const nextTotalCost =
+    effectiveUnitCost !== null && Number.isFinite(effectiveUnitCost)
+      ? Number((input.newQtyIn * effectiveUnitCost).toFixed(2))
+      : null
+
+  await client.query(
+    `update public.warehouse_pool_cost_ledgers
+     set quantity = $2,
+         unit_cost = $3,
+         total_cost = $4
+     where id = $1`,
+    [
+      input.ledgerId,
+      input.newQtyIn.toFixed(3),
+      effectiveUnitCost !== null ? effectiveUnitCost.toFixed(6) : null,
+      nextTotalCost !== null ? nextTotalCost.toFixed(2) : null,
+    ],
+  )
+
+  return replayWarehousePoolFromTarget(client, {
+    targetRow,
+    targetLedgerId: input.ledgerId,
+    isExecutionLocked: input.isExecutionLocked,
+  })
+}
+
+async function replayWarehousePoolFromTarget(
+  client: Queryable,
+  input: {
+    targetRow: {
+      id: string
+      warehouse_folio_id: string
+      product_id: string
+      currency: Currency
+      tax_basis: 'tax_inclusive' | 'tax_exclusive'
+      source_execution_id: string | null
+    }
+    targetLedgerId: string
+    targetOutboundQtyOverride?: number
+    isExecutionLocked?: (executionId: string) => Promise<boolean>
+  },
+): Promise<WarehousePoolOutboundReplayUpdate[]> {
+  const { targetRow } = input
 
   const poolRows = (
     await client.query<{
@@ -529,7 +617,7 @@ export async function updateWarehousePoolOutboundConsumption(
   }
 
   for (const row of businessRows) {
-    const isTarget = row.id === input.ledgerId
+    const isTarget = row.id === input.targetLedgerId
     if (isTarget) seenTarget = true
 
     if (row.event_type === 'inbound_stockpile') {
@@ -575,7 +663,10 @@ export async function updateWarehousePoolOutboundConsumption(
     }
 
     if (row.event_type === 'outbound_consumption') {
-      const qtyOut = isTarget ? input.newQtyOut : Math.abs(Number(row.quantity))
+      const qtyOut =
+        isTarget && input.targetOutboundQtyOverride !== undefined
+          ? input.targetOutboundQtyOverride
+          : Math.abs(Number(row.quantity))
       const prevQty = runningQty
       const nextQty = Number(Math.max(0, prevQty - qtyOut).toFixed(3))
 

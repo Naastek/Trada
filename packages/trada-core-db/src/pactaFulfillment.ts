@@ -58,6 +58,7 @@ export {
   formatFenToMoney,
   inspectBusinessCostClosedPeriod,
   inspectBusinessCostFinanceLock,
+  isExecutionMonthLocked,
   parseMoneyToFen,
   parseWeightToTenThousandths,
   recordBusinessCostAllocationLedgerDiffs,

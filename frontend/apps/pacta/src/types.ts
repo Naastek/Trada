@@ -687,6 +687,7 @@ export interface PactaContractAmountItemView {
   status: string
   reason: string
   notes: string
+  evidenceDocumentId?: string | null
   createdAt: string
 }
 
