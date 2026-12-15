@@ -69,10 +69,30 @@ describe('@trada/logistics-pdf-renderer', () => {
     const deliveryHtml = buildDocumentHtml(resolved, 'delivery')
     expect(pickupHtml).toContain('提货委托书')
     expect(pickupHtml).toContain('CG-2026-01')
+    expect(pickupHtml).toContain('填写日期：')
+    expect(pickupHtml).not.toContain('出单日期：')
     expect(deliveryHtml).toContain('送货单')
     expect(deliveryHtml).toContain('XS-2026-01')
+    expect(deliveryHtml).not.toContain('出单日期')
+    expect(deliveryHtml).not.toContain('填写日期')
     // Driver ID card must never appear on delivery sheet
     expect(deliveryHtml).not.toContain('310101199001011234')
+
+    // Pacta mode opt-in: both pickup and delivery HTML display 出单日期 with formatted date
+    const pactaPickupHtml = buildDocumentHtml(resolved, 'pickup', {
+      fillDateLabel: '出单日期',
+      showDeliveryIssueDate: true,
+    })
+    const pactaDeliveryHtml = buildDocumentHtml(resolved, 'delivery', {
+      fillDateLabel: '出单日期',
+      showDeliveryIssueDate: true,
+    })
+    expect(pactaPickupHtml).toContain('出单日期：')
+    expect(pactaPickupHtml).not.toContain('填写日期：')
+    expect(pactaPickupHtml).toContain('2026/06/01')
+    expect(pactaDeliveryHtml).toContain('<th>出单日期</th>')
+    expect(pactaDeliveryHtml).toContain('2026/06/01')
+    expect(pactaDeliveryHtml).not.toContain('310101199001011234')
 
     const execFile = vi.fn(async () => ({}))
     const writeFile = vi.fn(async () => {})
@@ -90,8 +110,16 @@ describe('@trada/logistics-pdf-renderer', () => {
       removeWorkspace,
     })
 
-    const pdf = await renderer.render(resolved, 'delivery')
+    const pdf = await renderer.render(resolved, 'delivery', {
+      fillDateLabel: '出单日期',
+      showDeliveryIssueDate: true,
+    })
     expect(pdf.toString()).toBe('%PDF-1.4 ok')
+    expect(writeFile).toHaveBeenCalledWith(
+      '/tmp/test-pdf/delivery.html',
+      expect.stringContaining('<th>出单日期</th>'),
+      'utf8',
+    )
     expect(execFile).toHaveBeenCalledTimes(1)
     expect(removeWorkspace).toHaveBeenCalledWith('/tmp/test-pdf')
     await renderer.close()

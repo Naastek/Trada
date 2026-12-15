@@ -97,12 +97,26 @@ async function createTestFixture() {
     actorAuthUserId: 'admin-1',
   })
 
-  const renderedCalls: Array<{ side: string; customerName: string; contractNumber: string }> = []
-  const fakeRenderPdf = async (resolved: Parameters<NonNullable<Parameters<typeof createPactaApp>[1]>['renderPdf'] & ((...args: never[]) => unknown)>[0], side: 'pickup' | 'delivery') => {
+  const renderedCalls: Array<{
+    side: string
+    customerName: string
+    contractNumber: string
+    pickupFillDate: string
+    deliveryFillDate?: string
+    htmlOptions?: { fillDateLabel?: string; showDeliveryIssueDate?: boolean }
+  }> = []
+  const fakeRenderPdf = async (
+    resolved: Parameters<NonNullable<Parameters<typeof createPactaApp>[1]>['renderPdf'] & ((...args: never[]) => unknown)>[0],
+    side: 'pickup' | 'delivery',
+    htmlOptions?: { fillDateLabel?: string; showDeliveryIssueDate?: boolean },
+  ) => {
     renderedCalls.push({
       side,
       customerName: resolved.deliveryDocument.customerName,
       contractNumber: resolved.pickupDocument.contractNumber,
+      pickupFillDate: resolved.pickupDocument.fillDate,
+      deliveryFillDate: resolved.deliveryDocument.fillDate,
+      htmlOptions,
     })
     return Buffer.from(`%PDF-1.4\n%fake-${side}\n%%EOF`, 'utf8')
   }
@@ -427,6 +441,15 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .expect(200)
     expect(exportRes.headers['content-type']).toContain('application/pdf')
     expect(renderedCalls).toHaveLength(1)
+    expect(renderedCalls[0]).toMatchObject({
+      side: 'pickup',
+      pickupFillDate: '2026/06/11',
+      deliveryFillDate: '2026/06/11',
+      htmlOptions: {
+        fillDateLabel: '出单日期',
+        showDeliveryIssueDate: true,
+      },
+    })
 
     const batchAfterExport = await request(adminApp).get(`/api/dispatches/${batchId}`).expect(200)
     expect(batchAfterExport.body.batch.documents).toHaveLength(1)

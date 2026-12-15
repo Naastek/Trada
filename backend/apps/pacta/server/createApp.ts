@@ -13,7 +13,7 @@ import type {
   SignatureLayerState,
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
-import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
+import { renderDocumentPdf, type RenderDocumentHtmlOptions } from '@trada/logistics-pdf-renderer'
 import { RatioAllocationError, type PactaInvoicePreviewRecognitionClient } from '@trada/core-db/pacta-fulfillment'
 import { type ContractRecognitionClient } from '@trada/core-db/folio-master'
 import {
@@ -53,7 +53,16 @@ export interface CreatePactaAppOptions extends PactaAuthOptions {
   folioStorageDir?: string
   contractRecognitionClient?: ContractRecognitionClient
   invoicePreviewClient?: PactaInvoicePreviewRecognitionClient
-  renderPdf?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
+  renderPdf?: (
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
+  ) => Promise<Buffer>
+}
+
+const PACTA_DOCUMENT_PDF_HTML_OPTIONS: RenderDocumentHtmlOptions = {
+  fillDateLabel: '出单日期',
+  showDeliveryIssueDate: true,
 }
 
 function hydrateSignatureLayersForPdf(
@@ -650,7 +659,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
           ? { ...resolved, deliveryDocument: selectedDelivery }
           : resolved
 
-      const pdfBuffer = await renderPdf(renderInput, side)
+      const pdfBuffer = await renderPdf(renderInput, side, PACTA_DOCUMENT_PDF_HTML_OPTIONS)
       const sha256 = createHash('sha256').update(pdfBuffer).digest('hex')
       const filename = buildExportFilename(side, body.draft, renderInput, deliveryIndex)
       const exportId = randomUUID()

@@ -64,6 +64,10 @@ export interface DocumentPreviewProps {
   visibleSide?: DocumentSide
   fitWithinViewport?: boolean
   readOnly?: boolean
+  /** Optional label override for fillDate on pickup/delivery sheets (defaults to '填写日期' for FormDesk compatibility). */
+  fillDateLabel?: string
+  /** When true, also show the issue/fill date cell in the delivery sheet metadata table (defaults to false). */
+  showDeliveryIssueDate?: boolean
   onActivateField: (field: string | null) => void
   onChangeField: (
     field: PreviewEditableField,

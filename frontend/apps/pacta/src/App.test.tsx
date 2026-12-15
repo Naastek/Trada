@@ -1195,9 +1195,9 @@ describe('Pacta App workspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '自动识别' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '提货单信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '送货单信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '提货信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '送货信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输' })).toBeInTheDocument()
 
     // Enter quantity, dates & vehicle info and click「制单并导出」-> deducts both contracts immediately
     if (!URL.createObjectURL) {

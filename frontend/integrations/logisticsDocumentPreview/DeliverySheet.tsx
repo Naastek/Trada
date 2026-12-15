@@ -9,8 +9,10 @@ import { EditablePreviewValue, SignatureLayers } from './DocumentPreviewElements
 export function DeliverySheet({
   draft,
   editableField,
+  fallbackFillDate,
   fieldOptions,
   fieldValues,
+  fillDateLabel = '填写日期',
   highlightMissing,
   missingFields,
   requiredMissingFields,
@@ -20,13 +22,16 @@ export function DeliverySheet({
   onOpenExpanded,
   onSelectSignatureLayer,
   selectedSignatureLayer,
+  showIssueDate = false,
   expandContext,
   sourceLineIndex,
 }: {
   draft: ResolvedDocumentDraft['deliveryDocument']
   editableField: string | null
+  fallbackFillDate?: string
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
+  fillDateLabel?: string
   highlightMissing: boolean
   missingFields: string[]
   requiredMissingFields: string[]
@@ -41,6 +46,7 @@ export function DeliverySheet({
   onOpenExpanded?: () => void
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
   selectedSignatureLayer?: SignatureLayerSelection | null
+  showIssueDate?: boolean
   expandContext?: string
   sourceLineIndex?: number
 }) {
@@ -247,42 +253,97 @@ export function DeliverySheet({
                 />
               </td>
             </tr>
-            <tr>
-              <th>司机</th>
-              <td colSpan={2}>
-                <EditablePreviewValue
-                  displayValue={slash(draft.driverName)}
-                  editableField={editableField}
-                  editor="text"
-                  editorValue={deliveryEditorValue(draft.driverName)}
-                  field="driverName"
-                  fieldOptions={fieldOptions}
-                  fieldValues={fieldValues}
-                  label="司机"
-                  missing={missingFor('driverName', draft.driverName)}
-                  slot={deliverySlot('driver', 'delivery-driver')}
-                  onActivateField={onActivateField}
-                  onChangeField={onChangeField}
-                />
-              </td>
-              <th>司机电话</th>
-              <td colSpan={2}>
-                <EditablePreviewValue
-                  displayValue={slash(draft.driverPhone)}
-                  editableField={editableField}
-                  editor="text"
-                  editorValue={deliveryEditorValue(draft.driverPhone)}
-                  field="driverPhone"
-                  fieldOptions={fieldOptions}
-                  fieldValues={fieldValues}
-                  label="司机电话"
-                  missing={missingFor('driverPhone', draft.driverPhone)}
-                  slot={deliverySlot('driver-phone', 'delivery-driver-phone')}
-                  onActivateField={onActivateField}
-                  onChangeField={onChangeField}
-                />
-              </td>
-            </tr>
+            {showIssueDate ? (
+              <tr>
+                <th>司机</th>
+                <td>
+                  <EditablePreviewValue
+                    displayValue={slash(draft.driverName)}
+                    editableField={editableField}
+                    editor="text"
+                    editorValue={deliveryEditorValue(draft.driverName)}
+                    field="driverName"
+                    fieldOptions={fieldOptions}
+                    fieldValues={fieldValues}
+                    label="司机"
+                    missing={missingFor('driverName', draft.driverName)}
+                    slot={deliverySlot('driver', 'delivery-driver')}
+                    onActivateField={onActivateField}
+                    onChangeField={onChangeField}
+                  />
+                </td>
+                <th>司机电话</th>
+                <td>
+                  <EditablePreviewValue
+                    displayValue={slash(draft.driverPhone)}
+                    editableField={editableField}
+                    editor="text"
+                    editorValue={deliveryEditorValue(draft.driverPhone)}
+                    field="driverPhone"
+                    fieldOptions={fieldOptions}
+                    fieldValues={fieldValues}
+                    label="司机电话"
+                    missing={missingFor('driverPhone', draft.driverPhone)}
+                    slot={deliverySlot('driver-phone', 'delivery-driver-phone')}
+                    onActivateField={onActivateField}
+                    onChangeField={onChangeField}
+                  />
+                </td>
+                <th>{fillDateLabel}</th>
+                <td>
+                  <EditablePreviewValue
+                    displayValue={displayDate(draft.fillDate ?? fallbackFillDate ?? '')}
+                    editableField={editableField}
+                    editor="date"
+                    field="fillDate"
+                    fieldOptions={fieldOptions}
+                    fieldValues={fieldValues}
+                    label={fillDateLabel}
+                    missing={missingFor('fillDate', draft.fillDate ?? fallbackFillDate ?? '')}
+                    slot={deliverySlot('fill-date', 'delivery-fill-date')}
+                    onActivateField={onActivateField}
+                    onChangeField={onChangeField}
+                  />
+                </td>
+              </tr>
+            ) : (
+              <tr>
+                <th>司机</th>
+                <td colSpan={2}>
+                  <EditablePreviewValue
+                    displayValue={slash(draft.driverName)}
+                    editableField={editableField}
+                    editor="text"
+                    editorValue={deliveryEditorValue(draft.driverName)}
+                    field="driverName"
+                    fieldOptions={fieldOptions}
+                    fieldValues={fieldValues}
+                    label="司机"
+                    missing={missingFor('driverName', draft.driverName)}
+                    slot={deliverySlot('driver', 'delivery-driver')}
+                    onActivateField={onActivateField}
+                    onChangeField={onChangeField}
+                  />
+                </td>
+                <th>司机电话</th>
+                <td colSpan={2}>
+                  <EditablePreviewValue
+                    displayValue={slash(draft.driverPhone)}
+                    editableField={editableField}
+                    editor="text"
+                    editorValue={deliveryEditorValue(draft.driverPhone)}
+                    field="driverPhone"
+                    fieldOptions={fieldOptions}
+                    fieldValues={fieldValues}
+                    label="司机电话"
+                    missing={missingFor('driverPhone', draft.driverPhone)}
+                    slot={deliverySlot('driver-phone', 'delivery-driver-phone')}
+                    onActivateField={onActivateField}
+                    onChangeField={onChangeField}
+                  />
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

@@ -293,6 +293,7 @@ function createDeliveryDocument({
     downstreamContractNumber: slash(draft.downstreamContractNumber),
     shippingDate: slashDate(draft.shippingDate),
     arrivalDate: slashDate(draft.arrivalDate),
+    fillDate: slashDate(draft.fillDate),
     originName: slash(draft.originName),
     destinationName: slash(lineOverride?.destinationName || lineOverride?.receiverWarehouseName || draft.destinationName),
     receiverWarehouseName: slash(receiverWarehouseName),

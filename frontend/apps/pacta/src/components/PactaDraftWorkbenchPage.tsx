@@ -1,5 +1,5 @@
 import { resolvePrintableContractRef, titleContainsContractToken } from '@trada/formdesk-domain/contractRef'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -395,6 +395,8 @@ export function PactaDraftWorkbenchPage({
   const [saleSplitPreview, setSaleSplitPreview] = useState<CrossContractSplitPreview | null>(null)
   const [exporting, setExporting] = useState(false)
 
+  const issueDateId = useId()
+  const stageRef = useRef<HTMLDivElement>(null)
   const formCardsRef = useRef<HTMLDivElement>(null)
   const latestDraftRef = useRef(draft)
   useEffect(() => {
@@ -868,8 +870,8 @@ export function PactaDraftWorkbenchPage({
   })
   const missingFields = [...missingRequiredContracts, ...baseMissingFields]
 
-  const baseAttentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products).filter(
-    (field) => {
+  const baseAttentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products)
+    .filter((field) => {
       if (CONTRACT_DERIVED_MISSING_LABELS.has(field)) return false
       if (
         fulfillmentMode === 'stockpile' &&
@@ -877,10 +879,9 @@ export function PactaDraftWorkbenchPage({
       ) {
         return false
       }
-      if (fulfillmentMode === 'outbound' && field === '填表日期') return false
       return true
-    },
-  )
+    })
+    .map((field) => (field === '填表日期' ? '出单日期' : field))
   const attentionMissingFields = Array.from(new Set([...missingRequiredContracts, ...baseAttentionMissingFields]))
   const canExport = missingFields.length === 0
   const highlightMissing = attentionMissingFields.length > 0
@@ -2339,7 +2340,7 @@ export function PactaDraftWorkbenchPage({
     if (!field) return
     setIsSummaryOpen(false)
     window.requestAnimationFrame(() => {
-      const root = formCardsRef.current ?? document
+      const root = stageRef.current ?? formCardsRef.current ?? document
       const controls = Array.from(root.querySelectorAll<HTMLElement>('input, textarea, .choice-select-trigger'))
       const aliasMap: Record<string, string[]> = {
         合同编号: ['上游采购合同'],
@@ -2347,6 +2348,7 @@ export function PactaDraftWorkbenchPage({
         货源采购合同: ['上游采购合同'],
         调拨货源合同: ['上游采购合同'],
         下游销售合同: ['下游销售合同'],
+        出单日期: ['出单日期'],
         提货仓: ['提货仓库', '出库备库仓', '调出仓库', '提货仓'],
         收货仓: ['收货仓库', '入库备库仓', '调入仓库', '收货仓'],
         车牌号: ['车牌号', '第1车车号', '车号'],
@@ -2540,7 +2542,7 @@ export function PactaDraftWorkbenchPage({
       ? '货源与出库信息'
       : fulfillmentMode === 'transfer'
         ? '调出信息'
-        : '提货单信息'
+        : '提货信息'
 
   const pickupWarehouseLabel =
     fulfillmentMode === 'outbound'
@@ -2554,7 +2556,7 @@ export function PactaDraftWorkbenchPage({
       ? '入库备库去向'
       : fulfillmentMode === 'transfer'
         ? '调入仓库与到货信息'
-        : '送货单信息'
+        : '送货信息'
 
   const receiverWarehouseLabel =
     fulfillmentMode === 'stockpile'
@@ -2565,8 +2567,8 @@ export function PactaDraftWorkbenchPage({
 
   const cargoPanelTitle =
     vehicleGroups.length > 1
-      ? `产品和运输信息（共 ${vehicleGroups.length} 车）`
-      : '产品和运输信息'
+      ? `产品和运输（共 ${vehicleGroups.length} 车）`
+      : '产品和运输'
 
   const primaryVehicleQtyParts = [
     parsedPrimaryTon != null && parsedPrimaryTon > 0 ? formatTonQty(parsedPrimaryTon) : '',
@@ -2579,10 +2581,12 @@ export function PactaDraftWorkbenchPage({
       editableField={activePreviewField}
       fieldOptions={previewFieldOptions}
       fieldValues={previewFieldValues}
+      fillDateLabel="出单日期"
       fitWithinViewport={inModal && effectivePreviewVisibleSide !== undefined}
       highlightMissing={highlightMissing}
       missingFields={attentionMissingFields}
       requiredMissingFields={missingFields}
+      showDeliveryIssueDate
       visibleSide={effectivePreviewVisibleSide}
       onActivateField={(fieldKey) => {
         if (!fieldKey) {
@@ -2674,7 +2678,7 @@ export function PactaDraftWorkbenchPage({
       </FloatingPopover>
 
       <PreviewReturnScope>
-        <div className="pacta-wb-stage">
+        <div className="pacta-wb-stage" ref={stageRef}>
           {/* Top 32px Single-Row Workspace Rail */}
           <header className="pacta-wb-rail">
             <div className="pacta-wb-rail__left">
@@ -2687,7 +2691,7 @@ export function PactaDraftWorkbenchPage({
               />
               {editingBatch ? (
                 <span className="pacta-wb-context-meta" role="status">
-                  <span>
+                  <span className="pacta-wb-context-meta__deal">
                     批次 <strong>{editingBatch.code}</strong>
                     {mergeBatchIds.length > 0 ? `（拼车 +${mergeBatchIds.length} 单）` : ''}
                   </span>
@@ -2696,15 +2700,31 @@ export function PactaDraftWorkbenchPage({
                   </TextAction>
                 </span>
               ) : dealAttributionLabel ? (
-                <span className="pacta-wb-context-meta">
-                  <strong>{dealAttributionLabel}</strong>
+                <span
+                  className="pacta-wb-context-meta"
+                  title={`${dealAttributionLabel} · ${bootstrap.actor.displayName || bootstrap.actor.username}`}
+                >
+                  <strong className="pacta-wb-context-meta__deal">{dealAttributionLabel}</strong>
                   <span aria-hidden="true" className="pacta-wb-context-meta__sep">·</span>
-                  <span>{bootstrap.actor.displayName || bootstrap.actor.username}</span>
+                  <span className="pacta-wb-context-meta__actor">{bootstrap.actor.displayName || bootstrap.actor.username}</span>
                 </span>
               ) : null}
             </div>
 
             <div className="pacta-wb-rail__right">
+              <div className="pacta-wb-issue-date">
+                <label className="pacta-wb-issue-date__label" htmlFor={issueDateId}>
+                  出单日期
+                </label>
+                <DateInput
+                  ariaInvalid={Boolean(hasMissingField('出单日期'))}
+                  ariaLabel="出单日期"
+                  className="pacta-wb-issue-date__input"
+                  id={issueDateId}
+                  value={draft.fillDate}
+                  onChange={(value) => updateDraftField('fillDate', value)}
+                />
+              </div>
               <Button icon={<Eye aria-hidden="true" size={14} />} onClick={scrollToPreview}>
                 单据预览
               </Button>
@@ -2736,7 +2756,7 @@ export function PactaDraftWorkbenchPage({
 
           {/* FormDesk-Style 3 Full-Width Flat Panels */}
           <div className="pacta-wb-panels" ref={formCardsRef}>
-            {/* Panel 1: 提货单信息 */}
+            {/* Panel 1: 提货信息 */}
             <Panel className="pacta-wb-panel" title={pickupPanelTitle}>
               <div className="pacta-wb-panel__body">
                 <div className="pacta-wb-contract-band">
@@ -2778,13 +2798,7 @@ export function PactaDraftWorkbenchPage({
                   </span>
                 ) : null}
 
-                <div
-                  className={
-                    fulfillmentMode === 'outbound'
-                      ? 'pacta-wb-field-grid pacta-wb-field-grid--2'
-                      : 'pacta-wb-field-grid pacta-wb-field-grid--pickup-3'
-                  }
-                >
+                <div className="pacta-wb-field-grid pacta-wb-field-grid--2">
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
                       <span className="pacta-wb-field-label">{pickupWarehouseLabel}</span>
@@ -2808,21 +2822,11 @@ export function PactaDraftWorkbenchPage({
                     value={draft.pickupDate}
                     onChange={(value) => updateDraftField('pickupDate', value)}
                   />
-
-                  {fulfillmentMode !== 'outbound' ? (
-                    <TextField
-                      highlight={hasMissingField('填表日期')}
-                      label="填表日期"
-                      type="date"
-                      value={draft.fillDate}
-                      onChange={(value) => updateDraftField('fillDate', value)}
-                    />
-                  ) : null}
                 </div>
               </div>
             </Panel>
 
-            {/* Panel 2: 送货单信息 */}
+            {/* Panel 2: 送货信息 */}
             <Panel className="pacta-wb-panel" title={deliveryPanelTitle}>
               <div className="pacta-wb-panel__body">
                 {isSaleUnboundMode ? (
@@ -2883,7 +2887,7 @@ export function PactaDraftWorkbenchPage({
                   </>
                 )}
 
-                {/* Delivery Row 1 */}
+                {/* Delivery Row 1: Left Warehouse, Right Dates (mirrored with Pickup Panel) */}
                 <div
                   className={
                     isSaleUnboundMode
@@ -2891,6 +2895,22 @@ export function PactaDraftWorkbenchPage({
                       : 'pacta-wb-field-grid pacta-wb-field-grid--delivery-row1'
                   }
                 >
+                  <div className="pacta-wb-field-col">
+                    <div className="pacta-wb-field-head">
+                      <span className="pacta-wb-field-label">{receiverWarehouseLabel}</span>
+                    </div>
+                    <PactaWarehouseCombobox
+                      highlight={hasMissingField('收货仓')}
+                      label={receiverWarehouseLabel}
+                      options={receivingWarehouseOptions}
+                      placeholder="输入或选择收货仓库"
+                      selectedId={draft.receiverWarehouseId}
+                      value={draft.receiverWarehouseName || draft.destinationName}
+                      onChange={(value) => updateDraftField('receiverWarehouseName', value)}
+                      onSelectOption={(opt) => selectCustomerWarehouse(opt.id)}
+                    />
+                  </div>
+
                   {!isSaleUnboundMode ? (
                     <div className="pacta-wb-field-col">
                       <div className="pacta-wb-field-head">
@@ -2920,22 +2940,6 @@ export function PactaDraftWorkbenchPage({
                       />
                     </div>
                   ) : null}
-
-                  <div className="pacta-wb-field-col">
-                    <div className="pacta-wb-field-head">
-                      <span className="pacta-wb-field-label">{receiverWarehouseLabel}</span>
-                    </div>
-                    <PactaWarehouseCombobox
-                      highlight={hasMissingField('收货仓')}
-                      label={receiverWarehouseLabel}
-                      options={receivingWarehouseOptions}
-                      placeholder="输入或选择收货仓库"
-                      selectedId={draft.receiverWarehouseId}
-                      value={draft.receiverWarehouseName || draft.destinationName}
-                      onChange={(value) => updateDraftField('receiverWarehouseName', value)}
-                      onSelectOption={(opt) => selectCustomerWarehouse(opt.id)}
-                    />
-                  </div>
 
                   <div className="pacta-wb-field-col">
                     <div className="pacta-wb-field-head">
@@ -3000,7 +3004,7 @@ export function PactaDraftWorkbenchPage({
               </div>
             </Panel>
 
-            {/* Panel 3: 产品和运输信息 */}
+            {/* Panel 3: 产品和运输 */}
             <Panel
               actions={
                 <div className="pacta-wb-panel__actions">

@@ -42,6 +42,8 @@ function defaultNormalizeSigningLayerImageUrl(imageUrl: string): string {
 export interface BuildDocumentHtmlOptions {
   normalizeSigningImageUrl?: (imageUrl: string) => string
   titlePrefix?: string
+  fillDateLabel?: string
+  showDeliveryIssueDate?: boolean
 }
 
 function renderSignatureLayers(layers: SignatureLayer[], normalizeImageUrl: (url: string) => string): string {
@@ -63,7 +65,11 @@ function renderSignatureLayers(layers: SignatureLayer[], normalizeImageUrl: (url
     .join('')
 }
 
-function buildPickupHtml(resolved: ResolvedDocumentDraft, normalizeImageUrl: (url: string) => string): string {
+function buildPickupHtml(
+  resolved: ResolvedDocumentDraft,
+  normalizeImageUrl: (url: string) => string,
+  fillDateLabel: string,
+): string {
   const draft = resolved.pickupDocument
 
   return `
@@ -128,7 +134,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft, normalizeImageUrl: (ur
           <span class="pickup-sheet__operator-value">${escapeHtml(slashDate(draft.pickupDate))}</span>
         </div>
         <div class="pickup-sheet__meta-item">
-          <span>填写日期：</span>
+          <span>${escapeHtml(fillDateLabel)}：</span>
           <span class="pickup-sheet__operator-value">${escapeHtml(slashDate(draft.fillDate))}</span>
         </div>
       </section>
@@ -168,8 +174,28 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft, normalizeImageUrl: (ur
   `
 }
 
-function buildDeliveryHtml(resolved: ResolvedDocumentDraft, normalizeImageUrl: (url: string) => string): string {
+function buildDeliveryHtml(
+  resolved: ResolvedDocumentDraft,
+  normalizeImageUrl: (url: string) => string,
+  options: { fillDateLabel: string; showDeliveryIssueDate: boolean },
+): string {
   const draft = resolved.deliveryDocument
+  const issueDateValue = slashDate(draft.fillDate ?? resolved.pickupDocument.fillDate)
+  const driverRowHtml = options.showDeliveryIssueDate
+    ? `<tr>
+              <th>司机</th>
+              <td>${renderValue(slash(draft.driverName))}</td>
+              <th>司机电话</th>
+              <td>${renderValue(slash(draft.driverPhone))}</td>
+              <th>${escapeHtml(options.fillDateLabel)}</th>
+              <td>${renderValue(issueDateValue)}</td>
+            </tr>`
+    : `<tr>
+              <th>司机</th>
+              <td colspan="2">${renderValue(slash(draft.driverName))}</td>
+              <th>司机电话</th>
+              <td colspan="2">${renderValue(slash(draft.driverPhone))}</td>
+            </tr>`
 
   return `
     <article class="paper-sheet delivery-sheet">
@@ -213,12 +239,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft, normalizeImageUrl: (
               <th>车型</th>
               <td>${renderValue(slash(draft.vehicleType))}</td>
             </tr>
-            <tr>
-              <th>司机</th>
-              <td colspan="2">${renderValue(slash(draft.driverName))}</td>
-              <th>司机电话</th>
-              <td colspan="2">${renderValue(slash(draft.driverPhone))}</td>
-            </tr>
+            ${driverRowHtml}
           </tbody>
         </table>
       </div>
@@ -311,10 +332,12 @@ export function buildDocumentHtml(
 ): string {
   const titlePrefix = options.titlePrefix ?? '制单台'
   const normalizeImageUrl = options.normalizeSigningImageUrl ?? defaultNormalizeSigningLayerImageUrl
+  const fillDateLabel = options.fillDateLabel ?? '填写日期'
+  const showDeliveryIssueDate = options.showDeliveryIssueDate ?? false
   const title = `${titlePrefix}-${side === 'pickup' ? '提货单' : '送货单'}`
   const content = side === 'pickup'
-    ? buildPickupHtml(resolved, normalizeImageUrl)
-    : buildDeliveryHtml(resolved, normalizeImageUrl)
+    ? buildPickupHtml(resolved, normalizeImageUrl, fillDateLabel)
+    : buildDeliveryHtml(resolved, normalizeImageUrl, { fillDateLabel, showDeliveryIssueDate })
 
   return `<!doctype html>
 <html lang="zh-CN">

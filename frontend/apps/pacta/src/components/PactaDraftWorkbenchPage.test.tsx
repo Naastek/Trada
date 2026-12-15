@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PactaDraftWorkbenchPage } from './PactaDraftWorkbenchPage'
+import { DocumentPreview, type PreviewFieldValues } from '../../../../integrations/logisticsDocumentPreview'
+import { resolveDocument } from '@trada/formdesk-domain/documentResolver'
+import { createBlankDraftValues } from '@trada/formdesk-domain/draftModel'
+import { buildDocumentBootstrapFromPacta } from '../draftLaunch'
 import { RAW_INPUT_TEMPLATES } from '../../../../integrations/logisticsDraftWorkbench'
 import { clearPactaListCaches } from '../dataCache'
 import type { PactaBootstrapResponse, PactaContractSummary } from '../types'
@@ -628,9 +632,9 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     )
 
     // 3 flat Panels directly rendered
-    expect(await screen.findByRole('heading', { level: 2, name: '提货单信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '送货单信息' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: '提货信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '送货信息' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输' })).toBeInTheDocument()
 
     // 4 contract-locked dropdowns are completely removed; contract selectors directly display 合同编号 · 我方抬头 · 供应商/客户
     expect(screen.queryByRole('combobox', { name: '提货抬头' })).not.toBeInTheDocument()
@@ -972,7 +976,7 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     await user.type(screen.getByLabelText('司机姓名'), '赵德柱')
 
     await user.click(screen.getByRole('button', { name: '+ 添加车辆 (1/5)' }))
-    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 2 车）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输（共 2 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
     expect(screen.getByLabelText('第1车司机')).toHaveValue('赵德柱')
     expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('1100')
@@ -988,7 +992,7 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
     await user.click(screen.getByRole('button', { name: '+ 添加车辆 (2/5)' }))
     await user.click(screen.getByRole('button', { name: '+ 添加车辆 (3/5)' }))
     await user.click(screen.getByRole('button', { name: '+ 添加车辆 (4/5)' }))
-    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 5 车）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输（共 5 车）' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '已达 5 车上限' })).toBeDisabled()
 
     // Implicit multi-vehicle global paste splits into 2 trucks cleanly
@@ -1000,7 +1004,7 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
       },
     })
     fireEvent(window, multiPasteEvent)
-    expect(await screen.findByRole('heading', { level: 2, name: '产品和运输信息（共 2 车）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: '产品和运输（共 2 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('京A11111')
     expect(screen.getByLabelText('第2车车号')).toHaveValue('津B22222')
   })
@@ -1153,7 +1157,7 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
 
     await user.click(within(accordion).getByRole('button', { name: '识别填入' }))
     expect(accordion).toHaveAttribute('data-open', 'false')
-    expect(screen.getByRole('heading', { level: 2, name: '产品和运输信息（共 3 车）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输（共 3 车）' })).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车号')).toHaveValue('豫J27921')
     expect(screen.getByLabelText('第2车车号')).toHaveValue('沪B88990')
     expect(screen.getByLabelText('第3车车号')).toHaveValue('浙C66552')
@@ -1305,5 +1309,134 @@ describe('PactaDraftWorkbenchPage (FormDesk-style flat workbench)', () => {
       expect(screen.getByLabelText('收货人')).toHaveValue('吴经理')
       expect(screen.getByLabelText('收货电话')).toHaveValue('13705918899')
     })
+  })
+
+  it('places 出单日期 in the top rail, mirrors 收货仓库 before 发货日期/到货日期, and syncs 出单日期 across both pickup and delivery A4 sheets', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <PactaDraftWorkbenchPage
+        bootstrap={mockBootstrap}
+        launch={{ mode: 'from_sale', saleContractId: 'c-sale-1', purchaseContractId: 'c-buy-1', nonce: 13 }}
+        persistSession={false}
+        onClearLaunch={vi.fn()}
+        onDataChanged={vi.fn()}
+      />,
+    )
+
+    // 1. Renamed panel headings
+    const pickupHeading = await screen.findByRole('heading', { level: 2, name: '提货信息' })
+    const deliveryHeading = screen.getByRole('heading', { level: 2, name: '送货信息' })
+    expect(screen.getByRole('heading', { level: 2, name: '产品和运输' })).toBeInTheDocument()
+
+    // 2. 填表日期 removed from 提货信息 panel; 出单日期 lives in top rail left of 单据预览/签章设置
+    const pickupPanel = pickupHeading.closest('section') as HTMLElement
+    expect(within(pickupPanel).queryByLabelText('填表日期')).not.toBeInTheDocument()
+    expect(within(pickupPanel).queryByLabelText('出单日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('填表日期')).not.toBeInTheDocument()
+
+    const topRail = container.querySelector('.pacta-wb-rail') as HTMLElement
+    const issueDateInput = within(topRail).getByLabelText('出单日期') as HTMLInputElement
+    const previewJumpBtn = within(topRail).getByRole('button', { name: '单据预览' })
+    expect(issueDateInput.value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(Boolean(issueDateInput.compareDocumentPosition(previewJumpBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+
+    // 3. Delivery row 2 column order: 收货仓库 (left) -> 发货日期 (mid) -> 到货日期 (right)
+    const deliveryPanel = deliveryHeading.closest('section') as HTMLElement
+    const receiverWarehouseInput = within(deliveryPanel).getByLabelText('收货仓库')
+    const shippingDateInput = within(deliveryPanel).getByLabelText('发货日期')
+    const arrivalDateInput = within(deliveryPanel).getByLabelText('到货日期')
+    expect(Boolean(receiverWarehouseInput.compareDocumentPosition(shippingDateInput) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    expect(Boolean(shippingDateInput.compareDocumentPosition(arrivalDateInput) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+
+    // 4. Both pickup & delivery A4 previews show 出单日期 (never 填写日期) and sync with top-rail edits
+    const previewSection = screen.getByRole('region', { name: '单据预览' })
+    const pickupSheet = previewSection.querySelector('[data-export-sheet="pickup"]') as HTMLElement
+    const deliverySheet = previewSection.querySelector('[data-export-sheet="delivery"]') as HTMLElement
+
+    expect(pickupSheet).toHaveTextContent('出单日期：')
+    expect(pickupSheet).not.toHaveTextContent('填写日期：')
+    expect(deliverySheet).toHaveTextContent('出单日期')
+
+    fireEvent.change(issueDateInput, { target: { value: '2026-12-20' } })
+    await waitFor(() => {
+      expect(pickupSheet).toHaveTextContent('2026/12/20')
+      expect(deliverySheet).toHaveTextContent('2026/12/20')
+    })
+
+    // 5. Paper direct-edit of 出单日期 on delivery sheet syncs back to top-rail 出单日期 and pickup sheet
+    const deliveryIssueDateBtn = within(deliverySheet).getByRole('button', { name: /出单日期：2026\/12\/20/ })
+    await user.click(deliveryIssueDateBtn)
+    const inlineDateInput = await within(deliverySheet).findByLabelText('快速填写-出单日期')
+    fireEvent.change(inlineDateInput, { target: { value: '2026-12-22' } })
+    fireEvent.blur(inlineDateInput)
+
+    await waitFor(() => {
+      expect(issueDateInput.value).toBe('2026-12-22')
+      expect(pickupSheet).toHaveTextContent('2026/12/22')
+      expect(deliverySheet).toHaveTextContent('2026/12/22')
+    })
+  })
+
+  it('keeps DocumentPreview backward-compatible for FormDesk by default (填写日期 on pickup, no 出单日期 on delivery)', () => {
+    const docBootstrap = buildDocumentBootstrapFromPacta(mockBootstrap, mockContracts)
+    const draft = {
+      ...createBlankDraftValues(docBootstrap),
+      fillDate: '2026-12-18',
+      shippingDate: '2026-12-18',
+      arrivalDate: '2026-12-19',
+    }
+    const resolved = resolveDocument(docBootstrap, draft)
+    const fieldValues: PreviewFieldValues = {
+      serviceCompanyId: draft.serviceCompanyId,
+      customerId: draft.customerId,
+      productId: draft.productId,
+      upstreamCompanyName: draft.upstreamCompanyName,
+      pickupWarehouseName: draft.pickupWarehouseName,
+      originName: draft.originName,
+      destinationName: draft.destinationName,
+      receiverWarehouseName: draft.receiverWarehouseName,
+      receiverName: draft.receiverName,
+      receiverPhone: draft.receiverPhone,
+      receiverAddress: draft.receiverAddress,
+      pickupDate: draft.pickupDate,
+      shippingDate: draft.shippingDate,
+      arrivalDate: draft.arrivalDate,
+      fillDate: draft.fillDate,
+      pickupTonnage: draft.pickupTonnage,
+      deliveryTonnage: draft.deliveryTonnage,
+      pickupQuantity: draft.pickupQuantity,
+      deliveryQuantity: draft.deliveryQuantity,
+      shipmentQuantity: draft.shipmentQuantity,
+      batch: draft.batch,
+      upstreamContractNumber: draft.upstreamContractNumber,
+      downstreamContractNumber: draft.downstreamContractNumber,
+      customerReceivingTime: draft.customerReceivingTime,
+      vehicleNumber: draft.vehicleNumber,
+      vehicleType: draft.vehicleType,
+      driverName: draft.driverName,
+      driverPhone: draft.driverPhone,
+      driverIdCard: draft.driverIdCard,
+      pickupNotes: draft.pickupNotes,
+      deliveryNotes: draft.deliveryNotes,
+    }
+
+    const { container } = render(
+      <DocumentPreview
+        draft={resolved}
+        editableField={null}
+        fieldOptions={{}}
+        fieldValues={fieldValues}
+        onActivateField={vi.fn()}
+        onChangeField={vi.fn()}
+      />,
+    )
+
+    const pickupSheet = container.querySelector('[data-export-sheet="pickup"]') as HTMLElement
+    const deliverySheet = container.querySelector('[data-export-sheet="delivery"]') as HTMLElement
+    expect(pickupSheet).toHaveTextContent('填写日期：')
+    expect(pickupSheet).not.toHaveTextContent('出单日期：')
+    expect(pickupSheet).toHaveTextContent('2026/12/18')
+    expect(deliverySheet).not.toHaveTextContent('出单日期')
+    expect(deliverySheet).not.toHaveTextContent('填写日期')
   })
 })

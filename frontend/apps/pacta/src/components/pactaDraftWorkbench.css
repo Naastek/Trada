@@ -61,16 +61,53 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
-.pacta-wb-rail__left,
-.pacta-wb-rail__right {
+.pacta-wb-rail__left {
   display: flex;
   align-items: center;
   gap: 6px 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.pacta-wb-rail__left > :first-child {
+  flex-shrink: 0;
+}
+
+.pacta-wb-rail__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.pacta-wb-issue-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.pacta-wb-issue-date__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pacta-wb-issue-date__input {
+  width: 108px;
+  min-height: var(--trada-control-height, 30px);
+  height: var(--trada-control-height, 30px);
+  padding: 0 8px;
+  font-size: 12.5px;
+  text-align: center;
 }
 
 .pacta-wb-context-meta {
@@ -79,8 +116,10 @@
   gap: 5px;
   font-size: 12px;
   color: var(--color-text-secondary);
+  flex: 0 1 auto;
   min-width: 0;
-  flex-wrap: wrap;
+  overflow: hidden;
+  flex-wrap: nowrap;
 }
 
 .pacta-wb-context-meta strong {
@@ -88,8 +127,21 @@
   font-weight: 600;
 }
 
+.pacta-wb-context-meta__deal {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pacta-wb-context-meta__actor {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .pacta-wb-context-meta__sep {
   color: var(--color-text-faint);
+  flex-shrink: 0;
 }
 
 /* ==========================================================================
@@ -697,16 +749,12 @@
   min-width: 0;
 }
 
-.pacta-wb-field-grid--pickup-3 {
-  grid-template-columns: minmax(240px, 1.5fr) minmax(150px, 1fr) minmax(150px, 1fr);
-}
-
 .pacta-wb-field-grid--2 {
-  grid-template-columns: minmax(240px, 1.3fr) minmax(210px, 1fr);
+  grid-template-columns: minmax(260px, 1.45fr) minmax(220px, 1fr);
 }
 
 .pacta-wb-field-grid--delivery-row1 {
-  grid-template-columns: minmax(200px, 1fr) minmax(240px, 1.45fr) minmax(220px, 1.05fr);
+  grid-template-columns: minmax(240px, 1.45fr) minmax(200px, 1fr) minmax(220px, 1.05fr);
 }
 
 .pacta-wb-field-grid--delivery-row2 {
@@ -999,7 +1047,7 @@
 }
 
 /* ==========================================================================
-   Panel 3: 产品和运输信息 (Ton <-> Box Coupled Scale + Flat Vehicle Items)
+   Panel 3: 产品和运输 (Ton <-> Box Coupled Scale + Flat Vehicle Items)
    ========================================================================== */
 .pacta-wb-cargo-top-row {
   display: grid;
@@ -1390,14 +1438,21 @@
 /* ==========================================================================
    Responsive Container & Viewport Adaptations
    ========================================================================== */
+@media (max-width: 1023px) {
+  .pacta-wb-rail,
+  .pacta-wb-rail__left,
+  .pacta-wb-rail__right {
+    flex-wrap: wrap;
+  }
+}
+
 @container (max-width: 920px) {
   .pacta-wb-contract-band {
     grid-template-columns: 78px minmax(240px, 1.2fr) minmax(220px, 1fr);
   }
 
-  .pacta-wb-field-grid--pickup-3,
   .pacta-wb-field-grid--delivery-row1 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(190px, 1.15fr) minmax(175px, 1fr) minmax(195px, 1.1fr);
   }
 
   .pacta-wb-field-grid--delivery-row2 {
@@ -1419,7 +1474,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .pacta-wb-field-grid--pickup-3,
   .pacta-wb-field-grid--2,
   .pacta-wb-field-grid--delivery-row1,
   .pacta-wb-field-grid--delivery-row2,
@@ -1437,7 +1491,6 @@
 }
 
 @container (max-width: 520px) {
-  .pacta-wb-field-grid--pickup-3,
   .pacta-wb-field-grid--2,
   .pacta-wb-field-grid--delivery-row1,
   .pacta-wb-field-grid--delivery-row2,

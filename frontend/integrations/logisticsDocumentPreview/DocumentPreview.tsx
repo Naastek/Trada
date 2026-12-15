@@ -26,6 +26,7 @@ function PickupSheet({
   editableField,
   fieldOptions,
   fieldValues,
+  fillDateLabel = '填写日期',
   highlightMissing,
   missingFields,
   requiredMissingFields,
@@ -40,6 +41,7 @@ function PickupSheet({
   editableField: string | null
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
+  fillDateLabel?: string
   highlightMissing: boolean
   missingFields: string[]
   requiredMissingFields: string[]
@@ -328,7 +330,7 @@ function PickupSheet({
           />
         </div>
         <div className="pickup-sheet__meta-item">
-          <span>填写日期：</span>
+          <span>{fillDateLabel}：</span>
           <EditablePreviewValue
             displayValue={displayDate(draft.fillDate)}
             editableField={editableField}
@@ -336,7 +338,7 @@ function PickupSheet({
             field="fillDate"
             fieldOptions={fieldOptions}
             fieldValues={fieldValues}
-            label="填写日期"
+            label={fillDateLabel}
             missing={missingFor('fillDate', draft.fillDate)}
             slot="pickup-fill-date"
             onActivateField={onActivateField}
@@ -392,6 +394,8 @@ function ExpandedSheetDialog({
   open,
   fieldOptions,
   fieldValues,
+  fillDateLabel = '填写日期',
+  showDeliveryIssueDate = false,
   highlightMissing,
   missingFields,
   requiredMissingFields,
@@ -409,6 +413,8 @@ function ExpandedSheetDialog({
   open: boolean
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
+  fillDateLabel?: string
+  showDeliveryIssueDate?: boolean
   highlightMissing: boolean
   missingFields: string[]
   requiredMissingFields: string[]
@@ -439,6 +445,7 @@ function ExpandedSheetDialog({
           editableField={readOnly ? null : localEditableField}
           fieldOptions={fieldOptions}
           fieldValues={fieldValues}
+          fillDateLabel={fillDateLabel}
           highlightMissing={highlightMissing}
           missingFields={missingFields}
           requiredMissingFields={requiredMissingFields}
@@ -452,12 +459,15 @@ function ExpandedSheetDialog({
         <DeliverySheet
           draft={deliveryDocument ?? draft.deliveryDocument}
           editableField={readOnly ? null : localEditableField}
+          fallbackFillDate={draft.pickupDocument.fillDate}
           fieldOptions={fieldOptions}
           fieldValues={fieldValues}
+          fillDateLabel={fillDateLabel}
           highlightMissing={highlightMissing}
           missingFields={missingFields}
           requiredMissingFields={requiredMissingFields}
           selectedSignatureLayer={selectedSignatureLayer}
+          showIssueDate={showDeliveryIssueDate}
           sourceLineIndex={(deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex}
           onActivateField={activateField}
           onChangeField={onChangeField}
@@ -484,6 +494,8 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
       visibleSide,
       fitWithinViewport = false,
       readOnly = false,
+      fillDateLabel = '填写日期',
+      showDeliveryIssueDate = false,
       onActivateField,
       onChangeField,
       onChangeSignatureLayer,
@@ -545,6 +557,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                     editableField={editableField}
                     fieldOptions={fieldOptions}
                     fieldValues={fieldValues}
+                    fillDateLabel={fillDateLabel}
                     highlightMissing={highlightMissing}
                     missingFields={missingFields}
                     requiredMissingFields={requiredMissingFields}
@@ -561,11 +574,14 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                       draft={deliveryDocument}
                       expandContext={deliveryPreviewContext(deliveryDocument, index, deliveryDocuments.length)}
                       editableField={editableField}
+                      fallbackFillDate={draft.pickupDocument.fillDate}
                       fieldOptions={fieldOptions}
                       fieldValues={fieldValues}
+                      fillDateLabel={fillDateLabel}
                       highlightMissing={highlightMissing}
                       missingFields={missingFields}
                       requiredMissingFields={requiredMissingFields}
+                      showIssueDate={showDeliveryIssueDate}
                       onActivateField={onActivateField}
                       onChangeField={onChangeField}
                       onChangeSignatureLayer={onChangeSignatureLayer}
@@ -594,8 +610,10 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
             deliveryDocuments.length,
           )}
           expandedSide={expandedSide ?? 'pickup'}
+          fillDateLabel={fillDateLabel}
           open={Boolean(expandedSide)}
           readOnly={readOnly}
+          showDeliveryIssueDate={showDeliveryIssueDate}
           fieldOptions={fieldOptions}
           fieldValues={fieldValues}
           highlightMissing={highlightMissing}

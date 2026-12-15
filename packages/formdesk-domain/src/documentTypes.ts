@@ -299,6 +299,7 @@ export interface ResolvedDeliveryDocument {
   downstreamContractNumber: string
   shippingDate: string
   arrivalDate: string
+  fillDate?: string
   originName: string
   destinationName: string
   receiverWarehouseName: string

@@ -75,10 +75,12 @@ export function normalizeSigningLayerImageUrlForPdf(imageUrl: string): string {
   }
 }
 
+export type RenderDocumentHtmlOptions = Omit<BuildDocumentHtmlOptions, 'normalizeSigningImageUrl'>
+
 export function buildDocumentHtml(
   resolved: ResolvedDocumentDraft,
   side: ExportDocumentSide,
-  options: Omit<BuildDocumentHtmlOptions, 'normalizeSigningImageUrl'> = {},
+  options: RenderDocumentHtmlOptions = {},
 ): string {
   return buildPureDocumentHtml(resolved, side, {
     ...options,
@@ -117,11 +119,19 @@ interface PdfQueueItem<T> {
 
 export interface PdfRenderer {
   close: () => Promise<void>
-  render: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
+  render: (
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
+  ) => Promise<Buffer>
 }
 
 export interface PdfRendererDependencies {
-  buildHtml?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
+  buildHtml?: (
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
+  ) => string
   concurrency?: number
   createWorkspace?: (side: ExportDocumentSide) => Promise<PdfWorkspace>
   execFile?: (file: string, args: string[], options: { maxBuffer: number; timeout?: number }) => Promise<unknown>
@@ -143,7 +153,11 @@ async function createChromeCliWorkspace(side: ExportDocumentSide): Promise<PdfWo
 }
 
 class ChromeCliPdfRenderer implements PdfRenderer {
-  private readonly buildHtml: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => string
+  private readonly buildHtml: (
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
+  ) => string
   private readonly concurrency: number
   private readonly renderTimeoutMs: number
   private readonly createWorkspace: (side: ExportDocumentSide) => Promise<PdfWorkspace>
@@ -159,7 +173,9 @@ class ChromeCliPdfRenderer implements PdfRenderer {
   private readonly queue: Array<PdfQueueItem<Buffer>> = []
 
   constructor(dependencies: PdfRendererDependencies = {}) {
-    this.buildHtml = dependencies.buildHtml ?? ((resolved, side) => buildDocumentHtml(resolved, side))
+    this.buildHtml =
+      dependencies.buildHtml ??
+      ((resolved, side, htmlOptions) => buildDocumentHtml(resolved, side, htmlOptions))
     this.concurrency = Math.max(1, Math.floor(dependencies.concurrency ?? 1))
     this.renderTimeoutMs = Math.max(1_000, Math.floor(dependencies.renderTimeoutMs ?? 60_000))
     this.createWorkspace = dependencies.createWorkspace ?? createChromeCliWorkspace
@@ -179,8 +195,12 @@ class ChromeCliPdfRenderer implements PdfRenderer {
     this.cachedChromeExecutable = null
   }
 
-  render(resolved: ResolvedDocumentDraft, side: ExportDocumentSide): Promise<Buffer> {
-    return this.enqueue(() => this.renderWithChromeCli(resolved, side))
+  render(
+    resolved: ResolvedDocumentDraft,
+    side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
+  ): Promise<Buffer> {
+    return this.enqueue(() => this.renderWithChromeCli(resolved, side, htmlOptions))
   }
 
   private enqueue(task: () => Promise<Buffer>): Promise<Buffer> {
@@ -249,6 +269,7 @@ class ChromeCliPdfRenderer implements PdfRenderer {
   private async renderWithChromeCli(
     resolved: ResolvedDocumentDraft,
     side: ExportDocumentSide,
+    htmlOptions?: RenderDocumentHtmlOptions,
   ): Promise<Buffer> {
     let workspace: string | null = null
 
@@ -257,7 +278,7 @@ class ChromeCliPdfRenderer implements PdfRenderer {
       const paths = await this.createWorkspace(side)
       workspace = paths.workspace
 
-      await this.writeFile(paths.htmlPath, this.buildHtml(resolved, side), 'utf8')
+      await this.writeFile(paths.htmlPath, this.buildHtml(resolved, side, htmlOptions), 'utf8')
       await this.execFile(
         chrome,
         [
@@ -301,6 +322,7 @@ export async function closePdfRenderer(): Promise<void> {
 export async function renderDocumentPdf(
   resolved: ResolvedDocumentDraft,
   side: ExportDocumentSide,
+  htmlOptions?: RenderDocumentHtmlOptions,
 ): Promise<Buffer> {
-  return pdfRenderer.render(resolved, side)
+  return pdfRenderer.render(resolved, side, htmlOptions)
 }
