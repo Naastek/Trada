@@ -231,26 +231,6 @@
     "trada/design-system/src/syncStatus.tsx": [
       "folio",
       "stoka"
-    ],
-    "trada/design-system/src/visualManual.tsx": [
-      "expenses",
-      "folio",
-      "label",
-      "pacta",
-      "passauth",
-      "richer",
-      "seal",
-      "stoka"
-    ],
-    "trada/design-system/src/styles/visualManual.css": [
-      "expenses",
-      "folio",
-      "label",
-      "pacta",
-      "passauth",
-      "richer",
-      "seal",
-      "stoka"
     ]
   },
   "appPaths": {},

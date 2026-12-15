@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   BarChart3,
-  BookOpen,
   BookUser,
   Building2,
   ClipboardList,
@@ -38,8 +37,6 @@ import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuar
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
-import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
-import type { PactaManualTargetView } from './components/PactaManualPage'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { PactaTableViewSyncProvider } from './lib/tableViewSync'
 import {
@@ -83,7 +80,6 @@ const loadOrdersPage = () => import('./components/OrdersPage').then((m) => ({ de
 const loadPactaDraftWorkbenchPage = () => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage }))
 const loadPactaSettingsPage = () => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage }))
 const loadPreferencesPage = () => import('./components/PreferencesPage').then((m) => ({ default: m.PreferencesPage }))
-const loadPactaManualPage = () => import('./components/PactaManualPage').then((m) => ({ default: m.PactaManualPage }))
 
 const ContractEntryPage = lazy(loadContractEntryPage)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
@@ -96,7 +92,6 @@ const OrdersPage = lazy(loadOrdersPage)
 const PactaDraftWorkbenchPage = lazy(loadPactaDraftWorkbenchPage)
 const PactaSettingsPage = lazy(loadPactaSettingsPage)
 const PreferencesPage = lazy(loadPreferencesPage)
-const PactaManualPage = lazy(loadPactaManualPage)
 
 const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown>; priority: number }> = {
   draft: { load: loadPactaDraftWorkbenchPage, priority: 0 },
@@ -114,7 +109,6 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   'folio-locations': { load: loadFolioCatalogWorkspace, priority: 2 },
   preferences: { load: loadPreferencesPage, priority: 2 },
   settings: { load: loadPactaSettingsPage, priority: 2 },
-  manual: { load: loadPactaManualPage, priority: 2 },
 }
 
 type PactaView =
@@ -133,7 +127,6 @@ type PactaView =
   | 'folio-locations'
   | 'preferences'
   | 'settings'
-  | 'manual'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 
@@ -156,13 +149,7 @@ const VALID_VIEWS: readonly PactaView[] = [
   'folio-locations',
   'preferences',
   'settings',
-  'manual',
 ]
-
-function readManualTabFromLocation(): ManualDefaultTabKey {
-  const value = new URLSearchParams(window.location.search).get('manualTab')
-  return value === 'anatomy' || value === 'rules' ? value : 'flow'
-}
 
 const FOLIO_CATALOG_MAP: Partial<
   Record<PactaView, { catalogKey: FolioCatalogKey; presetFilter?: FolioEntityPresetFilter; title: string }>
@@ -262,7 +249,6 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [costsTab, setCostsTab] = useState<CostsTab>(readCostsTabFromLocation)
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(readManualTabFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
   const effectiveVisitedViews = visitedViews.has(view) ? visitedViews : new Set([...visitedViews, view])
   if (!visitedViews.has(view)) {
@@ -447,11 +433,6 @@ export default function App() {
     } else {
       params.delete('tab')
     }
-    if (effectiveView === 'manual') {
-      params.set('manualTab', manualTab)
-    } else {
-      params.delete('manualTab')
-    }
     if (effectiveView === 'contracts' && kindFilter !== 'all') {
       params.set('kind', kindFilter)
     } else {
@@ -488,7 +469,6 @@ export default function App() {
   }, [
     view,
     costsTab,
-    manualTab,
     kindFilter,
     bootstrap,
     isAdmin,
@@ -503,7 +483,6 @@ export default function App() {
       const nextView = readViewFromLocation()
       setView(nextView)
       setCostsTab(readCostsTabFromLocation())
-      setManualTab(readManualTabFromLocation())
       setKindFilter(readKindFromLocation())
       if (nextView === 'contracts') {
         const params = new URLSearchParams(window.location.search)
@@ -659,7 +638,6 @@ export default function App() {
       'folio-products',
       'folio-locations',
       'preferences',
-      'manual',
       ...(bootstrap?.actor.isPlatformAdmin || bootstrap?.actor.role === 'admin' ? (['settings'] as const) : []),
     ]
     return keys.map((key) => {
@@ -781,10 +759,6 @@ export default function App() {
                 </div>
               ))}
             </SidebarFolioGroup>
-            <div aria-hidden="true" className={view === 'manual' ? 'nav-item nav-item--active' : 'nav-item'}>
-              <BookOpen size={16} aria-hidden="true" />
-              <span>操作指南</span>
-            </div>
           </nav>
         }
         footer={
@@ -934,17 +908,6 @@ export default function App() {
       <SidebarNavGroup label="设置与管理">
         {renderDesktopNavItems(systemNavItems)}
       </SidebarNavGroup>
-      <button
-        type="button"
-        className={view === 'manual' ? 'nav-item nav-item--active' : 'nav-item'}
-        aria-current={view === 'manual' ? 'page' : undefined}
-        title="操作指南"
-        {...getPreloadProps('manual')}
-        onClick={() => navigate('manual')}
-      >
-        <BookOpen size={16} aria-hidden="true" />
-        <span>操作指南</span>
-      </button>
     </nav>
   )
 
@@ -982,15 +945,6 @@ export default function App() {
       <MobileMenuSection label="设置与管理">
         {renderMobileNavItems(systemNavItems)}
       </MobileMenuSection>
-      <button
-        type="button"
-        className={`mobile-menu__item${view === 'manual' ? ' mobile-menu__item--active' : ''}`}
-        aria-current={view === 'manual' ? 'page' : undefined}
-        onClick={() => navigate('manual')}
-      >
-        <BookOpen size={16} aria-hidden="true" />
-        <span>操作指南</span>
-      </button>
       <MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void handleLogout()} />
     </>
   )
@@ -1000,10 +954,7 @@ export default function App() {
     setLastFolioCatalog(activeFolioCatalog)
   }
   const mountedFolioCatalog = activeFolioCatalog ?? lastFolioCatalog
-  const accessibleManualViews = new Set<PactaManualTargetView>(
-    [...contractNavItems, ...fulfillmentNavItems, ...costNavItems].map((item) => item.key as PactaManualTargetView),
-  )
-  const orderedNavKeys = [...contractNavItems, ...fulfillmentNavItems, ...costNavItems, ...folioNavItems, ...systemNavItems, { key: 'manual' as const }].map((item) => item.key)
+  const orderedNavKeys = [...contractNavItems, ...fulfillmentNavItems, ...costNavItems, ...folioNavItems, ...systemNavItems].map((item) => item.key)
   const activeTransitionIndex = Math.max(0, orderedNavKeys.indexOf(view))
 
   return renderShellHost(
@@ -1245,17 +1196,6 @@ export default function App() {
                 <PactaSettingsPage
                   catalog={bootstrap.catalog}
                   onDataChanged={() => void loadBootstrap()}
-                />
-              </Suspense>
-            ) : null}
-
-            {view === 'manual' ? (
-              <Suspense fallback={<LoadingState variant="page" message="正在加载操作指南…" />}>
-                <PactaManualPage
-                  activeTab={manualTab}
-                  onTabChange={setManualTab}
-                  accessibleViews={accessibleManualViews}
-                  onNavigate={navigate}
                 />
               </Suspense>
             ) : null}

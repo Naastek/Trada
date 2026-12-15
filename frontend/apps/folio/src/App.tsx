@@ -10,7 +10,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { BookOpen, Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, RotateCcw, Save, Server, Stamp, Trash2, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, RotateCcw, Save, Server, Stamp, Trash2, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -30,7 +30,6 @@ import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } fro
 import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { formatDate, formatDateTime } from '@trada/ui/format'
-import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type ContractDeleteBlocker, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
 import { FolioCatalogTable, FolioCellText, FolioLocationTable, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import {
@@ -85,7 +84,6 @@ const loadContractFulfillmentPanel = () => import('../../../integrations/folioCa
 const loadEntityStampsPanel = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.EntityStampsPanel }))
 const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
 const loadEntityContacts = () => import('./EntityContacts').then((m) => ({ default: m.EntityContacts }))
-const loadFolioManualPage = () => import('./FolioManualPage').then((m) => ({ default: m.FolioManualPage }))
 
 const CatalogEditorFields = lazy(loadCatalogEditorFields)
 const FolioHistory = lazy(loadFolioHistory)
@@ -96,17 +94,12 @@ const ContractFulfillmentPanel = lazy(loadContractFulfillmentPanel)
 const EntityStampsPanel = lazy(loadEntityStampsPanel)
 const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const EntityContacts = lazy(loadEntityContacts)
-const FolioManualPage = lazy(loadFolioManualPage)
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
 const toast = createToastDispatcher(TOAST_EVENT)
 const CATALOG_ICONS = { groups: UsersRound, entities: Building2, products: Package, skus: Boxes, locations: Warehouse, contracts: FileCheck2 } as const
-const ACTIVITY_VIEWS = new Set(['history', 'tasks', 'signing-assets', 'manual'])
-function urlManualTab(): ManualDefaultTabKey {
-  const requested = new URLSearchParams(window.location.search).get('manualTab')
-  return requested === 'anatomy' || requested === 'rules' ? requested : 'flow'
-}
+const ACTIVITY_VIEWS = new Set(['history', 'tasks', 'signing-assets'])
 type View = string
 type Draft = FolioDraft
 type RowDraft = FolioRowDraft
@@ -133,23 +126,15 @@ function catalogLocation(catalog: Catalog | undefined, records: FolioRecord[]): 
   const warehouseGroup = group && records.some(record => record.kind === 'groups' && record.id === group) ? group : ''
   return { warehouseGroup, query: params.get('q') ?? '', statusScope: status === 'all' || status === 'inactive' ? status : 'active', sort: sortable && (direction === 'asc' || direction === 'desc') ? { field: field!, direction } : null }
 }
-function updateLocation(view: string, record?: string | null, mode: 'replace' | 'push' = 'replace', filters?: CatalogLocation, manualTab?: ManualDefaultTabKey) {
+function updateLocation(view: string, record?: string | null, mode: 'replace' | 'push' = 'replace', filters?: CatalogLocation) {
   const params = new URLSearchParams(window.location.search)
   params.set('view', view); params.delete('kind'); params.delete('action')
   for (const key of ['sourceApp', 'sourceTable', 'sourceId', 'sourceKind', 'formdeskTicket', 'formdeskOrigin', 'hostOrigin', 'hostTicket']) params.delete(key)
-  if (view === 'manual') {
-    params.set('manualTab', manualTab ?? urlManualTab())
-    params.delete('record')
-    params.delete('group')
-    for (const key of ['q', 'status', 'sort', 'order']) params.delete(key)
-  } else {
-    params.delete('manualTab')
-    if (record) params.set('record', record); else params.delete('record')
-    if (view !== 'locations' || filters?.warehouseGroup === '') params.delete('group')
-    else if (filters?.warehouseGroup) params.set('group', filters.warehouseGroup)
-    if (filters) {
-      for (const [key, value] of Object.entries({ q: filters.query, status: filters.statusScope === 'active' ? '' : filters.statusScope, sort: filters.sort?.field ?? '', order: filters.sort?.direction ?? '' })) { if (value) params.set(key, value); else params.delete(key) }
-    }
+  if (record) params.set('record', record); else params.delete('record')
+  if (view !== 'locations' || filters?.warehouseGroup === '') params.delete('group')
+  else if (filters?.warehouseGroup) params.set('group', filters.warehouseGroup)
+  if (filters) {
+    for (const [key, value] of Object.entries({ q: filters.query, status: filters.statusScope === 'active' ? '' : filters.statusScope, sort: filters.sort?.field ?? '', order: filters.sort?.direction ?? '' })) { if (value) params.set(key, value); else params.delete(key) }
   }
   const target = `${window.location.pathname}?${params}${window.location.hash}`
   if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -238,7 +223,6 @@ export default function App() {
   const [detailTab, setDetailTab] = useState('details')
   const [contactBusy, setContactBusy] = useState(false)
   const [view, setView] = useState<View>(() => (initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups'))
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(urlManualTab)
   const [visitedViews, setVisitedViews] = useState<Set<View>>(() => new Set([initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups']))
   const effectiveVisitedViews = visitedViews.has(view) ? visitedViews : new Set([...visitedViews, view])
   if (!visitedViews.has(view)) {
@@ -297,7 +281,6 @@ export default function App() {
       { key: 'tasks', load: loadFolioTasksPage, priority: 0 },
       { key: 'history', load: loadFolioHistoryPage, priority: 1 },
       { key: 'signing-assets', load: loadFolioSigningAssetsWorkspace, priority: 2 },
-      { key: 'manual', load: loadFolioManualPage, priority: 2 },
       { key: '__catalog-editor__', load: loadCatalogEditorFields, priority: 2 },
       { key: '__contract-editor__', load: loadContractEditorModal, priority: 2 },
       { key: '__entity-contacts__', load: loadEntityContacts, priority: 2 },
@@ -437,12 +420,11 @@ export default function App() {
       invalidateSourceLookup()
       if (dirty || contactsDirty || contactBusy || saving || uploading) { updateLocation(view, editingRow ? null : selected?.id, 'replace', { query, statusScope, sort, warehouseGroup: activeWarehouseGroup }); return }
       const next = urlView(boot.catalogs)
-      const nextManualTab = urlManualTab()
       const id = new URLSearchParams(window.location.search).get('record')
       const record = id ? boot.records.find(item => item.id === id && boot.catalogs.some(catalog => catalog.key === item.kind)) : undefined
       const filters = catalogLocation(boot.catalogs.find(item => item.key === next), boot.records)
-      setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort); setManualTab(nextManualTab)
-      updateLocation(next, record?.id, 'replace', filters, next === 'manual' ? nextManualTab : undefined)
+      setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort)
+      updateLocation(next, record?.id, 'replace', filters)
       if (record?.kind === 'contracts') {
         setEditingRow(false); setView(next); setSelected(null); setDraft({}); setFieldErrors({}); setMenuOpen(false)
         setContractEditorModal({ open: true, contractId: record.id })
@@ -529,7 +511,7 @@ export default function App() {
     setReturnToFormDeskId('')
     handoff?.complete(returnToFormDeskId)
   }, [dirty, saving, returnToFormDeskId])
-  useEffect(() => { if (!boot || initialLocationHandled.current) return; initialLocationHandled.current = true; const params = new URLSearchParams(window.location.search); const requestedView = params.get('view') ?? params.get('kind'); const resolvedView = urlView(boot.catalogs); const resolvedManualTab = urlManualTab(); const requested = params.get('record'); const filters = catalogLocation(boot.catalogs.find(item => item.key === resolvedView), boot.records); setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort); setManualTab(resolvedManualTab); const sourceApp = params.get('sourceApp'); const sourceTable = params.get('sourceTable'); const sourceId = params.get('sourceId'); const sourceKind = params.get('sourceKind'); const action = params.get('action'); updateLocation(resolvedView, requested, 'replace', filters, resolvedView === 'manual' ? resolvedManualTab : undefined); if (requested && requestedView === 'contacts') {
+  useEffect(() => { if (!boot || initialLocationHandled.current) return; initialLocationHandled.current = true; const params = new URLSearchParams(window.location.search); const requestedView = params.get('view') ?? params.get('kind'); const resolvedView = urlView(boot.catalogs); const requested = params.get('record'); const filters = catalogLocation(boot.catalogs.find(item => item.key === resolvedView), boot.records); setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort); const sourceApp = params.get('sourceApp'); const sourceTable = params.get('sourceTable'); const sourceId = params.get('sourceId'); const sourceKind = params.get('sourceKind'); const action = params.get('action'); updateLocation(resolvedView, requested, 'replace', filters); if (requested && requestedView === 'contacts') {
       if (!hasCapability('contacts.view')) { updateLocation(resolvedView); return }
       const request = ++sourceLookupRequest.current
       void folioApi.contacts().then(({ contacts }) => {
@@ -746,8 +728,7 @@ export default function App() {
     return confirmed
   }
   async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirmCatalogChange({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); if (editingRow && selected) setBatchIds(current => current.filter(id => id !== selected.id)); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); if (embedCreateMode) embedCreateHandoff.current?.notifyClosed(); return true }
-  async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('active'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'active', sort: null, warehouseGroup: '' }, next === 'manual' ? manualTab : undefined) }
-  function changeManualTab(nextTab: ManualDefaultTabKey) { setManualTab(nextTab); updateLocation('manual', null, 'replace', undefined, nextTab) }
+  async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('active'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'active', sort: null, warehouseGroup: '' }) }
   async function chooseWarehouseGroup(group: string) {
     if (group === activeWarehouseGroup || !(await abandon())) return
     setWarehouseGroup(group)
@@ -967,7 +948,7 @@ export default function App() {
     const active = view === key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
     return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={key} title={key === 'tasks' && taskCountsError ? '待处理事项，数量暂未更新' : label} type="button" {...(!mobile ? getPreloadProps(key) : undefined)} onClick={() => void chooseView(key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span>{key === 'tasks' && taskCounts ? <PendingCountBadge count={taskCounts.pending} label="事项" /> : null}</button>
-  })}{!mobile ? <div aria-hidden="true" className="folio-nav__manual-divider" /> : null}<button aria-current={view === 'manual' ? 'page' : undefined} className={mobile ? `mobile-menu__item${view === 'manual' ? ' mobile-menu__item--active' : ''}` : `nav-item${view === 'manual' ? ' nav-item--active' : ''}`} disabled={saving || uploading} key="manual" title="操作指南" type="button" {...(!mobile ? getPreloadProps('manual') : undefined)} onClick={() => void chooseView('manual')}><BookOpen aria-hidden="true" size={16} /><span className="nav-item__label">操作指南</span></button></nav>
+  })}</nav>
 
   const editorLabel = catalog?.label
   const editorOpen = contractEditorModal.open || (Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0))
@@ -1418,7 +1399,7 @@ export default function App() {
   const showPreviewSyncButton = showSyncDock && previewCanSync
   const showDeletionNotices = showSyncDock && !readonlyPreview
   const hasDockActions = showDeletionNotices || showPendingTasksAction || showRetryProjectionAction || showPreviewSyncButton || showSyncButton
-  const deliveryDock = view !== 'signing-assets' && view !== 'manual' && (showSyncDock || hasSecondaryActions) ? (
+  const deliveryDock = view !== 'signing-assets' && (showSyncDock || hasSecondaryActions) ? (
     <div role="group" aria-label="同步和资料操作" className="folio-delivery-dock">
       {hasDockLeft ? (
         <div className="folio-delivery-dock__left">
@@ -1466,20 +1447,6 @@ export default function App() {
         <div hidden={view !== 'tasks'} style={view === 'tasks' ? undefined : { display: 'none' }}>
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
             {readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load({ background: true }); void loadTaskCounts() }} />}
-          </Suspense>
-        </div>
-      ) : null}
-      {effectiveVisitedViews.has('manual') ? (
-        <div hidden={view !== 'manual'} style={view === 'manual' ? undefined : { display: 'none' }}>
-          <Suspense fallback={<LoadingState variant="page" message="正在加载操作指南…" />}>
-            <FolioManualPage
-              activeTab={manualTab}
-              onTabChange={changeManualTab}
-              availableCatalogKeys={displayCatalogs.map((item) => item.key)}
-              canViewHistory={hasCapability('history.view')}
-              canViewTasks={!readonlyPreview}
-              onNavigateView={(target) => void chooseView(target)}
-            />
           </Suspense>
         </div>
       ) : null}
@@ -1736,7 +1703,7 @@ export default function App() {
       </Modal>
     )
   ) : null
-  const orderedFolioViews: View[] = [...displayCatalogs.map((item) => item.key), 'signing-assets', 'history', 'tasks', 'manual']
+  const orderedFolioViews: View[] = [...displayCatalogs.map((item) => item.key), 'signing-assets', 'history', 'tasks']
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionIndex={Math.max(0, orderedFolioViews.indexOf(view))} transitionKey={view}>{content}</ContentRefreshTransition>
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense>{subtypeModal}{contractDeleteModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />

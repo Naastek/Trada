@@ -13,14 +13,13 @@ import { dataReadActivity } from './api/dataReadActivity'
 import { appBrandFor } from '@trada/ui/appSwitch'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { BookOpen, LogOut } from 'lucide-react'
-import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
+import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { readSupplyDemandNavigationContext, writeSupplyDemandNavigationContext } from './supplyDemandNavigation'
 import { type CustomerPlanRow, User } from './types'
-import { navGroups, defaultActiveViewForUser, defaultWorkbenchSubviewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, canAccessWorkbenchSubview, hasStokaPermission, readManualTab, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
+import { navGroups, defaultActiveViewForUser, defaultWorkbenchSubviewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, canAccessWorkbenchSubview, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
   SESSION_EXPIRED_EVENT,
   requestErrorStatus,
@@ -78,7 +77,6 @@ const loadCustomerWorkbenchPage = () => import('./pages/config/CustomerWorkbench
 const loadPreferencesPage = () => import('./pages/system/PreferencesPage').then((module) => ({ default: module.PreferencesPage }))
 const loadSystemSettingsPage = () => import('./pages/system/SystemSettingsPage').then((module) => ({ default: module.SystemSettingsPage }))
 const loadLogsPage = () => import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage }))
-const loadStokaManualPage = () => import('./pages/manual/StokaManualPage').then((module) => ({ default: module.StokaManualPage }))
 
 const CoverageBoardPage = lazy(loadCoverageBoardPage)
 const FullMatrixPage = lazy(loadFullMatrixPage)
@@ -98,7 +96,6 @@ const CustomerWorkbenchPage = lazy(loadCustomerWorkbenchPage)
 const PreferencesPage = lazy(loadPreferencesPage)
 const SystemSettingsPage = lazy(loadSystemSettingsPage)
 const LogsPage = lazy(loadLogsPage)
-const StokaManualPage = lazy(loadStokaManualPage)
 
 const STOKA_VIEW_PRELOAD_CONFIG: Record<string, { load: () => Promise<unknown>; priority: number }> = {
   coverage_board: { load: loadCoverageBoardPage, priority: 0 },
@@ -118,7 +115,6 @@ const STOKA_VIEW_PRELOAD_CONFIG: Record<string, { load: () => Promise<unknown>; 
   preferences: { load: loadPreferencesPage, priority: 2 },
   settings: { load: loadSystemSettingsPage, priority: 2 },
   logs: { load: loadLogsPage, priority: 2 },
-  manual: { load: loadStokaManualPage, priority: 2 },
   component_demo: { load: loadComponentDemoPage, priority: 2 },
 }
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'customer_orders', 'outbound_registration', 'inventory', 'inventory_forecast'])
@@ -231,7 +227,6 @@ function StokaWorkspace({
     setVisitedFolioViews(next)
   }
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(readManualTab)
   useLayoutEffect(() => {
     dataReadActivity.enterScope(`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`, user.id)
   }, [activeView, user.id, workbenchSubview])
@@ -254,7 +249,6 @@ function StokaWorkspace({
       section: null,
       panel: null,
       sdtContext: null,
-      ...(view === 'manual' ? { manualTab } : { manualTab: null }),
     })
     setActiveView(view)
   }
@@ -359,7 +353,6 @@ function StokaWorkspace({
       : activeView
   const activeViewLabel = useMemo(
     () => {
-      if (activeWorkspaceView === 'manual') return '操作指南'
       if (activeWorkspaceView === 'sku_trend') return 'SKU 时间线'
       return visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeWorkspaceView)?.label ?? '全盘透视'
     },
@@ -413,7 +406,6 @@ function StokaWorkspace({
     if (canReadInventory(user)) {
       items.push({ key: 'shipments', ...STOKA_VIEW_PRELOAD_CONFIG.shipments })
     }
-    items.push({ key: 'manual', ...STOKA_VIEW_PRELOAD_CONFIG.manual })
     return items
   }, [canOpenInventoryTimeline, user, visibleNavGroups])
   const { getPreloadProps } = useIdleChunkPreload({
@@ -459,14 +451,11 @@ function StokaWorkspace({
     const onPopState = () => {
       const nextView = readStoredActiveView(user)
       const nextSubview = readWorkbenchSubview(user)
-      const nextManualTab = readManualTab()
       setAnalysisContext(readSupplyDemandNavigationContext())
       setActiveView(nextView)
-      setManualTab(nextManualTab)
       replaceSearchParams({
         view: nextView,
         ...(nextView === 'full_matrix' ? { subview: nextSubview } : {}),
-        ...(nextView === 'manual' ? { manualTab: nextManualTab } : { manualTab: null }),
       })
       if (nextSubview !== workbenchSubview) {
         setWorkbenchSubview(nextSubview)
@@ -475,14 +464,6 @@ function StokaWorkspace({
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [setActiveView, user, workbenchSubview])
-
-  useEffect(() => {
-    if (activeView === 'manual') {
-      replaceSearchParams({ manualTab })
-    } else {
-      replaceSearchParams({ manualTab: null })
-    }
-  }, [activeView, manualTab])
 
   useEffect(() => {
     if (activeView !== 'full_matrix') return
@@ -699,16 +680,6 @@ function StokaWorkspace({
   }
 
   function renderActiveView() {
-    if (activeView === 'manual') {
-      return (
-        <StokaManualPage
-          activeTab={manualTab}
-          onTabChange={setManualTab}
-          canAccessView={(viewId) => canAccessView(viewId, user)}
-          onNavigate={(viewId) => openViewFromNav(viewId)}
-        />
-      )
-    }
     if (loading) return <PageLoadingFallback>读取数据中</PageLoadingFallback>
     if (loadError) {
       return (
@@ -900,17 +871,6 @@ function StokaWorkspace({
               </SidebarNavGroup>
             )
           ))}
-          <button
-            className={activeNavView === 'manual' ? 'nav-item nav-item--active' : 'nav-item'}
-            aria-current={activeNavView === 'manual' ? 'page' : undefined}
-            title="操作指南"
-            {...getPreloadProps('manual')}
-            onClick={() => openViewFromNav('manual')}
-            type="button"
-          >
-            <BookOpen size={16} aria-hidden="true" />
-            <span>操作指南</span>
-          </button>
         </nav>
       }
       footer={
@@ -944,15 +904,6 @@ function StokaWorkspace({
                 )
               }),
             )}
-            <button
-              className={activeNavView === 'manual' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-              aria-current={activeNavView === 'manual' ? 'page' : undefined}
-              onClick={() => openViewFromNav('manual')}
-              type="button"
-            >
-              <BookOpen aria-hidden="true" size={16} />
-              <span>操作指南</span>
-            </button>
             <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void logout()} />
           </>
         ),
@@ -981,12 +932,8 @@ function StokaWorkspace({
       <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
       <ContentRefreshTransition
         preserveScroll={false}
-        ready={activeView === 'manual' || !loading}
-        transitionIndex={
-          activeNavView === 'manual'
-            ? visibleNavGroups.flatMap((group) => group.items).length
-            : Math.max(0, visibleNavGroups.flatMap((group) => group.items).findIndex((item) => item.id === activeNavView))
-        }
+        ready={!loading}
+        transitionIndex={Math.max(0, visibleNavGroups.flatMap((group) => group.items).findIndex((item) => item.id === activeNavView))}
         transitionKey={activeView}
       >
         {commonDataError ? (
@@ -1019,42 +966,40 @@ function StokaWorkspace({
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>
-      {activeView !== 'manual' ? (
-        <PlanDock
-          customers={planningCustomers(data)}
-          loadError={loadError || planLoadError}
-          loading={loading}
-          modelSelector={
-            <PlanModelSelector
-              value={planModel}
-              onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
-            />
-          }
-          personal={personalPlanActive}
-          planModel={planModel}
-          plans={data.customerPlans}
-          scenarioControl={
-            <PlanScenarioControl
-              customers={planningCustomers(data)}
-              products={data.products}
-              warehouses={data.warehouses}
-              editorRequest={planEditorRequest}
-              plans={data.customerPlans}
-              canEdit={!isReadOnlyPreviewActive()}
-              canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)}
-              publicationVersion={planPublication.status?.version ?? 0}
-              personal={personalPlanActive}
-              onApply={applyPlanAmplifications}
-              onPreview={previewPlanAmplification}
-              loading={loading}
-              loadError={loadError || planLoadError}
-              onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }}
-            />
-          }
-          showPlanModel={PLAN_MODEL_VIEWS.has(activeView)}
-          showPlanScenario={activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user))}
-        />
-      ) : null}
+      <PlanDock
+        customers={planningCustomers(data)}
+        loadError={loadError || planLoadError}
+        loading={loading}
+        modelSelector={
+          <PlanModelSelector
+            value={planModel}
+            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
+          />
+        }
+        personal={personalPlanActive}
+        planModel={planModel}
+        plans={data.customerPlans}
+        scenarioControl={
+          <PlanScenarioControl
+            customers={planningCustomers(data)}
+            products={data.products}
+            warehouses={data.warehouses}
+            editorRequest={planEditorRequest}
+            plans={data.customerPlans}
+            canEdit={!isReadOnlyPreviewActive()}
+            canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)}
+            publicationVersion={planPublication.status?.version ?? 0}
+            personal={personalPlanActive}
+            onApply={applyPlanAmplifications}
+            onPreview={previewPlanAmplification}
+            loading={loading}
+            loadError={loadError || planLoadError}
+            onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }}
+          />
+        }
+        showPlanModel={PLAN_MODEL_VIEWS.has(activeView)}
+        showPlanScenario={activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user))}
+      />
     </AppShell></FeishuSettingsProvider>
   )
 }

@@ -1,6 +1,5 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
-import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import type { FeishuBatchWorkbench, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
 import { fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, prepareCaseWorkspace, requestErrorMessage, type BootstrapPayload } from '../api/client'
@@ -33,7 +32,6 @@ type EffectsOptions = {
   localDraftFiles: LocalDraftFiles
   localDraftFilesRef: RefObject<LocalDraftFiles>
   manualCaseCreationEnabled: boolean
-  manualTab: ManualDefaultTabKey
   noticeReadEpochRef: RefObject<number>
   paperPreparationAttempt: number
   paperReady: boolean
@@ -64,10 +62,10 @@ type EffectsOptions = {
   visibleNavItems: Array<{ view: ViewKey }>
   visibleStampLibraryAssets: SealAssetVersion[]
   writeCaseIdToUrl: (id: string) => void
-  writeViewToUrl: (view: ViewKey, manualTab: ManualDefaultTabKey) => void
+  writeViewToUrl: (view: ViewKey) => void
 }
 
-export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, manualTab, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl }: EffectsOptions) {
+export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl }: EffectsOptions) {
   const currentNotices = bootstrap?.feishuImportFailures
   useEffect(() => {
     if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return
@@ -159,7 +157,7 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
 
   useEffect(() => {
     if (!bootstrap) return
-    if (activeView === 'feishu' || activeView === 'manual') return
+    if (activeView === 'feishu') return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && (
       (record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')
@@ -171,8 +169,8 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
   }, [activeCase, activeView, bootstrap, canOpenView, currentAuthUserId, manualCaseCreationEnabled, visibleNavItems])
 
   useEffect(() => {
-    writeViewToUrl(activeView, manualTab)
-  }, [activeView, manualTab])
+    writeViewToUrl(activeView)
+  }, [activeView])
 
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles

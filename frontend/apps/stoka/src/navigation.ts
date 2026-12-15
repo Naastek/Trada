@@ -82,7 +82,6 @@ const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
 const legacyViewReplacements = new Map([['master', 'products'], ['shortage_worklist', 'full_matrix']])
 const urlViewIds = [
   ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
-  'manual',
   'shipments',
   'outbound_registration',
   'sku_trend',
@@ -90,12 +89,6 @@ const urlViewIds = [
   ...legacyWorkbenchViews,
 ] as const
 
-export type StokaManualTabKey = 'flow' | 'anatomy' | 'rules'
-
-export function readManualTab(): StokaManualTabKey {
-  const value = readAllowedSearchParam('manualTab', ['flow', 'anatomy', 'rules'] as const)
-  return value ?? 'flow'
-}
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
@@ -154,7 +147,6 @@ export function canAccessNavItem(item: NavItem, input: NavigationUserInput) {
 }
 
 export function canAccessView(viewId: string, input: NavigationUserInput, options?: NavigationOptions) {
-  if (viewId === 'manual') return true
   const user = navigationUser(input)
   if (viewId === 'component_demo') return allowsInternalDemo(options)
   if (viewId === 'shipments') return canAccessView('inventory', user, options)

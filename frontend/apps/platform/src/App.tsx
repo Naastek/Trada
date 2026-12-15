@@ -6,7 +6,6 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   Activity,
-  BookOpen,
   Briefcase,
   FileSignature,
   Home,
@@ -48,7 +47,6 @@ import {
 } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
-import { type ManualDefaultTabKey } from '@trada/ui/visualManual'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { clearAllSwrCaches } from '@trada/ui/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
@@ -109,7 +107,6 @@ const loadOrgReportingView = () => import('./routes/OrgReportingView').then((m) 
 const loadAuditDiagnosticsView = () => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView }))
 const loadFeishuIntegration = () => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration }))
 const loadFeishuAccountPage = () => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuAccountPage }))
-const loadPassAuthManualPage = () => import('./routes/PassAuthManualPage').then((m) => ({ default: m.PassAuthManualPage }))
 const MemberDirectory = lazy(loadMemberDirectory)
 const RoleTemplatesView = lazy(loadRoleTemplatesView)
 const SoftwareAccessView = lazy(loadSoftwareAccessView)
@@ -117,25 +114,15 @@ const OrgReportingView = lazy(loadOrgReportingView)
 const AuditDiagnosticsView = lazy(loadAuditDiagnosticsView)
 const FeishuIntegration = lazy(loadFeishuIntegration)
 const FeishuAccountPage = lazy(loadFeishuAccountPage)
-const PassAuthManualPage = lazy(loadPassAuthManualPage)
 const loadTradaOverviewPage = () => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage }))
 const TradaOverviewPage = lazy(loadTradaOverviewPage)
 const loadWorkflowDataflowPage = () =>
   import('../../../integrations/tradeLineage').then((m) => ({ default: m.WorkflowDataflowPage }))
 const WorkflowDataflowPage = lazy(loadWorkflowDataflowPage)
 
-type PassAuthView = 'account' | 'feishu-account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit' | 'manual'
+type PassAuthView = 'account' | 'feishu-account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
 
 const ADMIN_VIEWS = new Set<PassAuthView>(['users', 'roles', 'apps', 'org', 'audit', 'feishu'])
-
-function parseManualTab(raw: string | null): ManualDefaultTabKey {
-  if (raw === 'anatomy' || raw === 'rules') return raw
-  return 'flow'
-}
-
-function initialManualTab(): ManualDefaultTabKey {
-  return parseManualTab(new URLSearchParams(window.location.search).get('manualTab'))
-}
 
 function parsePassAuthView(raw: string | null, integration: string | null = null): PassAuthView {
   if (raw === 'permissions' || raw === 'users') return 'users'
@@ -148,7 +135,6 @@ function parsePassAuthView(raw: string | null, integration: string | null = null
     if (integration === 'personal' || integration === 'stoka') return 'feishu-account'
     return 'feishu'
   }
-  if (raw === 'manual') return 'manual'
   if (raw === 'overview') return 'overview'
   return 'account'
 }
@@ -207,7 +193,6 @@ function initialDrawerTabFromUrl(): DrawerTab {
 function writePassAuthViewToUrl(
   view: PassAuthView,
   workflowActive = false,
-  manualTab: ManualDefaultTabKey = 'flow',
 ) {
   const url = new URL(window.location.href)
   if (view === 'overview') {
@@ -216,7 +201,6 @@ function writePassAuthViewToUrl(
     url.searchParams.delete('section')
     url.searchParams.delete('app')
     url.searchParams.delete('next')
-    url.searchParams.delete('manualTab')
     if (workflowActive) {
       const canonical = canonicalOverviewPath(`${url.pathname}${url.search}${url.hash}`)
       window.history.replaceState(window.history.state, '', canonical)
@@ -237,11 +221,6 @@ function writePassAuthViewToUrl(
     url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
   }
   url.searchParams.set('view', view)
-  if (view === 'manual') {
-    url.searchParams.set('manualTab', manualTab)
-  } else {
-    url.searchParams.delete('manualTab')
-  }
   url.searchParams.delete('next')
   url.searchParams.delete('flow')
   url.searchParams.delete('mode')
@@ -422,7 +401,6 @@ const VIEW_LABELS: Record<PassAuthView, string> = {
   apps: '软件授权',
   org: '组织汇报',
   audit: '登录与诊断',
-  manual: '操作指南',
 }
 
 function PassAuthWorkspace({
@@ -435,7 +413,6 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(initialManualTab)
   const [workflowPageActive, setWorkflowPageActive] = useState<boolean>(initialWorkflowPageActive)
   const [workflowFlow, setWorkflowFlow] = useState<WorkflowId>(initialWorkflowFlow)
   const [workflowLens, setWorkflowLens] = useState<WorkflowRoleLens>(initialWorkflowLens)
@@ -448,7 +425,6 @@ function PassAuthWorkspace({
     const items: ChunkPreloadItem[] = [
       { key: 'feishu-account', load: loadFeishuAccountPage, priority: 1 },
       { key: 'overview', load: loadTradaOverviewPage, priority: 2 },
-      { key: 'manual', load: loadPassAuthManualPage, priority: 2 },
     ]
     if (account.isPlatformAdmin) {
       items.push(
@@ -507,7 +483,7 @@ function PassAuthWorkspace({
       setView(view === 'feishu' ? 'feishu-account' : 'account')
       return
     }
-    writePassAuthViewToUrl(view, workflowPageActive, manualTab)
+    writePassAuthViewToUrl(view, workflowPageActive)
     syncBrowserIdentity(
       view === 'overview'
         ? workflowPageActive
@@ -515,7 +491,7 @@ function PassAuthWorkspace({
           : 'overview'
         : 'passauth',
     )
-  }, [account.isPlatformAdmin, manualTab, view, workflowPageActive])
+  }, [account.isPlatformAdmin, view, workflowPageActive])
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -537,7 +513,6 @@ function PassAuthWorkspace({
       setWorkflowLens(initialWorkflowLens())
       setWorkflowNode(initialWorkflowNode(nextFlow))
       setWorkflowFrom(initialWorkflowFrom())
-      setManualTab(initialManualTab())
       setSoftwareApp(initialSoftwareApp())
       setDrawerAccountId(initialDrawerAccount())
       setDrawerTab(initialDrawerTabFromUrl())
@@ -571,7 +546,6 @@ function PassAuthWorkspace({
       url.searchParams.delete('section')
       url.searchParams.delete('app')
       url.searchParams.delete('next')
-      url.searchParams.delete('manualTab')
       setDrawerAccountId(null)
       setDrawerExpandedApp(null)
     } else {
@@ -579,11 +553,6 @@ function PassAuthWorkspace({
         url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
       }
       url.searchParams.set('view', nextView)
-      if (nextView === 'manual') {
-        url.searchParams.set('manualTab', manualTab)
-      } else {
-        url.searchParams.delete('manualTab')
-      }
       url.searchParams.delete('next')
       if (nextView !== 'users') {
         url.searchParams.delete('account')
@@ -628,7 +597,6 @@ function PassAuthWorkspace({
     url.searchParams.delete('node')
     url.searchParams.delete('from')
     url.searchParams.delete('next')
-    url.searchParams.delete('manualTab')
     pushPassAuthViewHistory(url)
     setWorkflowPageActive(false)
     setDrawerAccountId(accountId)
@@ -650,17 +618,6 @@ function PassAuthWorkspace({
     setWorkflowLens('all')
     setWorkflowNode(null)
     setWorkflowPageActive(true)
-  }
-
-  function handleManualTabChange(nextTab: ManualDefaultTabKey) {
-    setManualTab(nextTab)
-    const url = new URL(window.location.href)
-    if (isTradaRootNextPath(url.pathname) || url.pathname === TRADA_LOGIN_PATH) {
-      url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
-    }
-    url.searchParams.set('view', 'manual')
-    url.searchParams.set('manualTab', nextTab)
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }
 
   function selectWorkflowFlow(nextFlow: WorkflowId) {
@@ -733,7 +690,7 @@ function PassAuthWorkspace({
       url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
     }
     url.searchParams.set('view', 'feishu-account')
-    for (const key of ['account', 'section', 'integration', 'connection', 'integrationPage', 'next', 'flow', 'mode', 'topic', 'lens', 'stream', 'node', 'from', 'manualTab']) url.searchParams.delete(key)
+    for (const key of ['account', 'section', 'integration', 'connection', 'integrationPage', 'next', 'flow', 'mode', 'topic', 'lens', 'stream', 'node', 'from']) url.searchParams.delete(key)
     if (url.href !== window.location.href) pushPassAuthViewHistory(url)
     setWorkflowPageActive(false)
     setView('feishu-account')
@@ -992,15 +949,6 @@ function PassAuthWorkspace({
                     </button>
                   </>
                 ) : null}
-                <button
-                  aria-current={view === 'manual' ? 'page' : undefined}
-                  className={view === 'manual' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                  onClick={() => void changeView('manual')}
-                  type="button"
-                >
-                  <BookOpen aria-hidden="true" size={16} />
-                  <span>操作指南</span>
-                </button>
                 <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void requestLogout()} />
               </>
             ),
@@ -1084,18 +1032,6 @@ function PassAuthWorkspace({
                   </button>
                 </SidebarNavGroup>
               ) : null}
-              <button
-                aria-current={view === 'manual' ? 'page' : undefined}
-                aria-label="操作指南"
-                className={`nav-item passauth-nav-item ${view === 'manual' ? 'nav-item--active' : ''}`}
-                title="操作指南"
-                type="button"
-                {...getPreloadProps('manual')}
-                onClick={() => void changeView('manual')}
-              >
-                <BookOpen aria-hidden="true" size={16} />
-                <span className="passauth-nav-label">操作指南</span>
-              </button>
             </nav>
           }
           onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -1119,7 +1055,7 @@ function PassAuthWorkspace({
         >
           <ContentRefreshTransition
             preserveScroll={false}
-            transitionIndex={Math.max(0, ['account', 'feishu-account', 'users', 'roles', 'apps', 'org', 'audit', 'feishu', 'manual'].indexOf(view))}
+            transitionIndex={Math.max(0, ['account', 'feishu-account', 'users', 'roles', 'apps', 'org', 'audit', 'feishu'].indexOf(view))}
             transitionKey={view}
           >
             <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
@@ -1163,14 +1099,6 @@ function PassAuthWorkspace({
                 <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
               ) : view === 'feishu-account' ? (
                 <FeishuAccountPage />
-              ) : view === 'manual' ? (
-                <PassAuthManualPage
-                  activeTab={manualTab}
-                  isPlatformAdmin={account.isPlatformAdmin}
-                  onTabChange={handleManualTabChange}
-                  onNavigateView={(target) => void changeView(target)}
-                  onOpenWorkflow={() => openWorkflowPage('global')}
-                />
               ) : (
                 <MyAccountDashboard
                   account={account}

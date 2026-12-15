@@ -3,8 +3,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BookOpen, LogOut, Tag } from 'lucide-react'
-import { type ManualDefaultTabKey } from '@trada/ui/visualManual'
+import { LogOut, Tag } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -17,7 +16,6 @@ import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/
 import { checkPassAuthSession, clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, takeLatestLabelEtags, toast } from './api'
 import { LabelWorkspaceContent, type LabelFolioEditorState } from './LabelWorkspaceContent'
-import { LabelManualPage } from './LabelManualPage'
 import { contentDateError, labelContents, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { clearLabelSessionCache, readCachedLabelBootstrap, writeCachedLabelBootstrap } from './sessionDataCache'
 
@@ -25,35 +23,6 @@ const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/'
 const APP_BRAND = appBrandFor('label')
 const switches = appSwitchOptionsFor('label')
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
-type LabelView = 'editor' | 'manual'
-
-function parseLabelView(raw: string | null): LabelView {
-  return raw === 'manual' ? 'manual' : 'editor'
-}
-
-function parseManualTab(raw: string | null): ManualDefaultTabKey {
-  if (raw === 'anatomy' || raw === 'rules') return raw
-  return 'flow'
-}
-
-function viewFromLocation(): LabelView {
-  return parseLabelView(new URLSearchParams(window.location.search).get('view'))
-}
-
-function manualTabFromLocation(): ManualDefaultTabKey {
-  return parseManualTab(new URLSearchParams(window.location.search).get('manualTab'))
-}
-
-function syncLabelUrl(nextView: LabelView, nextManualTab: ManualDefaultTabKey) {
-  const params = new URLSearchParams(window.location.search)
-  params.set('view', nextView)
-  if (nextView === 'manual') params.set('manualTab', nextManualTab)
-  else params.delete('manualTab')
-  const nextUrl = `${window.location.pathname}?${params}${window.location.hash}`
-  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (nextUrl !== currentUrl) window.history.replaceState(window.history.state, '', nextUrl)
-}
-
 function sampleIndexFromLocation() {
   const value = Number(new URLSearchParams(window.location.search).get('sample') ?? '1')
   return Number.isInteger(value) && value >= 1 && value <= 50 ? value - 1 : 0
@@ -76,8 +45,6 @@ export default function App() {
   const [authStatus, setAuthStatus] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false)
   const [collapsed, setCollapsed] = useState(true), [menuOpen, setMenuOpen] = useState(false), [loggingOut, setLoggingOut] = useState(false)
-  const [view, setView] = useState<LabelView>(viewFromLocation)
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(manualTabFromLocation)
   const editRevision = useRef(0)
   const [printing, setPrinting] = useState(false)
   const [printAuthorized, setPrintAuthorized] = useState(false)
@@ -101,8 +68,12 @@ export default function App() {
   useLayoutEffect(() => { printSessionAllowed.current = Boolean(actor) && !sessionExpired && !loggingOut; return () => { printSessionAllowed.current = false } }, [actor, sessionExpired, loggingOut])
   useEffect(() => () => { printAttempt.current += 1 }, [])
   useEffect(() => {
-    syncLabelUrl(view, manualTab)
-  }, [view, manualTab])
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('view') !== 'editor') {
+      params.set('view', 'editor')
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`)
+    }
+  }, [])
   useEffect(() => {
     let active = true
     void api.bootstrap().then(async data => {
@@ -162,11 +133,7 @@ export default function App() {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`)
   }, [loading, activeIndex, allContents.length, template.contentMode])
   useEffect(() => {
-    const restore = () => {
-      setView(viewFromLocation())
-      setManualTab(manualTabFromLocation())
-      setActiveIndex(sampleIndexFromLocation())
-    }
+    const restore = () => setActiveIndex(sampleIndexFromLocation())
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [])
@@ -256,142 +223,87 @@ export default function App() {
   const shellDisplayName = actor || shellSnapshot?.displayName || ''
   const shellAdmin = actor ? isPlatformAdmin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
-  function selectView(nextView: LabelView) {
-    setMenuOpen(false)
-    setView(nextView)
-    syncLabelUrl(nextView, manualTab)
-  }
-  function handleManualTabChange(nextTab: ManualDefaultTabKey) {
-    setManualTab(nextTab)
-    syncLabelUrl('manual', nextTab)
-  }
-  const navItems = (mobile = false) => (
-    <>
-      <button
-        type="button"
-        className={mobile
-          ? `mobile-menu__item${view === 'editor' ? ' mobile-menu__item--active' : ''}`
-          : `nav-item${view === 'editor' ? ' nav-item--active' : ''}`}
-        aria-label="标签"
-        title="标签"
-        aria-current={view === 'editor' ? 'page' : undefined}
-        onClick={() => selectView('editor')}
-      >
-        <Tag aria-hidden="true" size={16} />
-        <span>标签</span>
-      </button>
-      <button
-        type="button"
-        className={mobile
-          ? `mobile-menu__item${view === 'manual' ? ' mobile-menu__item--active' : ''}`
-          : `nav-item${view === 'manual' ? ' nav-item--active' : ''}`}
-        aria-label="操作指南"
-        title="操作指南"
-        aria-current={view === 'manual' ? 'page' : undefined}
-        onClick={() => selectView('manual')}
-      >
-        <BookOpen aria-hidden="true" size={16} />
-        <span>操作指南</span>
-      </button>
-    </>
-  )
-  return <AccountThemeProvider toastEventName="label:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItems()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
+  const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="标签" title="标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag aria-hidden="true" size={16} /><span>标签</span></button>
+  return <AccountThemeProvider toastEventName="label:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItems(true)}
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}
   <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} /></>}>
     {loading ? (
       <LoadingState variant="page" message="正在加载 Label…" />
     ) : (
-      <>
-        <div
-          hidden={view !== 'editor'}
-          aria-hidden={view !== 'editor' || undefined}
-          style={view !== 'editor' ? { display: 'none' } : undefined}
-        >
-          <ContentRefreshTransition preserveScroll={false} transitionKey="editor">
-            <LabelWorkspaceContent
-              busy={busy}
-              dirty={dirty}
-              printing={printing}
-              sessionExpired={sessionExpired}
-              error={error}
-              printError={printError}
-              printRequestError={printRequestError}
-              catalogBusy={catalogBusy}
-              catalogError={catalogError}
-              catalog={catalog}
-              template={template}
-              current={current}
-              allContents={allContents}
-              activeIndex={activeIndex}
-              plan={plan}
-              quantityError={quantityError}
-              saveDateError={saveDateError}
-              mobilePane={mobilePane}
-              addKind={addKind}
-              copyCount={copyCount}
-              outputOpen={outputOpen}
-              removeOpen={removeOpen}
-              printAuthorized={printAuthorized}
-              folioEditor={folioEditor}
-              onSave={() => void save()}
-              onOpenOutput={() => setOutputOpen(true)}
-              onCloseOutput={closeOutput}
-              onPrintLabels={() => void printLabels()}
-              onSetMobilePane={setMobilePane}
-              onSetOverflow={setOverflow}
-              onSetActiveIndex={setActiveIndex}
-              onChangeTemplate={change}
-              onChangeCurrent={changeCurrent}
-              onUpdateField={updateField}
-              onMoveField={move}
-              onSelectSource={selectSource}
-              onAddSample={addSample}
-              onRemoveSample={removeSample}
-              onSetRemoveOpen={setRemoveOpen}
-              onSetAddKind={setAddKind}
-              onSetCopyCount={setCopyCount}
-              onRefreshCatalog={refreshCatalog}
-              onSetFolioEditor={setFolioEditor}
-              onFolioEditorClose={() => {
-                setFolioEditor(null)
-                if (skipNextCloseRefresh.current) {
-                  skipNextCloseRefresh.current = false
-                  return
-                }
-                void refreshCatalog()
-              }}
-              onFolioEditorSaved={(record) => {
-                skipNextCloseRefresh.current = true
-                const targetFieldId = folioEditor?.targetFieldId
-                const isCreate = !folioEditor?.recordId
-                void refreshCatalog().then((latest) => {
-                  if (!latest || !targetFieldId || !isCreate) return
-                  const created = latest.entities.find((item) => item.id === record.id)
-                  if (!created) return
-                  const targetField = current.fields.find((field) => field.id === targetFieldId)
-                  if (!targetField) return
-                  if (targetField.kind === 'company' && !created.usage.includes('我方主体')) return
-                  updateField(targetField.id, {
-                    sourceId: created.id,
-                    sourceVersion: created.version,
-                    value: created.name,
-                  })
-                })
-              }}
-            />
-          </ContentRefreshTransition>
-        </div>
-        {view === 'manual' ? (
-          <ContentRefreshTransition preserveScroll={false} transitionKey="manual">
-            <LabelManualPage
-              activeTab={manualTab}
-              onTabChange={handleManualTabChange}
-              onNavigateEditor={() => selectView('editor')}
-            />
-          </ContentRefreshTransition>
-        ) : null}
-      </>
+      <ContentRefreshTransition preserveScroll={false} transitionKey="editor">
+        <LabelWorkspaceContent
+          busy={busy}
+          dirty={dirty}
+          printing={printing}
+          sessionExpired={sessionExpired}
+          error={error}
+          printError={printError}
+          printRequestError={printRequestError}
+          catalogBusy={catalogBusy}
+          catalogError={catalogError}
+          catalog={catalog}
+          template={template}
+          current={current}
+          allContents={allContents}
+          activeIndex={activeIndex}
+          plan={plan}
+          quantityError={quantityError}
+          saveDateError={saveDateError}
+          mobilePane={mobilePane}
+          addKind={addKind}
+          copyCount={copyCount}
+          outputOpen={outputOpen}
+          removeOpen={removeOpen}
+          printAuthorized={printAuthorized}
+          folioEditor={folioEditor}
+          onSave={() => void save()}
+          onOpenOutput={() => setOutputOpen(true)}
+          onCloseOutput={closeOutput}
+          onPrintLabels={() => void printLabels()}
+          onSetMobilePane={setMobilePane}
+          onSetOverflow={setOverflow}
+          onSetActiveIndex={setActiveIndex}
+          onChangeTemplate={change}
+          onChangeCurrent={changeCurrent}
+          onUpdateField={updateField}
+          onMoveField={move}
+          onSelectSource={selectSource}
+          onAddSample={addSample}
+          onRemoveSample={removeSample}
+          onSetRemoveOpen={setRemoveOpen}
+          onSetAddKind={setAddKind}
+          onSetCopyCount={setCopyCount}
+          onRefreshCatalog={refreshCatalog}
+          onSetFolioEditor={setFolioEditor}
+          onFolioEditorClose={() => {
+            setFolioEditor(null)
+            if (skipNextCloseRefresh.current) {
+              skipNextCloseRefresh.current = false
+              return
+            }
+            void refreshCatalog()
+          }}
+          onFolioEditorSaved={(record) => {
+            skipNextCloseRefresh.current = true
+            const targetFieldId = folioEditor?.targetFieldId
+            const isCreate = !folioEditor?.recordId
+            void refreshCatalog().then((latest) => {
+              if (!latest || !targetFieldId || !isCreate) return
+              const created = latest.entities.find((item) => item.id === record.id)
+              if (!created) return
+              const targetField = current.fields.find((field) => field.id === targetFieldId)
+              if (!targetField) return
+              if (targetField.kind === 'company' && !created.usage.includes('我方主体')) return
+              updateField(targetField.id, {
+                sourceId: created.id,
+                sourceVersion: created.version,
+                value: created.name,
+              })
+            })
+          }}
+        />
+      </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

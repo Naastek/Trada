@@ -8,7 +8,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { BookOpen, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderArchive, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderArchive, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -25,7 +25,6 @@ import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/su
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
-import type { ManualDefaultTabKey } from '@trada/ui/visualManual'
 import { createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type HistorySubmissionSummary, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import type { RuleFocusRequest } from './components/RuleWorkspace'
 import { formatDisplayDateTime } from './formatDisplayDateTime'
@@ -39,7 +38,6 @@ const loadWorkbench = () => import('./components/Workbench').then((mod) => ({ de
 const loadFeishuIntegrationPage = () => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage }))
 const loadFeishuIdentityMappingsPage = () => import('./components/FeishuIdentityMappingsPage').then((mod) => ({ default: mod.FeishuIdentityMappingsPage }))
 const loadReimbursementHistoryPage = () => import('./components/ReimbursementHistoryPage').then((mod) => ({ default: mod.ReimbursementHistoryPage }))
-const loadExpensesManualPage = () => import('./components/ExpensesManualPage').then((mod) => ({ default: mod.ExpensesManualPage }))
 
 const AuditLog = lazy(loadAuditLog)
 const PdfExportSettingsPage = lazy(loadPdfExportSettingsPage)
@@ -49,9 +47,8 @@ const Workbench = lazy(loadWorkbench)
 const FeishuIntegrationPage = lazy(loadFeishuIntegrationPage)
 const FeishuIdentityMappingsPage = lazy(loadFeishuIdentityMappingsPage)
 const ReimbursementHistoryPage = lazy(loadReimbursementHistoryPage)
-const ExpensesManualPage = lazy(loadExpensesManualPage)
 
-type View = 'workbench' | 'history' | 'preferences' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities' | 'manual'
+type View = 'workbench' | 'history' | 'preferences' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_BRAND = appBrandFor('expenses')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
@@ -69,17 +66,13 @@ const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
 function viewTitle(view: View) {
-  if (view === 'manual') return '操作指南'
   if (view === 'feishu-identities') return '账号绑定管理'
   if (view === 'feishu') return 'Expenses 飞书集成'
   return NAV.find((item) => item.view === view)?.label ?? '报销工作台'
 }
 function initialView(): View {
   if (new URLSearchParams(window.location.search).get('view') === 'feishu-inbox') return 'history'
-  return readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu', 'feishu-identities', 'manual']) ?? 'workbench'
-}
-function initialManualTab(): ManualDefaultTabKey {
-  return readAllowedSearchParam('manualTab', ['flow', 'anatomy', 'rules']) ?? 'flow'
+  return readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu', 'feishu-identities']) ?? 'workbench'
 }
 function initialFeishuConnectionId(): string {
   return new URLSearchParams(window.location.search).get('connection') ?? ''
@@ -87,8 +80,8 @@ function initialFeishuConnectionId(): string {
 function initialActiveBatchId(): string | null {
   return new URLSearchParams(window.location.search).get('batch') || null
 }
-function writeViewToUrl(view: View, connectionId = '', batchId: string | null = null, manualTab: ManualDefaultTabKey = 'flow') {
-  replaceSearchParams({ view, connection: (view === 'feishu-identities' || view === 'feishu') && connectionId ? connectionId : null, batch: view === 'workbench' && batchId ? batchId : null, manualTab: view === 'manual' ? manualTab : null })
+function writeViewToUrl(view: View, connectionId = '', batchId: string | null = null) {
+  replaceSearchParams({ view, connection: (view === 'feishu-identities' || view === 'feishu') && connectionId ? connectionId : null, batch: view === 'workbench' && batchId ? batchId : null })
 }
 function errorMessage(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
@@ -99,7 +92,6 @@ export default function App() {
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   const [initialCachedBootstrap] = useState(() => (integrationEmbed ? null : readCachedExpensesBootstrap(shellSnapshot?.authUserId)))
   const [view, setView] = useState<View>(initialView)
-  const [manualTab, setManualTab] = useState<ManualDefaultTabKey>(initialManualTab)
   const [initialBatchId] = useState<string | null>(initialActiveBatchId)
   const [activeBatchId, setActiveBatchId] = useState<string | null>(() => {
     if (initialBatchId) return initialBatchId
@@ -253,7 +245,6 @@ export default function App() {
       else if (item.view === 'audit') items.push({ key: 'audit', load: loadAuditLog, priority: 2 })
       else if (item.view === 'pdf-export-settings') items.push({ key: 'pdf-export-settings', load: loadPdfExportSettingsPage, priority: 2 })
     }
-    items.push({ key: 'manual', load: loadExpensesManualPage, priority: 2 })
     items.push({ key: 'feishu', load: loadFeishuIntegrationPage, priority: 2 })
     if (isPlatformAdmin) {
       items.push({ key: 'feishu-identities', load: loadFeishuIdentityMappingsPage, priority: 2 })
@@ -266,14 +257,14 @@ export default function App() {
     items: preloadItems,
   })
   useEffect(() => {
-    const canOpenView = visibleNav.some((item) => item.view === view) || view === 'manual' || view === 'feishu' || (view === 'feishu-identities' && isPlatformAdmin)
+    const canOpenView = visibleNav.some((item) => item.view === view) || view === 'feishu' || (view === 'feishu-identities' && isPlatformAdmin)
     if (state && !canOpenView) {
-      writeViewToUrl('workbench', preferredFeishuConnectionId, activeBatchId, manualTab)
+      writeViewToUrl('workbench', preferredFeishuConnectionId, activeBatchId)
       setView('workbench')
       return
     }
-    writeViewToUrl(view, preferredFeishuConnectionId, activeBatchId, manualTab)
-  }, [activeBatchId, isPlatformAdmin, manualTab, preferredFeishuConnectionId, state, view, visibleNav])
+    writeViewToUrl(view, preferredFeishuConnectionId, activeBatchId)
+  }, [activeBatchId, isPlatformAdmin, preferredFeishuConnectionId, state, view, visibleNav])
   const selectActiveBatch = useCallback((batchId: string | null) => {
     setActiveBatchId(batchId)
     if (!authUserId) return
@@ -457,11 +448,11 @@ export default function App() {
     : visibleNav
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={activeAuthUserId}><TableViewSyncProvider toastEventName="expenses:toast" authUserId={activeAuthUserId} userLabel={activeUserName}><SummaryPreferencesProvider appId="expenses" userId={activeAuthUserId}><FeishuSettingsProvider key={activeAuthUserId} disabled={loading || sessionExpired}>{integrationContent ?? <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
-    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => loading ? <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div> : <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}{loading ? <div aria-hidden="true" className={view === 'manual' ? 'nav-item nav-item--active' : 'nav-item'}><BookOpen aria-hidden="true" size={16} /><span className="nav-item__label">操作指南</span></div> : <button aria-current={view === 'manual' ? 'page' : undefined} className={view === 'manual' ? 'nav-item nav-item--active' : 'nav-item'} type="button" {...getPreloadProps('manual')} onClick={() => void navigateTo('manual')}><BookOpen aria-hidden="true" size={16} /><span className="nav-item__label">操作指南</span></button>}</nav>}
+    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => loading ? <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div> : <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
     footer={<SidebarUserMenu productActions={loading ? undefined : <FeishuSettingsSidebarAction />} userIdentity={{ displayName: activeUserName, role: activeIsPlatformAdmin ? '系统管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loading || loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => { if (!loading) void logout() }} />
 </SidebarUserMenu>}
-    mobile={{ productActions: loading ? undefined : <FeishuSettingsMobileAction />, menuOpen: loading ? false : mobileMenuOpen, onToggleMenu: () => { if (!loading) setMobileMenuOpen((value) => !value) }, subtitle: viewTitle(view), menu: loading ? null : <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<button aria-current={view === 'manual' ? 'page' : undefined} className={view === 'manual' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} type="button" onClick={() => void navigateTo('manual', true)}><BookOpen aria-hidden="true" size={16} /><span>操作指南</span></button><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: loading ? undefined : <FeishuSettingsMobileAction />, menuOpen: loading ? false : mobileMenuOpen, onToggleMenu: () => { if (!loading) setMobileMenuOpen((value) => !value) }, subtitle: viewTitle(view), menu: loading ? null : <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={loading ? undefined : <>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -472,7 +463,7 @@ export default function App() {
   >
     {loading || !state ? <LoadingState variant="page" message="正在加载 Expenses…" /> : <ContentRefreshTransition
       preserveScroll={false}
-      transitionIndex={view === 'manual' ? visibleNav.length : Math.max(0, visibleNav.findIndex((item) => item.view === view))}
+      transitionIndex={Math.max(0, visibleNav.findIndex((item) => item.view === view))}
       transitionKey={view}
     >
     <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
@@ -505,7 +496,7 @@ export default function App() {
           </Page>
         </div>
       ) : null}
-      {view === 'workbench' ? null : view === 'manual' ? <ExpensesManualPage activeTab={manualTab} isPlatformAdmin={isPlatformAdmin} onNavigateView={(target) => navigateTo(target)} onTabChange={setManualTab} /> : view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
+      {view === 'workbench' ? null : view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
         {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
         <div className={`expenses-view expenses-view--${view}`}>
         {view === 'history' ? <ReimbursementHistoryPage authUserId={authUserId} initialSubmissionId={historyFocusSubmissionId} openingId={revisingApprovalId} onInitialSubmissionHandled={() => setHistoryFocusSubmissionId(null)} onReviseApproval={reviseApprovalInWorkbench} /> : null}
